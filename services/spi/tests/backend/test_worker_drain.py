@@ -7,9 +7,10 @@ import socket
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 from service import Worker
+from telegram_delivery import Delivery
 
 
 def _serve(pipe) -> None:
@@ -26,7 +27,12 @@ def _serve(pipe) -> None:
     dispatcher = Mock(stopped=threading.Event())
     dispatcher.signal.side_effect = lambda: pipe.send(dispatcher.stopped.is_set())
     pipe.send(server.server_port)
-    server.run_until_terminated(dispatcher)
+    delivery = Delivery(MagicMock(), "synthetic", enabled=True)
+    settled = threading.Event()
+    delivery._run = lambda: (delivery.stopped.wait(), settled.wait(), pipe.send("settled"))
+    delivery._discover_run = lambda: (delivery.stopped.wait(), pipe.recv(), settled.set())
+    delivery.start()
+    server.run_until_terminated(dispatcher, delivery)
 
 
 class WorkerDrainTests(unittest.TestCase):
@@ -51,6 +57,9 @@ class WorkerDrainTests(unittest.TestCase):
                     assert worker.is_alive()
                     client.sendall(b"x")
                     assert response.read(8) == b"finished"
+            assert worker.is_alive()
+            parent.send("finish delivery")
+            assert parent.poll(5) and parent.recv() == "settled"
             worker.join(5)
             assert worker.exitcode == 0
         finally:

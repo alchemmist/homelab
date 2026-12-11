@@ -1180,10 +1180,11 @@ class Worker(ThreadingHTTPServer):
     daemon_threads = False
     context: WorkerContext
 
-    def run_until_terminated(self, dispatcher: Dispatcher) -> None:
+    def run_until_terminated(self, dispatcher: Dispatcher, delivery: Delivery) -> None:
         """Stop dispatch and let accepted stage requests finish before exit."""
 
         def terminate(_signum: int, _frame: FrameType | None) -> None:
+            delivery.request_stop()
             dispatcher.stopped.set()
             dispatcher.signal()
             threading.Thread(target=self.shutdown, daemon=True).start()
@@ -1193,6 +1194,7 @@ class Worker(ThreadingHTTPServer):
             with self:
                 self.serve_forever()
         finally:
+            delivery.drain()
             signal.signal(signal.SIGTERM, previous)
 
     def __init__(self, context: WorkerContext) -> None:
@@ -1517,7 +1519,7 @@ def serve() -> None:
             queue_token,
             authorized_call,
         )
-    ).run_until_terminated(dispatcher)
+    ).run_until_terminated(dispatcher, delivery)
 
 
 if __name__ == "__main__":

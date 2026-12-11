@@ -92,6 +92,7 @@ class Delivery:
         self.wake = threading.Event()
         self.discovery_wake = threading.Event()
         self.stopped = threading.Event()
+        self.threads: list[threading.Thread] = []
         with store.db() as c:
             c.execute(
                 "CREATE TABLE IF NOT EXISTS spi_card_discovery(episode TEXT PRIMARY KEY,"
@@ -301,6 +302,8 @@ class Delivery:
         """Run the discovery/backfill loop until the worker is stopped."""
         while not self.stopped.is_set():
             self.discovery_wake.clear()
+            if self.stopped.is_set():
+                break
             worked = False
             try:
                 worked = self.backfill()
@@ -313,6 +316,8 @@ class Delivery:
         """Run the durable retry loop, queueing applied rows whose lease expired."""
         while not self.stopped.is_set():
             self.wake.clear()
+            if self.stopped.is_set():
+                break
             timeout = RETRY_WAIT
             try:
                 with self.store.db() as c:
@@ -340,7 +345,19 @@ class Delivery:
     def start(self) -> None:
         """Start both delivery threads without blocking the engine."""
         if self.enabled:
-            threading.Thread(target=self._run, name=LINKS_WORKER_NAME, daemon=True).start()
-            threading.Thread(
-                target=self._discover_run, name=DISCOVERY_WORKER_NAME, daemon=True
-            ).start()
+            for target, name in ((self._run, LINKS_WORKER_NAME), (self._discover_run, DISCOVERY_WORKER_NAME)):
+                thread = threading.Thread(target=target, name=name, daemon=True)
+                self.threads.append(thread)
+                thread.start()
+
+    def request_stop(self) -> None:
+        """Stop scheduling iterations without interrupting an outstanding delivery."""
+        self.stopped.set()
+        self.wake.set()
+        self.discovery_wake.set()
+
+    def drain(self) -> None:
+        """Wait for delivery and discovery transactions to settle before exit."""
+        self.request_stop()
+        for thread in self.threads:
+            thread.join()
