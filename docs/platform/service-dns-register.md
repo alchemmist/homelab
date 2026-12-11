@@ -429,3 +429,12 @@ All three `postgresql.cnpg.io/Cluster` resources in `postgres` had their desired
 | pgAdmin | `pg-internal-rw.postgres.svc.cluster.local:5432` | Same, with internal cluster CA reference |
 
 pgAdmin entries are configured browser choices, not proof of an active administrator session. All point at service identities; no DB login, failover or address change performed.
+
+### Grafana backend datasource drift: Loki and Tempo
+
+| Consumer / UID | Live HTTPS authority | Git generator authority | Baseline / candidate |
+| --- | --- | --- | --- |
+| Grafana / `loki` | `10.250.0.3:3100` | `otel-loki.cattle-monitoring-system.svc.cluster.local:3100` | Viewer datasource proxy `/ready` returned 200; candidate TCP connected from Grafana pod |
+| Grafana / `tempo` | `10.250.0.3:3200` | `otel-tempo.cattle-monitoring-system.svc.cluster.local:3200` | Same; earlier bounded trace readback also succeeded on the live datasource |
+
+Both effective Grafana API URLs agree with the live provisioning resource `otel-grafana-datasources`; its TLS options enable client auth and CA verification and do not skip peer verification. Only nonsecret endpoint and boolean fields reported. The address is an externalIP shared by the two Services, **not** their ClusterIP. Unlike a numeric exporter telemetry label this is direct evidence of configured client IPs. `scripts/otel-production-grafana.py` already generates the desired Service names but also materializes credentials and other resources: do not rerun it as an address-only update. Preserve UIDs, CA/client material, derived fields and cross-datasource correlations. Before changing one URL, validate mTLS on that exact DNS name, capture a private preimage, guard against concurrent edits, account for provisioning reload and verify the same Viewer read afterwards. Rollback is the original URL on the same UID, not datasource recreation. No secret values printed, reload or configuration write performed.
