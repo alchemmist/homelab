@@ -924,14 +924,6 @@ class Model:
         durable = schema is REPORT_SCHEMA and bool(binding) and isinstance(store, Store)
         input_digest = digest(body)
         fallback = os.getenv("SPI_LLM_RETRY_MODEL", "")
-        alternate = False
-        if fallback and binding and isinstance(store, Store):
-            with store.read_db() as c:
-                row = c.execute(
-                    "SELECT metadata FROM llm_rate_metadata WHERE job_id=?",
-                    (self._job_id(binding),),
-                ).fetchone()
-            alternate = bool(row and json.loads(row["metadata"]).get("alternate"))
         failures = (
             self._prior_failures(store, binding, input_digest)
             if durable and isinstance(store, Store)
@@ -948,19 +940,15 @@ class Model:
                     " artifact IDs; use facts=[] when unsupported. Do not invent references."
                 )
                 body, tokens = self._prepared(repair_task, data, schema)
-            if alternate:
-                body["model"] = fallback
-                body.pop("chat_template_kwargs", None)
-                guidance = body.pop("response_format")["json_schema"]["schema"]
-                body["messages"][0]["content"] += (
+            guidance = body["response_format"]["json_schema"]["schema"]
+            if fallback:
+                peer_body = {**body, "model": fallback, "messages": [dict(m) for m in body["messages"]]}
+                peer_body.pop("chat_template_kwargs", None)
+                peer_body.pop("response_format")
+                peer_body["messages"][0]["content"] += (
                     " Return only JSON matching this schema: " + json.dumps(guidance)
                 )
-                tokens = (
-                    len(json.dumps(body, ensure_ascii=False).encode()) + body["max_tokens"] + 128
-                )
-                if tokens > _LLM_TOKEN_LIMIT:
-                    msg = "LLM_REQUEST_TOO_LARGE"
-                    raise Failure(msg)
+                peer_tokens = len(json.dumps(peer_body, ensure_ascii=False).encode()) + body["max_tokens"] + 128
             remaining = deadline - time.monotonic()
             if remaining < _LLM_STAGE_MIN_SECONDS:
                 msg = "LLM_MODEL_STAGE_BUDGET_EXCEEDED"
@@ -972,7 +960,13 @@ class Model:
             if store is None:
                 self.store = Store(os.environ.get("SPI_DATABASE", "/data/spi.sqlite"))
                 store = self.store
-            reservation = cast("int", store.reserve_llm(tokens, timeout=timeout))
+            request_body = body
+            if fallback:
+                reservation, use_peer = store.reserve_routed_llm(tokens, peer_tokens, timeout)
+                if use_peer:
+                    request_body = peer_body
+            else:
+                reservation = cast("int", store.reserve_llm(tokens, timeout=timeout))
             if durable and failures:
                 self._consume_repair(store, binding, input_digest)
             response: object = {}
@@ -981,7 +975,7 @@ class Model:
                     "POST",
                     self.base + "/chat/completions",
                     {"Authorization": "Bearer " + self.key},
-                    body,
+                    request_body,
                     timeout=timeout,
                     limit=250_000,
                 )
@@ -1000,7 +994,7 @@ class Model:
 
                     validate_generated_report(
                         value,
-                        body["response_format"]["json_schema"]["schema"],
+                        guidance,
                         reference_ids=Model.analysis_reference_ids(data),
                     )
             except (KeyError, IndexError, TypeError, ValueError, Failure) as exc:

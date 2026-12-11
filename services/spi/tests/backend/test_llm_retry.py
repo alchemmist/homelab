@@ -22,7 +22,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 import test_triage as f
-from core import LLM_TRANSIENT, MATCH_SCHEMA, OWNER_CONTEXT, Failure, Store
+from core import LLM_TRANSIENT, MATCH_SCHEMA, Failure, Store
 from integrations import HTTP, Model
 from service import Engine
 
@@ -76,27 +76,23 @@ class DurableRetryTests(unittest.TestCase):
         assert self.store.get(key)["attempts"] == ATTEMPTS_AFTER_RESTART
 
     def test_model_route_survives_worker_restarts(self) -> None:
-        """The failover model route follows the job across worker restarts."""
-        key = cast("str", self.store.enqueue(f.event())["job_id"])
-        for expected in ["qwen3.8-27b", "v-deepseek-uc", "qwen3.8-27b"]:
-            self.store.claim()
+        """Alternate admitted requests even when transport fails and the store reopens."""
+        good = {"issue_number": 0, "reason": "Different", "confidence": "low"}
+        for index, expected in enumerate(["qwen3.8-27b", "v-deepseek-uc"] * 3):
             http = Mock()
-            http.request.side_effect = Failure("HTTP_429")
-            with (
-                patch.dict("os.environ", SPI_LLM_RETRY_MODEL="v-deepseek-uc"),
-                patch.object(OWNER_CONTEXT, "binding", (key, "test"), create=True),
-                patch.object(self.store, "reserve_llm"),
-                patch.object(self.store, "finish_llm"),
-                pytest.raises(Failure, match="LLM_HTTP_429"),
-            ):
-                Model(http, "fake", store=self.store).call(
-                    "match", {}, MATCH_SCHEMA, time.monotonic() + 60
-                )
+            http.request.return_value = {"choices": [{"message": {"content": json.dumps(good)}}]}
+            with patch.dict("os.environ", SPI_LLM_RETRY_MODEL="v-deepseek-uc"):
+                model = Model(http, "fake", store=self.store)
+                if index == 2:
+                    http.request.side_effect = Failure("HTTP_429")
+                    with pytest.raises(Failure, match="LLM_HTTP_429"):
+                        model.call("match", {}, MATCH_SCHEMA, time.monotonic() + 60)
+                else:
+                    assert model.call("match", {}, MATCH_SCHEMA, time.monotonic() + 60) == good
             assert http.request.call_args.args[3]["model"] == expected
-            self.store.fail(key, "LLM_HTTP_429")
             self.store = Store(self.store.path)
             with self.store.db() as c:
-                c.execute("update jobs set available=0 where id=?", (key,))
+                c.execute("update llm_admission set expires=0")
 
     def test_permanent_and_ambiguous_errors_still_stop(self) -> None:
         """Terminal codes die fast; transient codes never bypass the budget."""

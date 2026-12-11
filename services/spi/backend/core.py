@@ -631,6 +631,16 @@ class Store:
     def reserve_llm(
         self, tokens: int, timeout: float = 600, now: float | None = None
     ) -> int | None:
+        """Reserve tokens on the primary route without moving the route cursor."""
+        return self._reserve_route(tokens, timeout, now, None)[0]
+
+    def reserve_routed_llm(self, tokens: int, peer_tokens: int, timeout: float) -> tuple[int, bool]:
+        """Select and charge the transport together, only after admission succeeds."""
+        return self._reserve_route(tokens, timeout, None, peer_tokens)
+
+    def _reserve_route(
+        self, tokens: int, timeout: float, now: float | None, peer_tokens: int | None
+    ) -> tuple[int, bool]:
         """Admit one bounded token reservation on the shared PVC ledger.
 
         A deferred admission reports the earliest ledger change as its retry
@@ -644,6 +654,14 @@ class Store:
             binding = getattr(OWNER_CONTEXT, "binding", None)
             if binding:
                 self._guard_owner(c, binding[0])
+            peer = False
+            if peer_tokens is not None:
+                row = c.execute(
+                    "SELECT metadata FROM llm_rate_metadata WHERE job_id=?", ("route-cursor",)
+                ).fetchone()
+                peer = bool(row and row[0] == "peer" and 0 < peer_tokens <= LLM_REQUEST_TOKEN_LIMIT)
+                if peer:
+                    tokens = peer_tokens
             c.execute("DELETE FROM llm_admission WHERE expires<=?", (now,))
             rows = c.execute("SELECT * FROM llm_admission ORDER BY expires").fetchall()
             if (
@@ -656,11 +674,16 @@ class Store:
                     msg,
                     retry_after=max(1, min(r["expires"] for r in rows) - now),
                 )
-            reservation: int | None = c.execute(
+            reservation: int = c.execute(
                 "INSERT INTO llm_admission(tokens,expires,active) VALUES(?,?,1) RETURNING id",
                 (tokens, now + timeout + EXPIRY_TAIL_SECONDS),
             ).fetchone()[0]
-            return reservation
+            if peer_tokens is not None:
+                c.execute(
+                    "INSERT OR REPLACE INTO llm_rate_metadata VALUES(?,?)",
+                    ("route-cursor", "primary" if peer else "peer"),
+                )
+            return reservation, peer
 
     def finish_llm(self, reservation: int, actual: object = None, now: float | None = None) -> None:
         """Settle one reservation; never refund an estimate.
@@ -1013,15 +1036,8 @@ class Store:
         now = time.time()
         with self.db() as c:
             self._guard_owner(c, key)
-            if rate_metadata or code in MODEL_RETRY:
-                row = c.execute(
-                    "SELECT metadata FROM llm_rate_metadata WHERE job_id=?", (key,)
-                ).fetchone()
-                alternate = (
-                    bool(json.loads(row["metadata"]).get("alternate", False)) if row else False
-                )
+            if rate_metadata:
                 safe = Failure(code, rate_metadata=rate_metadata).rate_metadata
-                safe["alternate"] = not alternate if code in MODEL_RETRY else alternate
                 c.execute(
                     "INSERT OR REPLACE INTO llm_rate_metadata VALUES(?,?)",
                     (key, json.dumps(safe)),
