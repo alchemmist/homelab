@@ -240,3 +240,11 @@ The report was read via the in-cluster query Service from the Grafana pod. A sep
 | Same proxy | `http://openhands.openhands.svc.cluster.local:8000` | Deployed upstream argument; Service had a ready endpoint for `openhands-0`. No established connection from proxy at sample time | Configured, not verified by a natural authenticated request |
 
 Source: `charts/openhands/templates/socrat-oidc.yaml`. Keep public Authentik issuer and OpenHands `/oauth2/callback` separate from the internal upstream. The frontend is a StatefulSet, not a Deployment. Bounded HTTP attempts from an unrelated Grafana sidecar to proxy `/ready` and frontend `/alive` both got connection refused; that is not the proxy's traffic context or proof of a DNS outage. No policy relaxation, synthetic session or interactive login. No address edit or rollback performed.
+
+### Startup gates versus runtime clients
+
+| Consumer and phase | Actual authority | Evidence / status |
+| --- | --- | --- |
+| Grafana `require-imported-grafana-db` init | `pg-common-rw.postgres.svc.cluster.local:5432` | `deploy/grafana/values.yaml`: verify-full psql gate requires imported dashboard resources and organization membership. The running pod recorded successful completion on December 8, not a new SQL or backup-restore test. |
+| Grafana server, steady state | Same PostgreSQL read-write Service | Live `GF_DATABASE_HOST` and `GF_DATABASE_SSL_MODE=verify-full`. On December 11 the reported primary `pg-common-1` had 12 established port-5432 connections from the Grafana pod address. No credentials or queries inspected. |
+| SPI triage worker → Socrat Bot | `https://bot.socrat.alchemmist.xyz` on 443 | `charts/spi-triage/templates/worker.yaml`: the `retarget-bot` init step transforms client source; it does not call the bot. Parsed the `BASE` constant in the worker's mounted `/app/telegram_delivery.py` without importing it. The live authority is public-form HTTPS, not the legacy literal IP or Service DNS found among the accepted input strings. Preserve the separate authentication contract. No Telegram call, route acceptance or address change. |
