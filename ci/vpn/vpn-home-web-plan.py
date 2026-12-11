@@ -160,3 +160,41 @@ def withdraw_domains(preimage, current, runtime):
         preimage["routing"]["rules"][-2]["domain"]
     )
     return result
+
+
+PROFILE_INPUTS = (
+    (32083, "in-8443-tcp", "vless", "xhttp"),
+    (32084, "in-48702-tcp", "vless", "grpc"),
+    (32085, "in-51822-udp", "wireguard", None),
+    (65110, "amneziawg-51821", "socks", None),
+)
+
+
+def expand_profiles(template, runtime, answers):
+    """Select decrypted HOME TCP/443 on the remaining four reviewed routing inputs."""
+    old = copy.deepcopy(template)
+    old["routing"]["rules"][-2]["domain"] = ["full:" + h for h in SITES]
+    expected = expand_domains(old, {**runtime, "routing": old["routing"]}, answers)
+    if template != expected or runtime.get("routing") != expected["routing"]:
+        raise ValueError("PROFILE_POSTIMAGE_MISMATCH")
+    for port, tag, protocol, network in PROFILE_INPUTS:
+        matches = [
+            i
+            for i in runtime["inbounds"]
+            if i.get("port") == port or i.get("tag") == tag
+        ]
+        if len(matches) != 1:
+            raise ValueError("PROFILE_INPUT_MISMATCH")
+        i = matches[0]
+        if (
+            i.get("port"),
+            i.get("tag"),
+            i.get("protocol"),
+            i.get("streamSettings", {}).get("network"),
+        ) != (port, tag, protocol, network):
+            raise ValueError("PROFILE_INPUT_MISMATCH")
+        if protocol == "socks" and i.get("listen") != "127.0.0.1":
+            raise ValueError("PROFILE_BRIDGE_MISMATCH")
+        for rule in expected["routing"]["rules"][-2:]:
+            rule["inboundTag"].append(tag)
+    return expected
