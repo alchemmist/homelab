@@ -63,3 +63,24 @@ Read-only Socrat snapshot, 2026-12-11 20:32 UTC. Sources: `networking.k8s.io/v1`
 | wishlist-beta | wishlist-pr-3-6b9cac1a | `wishlist-pr-3-6b9cac1a:80` | 1 | 1 | ready |
 
 Ingress service references are stable identities resolved by the controller. Numeric addresses in the associated slices need not be application configuration. Port matching uses the declared Service port (number or name), then the Service port name and protocol in EndpointSlice. Only `ready: true` is counted; missing conditions do not establish failure. This does not test ingress class selection, HTTP routing, TLS, Host headers, NetworkPolicy or authentication. No request or change was made. Traefik custom resources and other gateways are outside this table.
+
+## Traefik custom route backends (December 11 follow-up)
+
+Separate live denominator: two HTTP `IngressRoute`, seven `IngressRouteTCP` and three `IngressRouteUDP` objects. Each declared one backend. Eleven references point to namespace-local Kubernetes Services (ten distinct namespace/Service/port/protocol destinations); the other is a built-in controller action. No standalone `TraefikService` objects were returned. Named port and protocol were checked against both Service and EndpointSlice. Counts below are explicitly ready Pod endpoints, not successful client transactions.
+
+| Route namespace | Route | Transport | Service port → endpoint port | Ready pods |
+| --- | --- | --- | --- | ---: |
+| automation | n8n-deny-password-login | HTTP rule | `noop@internal` (Traefik internal) | n/a |
+| vpn-transit | moscow-ingress-canary | HTTP | `moscow-ingress-canary:80` → 18081 | 1 |
+| kube-system | home-web-fallback | TCP/TLS passthrough | `home-legacy-web:443` → 8443 | 2 |
+| public-entry-private | home-kosm-sandbox | TCP/TLS passthrough | `local-entrance:443` → 443 | 4 |
+| public-entry-private | home-local-web | TCP/TLS passthrough | `local-entrance:443` → 443 | 4 |
+| vpn-transit | moscow-tcp-32053 | TCP | `vpn-transit:tcp-32053` → 32053 | 1 |
+| vpn-transit | moscow-tcp-32083 | TCP | `vpn-transit:tcp-32083` → 32083 | 1 |
+| vpn-transit | moscow-tcp-32084 | TCP | `vpn-transit:tcp-32084` → 32084 | 1 |
+| vpn-transit | moscow-tcp-443 | TCP/TLS passthrough | `vpn-transit:tcp-443` → 443 | 1 |
+| vpn-transit | moscow-udp-32085 | UDP | `vpn-transit:udp-32085` → 32085 | 1 |
+| vpn-transit | moscow-udp-32086 | UDP | `vpn-transit:udp-32086` → 32086 | 1 |
+| vpn-transit | moscow-udp-443 | UDP | `vpn-transit:udp-443` → 443 | 1 |
+
+`noop@internal` in `charts/n8n/templates/password-login-deny.yaml` is intentional for the matching password-login POST rule; it must not resolve via DNS. The two references to `local-entrance` share a Service, and TCP/443 and UDP/443 on `vpn-transit` are separate transports. No password attempt, canary traffic, tunnel probe, packet forwarding or route change was performed. No missing Service, port or ready target was found; do not infer working public ingress or VPN from this object inventory.
