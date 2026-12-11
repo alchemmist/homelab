@@ -72,3 +72,91 @@ def prepare(template, runtime):
             }
         )
     return new
+
+
+HOME_AUTHORITIES = (
+    "alchemmist.xyz",
+    "argocd.socrat.alchemmist.xyz",
+    "auth.socrat.alchemmist.xyz",
+    "bot.socrat.alchemmist.xyz",
+    "canary.apps.socrat.alchemmist.xyz",
+    "cats.alchemmist.xyz",
+    "chat.alchemmist.xyz",
+    "fq.alchemmist.xyz",
+    "grafana-mcp.socrat.alchemmist.xyz",
+    "grafana.socrat.alchemmist.xyz",
+    "harbor.socrat.alchemmist.xyz",
+    "img.alchemmist.xyz",
+    "kosm.apps.socrat.alchemmist.xyz",
+    "kuma.socrat.alchemmist.xyz",
+    "litellm.socrat.alchemmist.xyz",
+    "llm.alchemmist.xyz",
+    "llm.socrat.alchemmist.xyz",
+    "lms.alchemmist.xyz",
+    "mariadb.socrat.alchemmist.xyz",
+    "monori.alchemmist.xyz",
+    "n8n.socrat.alchemmist.xyz",
+    "netbird.socrat.alchemmist.xyz",
+    "openhands.socrat.alchemmist.xyz",
+    "pg.socrat.alchemmist.xyz",
+    "pr-agent.socrat.alchemmist.xyz",
+    "rancher.socrat.alchemmist.xyz",
+    "redis.socrat.alchemmist.xyz",
+    "remark42.alchemmist.xyz",
+    "rustfs.socrat.alchemmist.xyz",
+    "search.socrat.alchemmist.xyz",
+    "socrat.alchemmist.xyz",
+    "spi-evidence.socrat.alchemmist.xyz",
+    "spi.socrat.alchemmist.xyz",
+    "status.alchemmist.xyz",
+    "sync.socrat.alchemmist.xyz",
+    "tavrik.antropophag.ru",
+    "umami.alchemmist.xyz",
+    "venice.socrat.alchemmist.xyz",
+    "wiki.socrat.alchemmist.xyz",
+    "wishlist.alchemmist.xyz",
+    "www.alchemmist.xyz",
+)
+
+
+def expand_domains(template, runtime, answers):
+    """Expand only the exact domain list from the accepted two-inbound postimage."""
+    if set(answers) != set(HOME_AUTHORITIES) or any(
+        set(values) != {"109.173.40.247"} for values in answers.values()
+    ):
+        raise ValueError("HOME_DNS_MISMATCH")
+    return _expanded_template(template, runtime)
+
+
+def _expanded_template(template, runtime):
+    """Reconstruct the only allowed expansion without performing DNS admission."""
+    before = copy.deepcopy(template)
+    before["routing"]["rules"] = before["routing"]["rules"][:-2]
+    before["outbounds"] = before["outbounds"][:-1]
+    expected = prepare(
+        before,
+        {**runtime, "routing": before["routing"], "outbounds": before["outbounds"]},
+    )
+    if template != expected or any(
+        runtime.get(k) != expected[k] for k in ("outbounds", "routing")
+    ):
+        raise ValueError("POSTIMAGE_MISMATCH")
+    expected["routing"]["rules"][-2]["domain"] = ["full:" + h for h in HOME_AUTHORITIES]
+    return expected
+
+
+def withdraw_domains(preimage, current, runtime):
+    """Prepare withdrawal only from the exact published expansion, not a stale backup."""
+    expected = _expanded_template(
+        preimage,
+        {**runtime, "routing": preimage["routing"], "outbounds": preimage["outbounds"]},
+    )
+    if current != expected or any(
+        runtime.get(k) != expected[k] for k in ("outbounds", "routing")
+    ):
+        raise ValueError("WITHDRAWAL_POSTIMAGE_MISMATCH")
+    result = copy.deepcopy(current)
+    result["routing"]["rules"][-2]["domain"] = list(
+        preimage["routing"]["rules"][-2]["domain"]
+    )
+    return result
