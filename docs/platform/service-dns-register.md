@@ -392,3 +392,19 @@ Across the live Deployment, StatefulSet and DaemonSet **regular container templa
 | `x-ui` | Loopback `primary-panel` or `primary-trojan`; three lifecycle checks | socrat-2 |
 
 These host literals are **inbound listener tests from the kubelet**, not addresses used by an application to find another service. A Service URL could test another replica or the wrong listener; TCP success would still not prove that the expected certificate or application is serving. No probes, placements, VPN or restarts changed. Counts describe declarations, not successful executions.
+
+### NetworkPolicy IP fields are packet filters, not transport authorities
+
+Read-only cross-check of all 139 live Kubernetes NetworkPolicies and current Service ClusterIPs. 82 policies included `Egress` in `policyTypes`. Across both directions, 33 policies contained an `ipBlock`: 56 egress peer occurrences (49 `/32`, one `/16`, six `/0`) and 35 ingress peer occurrences (all `/32`). All were IPv4. Counts refer to `ipBlock.cidr`, not unique hosts, `except` subnets, permitted routes or actual flows.
+
+Five egress `/32` occurrences exactly matched current Service VIPs:
+
+| Policy (`namespace/name`) | Destination VIP belongs to | Allowed port |
+| --- | --- | --- |
+| `automation/socrat-service-path` | `socrat-bot/socrat-bot` | TCP 8080 |
+| `automation/socrat-service-path` | `default/kubernetes` | TCP 443 |
+| `automation/spi-triage` | `socrat-bot/socrat-bot` | TCP 8080 |
+| `automation/spi-triage` | `default/kubernetes` | TCP 443 |
+| `socrat-bot/socrat-telegram-relay` | `kube-system/kube-dns` | UDP/TCP 53 |
+
+These are policy dependencies on VIP allocation; they are not evidence that the consumer bypasses DNS. If a VIP changes, review the owning policy and consumer together. Native `ipBlock` is not a DNS-name field; do not broaden to an entire CIDR or remove a rule as a string substitution. Ingress IPs can instead describe observed source identities (for example the flannel source documented in `charts/rustfs/templates/public-reader.yaml`). A config join alone does not establish packet ordering around Service translation or that every rule is required. No allow/deny tests, policy edits or application traffic generated.
