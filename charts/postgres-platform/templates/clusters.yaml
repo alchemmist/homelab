@@ -29,6 +29,17 @@ spec:
         ensure: present
         login: true
         passwordSecret: {name: "pgadmin-browser-{{ $tier }}"}
+      {{- if and (eq $tier "common") $.Values.wishlistReader }}
+      - name: wishlist_reader
+        ensure: present
+        login: false
+      - name: pgadmin_antropophag
+        ensure: present
+        login: {{ $.Values.wishlistReaderLogin }}
+        inherit: true
+        passwordSecret: {name: pgadmin-antropophag}
+        inRoles: [wishlist_reader]
+      {{- end }}
   enableSuperuserAccess: false
   storage:
     size: {{ ternary "5Gi" "20Gi" (eq $tier "critical") }}
@@ -46,7 +57,12 @@ spec:
                 values: {{ ternary (list "socrat-0" "socrat-1" "socrat-5") (list "socrat-0" "socrat-5") (eq $tier "critical") | toJson }}
   resources:
     requests: {cpu: 100m, memory: 256Mi}
-  {{- if eq $tier "critical" }}
+  {{- if and (eq $tier "common") $.Values.wishlistReader }}
+  postgresql:
+    pg_hba:
+      - hostssl wishlist pgadmin_antropophag all scram-sha-256
+      - host all pgadmin_antropophag all reject
+  {{- else if eq $tier "critical" }}
   postgresql:
     parameters:
       synchronous_commit: "on"

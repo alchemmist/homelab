@@ -42,3 +42,47 @@ At verification time, `pgadmin_browser` could connect to all 26 non-template dat
 **Acceptance criteria:** in a browser, verify that a writer can perform DML on a test table and roll back the transaction. A reader must be denied, including when attempting to use the writer connection directly. Separately verify admission for a UI administrator and denial for a user without the groups. Do not expand the privileges of the shared `pgadmin_browser` role. Write access across databases includes Authentik data: once enabled, `pgadmin-writer` membership will be highly privileged.
 
 **Troubleshooting:** if the server expands but one database returns `permission denied for database`, check `CONNECT` on that database. If libpq reports a missing `root.crt`, check the file in the running pod; do not disable TLS verification. After the CA fix, a temporary Chrome user completed OAuth2 and TOTP and expanded all three servers. The test account and profile were removed. This verified connectivity, not write access.
+
+## Isolated Wishlist reader (opt-in, not deployed by default)
+
+Use a separate origin `pg-wishlist.socrat.alchemmist.xyz`, OAuth client, PVC and
+single-login pgAdmin instance. Never grant the global reader group for this request.
+The helper sees the **maintenance** database, not every connection target. CNPG HBA,
+not the UI or a database filter, enforces the database boundary. PostgreSQL catalog
+names may remain visible. No broad PUBLIC privilege changes are required.
+
+1. Check that the active Authentik identity `antropophag` has no global pgAdmin
+   admission or conflicting grants. Review the existing Argo diff first. Back up
+   identity and database permissions. Create the unprivileged, unnested group
+   `pgadmin-wishlist-reader` with this single direct member. Never reuse this group
+   or SQL login for another person. Provision only the HOME DNS entry following
+   the public DNS approval procedure; do not run the main pgAdmin DNS tool as-is.
+2. Run `scripts/provision-pgadmin-wishlist-oidc.py` with the approved private
+   `--credentials` path. Review the GET-only plan, then use `--apply` with
+   `--approve-plan-hash` and a fresh `--backup-receipt`. The journal and
+   `pgadmin-wishlist-oidc` Secret are independent of global pgAdmin.
+3. Provision two new Secrets in `postgres` using independent generated passwords:
+   `pgadmin-wishlist-bootstrap` (password) and `pgadmin-antropophag`
+   (kubernetes.io/basic-auth, username `pgadmin_antropophag`, password, plus
+   `email` matching the verified Authentik email used as the pgAdmin username).
+   Do not expose values in Git, arguments, or output. Check both new SQL role
+   names are unused before first reconciliation.
+4. In the postgres-platform Application Helm values enable `wishlistReader`
+   only. Verify both roles are NOLOGIN, membership is correct, and effective
+   `pg_hba_file_rules` on every pg-common instance allows this role only via
+   TLS to wishlist before rejecting other hosts/databases. Check for earlier
+   matching rules and reload errors. Stop if anything differs.
+5. Run `psql -X -d wishlist -f scripts/pgadmin-wishlist-grants.sql` on the
+   verified pg-common primary with authorized grant rights. Default privileges
+   apply only to future objects created by `wishlist` in `public`. Recheck
+   effective rights before enabling `wishlistReaderLogin` in Git.
+6. Verify public TLS, nonmember denial, fresh personal SSO/MFA and `SELECT
+   current_user, current_database()` in Query Tool. Verify SELECT on an approved
+   table, write denial on a disposable fixture, and actual connection rejection
+   for `postgres` and other databases, including manual registrations. Check
+   that the global pgAdmin is unavailable to this user. Do not impersonate them.
+
+To revoke, remove the membership, disable `wishlistReaderLogin` while retaining
+`wishlistReader` and the HBA rules, verify NOLOGIN, and separately revoke active
+sessions under operator approval. Argo auto-prune is off: verify retained resources
+and do not assume disabling rendering stops the deployment. Preserve the PVC.
