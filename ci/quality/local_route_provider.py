@@ -21,6 +21,11 @@ INTERNAL = {
 LIMIT = 1024 * 1024
 
 
+def _internal_router(value: object) -> bool:
+    """Only a mapping explicitly bound to the local management entry point is internal."""
+    return isinstance(value, dict) and value.get("entryPoints") == ["traefik"]
+
+
 def matches(data: object, owners: "list[str]") -> bool:
     """Independent two-owner fixture contract, not a general Traefik validator."""
     if not owners or len(set(owners)) != len(owners) or not set(owners) <= OWNERS.keys():
@@ -69,7 +74,7 @@ def matches(data: object, owners: "list[str]") -> bool:
                 and not (
                     section == "routers"
                     and any(
-                        cast("dict[str, object]", entries[k]).get("entryPoints") != ["traefik"]
+                        not _internal_router(entries[k])
                         for k in entries
                         if not k.endswith("@file")
                     )
