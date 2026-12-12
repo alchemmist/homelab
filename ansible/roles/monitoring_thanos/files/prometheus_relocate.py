@@ -1,6 +1,7 @@
 """Check that the Prometheus data volume claim matches the live pod's node."""
 
 import json
+import re
 import sys
 from typing import cast
 
@@ -61,6 +62,19 @@ def evaluate(payload: "dict[str, object]") -> "dict[str, object]":
     """Evaluate the relocation verdict for one rendered payload."""
     pods = cast("list[dict[str, object]]", payload.get("pods") or [])
     volumes = cast("list[dict[str, object]]", payload.get("volumes") or [])
+    # A renamed claim template can coexist with the original local PV. Never
+    # infer which contains authoritative history from pod absence or list order.
+    namespace = payload.get("namespace", "cattle-monitoring-system")
+    for volume in volumes:
+        spec = cast("dict[str, object]", volume.get("spec", {}))
+        claim = cast("dict[str, object]", spec.get("claimRef") or {})
+        name = str(claim.get("name", ""))
+        if claim.get("namespace", namespace) != namespace:
+            continue
+        if re.fullmatch(r".+-" + re.escape(POD_PREFIX) + r"[0-9]+", name) and not re.fullmatch(
+            re.escape(CLAIM_PREFIX + "-" + POD_PREFIX) + r"[0-9]+", name
+        ):
+            return {"action": "refuse", "node": None, "claim": name}
     current = live_node(pods, volumes)
     action = decide(
         cast("str | None", payload.get("desired")), current, _relocate=bool(payload.get("relocate"))

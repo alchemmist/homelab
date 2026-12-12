@@ -80,6 +80,16 @@ class RelocateTests(unittest.TestCase):
         assert decision["action"] == "refuse"
         assert decision["claim"].startswith("prometheus-kube-prometheus-stack-prometheus-db")
 
+    def test_renamed_claim_requires_review(self) -> None:
+        """The historical claim cannot authorize an ambiguous recovery."""
+        new = volume("socrat-5", "metrics-s5-tsdb-prometheus-kube-prometheus-stack-prometheus-0")
+        old = volume("socrat-0")
+        for claims in ([new], [old, new], [new, old]):
+            decision = RELOCATE.evaluate(
+                {"desired": "socrat-0", "pods": [], "volumes": claims, "relocate": True}
+            )
+            assert decision["action"] == "refuse"
+
     def test_monitoring_roles_do_not_delete_history(self) -> None:
         """Monitoring roles do not delete history."""
         root = Path(__file__).resolve().parents[1]
