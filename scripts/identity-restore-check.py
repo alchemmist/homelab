@@ -99,6 +99,36 @@ def _verify_database_dump(tar: tarfile.TarFile, service: str) -> tuple[bytes, in
     return _sqlite_member(tar, "database.dump"), blobs
 
 
+AUTHENTIK_GROUP_CHECK = """
+WITH required(name, elevated) AS (VALUES
+    ('homelab-owner', true),
+    ('homelab-platform-operator', false),
+    ('homelab-project-maintainer', false),
+    ('homelab-observer', false),
+    ('homelab-machine-owner', false),
+    ('homelab-chat-user', false),
+    ('lms-students', false),
+    ('lms-teachers', false)
+), matches AS (
+    SELECT r.name FROM required r JOIN authentik_core_group g ON g.name = r.name
+    GROUP BY r.name
+    HAVING count(*) = 1 AND sum(CASE WHEN g.is_superuser = r.elevated THEN 1 ELSE 0 END) = 1
+)
+SELECT count(*) FROM matches
+"""
+
+
+def _check_identity_rows(service: str, count: int) -> dict[str, object]:
+    """Verify required rows only, not membership or other privilege grants."""
+    if count != {"authentik": 8, "harbor": 1}[service]:
+        msg = "Required identities missing, duplicated or inconsistent"
+        raise RuntimeError(msg)
+    result: dict[str, object] = {"verifiedIdentityRows": count}
+    if service == "authentik":
+        result.update(identityScope="legacyGroupNamesAndSuperuserFlags", effectiveAccessVerified=False)
+    return result
+
+
 def _run_restore_pod(service: str, dump: bytes, blobs: int) -> None:
     """Spawn a disposable socket-only PostgreSQL pod and restore the dump."""
     name = "identity-restore-" + uuid.uuid4().hex[:10]
@@ -172,7 +202,7 @@ def _run_restore_pod(service: str, dump: bytes, blobs: int) -> None:
             dump,
         )
         query = (
-            "SELECT count(*) FROM authentik_core_group WHERE name LIKE 'homelab-%'"
+            AUTHENTIK_GROUP_CHECK
             if service == "authentik"
             else "SELECT count(*) FROM harbor_user WHERE username='admin' AND deleted=false"
         )
@@ -194,16 +224,12 @@ def _run_restore_pod(service: str, dump: bytes, blobs: int) -> None:
             .decode()
             .strip()
         )
-        expected_count = 5 if service == "authentik" else 1
-        if count != expected_count:
-            msg = "Expected restored identities missing"
-            raise RuntimeError(msg)
         print(
             json.dumps(
                 {
                     "databaseRestore": "passed",
                     "service": service,
-                    "verifiedIdentityRows": count,
+                    **_check_identity_rows(service, count),
                     "verifiedBlobs": blobs if service == "harbor" else None,
                     "fullApplicationRecoveryTested": False,
                 }

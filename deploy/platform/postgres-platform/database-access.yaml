@@ -1,0 +1,34 @@
+---
+pgadminDatabases:
+  pg-common:
+    - app
+    - authentik_wallpapers
+    - certification
+    - gatus
+    - grafana
+    - litellm
+    - lms
+    - lms_migration
+    - monori
+    - n8n
+    - open_webui
+    - openhands_automations
+    - postgres
+    - registry
+    - socrat
+    - spi_triage
+    - umami
+    - wiki
+    - wishlist
+  pg-critical:
+    - app
+    - authentik
+    - netbird
+    - netbird_access
+    - netbird_activity
+    - netbird_idp
+    - postgres
+  pg-internal:
+    - postgres
+    - schoolbot
+...
