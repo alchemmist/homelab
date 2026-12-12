@@ -21,12 +21,12 @@ def test_inventory_requires_both_sources(
     def run(
         argv: "list[str]",
         *,
-        timeout: int = 0,
+        timeout: int,
         capture_output: bool = False,
         check: bool = False,
     ) -> "subprocess.CompletedProcess[bytes]":
         calls.append(argv)
-        assert timeout <= INVENTORY_TIMEOUT_SECONDS
+        assert 0 < timeout <= INVENTORY_TIMEOUT_SECONDS
         assert capture_output is True
         assert check is False
         return subprocess.CompletedProcess(
