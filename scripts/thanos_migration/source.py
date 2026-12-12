@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Protocol, TypedDict, Unpack, cast
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -32,12 +32,20 @@ class Meta(Protocol):
     endpoint_url: str
 
 
+class ObjectRequest(TypedDict):
+    """Required names on the S3 conditional GET wire contract."""
+
+    Bucket: str
+    Key: str
+    IfMatch: str
+
+
 class Client(Protocol):
     """Pinned warm S3 client seam: a typed get_object conditional read."""
 
     meta: Meta
 
-    def get_object(self, *, Bucket: str, Key: str, IfMatch: str) -> "dict[str, object]":
+    def get_object(self, **request: Unpack[ObjectRequest]) -> "dict[str, object]":
         """Fetch the object on the exact reviewed version."""
         ...
 
@@ -61,10 +69,17 @@ def conditional_body(client: Client, key: str, etag: str) -> "Iterator[Versioned
     if not etag or etag == "*":
         raise ValueError(OBJECT_VERSION_REQUIRED)
     result = client.get_object(Bucket=WORKSHOP_BUCKET, Key=key, IfMatch=etag)
-    body = cast("Body", result["Body"])
+    raw = result.get("Body")
+    close = getattr(raw, "close", None)
+    if not callable(close):
+        message = "missing source body"
+        raise TypeError(message)
     try:
         if result.get("ETag") != etag:
             raise ValueError(SOURCE_VERSION_CHANGED)
-        yield VersionedBody(body, etag)
+        if not callable(getattr(raw, "read", None)):
+            message = "unreadable source body"
+            raise TypeError(message)
+        yield VersionedBody(cast("Body", raw), etag)
     finally:
-        body.close()
+        close()
