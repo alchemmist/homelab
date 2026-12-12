@@ -23,6 +23,30 @@ DEADLINE_MAX_SECONDS = 6
 FINAL_EPOCH = 3
 
 
+def _get(p: sp.Popen[str], logs: dict[str, Path]) -> tuple[dict[str, object], float, set[str]]:
+    """Measure one request and the DNS lookups observed during it."""
+    assert p.stdin is not None
+    assert p.stdout is not None
+    off = {s: log.stat().st_size for s, log in logs.items()}
+    start = time.monotonic()
+    p.stdin.write("get\n")
+    p.stdin.flush()
+    r = json.loads(p.stdout.readline())
+    elapsed = time.monotonic() - start
+    time.sleep(0.05)
+    seen = {s for s, log in logs.items() if b"LOOKUP " in log.read_bytes()[off[s] :]}
+    return r, elapsed, seen
+
+
+def _command(p: sp.Popen[str], cmd: str, expected: str) -> None:
+    """Send one interactive control command to the pooled client."""
+    assert p.stdin is not None
+    assert p.stdout is not None
+    p.stdin.write(cmd + "\n")
+    p.stdin.flush()
+    assert p.stdout.readline().strip() == expected
+
+
 def main(*, blackhole: bool = False, watch: bool = False) -> None:
     """Run the pooled transport vs fresh DNS paths in the disposable netns."""
     require_private_netns()
@@ -161,22 +185,6 @@ def main(*, blackhole: bool = False, watch: bool = False) -> None:
                 "counter drop"
             )
             for mode, p in clients.items():
-
-                def get() -> tuple[dict[str, object], float, set[str]]:
-                    assert p.stdin is not None
-                    assert p.stdout is not None
-                    off = {s: log.stat().st_size for s, log in logs.items()}
-                    start = time.monotonic()
-                    p.stdin.write("get\n")
-                    p.stdin.flush()
-                    r = json.loads(p.stdout.readline())
-                    elapsed = time.monotonic() - start
-                    time.sleep(0.05)
-                    seen = {
-                        s for s, log in logs.items() if b"LOOKUP " in log.read_bytes()[off[s] :]
-                    }
-                    return r, elapsed, seen
-
                 timeout: dict[str, object] = {
                     "error": "deadline",
                     "reused": True,
@@ -191,15 +199,7 @@ def main(*, blackhole: bool = False, watch: bool = False) -> None:
                     "tls": 1,
                 }
 
-                def command(cmd: str, expected: str) -> None:
-                    """Send one interactive control command to the pooled client."""
-                    assert p.stdin is not None
-                    assert p.stdout is not None
-                    p.stdin.write(cmd + "\n")
-                    p.stdin.flush()
-                    assert p.stdout.readline().strip() == expected
-
-                r, elapsed, seen = get()
+                r, elapsed, seen = _get(p, logs)
                 assert r == timeout, (r, elapsed, seen)
                 assert not seen, seen
                 assert DEADLINE_MIN_SECONDS <= elapsed < DEADLINE_MAX_SECONDS
@@ -212,8 +212,8 @@ def main(*, blackhole: bool = False, watch: bool = False) -> None:
                     flush=True,
                 )
                 if watch and mode == "h2":
-                    command("close-idle", "closed-idle")
-                    r, elapsed, seen = get()
+                    _command(p, "close-idle", "closed-idle")
+                    r, elapsed, seen = _get(p, logs)
                     assert r == timeout, (r, elapsed, seen)
                     assert not seen, seen
                     assert DEADLINE_MIN_SECONDS <= elapsed < DEADLINE_MAX_SECONDS
@@ -221,9 +221,9 @@ def main(*, blackhole: bool = False, watch: bool = False) -> None:
                         "h2 idle-only close with open stream did not recover GET",
                         flush=True,
                     )
-                    command("cancel-watch", "watch canceled")
-                    command("close-idle", "closed-idle")
-                r, elapsed, seen = get()
+                    _command(p, "cancel-watch", "watch canceled")
+                    _command(p, "close-idle", "closed-idle")
+                r, elapsed, seen = _get(p, logs)
                 if watch and mode == "h2" and r == timeout:
                     assert not seen
                     assert DEADLINE_MIN_SECONDS <= elapsed < DEADLINE_MAX_SECONDS
@@ -232,8 +232,8 @@ def main(*, blackhole: bool = False, watch: bool = False) -> None:
                         "isolating a fresh transport",
                         flush=True,
                     )
-                    command("new-pool", "new pool")
-                    r, elapsed, seen = get()
+                    _command(p, "new-pool", "new pool")
+                    r, elapsed, seen = _get(p, logs)
                 if r == timeout and not watch:
                     assert not seen
                     assert DEADLINE_MIN_SECONDS <= elapsed < DEADLINE_MAX_SECONDS
@@ -242,12 +242,8 @@ def main(*, blackhole: bool = False, watch: bool = False) -> None:
                         "next GET also timed out; closing only idle fixture connections",
                         flush=True,
                     )
-                    assert p.stdin is not None
-                    assert p.stdout is not None
-                    p.stdin.write("close-idle\n")
-                    p.stdin.flush()
-                    assert p.stdout.readline().strip() == "closed-idle"
-                    r, elapsed, seen = get()
+                    _command(p, "close-idle", "closed-idle")
+                    r, elapsed, seen = _get(p, logs)
                 assert r == ok, (r, seen)
                 assert seen == {site}, seen
                 print(mode, "fresh DNS + verified TLS reached", site, flush=True)
