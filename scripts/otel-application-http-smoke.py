@@ -1,4 +1,8 @@
-"""Native private HTTP ingress checks; no telemetry body or credential logging."""
+"""Native private HTTP ingress checks; no telemetry body or credential logging.
+
+Needs cluster Service DNS. On qualified hosts use the unit-private resolver;
+see docs/observability/logging/logging-coverage-acceptance.md.
+"""
 
 import argparse
 import json
@@ -9,6 +13,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+INGRESS = "otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318"
 HTTP_OK = 200
 REROUTE_STATUS = 404
 
@@ -28,12 +33,15 @@ def run(output: Path) -> None:
     def send(path: str, context: ssl.SSLContext) -> int:
         """POST one empty telemetry request through one TLS context."""
         request = urllib.request.Request(
-            "https://10.250.0.3:44318" + path,
+            "https://" + INGRESS + path,
             data=b"",
             headers={"Content-Type": "application/x-protobuf"},
             method="POST",
         )
-        with urllib.request.urlopen(request, context=context, timeout=10) as response:
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
+        )
+        with opener.open(request, timeout=10) as response:
             status: int = response.status
             return status
 
@@ -83,6 +91,7 @@ def run(output: Path) -> None:
         "anonymousCertificateAuthenticationRejected": True,
         "additionalMetricsOrLogsRouteCreated": False,
         "otherSignalStatusCodes": other_signals,
+        "probeDestination": INGRESS,
         "privateBindAddress": "10.250.0.3:44318",
         "singleGlobalSamplerRetained": True,
         "existingMetricLogAndGlobalSamplerOwnersRestarted": False,
