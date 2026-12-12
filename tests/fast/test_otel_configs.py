@@ -84,6 +84,27 @@ class ObservabilityConfigTests(unittest.TestCase):
                 if "reload_interval" in tls:
                     assert tls["reload_interval"] == "1m"
 
+    def test_tempo_dns_candidate_only_overrides_destination_and_resolver(self) -> None:
+        """Keep the sampler's TLS name and queue independent of its dial address."""
+        repo = ROOT.parents[2]
+        files = repo / "ansible/files/otel"
+        name = "otel-tempo.cattle-monitoring-system.svc.cluster.local"
+        override = files / "60-tempo-service-dns.conf"
+        assert override.read_text().splitlines() == [
+            "[Service]",
+            f"Environment=OTEL_TEMPO_ENDPOINT={name}:4317",
+            "BindReadOnlyPaths=/etc/homelab-otel/tempo-resolv.conf:/etc/resolv.conf",
+        ]
+        assert (files / "native-agent-resolv.conf").read_text().splitlines() == [
+            "nameserver 10.43.0.10",
+            "options timeout:2 attempts:2 ndots:1",
+        ]
+        playbook = (repo / "ansible/playbooks/otel-production-agents.yml").read_text()
+        assert override.name not in playbook  # No restart via routine agent deployment.
+        assert f"--set=exporters.otlp/tempo.tls.server_name_override={name}" in playbook
+        exporters = _mapping(config("trace-gateway")["exporters"])
+        assert _mapping(exporters["otlp/tempo"])["endpoint"] == "${env:OTEL_TEMPO_ENDPOINT}"
+
     def test_production_ingestion_uses_the_service_identity(self) -> None:
         """The host dials the Service IP but verifies its DNS SAN without a DNS dependency."""
         repo = ROOT.parents[2]

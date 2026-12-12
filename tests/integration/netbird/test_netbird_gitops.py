@@ -164,9 +164,13 @@ class GitOpsTests(unittest.TestCase):
             _text(_mapping(_mapping(_mapping(container)["readinessProbe"])["httpGet"])["path"])
             == "/health"
         )
+        probe_ports = {
+            (_text(_mapping(p)["name"]), _mapping(p)["containerPort"])
+            for p in _documents(_mapping(container)["ports"])
+        }
+        assert ("health", RELAY_READY_PROBE_PORT) in probe_ports
         assert (
-            _mapping(_mapping(_mapping(container)["readinessProbe"])["httpGet"])["port"]
-            == RELAY_READY_PROBE_PORT
+            _mapping(_mapping(_mapping(container)["readinessProbe"])["httpGet"])["port"] == "health"
         )
         env = {_text(_mapping(e)["name"]): e for e in _documents(_mapping(container)["env"])}
         assert "secretKeyRef" in _mapping(_mapping(env["NB_AUTH_SECRET"])["valueFrom"])
@@ -193,7 +197,7 @@ class GitOpsTests(unittest.TestCase):
         """Inventory additions generate only offline git resources."""
         values = self.values()
         original = copy.deepcopy(_documents(values["resources"]))
-        image = "netbirdio/netbird:0.82.0@sha256:" + "a" * 64
+        image = "netbirdio/netbird:0.83.2@sha256:" + "a" * 64
         assert gitops.desired(values, self.inventory(), image) == ["socrat-4"]
         assert _documents(values["resources"])[: len(original)] == original
         assert _mapping(values["nodes"])["socrat-4"] == "10.250.0.9"
