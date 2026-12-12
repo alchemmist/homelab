@@ -14,7 +14,7 @@ from typing import cast
 import pytest
 import yaml
 
-from tests.portable_placement import home_affinity
+from tests.support.portable_placement import home_affinity
 
 R = Path(__file__).resolve().parents[2]
 LITELLM_GRACE_PERIOD_SECONDS = 7260

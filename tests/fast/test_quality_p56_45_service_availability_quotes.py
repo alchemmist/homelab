@@ -7,7 +7,7 @@ from pathlib import Path
 import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
-_FIXTURE = Path(__file__).resolve().parent.parent / "service-availability.test.yml"
+_FIXTURE = Path(__file__).resolve().parent.parent / "prometheus/service-availability.test.yml"
 _EMPTY_LABEL = "{}"
 _REPEAT_VALUE = "0x20"
 _EMPTY_LABEL_QUOTES = 324

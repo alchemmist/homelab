@@ -9,7 +9,7 @@ from typing import cast
 
 import pytest
 
-from tests.public_entry_contract import CHARTS, chart_values, public_entry, render
+from tests.support.public_entry_contract import CHARTS, chart_values, public_entry, render
 
 EXPECTED_OTHER_INGRESSES = 7
 EXPECTED_PUBLIC_ENTRIES = 2

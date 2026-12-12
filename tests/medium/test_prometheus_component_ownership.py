@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from tests.portable_placement import collector_affinity, home_affinity
+from tests.support.portable_placement import collector_affinity, home_affinity
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPECTED_RESOURCE_COUNT = 78

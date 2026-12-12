@@ -20,7 +20,7 @@ import yaml
 from ci.quality.closed_root_backend import Obj, entries, plain, view
 from ci.quality.closed_root_owners import CATALOG, owner_render
 from services.public_entry.routes.wiki import compile_route
-from tests.entry_route_view import Doc, load_balancer_of
+from tests.support.entry_route_view import Doc, load_balancer_of
 
 ROOT = Path(__file__).resolve().parents[2]
 

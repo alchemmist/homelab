@@ -11,7 +11,7 @@ import pytest
 import yaml
 
 from services.public_entry.routes.monori import compile_route
-from tests.entry_route_view import (
+from tests.support.entry_route_view import (
     Doc,
     load_balancer_of,
     metadata_name,
