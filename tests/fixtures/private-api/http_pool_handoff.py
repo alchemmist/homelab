@@ -244,7 +244,7 @@ def main(*, blackhole: bool = False, watch: bool = False) -> None:
                     )
                     _command(p, "close-idle", "closed-idle")
                     r, elapsed, seen = _get(p, logs)
-                assert r == ok, (r, seen)
+                assert r == ok, (r, elapsed, seen)
                 assert seen == {site}, seen
                 print(mode, "fresh DNS + verified TLS reached", site, flush=True)
             chain = sp.check_output(["nft", "list", "chain", *TABLE.split(), "loss"], text=True)
