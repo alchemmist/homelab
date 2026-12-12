@@ -31,6 +31,7 @@ The [public wiki](../wiki/README.md) has a separate audience and publication pro
 | Observer group onboarding, Danila and revocation | [Native observer](auth/roles/observer/native-observer.md), [acceptance checks](records/handoffs/observer-acceptance-20261108.md) |
 | Check which services enforce Authentik, native sign-in or public access | [Browser authentication audit](records/handoffs/browser-auth-audit.md) |
 | Authentication, access and routine administration | [Authentication and access](auth/README.md), [operations](auth/authentik/operations/identity-operations.md) |
+| PostgreSQL and pgAdmin: request, provision, verify or revoke scoped access | [pgAdmin runbook](data/postgresql/pgadmin.md), [project database catalog](data/postgresql/pgadmin-catalog.md) |
 | B2C app groups, automatic provisioning and native roles | [Access contract](auth/applications/application-access.md), [technical runbook](auth/applications/app-access-groups.md) |
 | Public External registration, Wishlist membership and username validation | [Public signup](auth/authentik/operations/public-signup.md) |
 | External users changing passwords without internal dashboard access | [Password self-service](auth/authentik/operations/password-self-service.md) |

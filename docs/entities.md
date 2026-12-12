@@ -2,8 +2,8 @@
 
 | Entity or alias | Start here |
 | --- | --- |
-| `pg-common`, `pg-critical`, CNPG, PostgreSQL writer endpoints | [Placement and durability](data/postgresql/postgresql.md); [CA and maintenance](data/postgresql/postgres-platform.md) |
-| `pgadmin_writer`, `pgadmin_browser`, `pg.socrat` | [pgAdmin SQL roles and Authentik admission](data/postgresql/pgadmin.md#access-as-of-22-november-2026) |
+| `pg-common`, `pg-critical`, `pg-internal`, CNPG, PostgreSQL writer endpoints | [Placement and durability](data/postgresql/postgresql.md); [CA and maintenance](data/postgresql/postgres-platform.md) |
+| `pgadmin-reader-*`, `pgadmin-writer-*`, `pgadmin_browser`, `pgadmin_writer`, `pg.socrat` | [pgAdmin admission and SQL roles](data/postgresql/pgadmin.md), [catalog](data/postgresql/pgadmin-catalog.md) |
 | `redis-common`, Sentinel, `litellm:*` | [Coordination and limits](data/redis/redis-common.md) |
 | `redisinsight-readers`, `redis.socrat` | [Dashboard grants and revocation](data/redis/redisinsight.md#granting-and-revoking-access) |
 | Authentik, OIDC, groups | [Current identity model](auth/authentik/operations/identity-current-state.md); [application access](auth/applications/application-access.md) |
