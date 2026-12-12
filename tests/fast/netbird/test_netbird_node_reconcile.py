@@ -21,7 +21,8 @@ if spec is None or spec.loader is None:
     raise RuntimeError(msg)
 n = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(n)
-IMAGE = "netbirdio/netbird:0.82.0@sha256:" + "a" * 64
+LOCK = json.loads((ROOT / "deploy/netbird/images.lock.json").read_text())["images"]["client"]
+IMAGE = f"{LOCK['repository']}:{LOCK['tag']}@{LOCK['digest']}"
 
 GET_MISS = object()
 
