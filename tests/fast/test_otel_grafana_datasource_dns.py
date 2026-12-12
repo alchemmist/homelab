@@ -36,7 +36,11 @@ def test_mirrored_datasources_verify_service_dns() -> None:
     tick()
     tick()
     assert len(writes) == 1
-    sources = json.loads(base64.b64decode(cast("str", cast("dict[str, object]", writes[0]["data"])["otel-datasources.yaml"])))
+    sources = json.loads(
+        base64.b64decode(
+            cast("str", cast("dict[str, object]", writes[0]["data"])["otel-datasources.yaml"])
+        )
+    )
     ports = {"loki": 3100, "tempo": 3200}
     assert {d["uid"] for d in sources["datasources"]} == set(ports)
     for d in sources["datasources"]:

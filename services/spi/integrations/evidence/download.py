@@ -86,7 +86,9 @@ def reconstruct(comments: list[_Json], event_key: str) -> dict[str, bytes]:
 def _verify_manifest(output: dict[str, bytes], event_key: str) -> None:
     """Fail unless the event manifest is present, matching and checksum-consistent."""
     candidates = (json.loads(value) for key, value in output.items() if key.startswith("MANIFEST-"))
-    matches = [item for item in candidates if isinstance(item, dict) and item.get("event_key") == event_key]
+    matches = [
+        item for item in candidates if isinstance(item, dict) and item.get("event_key") == event_key
+    ]
     if len(matches) != 1:
         msg = "MISSING_OR_WRONG_MANIFEST"
         raise ValueError(msg)
