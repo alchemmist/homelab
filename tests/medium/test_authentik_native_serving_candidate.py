@@ -21,6 +21,8 @@ def rendered(*extra: str | Path) -> dict[tuple[object, ...], dict[str, object]]:
             "-n",
             "identity",
             "-f",
+            "deploy/platform/postgres-platform/database-access.yaml",
+            "-f",
             "deploy/platform/authentik/values.yaml",
             *extra,
         ],
@@ -43,7 +45,10 @@ def test_extra_mount_changes_only_worker_and_preserves_every_other_object() -> N
     source = cast("dict[str, object]", cast("dict[str, object]", app["spec"])["source"])
     assert source["helm"] == {
         "releaseName": "authentik",
-        "valueFiles": ["../../deploy/platform/authentik/values.yaml"],
+        "valueFiles": [
+            "../../deploy/platform/postgres-platform/database-access.yaml",
+            "../../deploy/platform/authentik/values.yaml",
+        ],
     }
     original = rendered()
     modified = rendered("-f", CANDIDATE / "worker-values.yaml")
@@ -105,3 +110,14 @@ def test_candidate_requests_a_separate_rotating_serving_key_only() -> None:
             "usages": ["digital signature", "server auth"],
         },
     }
+
+
+def test_ingress_prefers_node_local_authentik_with_cluster_fallback() -> None:
+    """Keep remote Ready endpoints eligible when the local server disappears."""
+    service = rendered()[("v1", "Service", "identity", "authentik-server")]
+    spec = cast("dict[str, object]", service["spec"])
+    metadata = cast("dict[str, object]", service["metadata"])
+    annotations = cast("dict[str, str]", metadata["annotations"])
+    assert annotations["traefik.ingress.kubernetes.io/service.nativelb"] == "true"
+    assert spec["trafficDistribution"] == "PreferSameNode"
+    assert spec.get("internalTrafficPolicy", "Cluster") == "Cluster"
