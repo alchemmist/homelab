@@ -62,7 +62,7 @@ spec:
               text = Path("/app/telegram_delivery.py").read_text()
               {{- if .Values.publicBotApi }}
               import hashlib
-              if hashlib.sha256(text.encode()).hexdigest() == "c97bab2610488eeb7646882dc507a24994bba86e9b13a5a4ec6632394f14a713":
+              if hashlib.sha256(text.encode()).hexdigest() in ("c97bab2610488eeb7646882dc507a24994bba86e9b13a5a4ec6632394f14a713", "ef66503aa6d020ace1a712afbfdf716f7e27fd03f4b6ccd15abeb0880455ccdd"):
                   text = text.replace('BASE = "http://socrat-bot.socrat-bot.svc:8080"',
                                       'BASE = "https://bot.socrat.alchemmist.xyz/api"', 1)
                   text = text.replace('HEADER_X_INTERNAL: self.token', '"Authorization": "Bearer " + self.token', 1)
