@@ -87,9 +87,11 @@ class XuiWorkloadTests(unittest.TestCase):
         assert self.pod["nodeSelector"] == {"kubernetes.io/hostname": "socrat-2"}
 
     def test_existing_database_and_runtime_paths_remain_isolated(self) -> None:
-        """Host paths bind only the reviewed lab directories."""
-        # 2e3857a10 gates the warm return on the reviewed NL owning-host
-        # state, so the primary also bind-mounts the vpn-owner directory.
+        """Host paths bind only the reviewed lab directories.
+
+        2e3857a10 gates the warm return on the reviewed NL owning-host state,
+        so the primary also bind-mounts the vpn-owner directory.
+        """
         expected = {
             "primary": {
                 "/etc/x-ui": "/srv/x-ui-lab/db",

@@ -26,6 +26,7 @@ def home_affinity() -> dict[str, object]:
         }
     }
 
+
 def local_scrape_affinity() -> dict[str, object]:
     """Keep the large kube-state-metrics scrape on the collector node.
 

@@ -6,9 +6,20 @@ from typing import cast
 import pytest
 import yaml
 
-from ci.quality.closed_root_owners import CATALOG, WISHLIST_BACKEND_PATHS, owner_render
+from ci.quality.closed_root_backend import view
+from ci.quality.closed_root_owners import (
+    CATALOG,
+    WISHLIST_BACKEND_PATHS,
+    owner_render,
+)
 from services.public_entry.routes.wishlist import BACKEND, FRONTEND, compile_route
-from tests.support.entry_route_view import load_balancer_of, path_of, router_of
+from tests.support.entry_route_view import (
+    Doc,
+    load_balancer_of,
+    path_of,
+    router_of,
+    section_of,
+)
 
 DRIFT = "unsupported Wishlist owner objects"
 
@@ -16,9 +27,9 @@ DRIFT = "unsupported Wishlist owner objects"
 def test_owner_render_and_drift() -> None:
     objects = owner_render(owner="wishlist")
     catalog = yaml.safe_load(CATALOG.read_text())
-    result = compile_route(objects, catalog)
-    assert set(result["http"]["routers"]) == {BACKEND, FRONTEND}
-    for router in result["http"]["routers"].values():
+    result: Doc = compile_route(objects, catalog)
+    assert set(section_of(result, "routers")) == {BACKEND, FRONTEND}
+    for router in section_of(result, "routers").values():
         assert router["entryPoints"] == ["websecure"]
         assert router["tls"] == {}
         assert "Host(`wishlist.alchemmist.xyz`)" in cast("str", router["rule"])
@@ -30,7 +41,7 @@ def test_owner_render_and_drift() -> None:
         assert f"PathPrefix(`{path}`)" in cast("str", backend["rule"])
     assert "Path(`/`)" in cast("str", backend["rule"])
     assert cast("str", frontend["rule"]).endswith("PathPrefix(`/`)")
-    assert backend["priority"] > frontend["priority"]
+    assert cast("int", backend["priority"]) > cast("int", frontend["priority"])
     assert backend["service"] == BACKEND
     assert frontend["service"] == FRONTEND
     assert load_balancer_of(result, BACKEND)["servers"] == [
@@ -45,14 +56,18 @@ def test_owner_render_and_drift() -> None:
     ):
         assert load_balancer["passHostHeader"] is True
     changed = copy.deepcopy(objects)
-    ingress = next(o for o in changed if o["kind"] == "Ingress" and o["metadata"]["name"] == "wishlist")
-    path_of(ingress, 0)["path"] = "/changed"
+    ingress_idx = next(
+        index
+        for index, o in enumerate(changed)
+        if o["kind"] == "Ingress" and view(o["metadata"])["name"] == "wishlist"
+    )
+    path_of(changed[ingress_idx], 0)["path"] = "/changed"
     with pytest.raises(ValueError, match=DRIFT):
         compile_route(changed, catalog)
     frontend_removed = [
         o
         for o in copy.deepcopy(objects)
-        if not (o["kind"] == "Ingress" and o["metadata"]["name"] == "wishlist-frontend")
+        if not (o["kind"] == "Ingress" and view(o["metadata"])["name"] == "wishlist-frontend")
     ]
     with pytest.raises(ValueError, match=DRIFT):
         compile_route(frontend_removed, catalog)

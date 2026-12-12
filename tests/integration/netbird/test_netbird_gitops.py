@@ -170,8 +170,7 @@ class GitOpsTests(unittest.TestCase):
         }
         assert ("health", RELAY_READY_PROBE_PORT) in probe_ports
         assert (
-            _mapping(_mapping(_mapping(container)["readinessProbe"])["httpGet"])["port"]
-            == "health"
+            _mapping(_mapping(_mapping(container)["readinessProbe"])["httpGet"])["port"] == "health"
         )
         env = {_text(_mapping(e)["name"]): e for e in _documents(_mapping(container)["env"])}
         assert "secretKeyRef" in _mapping(_mapping(env["NB_AUTH_SECRET"])["valueFrom"])

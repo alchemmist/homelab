@@ -198,7 +198,6 @@ def test_grafana_native_sso_and_no_anonymous_access_are_declarative() -> None:
         _mapping(grafana_config["data"])["grafana.ini"]
     )
     assert v["deploymentStrategy"]["type"] == "Recreate"
-    # 4c5fe3d15 moved Grafana state to pg-common; scheduling is open again.
     assert v["nodeSelector"] == {}
     dependency = yaml.safe_load((ROOT / "charts/grafana/charts/grafana/Chart.yaml").read_text())
     assert dependency["version"] == "14.5.0"

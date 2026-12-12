@@ -136,7 +136,7 @@ def test_copy_tool_refuses_live_ha_overwrite_and_final_restore_without_freeze() 
     assert "application no longer uses legacy DB" in s
     assert 'if dep["spec"]["replicas"] != 0 or pods["items"]' in s
     assert '"backoffLimit": 0' in s
-    assert "shlex.join([\"kubectl\", *args])" in s
+    assert 'shlex.join(["kubectl", *args])' in s
     copy = (ROOT / "scripts/lms-ha/copy-database.sh").read_text()
     assert "cmp /tmp/source.dump /tmp/recovered.dump" in copy
     assert "cmp /tmp/source.fingerprint /tmp/target.fingerprint" in copy
@@ -175,9 +175,6 @@ def test_database_is_a_source_of_the_lms_application() -> None:
     assert values["database"]["ha"]["resources"] is False
     docs = rendered("lms", "-n", "lms", "-f", str(ROOT / "deploy/lms/values.yaml"))
     owned = {(d["kind"], _name(d), _mapping(d["metadata"]).get("namespace")) for d in docs}
-    # The hibernated HA experiment is retired from the desired state (77c83ffdb):
-    # database.ha.resources stays false, so the lms-database-ha subchart renders
-    # nothing and the working database remains pg-common/lms.
     assert ("Cluster", "lms-ha", None) not in owned
     assert ("CronJob", "lms-database-backup", None) not in owned
     assert ("PersistentVolumeClaim", "lms-database-backups", None) not in owned
@@ -210,16 +207,16 @@ def test_runtime_credentials_are_preserved_across_argo_sync() -> None:
 
 
 def test_production_web_does_not_depend_on_legacy_nfs_and_legacy_db_is_stopped() -> None:
+    """Keep the legacy lms-postgres controller fully decommissioned from the chart.
+
+    The working database is pg-common/lms, so nothing may render it again.
+    """
     docs = rendered("lms", "-f", str(ROOT / "deploy/lms/values.yaml"))
     web = next(d for d in docs if d["kind"] == "Deployment" and _name(d) == "lms")
     web_pod = _mapping_path(web, "spec", "template", "spec")
     assert not any("persistentVolumeClaim" in volume for volume in _documents(web_pod["volumes"]))
     assert any(d["kind"] == "PersistentVolumeClaim" and _name(d) == "lms-data" for d in docs)
-    # The legacy lms-postgres controller is fully decommissioned from the chart:
-    # the working database is pg-common/lms, so nothing may render it again.
-    assert not any(
-        d["kind"] == "Deployment" and _name(d) == "lms-postgres" for d in docs
-    )
+    assert not any(d["kind"] == "Deployment" and _name(d) == "lms-postgres" for d in docs)
 
 
 def test_operator_canary_avoids_stale_ready_pod_on_unreachable_node() -> None:
@@ -280,7 +277,8 @@ def test_remote_canary_programs_are_valid_python_including_finally_cleanup() -> 
                 for part in node.values:
                     joined_parts.add(id(part))
                 if not any(
-                    isinstance(part, ast.Constant) and "from app.config import Settings" in str(part.value)
+                    isinstance(part, ast.Constant)
+                    and "from app.config import Settings" in str(part.value)
                     for part in node.values
                 ):
                     continue
@@ -289,18 +287,15 @@ def test_remote_canary_programs_are_valid_python_including_finally_cleanup() -> 
                     for part in node.values
                 ]
                 programs.append("".join(pieces))
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Constant)
-                and isinstance(node.value, str)
-                and id(node) not in joined_parts
-                and "from app.config import Settings" in node.value
-            ):
-                programs.append(
-                    node.value.replace("$issuer", "synthetic-canary").replace(
-                        "$subject", "synthetic-canary"
-                    )
-                )
+        synthetic = "synthetic-canary"
+        programs.extend(
+            node.value.replace("$issuer", synthetic).replace("$subject", synthetic)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in joined_parts
+            and "from app.config import Settings" in node.value
+        )
         assert programs
         for program in programs:
             ast.parse(program)

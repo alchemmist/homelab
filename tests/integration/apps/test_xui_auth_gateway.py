@@ -2,6 +2,7 @@
 
 import subprocess
 from pathlib import Path
+from typing import cast
 
 import pytest
 import yaml
@@ -32,7 +33,12 @@ def render(*args: str) -> list[dict[str, object]]:
 
 
 def test_native_panel_and_vpn_transports_keep_exact_backends() -> None:
-    """Require VPN ingress paths to keep their chart backends."""
+    """Require VPN ingress paths to keep their chart backends.
+
+    vpnTransit.enforce reroutes the trojan backend out of the shared VPN ingress
+    and into the reviewed Moscow-transit ingress, which stays reachable only
+    through the Moscow-only ipAllowList middleware.
+    """
     objects = render()
     route = next(
         o
@@ -47,12 +53,7 @@ def test_native_panel_and_vpn_transports_keep_exact_backends() -> None:
     rules = spec["rules"]
     assert isinstance(rules, list)
     paths = rules[0]["http"]["paths"]
-    # vpnTransit.enforce reroutes the trojan backend out of the shared VPN
-    # ingress and into the reviewed Moscow-transit ingress below; the shared
-    # ingress must carry exactly the remaining chart routes.
-    shared_routes = [
-        v for v in values["routes"] if v["name"] != "trojan"
-    ]
+    shared_routes = [v for v in values["routes"] if v["name"] != "trojan"]
     assert len(paths) == len(shared_routes)
     for p, v in zip(paths, shared_routes, strict=True):
         assert p["path"] == v["path"]
@@ -69,12 +70,17 @@ def test_native_panel_and_vpn_transports_keep_exact_backends() -> None:
         and o["kind"] == "Ingress"
         and m["name"] == "traefik-edge-trojan-transit"
     )
-    assert transit["metadata"]["annotations"]["traefik.ingress.kubernetes.io/router.middlewares"] == (
+    transit_doc = transit
+    annotations = cast("dict[str, object]", transit_doc["metadata"])["annotations"]
+    annotation_map = cast("dict[str, object]", annotations)
+    assert annotation_map["traefik.ingress.kubernetes.io/router.middlewares"] == (
         "argocd-traefik-edge-vpn-msk-only@kubernetescrd"
     )
-    transit_paths = transit["spec"]["rules"][0]["http"]["paths"]
-    # With vpnTransit.enforce the trojan path stays on its own backend but is
-    # reachable only through the Moscow-only ipAllowList middleware above.
+    transit_spec = cast("dict[str, object]", transit_doc["spec"])
+    transit_rules = cast("list[object]", transit_spec["rules"])
+    first_rule = cast("dict[str, object]", transit_rules[0])
+    transit_http = cast("dict[str, object]", first_rule["http"])
+    transit_paths = cast("list[object]", transit_http["paths"])
     assert transit_paths == [
         {
             "path": trojan["path"],

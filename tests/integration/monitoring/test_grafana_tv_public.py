@@ -107,7 +107,7 @@ def test_only_one_dashboard_and_no_anonymous_org_fallback() -> None:
     assert "Dashboard content changed during publication" in s
     assert "Fresh exact plan approval required" in s
     assert 'api("POST", endpoint, desired)' in s
-    assert "'/api/dashboards/db'" not in s.replace('/api/dashboards/uid', '')
+    assert "'/api/dashboards/db'" not in s.replace("/api/dashboards/uid", "")
     assert "GF_AUTH_ANONYMOUS_ENABLED" not in s
 
 
@@ -138,7 +138,9 @@ def test_no_dedicated_tv_alias_or_internal_vpn_in_helpers() -> None:
         for r in cast("ValuesCall", values)(owner)["routes"]
     )
     for app in ["tv-mode", "tv-grafana"]:
-        s = (ROOT / "deploy/tv/android" / app / "smali/xyz/alchemmist/tvmode/SwitchVpn.smali").read_text()
+        s = (
+            ROOT / "deploy/tv/android" / app / "smali/xyz/alchemmist/tvmode/SwitchVpn.smali"
+        ).read_text()
         assert "xiaomi-tv" not in s
         assert "setWireguardAlwaysOn" not in s
         assert '"alchemmist-tv"' in s

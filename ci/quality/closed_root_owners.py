@@ -10,7 +10,7 @@ import argparse
 import hashlib
 import json
 import subprocess
-from typing import Final
+from typing import Final, cast
 
 import yaml
 
@@ -492,13 +492,15 @@ def _wishlist_render_is_admitted(
         }
     ]
     if (
-        view(ing["metadata"]) != {
+        view(ing["metadata"])
+        != {
             "name": name,
             "namespace": ns,
             "labels": {"homelab.alchemmist.xyz/public-web": "true"},
             "annotations": {"cert-manager.io/cluster-issuer": "letsencrypt-http01"},
         }
-        or view(front_ing["metadata"]) != {
+        or view(front_ing["metadata"])
+        != {
             "name": frontend,
             "namespace": ns,
             "annotations": {"traefik.ingress.kubernetes.io/router.priority": "1"},
@@ -560,9 +562,9 @@ def _wishlist_render_is_admitted(
     backend_pod = view(view(backend_template)["spec"])
     backend_image = view(entries(view(backend_pod)["containers"])[0])["image"]
     return (
-        spec["labels"]
-        == {"app.kubernetes.io/instance": name, "app.kubernetes.io/name": frontend}
-        and view(view(front["spec"])).get("replicas", 1) >= WISHLIST_FRONTEND_MIN_REPLICAS
+        spec["labels"] == {"app.kubernetes.io/instance": name, "app.kubernetes.io/name": frontend}
+        and cast("int", view(view(front["spec"])).get("replicas", 1))
+        >= WISHLIST_FRONTEND_MIN_REPLICAS
         and pod.get("automountServiceAccountToken") is False
         and not pod.get("hostNetwork")
         and len(containers) == 1
