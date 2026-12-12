@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from tests.support.portable_placement import home_affinity
+from tests.support.portable_placement import home_affinity, local_scrape_affinity
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPECTED_RESOURCE_COUNT = 77
@@ -24,6 +24,7 @@ SOFTWARE_UPDATE_CONFIG_SHA256 = "db9921b7fe480086f1378726a72c2159cababf78c4cc45e
 JOB_FAILURES_KEY = (
     "PrometheusRule/cattle-monitoring-system/kube-prometheus-stack-homelab-job-failures"
 )
+OTEL_NATIVE_AGENT_INGRESS = "Service/cattle-monitoring-system/otel-native-agent-ingress"
 COMPONENTS = (
     "prometheus",
     "alertmanager",
@@ -333,7 +334,12 @@ def _placement_patch(spec: _Spec, kind: str, name: str) -> None:
     selectors = cast("dict[str, str]", pod["nodeSelector"])
     assert selectors == {"kubernetes.io/os": "linux"}
     if kind == "Deployment":
-        assert pod.pop("affinity") == home_affinity()
+        reviewed = (
+            local_scrape_affinity()
+            if name == "kube-prometheus-stack-kube-state-metrics"
+            else home_affinity()
+        )
+        assert pod.pop("affinity") == reviewed
     if name == "kube-prometheus-stack-kube-state-metrics":
         selectors.clear()
     selectors["kubernetes.io/hostname"] = "socrat-1"
@@ -512,6 +518,32 @@ def test_disjoint_complete_payload_identical_handoff() -> None:
                     == rescue[k]
                 )
                 continue
+            if k == OTEL_NATIVE_AGENT_INGRESS:
+                assert name == "prometheus"
+                assert d == {
+                    "apiVersion": "v1",
+                    "kind": "Service",
+                    "metadata": {
+                        "name": "otel-native-agent-ingress",
+                        "namespace": "cattle-monitoring-system",
+                    },
+                    "spec": {
+                        "externalIPs": ["10.250.0.1"],
+                        "selector": {
+                            "app.kubernetes.io/name": "prometheus",
+                            "operator.prometheus.io/name": "kube-prometheus-stack-prometheus",
+                        },
+                        "ports": [
+                            {
+                                "name": "otlp-grpc",
+                                "port": 4317,
+                                "targetPort": 4317,
+                                "protocol": "TCP",
+                            }
+                        ],
+                    },
+                }
+                continue
             if k == JOB_FAILURES_KEY:
                 assert name == "prometheus"
                 (group,) = d["spec"]["groups"]
@@ -536,6 +568,7 @@ def test_disjoint_complete_payload_identical_handoff() -> None:
     assert set(all_owners) == set(fixture) | set(rescue) | {
         "PrometheusRule/cattle-monitoring-system/kube-prometheus-stack-node-saturation",
         "ConfigMap/cattle-monitoring-system/software-update-otel",
+        OTEL_NATIVE_AGENT_INGRESS,
         JOB_FAILURES_KEY,
     }
     assert len(actual) == EXPECTED_RESOURCE_COUNT
