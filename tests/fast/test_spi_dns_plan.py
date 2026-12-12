@@ -3,6 +3,7 @@
 import json
 import runpy
 from copy import deepcopy
+from http import HTTPStatus
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -109,7 +110,7 @@ def test_native_patch_accepts_empty_success_body_and_never_retries(
     for status in (200, 409):
         client.reset_mock()
         client.fetch.return_value.status = status
-        if status == 200:
+        if status == HTTPStatus.OK:
             publisher["native_request"](client, "PATCH", body)
         else:
             with pytest.raises(RuntimeError, match="NATIVE_HTTP_409"):

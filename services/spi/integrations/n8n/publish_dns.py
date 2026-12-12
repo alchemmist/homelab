@@ -18,7 +18,7 @@ from verify_service_dns import verify
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from playwright.sync_api import APIRequestContext, APIResponse
+    from playwright.sync_api import APIRequest, APIRequestResponse
 
 ORIGIN = "https://n8n.socrat.alchemmist.xyz"
 URL = f"{ORIGIN}/rest/workflows/{WORKFLOW_ID}"
@@ -128,8 +128,8 @@ def save(
 
 
 def native_request(
-    client: APIRequestContext, method: str, body: object | None = None
-) -> APIResponse:
+    client: APIRequest, method: str, body: object | None = None
+) -> APIRequestResponse:
     """Send a single same-origin request and require the expected status."""
     response = client.fetch(
         URL, method=method, data=body, max_redirects=0, max_retries=0, timeout=10000
@@ -174,7 +174,8 @@ def main() -> None:
 
         def read() -> dict[str, object]:
             """Only a GET body represents the workflow for verification."""
-            return cast("dict[str, object]", native_request(context.request, "GET").json()["data"])
+            payload = cast("dict[str, object]", native_request(context.request, "GET").json())
+            return cast("dict[str, object]", payload["data"])
 
         result = save(
             before,
