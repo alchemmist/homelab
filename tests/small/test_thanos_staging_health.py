@@ -2,11 +2,13 @@
 
 import io
 import json
+import math
 import threading
 from collections.abc import Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, override
+from unittest.mock import Mock
 
 import pytest
 
@@ -67,3 +69,15 @@ def test_both_workers_stop_before_publish(tmp_path: Path) -> None:
         list(stage(tmp_path, dict.fromkeys(keys, (1, "tag")), get, gate))
     assert sorted(opened) == keys[:2]
     assert not any(p.is_file() for p in (tmp_path / "objects").rglob("*"))
+
+
+@pytest.mark.parametrize("rate", [math.nan, math.inf, -math.inf, 0.0, -1.0])
+def test_invalid_rate_fails_before_staging(tmp_path: Path, rate: float) -> None:
+    """A nonfinite or nonpositive rate must not open the store or create a lock."""
+    get = Mock()
+    gate = Mock()
+    with pytest.raises(ValueError, match="invalid rate"):
+        list(stage(tmp_path, {}, get, gate, rate=rate))
+    get.assert_not_called()
+    gate.assert_not_called()
+    assert not list(tmp_path.iterdir())
