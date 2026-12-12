@@ -101,6 +101,13 @@
       failed_when: storage_ns.rc not in [0, 1]
       changed_when: storage_ns.rc == 0
 
+    - name: Publish pod-facing NFS service identity
+      ansible.builtin.command:
+        argv: [k3s, kubectl, apply, -f, '-']
+        stdin: "{{ lookup('template', '../files/storage/nfs-server-dns.yaml.j2') }}"
+      register: nfs_dns_apply
+      changed_when: "'created' in nfs_dns_apply.stdout or 'configured' in nfs_dns_apply.stdout"
+
     - name: Add NFS provisioner Helm repo
       ansible.builtin.command: >-
         helm repo add nfs-subdir-external-provisioner

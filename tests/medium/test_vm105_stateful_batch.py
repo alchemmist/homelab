@@ -355,6 +355,13 @@ def expect_harbor_project_pull_secret(doc: dict[str, object], release: str) -> N
     _mapping(secrets[names.index(old_secret)])["name"] = new_secret
 
 
+def expect_project_pull_secret(pod: dict[str, object], release: str) -> None:
+    """Translate only the first historical credential after the Harbor project split."""
+    first = _mapping(_sequence(pod["imagePullSecrets"])[0])
+    assert first == {"name": f"{release}-harbor-pull"}
+    first["name"] = f"{release}-project-pull"
+
+
 def expect_monori_hardening(
     expected: dict[tuple[str, str], dict[str, object]],
     values: str,
@@ -476,11 +483,9 @@ class StatefulBoundaries(unittest.TestCase):
                 msg = f"{chart} requires a values file"
                 raise AssertionError(msg)
             image: dict[str, str] = yaml.safe_load((R / values).read_text())["image"]
-            assert set(image) == {
-                "repository",
-                "tag",
-                "digest",
-            } or set(image) == {"repository", "tag", "digest", "pullPolicy"}
+            if chart == "charts/format-quorum":
+                assert image.pop("pullPolicy") == "IfNotPresent"
+            assert set(image) == {"repository", "tag", "digest"}
             assert all(isinstance(value, str) for value in image.values())
             release_image = image
         if chart == "charts/monori":
@@ -805,9 +810,9 @@ class StatefulBoundaries(unittest.TestCase):
                             ("monori", "monori-back", "monori-sync"),
                         )
                         for name in ("monori", "monori-back", "monori-sync"):
-                            expect_harbor_project_pull_secret(
-                                expected[("Deployment", name)], "monori"
-                            )
+                            deployment = expected[("Deployment", name)]
+                            template = _mapping(_mapping(deployment["spec"])["template"])
+                            expect_project_pull_secret(_mapping(template["spec"]), "monori")
                     if chart == "charts/spi-triage":
                         expect_spi_cutover(expected, postgres=True)
                     if chart == "charts/litellm-infra":
@@ -892,6 +897,7 @@ class StatefulBoundaries(unittest.TestCase):
                             )
                             assert current_pod.get("serviceAccountName") == "format-quorum"
                             assert not current_pod.get("automountServiceAccountToken", True)
+                            expect_project_pull_secret(old_pod, "format-quorum")
                             old_pod["serviceAccountName"] = "format-quorum"
                             old_pod["automountServiceAccountToken"] = False
                             expect_harbor_project_pull_secret(patched, "format-quorum")

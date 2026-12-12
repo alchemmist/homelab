@@ -225,8 +225,8 @@ class ReportBoundsTests(unittest.TestCase):
 class ReportCompletenessTests(unittest.TestCase):
     """Tests for generated-report completeness verdicts."""
 
-    def test_cap_fragment_is_rejected_without_an_extra_paid_regeneration(self) -> None:
-        """A cap fragment is rejected without an extra paid regeneration."""
+    def test_repeated_fragment_exhausts_one_shared_repair(self) -> None:
+        """A repeated fragment exhausts the existing repair budget."""
         value = f.report()
         value["summary"] = "No application-level errors, pan"
         http, store = Mock(), Mock()
@@ -236,8 +236,21 @@ class ReportCompletenessTests(unittest.TestCase):
         }
         with pytest.raises(Failure, match="LLM_INVALID_MODEL_SCHEMA"):
             m.call("analysis", {}, REPORT_SCHEMA, time.monotonic() + 30)
-        assert http.request.call_count == 1
-        store.finish_llm.assert_called_once()
+        assert http.request.call_count == 2
+        assert store.finish_llm.call_count == 2
+
+    def test_repair_accepts_complete_second_response(self) -> None:
+        """One incomplete hypothesis may be regenerated once."""
+        bad = f.report()
+        bad["hypotheses"] = ["x" * 88]
+        http = Mock()
+        http.request.side_effect = [
+            {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(value)}}]}
+            for value in (bad, f.report())
+        ]
+        model = Model(http, "test-only", store=Mock())
+        assert model.call("analysis", {}, REPORT_SCHEMA, time.monotonic() + 30) == f.report()
+        assert http.request.call_count == 2
 
     def test_ellipsis_or_open_parenthetical_is_not_a_complete_generated_report(self) -> None:
         """An ellipsis or open parenthetical is not a completed report."""

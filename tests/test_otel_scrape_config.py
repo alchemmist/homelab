@@ -121,6 +121,23 @@ class ScrapeConfigTests(unittest.TestCase):
         ][2]["relabel_configs"]
         assert SCRAPE.refresh_public_edge_probe(result) == result
 
+    def test_nfs_probe_refresh_rejects_unreviewed_target(self) -> None:
+        """Preserve the probe contract and reject unrelated server changes."""
+        job = {
+            "job_name": "serviceMonitor/cattle-monitoring-system/monitoring-service-probes/31",
+            "params": {"module": ["tcp_connect"], "target": ["192.168.0.23:2049"]},
+            "relabel_configs": [{"target_label": "service_id", "replacement": "nfs"}],
+        }
+        source = {"scrape_configs": [job]}
+        result = SCRAPE.refresh_public_edge_probe(source)
+        assert result["scrape_configs"][0]["params"]["target"] == [
+            "nfs-server.storage.svc.cluster.local:2049"
+        ]
+        assert SCRAPE.refresh_public_edge_probe(result) == result
+        job["params"]["target"] = ["unexpected:2049"]
+        with pytest.raises(ValueError, match="Unrecognized NFS probe"):
+            SCRAPE.refresh_public_edge_probe(source)
+
     def test_moscow_job_does_not_reuse_frozen_numeric_endpoint_indices(self) -> None:
         """Moscow job does not reuse frozen numeric endpoint indices."""
         targets = yaml.safe_load((SCRAPE.ROOT / "charts/monitoring-k3s/values.yaml").read_text())[

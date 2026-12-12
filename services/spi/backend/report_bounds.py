@@ -88,6 +88,10 @@ def guided_report_schema(
     return result
 
 
+class IncompleteSentence(Failure):
+    """A generated report field ended before its sentence was complete."""
+
+
 def validate_generated_report(
     value: object,
     schema: dict[str, object],
@@ -123,5 +127,5 @@ def validate_generated_report(
                     ),
                 )
                 msg = "INVALID_MODEL_SCHEMA"
-                raise Failure(msg)
+                raise IncompleteSentence(msg)
     return document

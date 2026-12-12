@@ -1,0 +1,54 @@
+---
+- name: Stage the fixed Moscow HOME HTTPS relay without starting or enabling it
+  hosts: socrat-4
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Require explicit staging on the Moscow host alone
+      ansible.builtin.assert:
+        that:
+          - vpn_home_web_relay_stage | default(false) | bool
+          - ansible_play_hosts_all == ['socrat-4']
+
+    - name: Require the system manager to report no loaded unit by this name
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/systemctl
+          - show
+          - -p
+          - LoadState
+          - --value
+          - socrat-vpn-home-web-relay.service
+      register: relay_load
+      changed_when: false
+      check_mode: false
+      failed_when: relay_load.stdout != 'not-found'
+
+    - name: Refuse staging if the test port is already in use
+      ansible.builtin.command:
+        argv: [/usr/bin/ss, -Hlnt, sport = :19449]
+      register: relay_listener
+      changed_when: false
+      check_mode: false
+      failed_when: relay_listener.rc != 0 or relay_listener.stdout | length != 0
+
+    - name: Check for an unregistered unit file or dangling symlink
+      ansible.builtin.stat:
+        path: /etc/systemd/system/socrat-vpn-home-web-relay.service
+        follow: false
+      register: relay_slot
+
+    - name: Refuse to adopt an existing file
+      ansible.builtin.assert:
+        that: not relay_slot.stat.exists
+
+    - name: Stage only a new system unit and do not replace pre-existing bytes
+      become: true
+      ansible.builtin.copy:
+        src: >-
+          {{ playbook_dir | dirname }}/files/vpn-home-web-relay/socrat-vpn-home-web-relay.service
+        dest: /etc/systemd/system/socrat-vpn-home-web-relay.service
+        owner: root
+        group: root
+        mode: "0644"
+        force: false

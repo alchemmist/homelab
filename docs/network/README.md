@@ -2,6 +2,7 @@
 
 | What are you trying to do? | Start here |
 | --- | --- |
+| Compare client bypass, NL egress, HOME relay and internal Service DNS | [Trace the request from its real source](path-diagnosis.md) |
 | Reach a private cluster address as an administrator | [NetBird clients and routing peers](netbird/README.md) |
 | Use the standalone recovery path | [WireGuard administrative access](wireguard/wireguard-admin-access-plan.md) |
 | Trace a public request into the cluster | [Authoritative DNS](public-entry/public-dns.md) and [HTTPS ingress](public-entry/public-ingress.md) |

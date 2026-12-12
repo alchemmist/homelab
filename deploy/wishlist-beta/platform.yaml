@@ -17,24 +17,45 @@ metadata:
   name: wishlist-beta-controller
   namespace: wishlist-beta
 rules:
-  - apiGroups: [platform.kosm.io]
-    resources: [kosmservices]
-    verbs: [list]
-  - apiGroups: [platform.kosm.io]
-    resources: [kosmservices/status]
-    verbs: [patch]
-  - apiGroups: [apps]
-    resources: [deployments]
-    verbs: [create, patch]
-  - apiGroups: [""]
-    resources: [services]
-    verbs: [create, patch]
-  - apiGroups: [networking.k8s.io]
-    resources: [ingresses]
-    verbs: [create, patch]
-  - apiGroups: [cert-manager.io]
-    resources: [certificates]
-    verbs: [get]
+  - apiGroups:
+      - platform.kosm.io
+    resources:
+      - kosmservices
+    verbs:
+      - list
+  - apiGroups:
+      - platform.kosm.io
+    resources:
+      - kosmservices/status
+    verbs:
+      - patch
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+    verbs:
+      - create
+      - patch
+  - apiGroups:
+      - ""
+    resources:
+      - services
+    verbs:
+      - create
+      - patch
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - ingresses
+    verbs:
+      - create
+      - patch
+  - apiGroups:
+      - cert-manager.io
+    resources:
+      - certificates
+    verbs:
+      - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -81,7 +102,8 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
-              drop: [ALL]
+              drop:
+                - ALL
           resources:
             requests:
               cpu: 25m
@@ -112,7 +134,9 @@ spec:
     matchExpressions:
       - key: platform.kosm.io/service-uid
         operator: Exists
-  policyTypes: [Ingress, Egress]
+  policyTypes:
+    - Ingress
+    - Egress
   egress: []
   ingress:
     - from:
