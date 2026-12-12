@@ -43,7 +43,10 @@ def test_extra_mount_changes_only_worker_and_preserves_every_other_object() -> N
     source = cast("dict[str, object]", cast("dict[str, object]", app["spec"])["source"])
     assert source["helm"] == {
         "releaseName": "authentik",
-        "valueFiles": ["../../deploy/platform/authentik/values.yaml"],
+        "valueFiles": [
+            "../../deploy/platform/postgres-platform/database-access.yaml",
+            "../../deploy/platform/authentik/values.yaml",
+        ],
     }
     original = rendered()
     modified = rendered("-f", CANDIDATE / "worker-values.yaml")
