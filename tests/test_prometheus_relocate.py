@@ -4,6 +4,7 @@ import importlib.util
 import unittest
 from pathlib import Path
 from types import ModuleType
+from typing import TypedDict
 
 
 def load(relative: str) -> ModuleType:
@@ -20,7 +21,22 @@ RELOCATE = load("ansible/roles/monitoring_thanos/files/prometheus_relocate.py")
 GUARD = load("ansible/roles/monitoring_k3s/files/prometheus_scrape_guard.py")
 
 
-def pod(node: str) -> dict[str, object]:
+class PodFixture(TypedDict, total=False):
+    """Mutable subset of a consumer pod used by relocation checks."""
+
+    metadata: dict[str, str]
+    spec: dict[str, object]
+    status: dict[str, object]
+
+
+class VolumeFixture(TypedDict, total=False):
+    """Volume with an independently editable claim reference and affinity."""
+
+    spec: dict[str, dict[str, object]]
+    status: dict[str, object]
+
+
+def pod(node: str) -> PodFixture:
     """Build one nodeName-selected pod fragment."""
     return {
         "metadata": {"name": "prometheus-kube-prometheus-stack-prometheus-0"},
@@ -33,7 +49,7 @@ DEFAULT_CLAIM = (
 )
 
 
-def volume(node: str, claim: str = DEFAULT_CLAIM) -> dict[str, object]:
+def volume(node: str, claim: str = DEFAULT_CLAIM) -> VolumeFixture:
     """Build one claim-selected volume fragment."""
     return {
         "spec": {
@@ -114,12 +130,13 @@ class RelocateTests(unittest.TestCase):
             "volumes": [pv],
         }
         assert RELOCATE.evaluate(payload)["action"] == "proceed"
-        for drift in (
+        drifts: tuple[dict[str, object], ...] = (
             {"desired": "socrat-0"},
             {"pods": []},
             {"volumes": []},
             {"template": "other"},
-        ):
+        )
+        for drift in drifts:
             assert RELOCATE.evaluate(payload | drift)["action"] == "refuse"
 
     def test_monitoring_roles_do_not_delete_history(self) -> None:
