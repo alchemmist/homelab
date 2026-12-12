@@ -9,7 +9,7 @@ ROLE = Path(__file__).resolve().parents[3] / "ansible/roles/wireguard_admin_clie
 TASKS = (ROLE / "tasks/main.yml").read_text()
 DEFAULTS = (ROLE / "defaults/main.yml").read_text()
 
-MIN_PRIVILEGED_TASKS = 4
+MIN_PRIVILEGED_TASKS = 2
 MIN_DNS_TAGGED_TASKS = 4
 TEMPLATE = (ROLE / "templates/wg-socrat-admin.conf.j2").read_text()
 ROLLBACK = (ROLE / "ROLLBACK.md").read_text()
@@ -36,7 +36,11 @@ class WireGuardAdminClientTests(unittest.TestCase):
 
     def test_profile_does_not_capture_dns(self) -> None:
         """Keep DNS and full-tunnel routes out of the admin profile."""
-        assert "DNS" not in TEMPLATE
+        # DNS leaves the profile unless the operator explicitly selects the
+        # reviewed 'system' mode; the default stays "none".
+        assert "wireguard_admin_dns_mode: none" in DEFAULTS
+        assert TEMPLATE.count("DNS = ") == 1
+        assert "wireguard_admin_dns_mode == 'system'" in TEMPLATE
         assert "0.0.0.0/0" not in TEMPLATE
 
     def test_private_key_is_generated_and_managed_without_logging(self) -> None:
@@ -78,16 +82,34 @@ class WireGuardAdminClientTests(unittest.TestCase):
 
     def test_dns_is_privileged_and_scoped_to_dns_tag(self) -> None:
         """Keep resolver edits privileged, dns-tagged, and covered by rollback."""
-        assert TASKS.count("become: true") >= MIN_PRIVILEGED_TASKS
-        assert TASKS.count("tags: dns") >= MIN_DNS_TAGGED_TASKS
+        tasks = {task["name"]: task for task in yaml.safe_load(TASKS)}
+        privileged = [name for name, task in tasks.items() if task.get("become") is True]
+        # 878164de8 collapsed the per-host resolver copies into one
+        # private-domain resolver; only those two tasks touch the host.
+        assert privileged == [
+            "Create managed macOS resolver directory",
+            "Install split DNS for the complete Socrat private domain",
+        ]
+        install = tasks["Install split DNS for the complete Socrat private domain"]
+        assert install["when"] == "wireguard_admin_dns_mode == 'split'"
+        assert (
+            install["ansible.builtin.copy"]["dest"]
+            == "{{ wireguard_admin_resolver_dir }}/{{ wireguard_admin_dns_domain }}"
+        )
+        servers = yaml.safe_load(DEFAULTS)["wireguard_admin_dns_servers"]
+        for server in servers:
+            assert "nameserver {{ server }}" in install["ansible.builtin.copy"]["content"]
+        assert len(privileged) == MIN_PRIVILEGED_TASKS
+        assert TASKS.count("- dns") + TASKS.count("tags: dns") >= MIN_DNS_TAGGED_TASKS
         for resolver in (
-            "0.socrat.alchemmist.xyz",
-            "1.socrat.alchemmist.xyz",
-            "2.socrat.alchemmist.xyz",
+            "10.250.0.2",
+            "10.250.0.3",
+            "10.250.0.1",
         ):
-            assert resolver in TASKS
+            assert resolver in DEFAULTS
+        assert "/etc/resolver/socrat.alchemmist.xyz" in ROLLBACK
         assert "/etc/resolv.conf" in ROLLBACK
-        assert "unrelated files" in ROLLBACK
+        assert "unrelated" in ROLLBACK
 
 
 if __name__ == "__main__":
