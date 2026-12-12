@@ -3,8 +3,9 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from address_selector_race import signed_batch, start_bound_round
+from address_selector_race import ENDS, signed_batch, start_bound_round
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from kernel_expiry import PORT
 
 from tools.private_api_dns.shadow import SITES
 from tools.private_api_dns.witness_round import WitnessRound
@@ -13,7 +14,6 @@ from tools.private_api_dns.witness_statement import statement
 SELECTOR_PORT = 12345
 ZERO_TOKEN = "0" * 16
 ONE_TOKEN = "1" * 16
-DNAT_RULE_PER_BATCH = 1
 ARMED_SETS_PER_SCRIPT = 2
 
 
@@ -54,9 +54,14 @@ def main() -> None:
             else:
                 raise AssertionError(error)
         assert (root / "mark-00000001").exists()
-        for gen, site, ip in [(83, "home", "127.0.0.2"), (84, "moscow", "127.0.0.3")]:
+        for gen, site in [(83, "home"), (84, "moscow")]:
             batch = prepare(gen=gen, site=site, staged=site, epoch=gen, now=11.0, voters=both)
-            assert batch.count(f"ct mark set {gen} dnat ip to {ip}:") == DNAT_RULE_PER_BATCH * 2
+            routes = [line for line in batch.splitlines() if " dnat ip to " in line]
+            protocols = ("udp", "tcp")
+            assert len(routes) == len(protocols)
+            for proto in protocols:
+                expected = f"{proto} dport {PORT} ct mark set {gen} dnat ip to {ENDS[site]}:{PORT}"
+                assert sum(line.endswith(expected) for line in routes) == 1
 
         for epoch, late in [(85, False), (86, True)]:
             verify_prearmed_round(root, pins, keys, epoch, late=late)
