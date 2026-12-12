@@ -257,16 +257,23 @@ SELECT EXISTS (SELECT FROM public."LiteLLM_UserTable")
    AND EXISTS (SELECT FROM public._prisma_migrations)
 """
 
+DUMP_MEMBER_MISSING = "Missing or ambiguous LiteLLM archive member"
+DUMP_FORMAT_UNEXPECTED = "Expected PostgreSQL custom dump"
+LOCAL_TOOL_FAILED = "Local {tool} failed (details suppressed)"
+POSTGRES_VERSION_UNSUPPORTED = "PostgreSQL 18 required"
+PRIVATE_SOCKET_UNAVAILABLE = "Private PostgreSQL socket unavailable"
+LITELLM_TABLES_EMPTY = "Required LiteLLM tables empty"
+
 
 def _litellm_dump(tar: tarfile.TarFile) -> bytes:
     """Accept only a single regular dump accompanied by the snapshot metadata."""
     for name in ("database.dump", "deployment.json", "config.json", "secrets.json"):
         members = [m for m in tar if m.name == name]
         if len(members) != 1 or not members[0].isfile() or not members[0].size:
-            raise ValueError("Missing or ambiguous LiteLLM archive member")
+            raise ValueError(DUMP_MEMBER_MISSING)
     dump = _sqlite_member(tar, "database.dump")
     if not dump.startswith(b"PGDMP"):
-        raise ValueError("Expected PostgreSQL custom dump")
+        raise ValueError(DUMP_FORMAT_UNEXPECTED)
     return dump
 
 
@@ -288,11 +295,11 @@ def _local_litellm(dump: bytes, binaries: Path) -> None:
                 check=False,
             )
             if result.returncode:
-                raise RuntimeError(f"Local {tool} failed (details suppressed)")
+                raise RuntimeError(LOCAL_TOOL_FAILED.format(tool=tool))
             return result.stdout.strip()
 
         if b"(PostgreSQL) 18." not in run("postgres", "--version"):
-            raise ValueError("PostgreSQL 18 required")
+            raise ValueError(POSTGRES_VERSION_UNSUPPORTED)
         run(
             "initdb",
             "-D",
@@ -336,7 +343,7 @@ def _local_litellm(dump: bytes, binaries: Path) -> None:
                     except RuntimeError:
                         time.sleep(0.1)
                 else:
-                    raise RuntimeError("Private PostgreSQL socket unavailable")
+                    raise RuntimeError(PRIVATE_SOCKET_UNAVAILABLE)
                 run(
                     "psql",
                     *admin,
@@ -348,7 +355,7 @@ def _local_litellm(dump: bytes, binaries: Path) -> None:
                 )
                 run("pg_restore", *owner, "--no-owner", "--no-acl", "--exit-on-error", payload=dump)
                 if run("psql", *owner, "-XAtc", LITELLM_CHECK) != b"t":
-                    raise RuntimeError("Required LiteLLM tables empty")
+                    raise RuntimeError(LITELLM_TABLES_EMPTY)
             finally:
                 if server.poll() is None:
                     server.terminate()
