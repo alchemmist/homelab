@@ -260,7 +260,10 @@
         OTEL_STORAGE_DIR: /var/lib/homelab-otel-agent
         OTEL_TLS_DIR: /var/lib/homelab-otel/tls
         OTEL_SCRAPE_CONFIG: /etc/homelab-otel/scrape.yaml
-        OTEL_CLUSTER_ENDPOINT: "{{ 'otel-native-agent-ingress.cattle-monitoring-system.svc.cluster.local:4317' if inventory_hostname in native_dns_hosts else '10.250.0.1:4317' }}"
+        OTEL_CLUSTER_ENDPOINT: >-
+          {{ 'otel-native-agent-ingress.cattle-monitoring-system.svc.cluster.local:4317'
+             if inventory_hostname in native_dns_hosts
+             else '10.250.0.1:4317' }}
         OTEL_CLUSTER_TLS_NAME: kube-prometheus-stack-prometheus.cattle-monitoring-system.svc
         OTEL_LOG_INGESTION_START_NS: "{{ otel_production_boundary }}"
       changed_when: false
