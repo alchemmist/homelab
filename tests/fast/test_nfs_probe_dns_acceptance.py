@@ -85,3 +85,12 @@ def test_observer_unavailable(
     monkeypatch.setattr(CHECK, "kube", unavailable)
     assert CHECK.cli() == OBSERVER_UNAVAILABLE
     assert "probe_status=unknown" in capsys.readouterr().err
+
+
+def test_malformed_observation(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Treat a JSON array from kubectl as an unavailable observation."""
+    monkeypatch.setattr(CHECK.subprocess, "check_output", lambda *_args, **_kwargs: b"[]")
+    assert CHECK.cli() == OBSERVER_UNAVAILABLE
+    assert "probe_status=unknown observation_error=TypeError" in capsys.readouterr().err
