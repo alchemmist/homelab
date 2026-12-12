@@ -131,6 +131,30 @@ def read_artifact(ref: object) -> bytes:
     return data
 
 
+def _capture_png(
+    path: Path, request: dict[str, object], client: GraphClient, remaining: float
+) -> tuple[bytes, dict[str, object]]:
+    """Reuse a verified checkpoint or persist a newly rendered PNG within the spool budget."""
+    if path.exists():
+        data = _read(path, 2 * 1024 * 1024)
+        return data, validate_png(data)
+    if remaining <= 0:
+        msg = "GRAPH_CAPTURE_DEFERRED"
+        raise GraphError(msg)
+    data, meta = client.render(request, seconds=remaining)
+    validate_png(data)
+    used = sum(p.stat().st_size for p in ARTIFACT_ROOT.glob("*/*.png") if not p.is_symlink())
+    if used + len(data) > 512 * 1024 * 1024:
+        msg = "GRAPH_STORAGE_BUDGET"
+        raise GraphError(msg)
+    filesystem = os.statvfs(path.parent)
+    if filesystem.f_bavail * filesystem.f_frsize < len(data) + MIN_FREE_BYTES:
+        msg = "GRAPH_STORAGE_BUDGET"
+        raise GraphError(msg)
+    _immutable(path, data)
+    return data, meta
+
+
 def collect(
     event: dict[str, object],
     client: GraphClient,
@@ -179,28 +203,7 @@ def collect(
                 purpose="spi",
             )
             path = directory / (cast("str", request["digest"]) + ".png")
-            if path.exists():
-                data = _read(path, 2 * 1024 * 1024)
-                meta = validate_png(data)
-            else:
-                if remaining <= 0:
-                    msg = "GRAPH_CAPTURE_DEFERRED"
-                    raise GraphError(msg)
-                data, meta = client.render(request, seconds=remaining)
-                validate_png(data)
-                used = sum(
-                    p.stat().st_size for p in ARTIFACT_ROOT.glob("*/*.png") if not p.is_symlink()
-                )
-                if used + len(data) > 512 * 1024 * 1024:
-                    msg = "GRAPH_STORAGE_BUDGET"
-                    raise GraphError(msg)
-                if (
-                    os.statvfs(directory).f_bavail * os.statvfs(directory).f_frsize
-                    < len(data) + MIN_FREE_BYTES
-                ):
-                    msg = "GRAPH_STORAGE_BUDGET"
-                    raise GraphError(msg)
-                _immutable(path, data)
+            data, meta = _capture_png(path, request, client, remaining)
             source = {
                 "kind": "grafana_panel_png",
                 "graph_id": spec["id"],
