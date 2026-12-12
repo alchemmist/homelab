@@ -21,14 +21,50 @@ import (
 	"time"
 )
 
+type idleConn struct {
+	net.Conn
+	expired *atomic.Bool
+}
+
+const readIdle = 900 * time.Millisecond
+
+func (c idleConn) Read(p []byte) (int, error) {
+	if err := c.SetReadDeadline(time.Now().Add(readIdle)); err != nil {
+		return 0, err
+	}
+	n, err := c.Conn.Read(p)
+	if e, ok := err.(net.Error); ok && e.Timeout() {
+		c.expired.Store(true)
+	}
+	return n, err
+}
+
 func TestResumeAfterStreamEOF(t *testing.T) {
+	resumeWatch(t, false)
+}
+
+func TestOtherHTTP2StreamMasksWatchSilence(t *testing.T) {
+	resumeWatch(t, true)
+}
+
+func resumeWatch(t *testing.T, multiplex bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	release := make(chan struct{})
 	requests := make(chan string, 8)
-	var successor atomic.Bool
+	var successor, expired atomic.Bool
+	var dials atomic.Int32
+	var watchPeer atomic.Value
 	server := func(site, prev, next string) *httptest.Server {
 		s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if multiplex && r.URL.Path == "/readyz" {
+				if site != "home" || r.ProtoMajor != 2 || r.Method != "GET" || watchPeer.Load() != r.RemoteAddr {
+					http.Error(w, "not the original connection", 400)
+					return
+				}
+				fmt.Fprint(w, "ok")
+				return
+			}
 			q := r.URL.Query()
 			if r.ProtoMajor != 2 || r.Method != "GET" || r.URL.Path != "/api/v1/namespaces/trial/configmaps" || q.Get("watch") != "true" || q.Get("resourceVersion") != prev || q.Get("fieldSelector") != "metadata.name=probe" {
 				http.Error(w, "unexpected watch", 400)
@@ -36,6 +72,7 @@ func TestResumeAfterStreamEOF(t *testing.T) {
 			}
 			select {
 			case requests <- site + ":" + prev:
+				watchPeer.Store(r.RemoteAddr)
 			case <-r.Context().Done():
 				return
 			}
@@ -63,7 +100,12 @@ func TestResumeAfterStreamEOF(t *testing.T) {
 		if successor.Load() {
 			addr = moscow.Listener.Addr().String()
 		}
-		return (&net.Dialer{}).DialContext(ctx, network, addr)
+		first := dials.Add(1) == 1
+		conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+		if err == nil && first && multiplex {
+			return idleConn{conn, &expired}, nil
+		}
+		return conn, err
 	}}
 	c, err := typed.NewForConfig(cfg)
 	if err != nil {
@@ -97,8 +139,25 @@ func TestResumeAfterStreamEOF(t *testing.T) {
 		}
 		if i == 0 {
 			successor.Store(true)
-			close(release)
-			home.CloseClientConnections()
+			if !multiplex {
+				close(release)
+				home.CloseClientConnections()
+				continue
+			}
+			start := time.Now()
+			for time.Since(start) < 2*readIdle {
+				time.Sleep(readIdle / 6)
+				body, err := c.RESTClient().Get().AbsPath("/readyz").DoRaw(ctx)
+				if err != nil || string(body) != "ok" {
+					t.Fatalf("same-connection control failed: %v", err)
+				}
+			}
+			if expired.Load() || dials.Load() != 1 {
+				t.Fatal("connection changed during sibling stream traffic")
+			}
+			t.Log("watch remained silent for two idle intervals on the original connection")
+		} else if multiplex && (!expired.Load() || dials.Load() != 2) {
+			t.Fatal("watch did not recover via idle timeout and one new dial")
 		}
 	}
 }
