@@ -103,7 +103,7 @@ def challenge(location: object) -> Binding:
 CURL_FAILURES = {7: "connect-failed", 28: "request-timeout", 35: "tls-failed", 60: "untrusted"}
 
 
-class TransportFailure(Exception):
+class TransportFailureError(Exception):
     """Credential-free classification, not the failed redirect or body.
 
     Only the fixed curl exit categories of :data:`CURL_FAILURES` may leave the
@@ -147,7 +147,7 @@ def request(ip: str, path: str) -> Binding | Literal[True]:
         check=False,
     )
     if result.returncode:
-        raise TransportFailure(CURL_FAILURES.get(result.returncode, "transport-failed"))
+        raise TransportFailureError(CURL_FAILURES.get(result.returncode, "transport-failed"))
     parts = result.stdout.rsplit(b"\n", RESPONSE_PARTS - 1)
     if len(parts) != RESPONSE_PARTS:
         msg = "incomplete response"
@@ -168,6 +168,7 @@ def check(ip: str) -> str:
     :data:`DENIED`, so the narrowing of the bindings happens here rather than
     by trusting the caller's path.
     """
+    stage = "request-started"
     try:
         stage = "first-redirect"
         first = request(ip, "/")
@@ -180,7 +181,7 @@ def check(ip: str) -> str:
                 return "unexpected-authorization-flow"
         else:
             return "unexpected-authorization-flow"
-    except TransportFailure as exc:
+    except TransportFailureError as exc:
         return f"{stage}-{exc}"
     except subprocess.TimeoutExpired:
         return f"{stage}-process-timeout"

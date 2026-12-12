@@ -6,19 +6,19 @@ from unittest.mock import Mock
 
 import pytest
 
+WIRE_TIMEOUT_SECONDS = 8
+
 
 @pytest.mark.parametrize("bad", [None, "changed", "expired", "native", "exit", "idle"])
-def test_first_writer_grant(monkeypatch, bad):
-    monkeypatch.syspath_prepend(
-        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
-    )
+def test_first_writer_grant(monkeypatch: pytest.MonkeyPatch, bad: str | None) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime"))
     m = importlib.import_module("writer_first_grant")
     session = Mock()
     session.poll.return_value = None
     pin = ("new", "cid", 21, "7")
-    moved = []
+    moved: list[object] = []
 
-    def move(session, pin, check):
+    def move(_session: object, pin: object, check: Mock) -> None:
         check()
         moved.append(pin)
 
@@ -38,7 +38,7 @@ def test_first_writer_grant(monkeypatch, bad):
             m, key, Mock(side_effect=RuntimeError("refused") if bad == reason else None)
         )
 
-    def go():
+    def go() -> None:
         m.grant(session, {"uid": "old"}, pin, (1, 2), (1, 3), decision_deadline=10)
 
     if bad:
@@ -53,10 +53,10 @@ def test_first_writer_grant(monkeypatch, bad):
 @pytest.mark.parametrize(
     "bad", [None, "different-waiter", "different-db", "timeout", "lost", "wire"]
 )
-def test_first_accept_requires_same_waiter_across_witness(monkeypatch, bad):
-    monkeypatch.syspath_prepend(
-        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
-    )
+def test_first_accept_requires_same_waiter_across_witness(
+    monkeypatch: pytest.MonkeyPatch, bad: str | None
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime"))
     m = importlib.import_module("writer_first_grant")
     cluster = importlib.import_module("writer_cluster")
     session = Mock()
@@ -78,7 +78,7 @@ def test_first_accept_requires_same_waiter_across_witness(monkeypatch, bad):
         m.time, "monotonic", Mock(side_effect=[1, 2, 11 if bad == "timeout" else 3, 4])
     )
 
-    def go():
+    def go() -> object:
         return m.accept(session, "pod", waiter, (1, 2), decision_deadline=10)
 
     if bad:
@@ -86,17 +86,15 @@ def test_first_accept_requires_same_waiter_across_witness(monkeypatch, bad):
             go()
     else:
         assert go() == before
-        assert wire.call_args.kwargs["timeout"] == 8
+        assert wire.call_args.kwargs["timeout"] == WIRE_TIMEOUT_SECONDS
     assert wire.call_count == (0 if bad == "different-waiter" else 1)
 
 
-@pytest.mark.parametrize("native_return,expected", [(False, False), (True, True)])
+@pytest.mark.parametrize(("native_return", "expected"), [(False, False), (True, True)])
 def test_host_network_ready_cannot_skip_waiter_inspection(
-    monkeypatch, native_return, expected
-):
-    monkeypatch.syspath_prepend(
-        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
-    )
+    monkeypatch: pytest.MonkeyPatch, native_return: bool, expected: bool
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime"))
     m = importlib.import_module("writer_first_grant")
     pod = {"status": {"containerStatuses": [{"ready": True}]}}
     cr = {"info": {"pid": 0}, "status": {}}
@@ -108,10 +106,10 @@ def test_host_network_ready_cannot_skip_waiter_inspection(
     container.assert_called_once_with(pod, "uid", ready=expected)
 
 
-def test_pinned_shell_uses_container_absolute_target(monkeypatch, tmp_path):
-    monkeypatch.syspath_prepend(
-        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
-    )
+def test_pinned_shell_uses_container_absolute_target(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime"))
     m = importlib.import_module("writer_first_grant")
     root = tmp_path / "root"
     b = root / "bin"

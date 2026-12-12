@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(
     "infra_contract", ROOT / "ci/check_infrastructure_contracts.py"
 )
+assert spec is not None
+assert spec.loader is not None
 contract = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(contract)
 
@@ -113,11 +115,12 @@ class InfrastructureContracts(unittest.TestCase):
             ]
             assert len(ends) <= 1
             insertion = ends[0].start_mark.index if ends else len(source)
-            expected = (
-                source[:insertion]
-                + "\ncontractTestAliases:\n  - ip: 10.43.218.222\n    hostnames: [auth.socrat.alchemmist.xyz]\n"
-                + source[insertion:]
+            alias_line = (
+                "\ncontractTestAliases:\n"
+                "  - ip: 10.43.218.222\n"
+                "    hostnames: [auth.socrat.alchemmist.xyz]\n"
             )
+            expected = source[:insertion] + alias_line + source[insertion:]
             assert len(list(yaml.compose_all(expected))) == 1
             p.write_text(expected.replace("10.43.218.222", "10.43.218.223"))
             c["issuerTransport"]["consumers"].append(
@@ -157,7 +160,9 @@ class InfrastructureContracts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = self.fixture(d)
             p = root / "ansible/scripts/wg-peer15-relay.py"
-            assert contract.check(root) == 2
+            findings = contract.check(root)
+            critical_relay_findings = 2
+            assert findings == critical_relay_findings
             original = p.read_text()
             tree = ast.parse(original)
             front = [

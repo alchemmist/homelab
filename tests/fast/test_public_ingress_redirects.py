@@ -7,6 +7,8 @@ from pathlib import Path
 SPEC = importlib.util.spec_from_file_location(
     "ingress", Path(__file__).resolve().parents[2] / "scripts/check-public-ingress.py"
 )
+assert SPEC is not None
+assert SPEC.loader is not None
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 

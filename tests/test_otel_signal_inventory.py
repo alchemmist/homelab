@@ -15,7 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
     "signal_inventory", ROOT / "scripts/otel-signal-inventory.py"
 )
-SIGNALS = importlib.util.module_from_spec(cast("importlib.machinery.ModuleSpec", SPEC))
+assert SPEC is not None
+assert SPEC.loader is not None
+SIGNALS = importlib.util.module_from_spec(SPEC)
 cast("importlib.machinery.SourceFileLoader", SPEC.loader).exec_module(SIGNALS)
 
 

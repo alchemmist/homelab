@@ -9,8 +9,12 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+HTTP_OK = 200
+REROUTE_STATUS = 404
 
-def run(output) -> None:
+
+def run(output: Path) -> None:
+    """Probe both native ingress routes and record the verdict under a private umask."""
     os.umask(0o077)
     if os.geteuid() != 0:
         msg = "Protected native TLS files require root"
@@ -21,7 +25,8 @@ def run(output) -> None:
     positive.load_cert_chain(str(root / "client.crt"), str(root / "client.key"))
     negative = ssl.create_default_context(cafile=str(root / "ca.crt"))
 
-    def send(path, context) -> int:
+    def send(path: str, context: ssl.SSLContext) -> int:
+        """POST one empty telemetry request through one TLS context."""
         request = urllib.request.Request(
             "https://10.250.0.3:44318" + path,
             data=b"",
@@ -32,7 +37,7 @@ def run(output) -> None:
             status: int = response.status
             return status
 
-    if send("/v1/traces", positive) != 200:
+    if send("/v1/traces", positive) != HTTP_OK:
         msg = "Authenticated native trace route is not ready"
         raise ValueError(msg)
     rejected = False
@@ -53,7 +58,7 @@ def run(output) -> None:
             other_signals[path] = send(path, positive)
         except urllib.error.HTTPError as error:
             other_signals[path] = error.code
-    if set(other_signals.values()) != {404}:
+    if set(other_signals.values()) != {REROUTE_STATUS}:
         msg = "New receiver unexpectedly serves a second metrics or logs owner"
         raise ValueError(msg)
     unit = subprocess.run(

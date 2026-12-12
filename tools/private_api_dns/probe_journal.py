@@ -8,22 +8,25 @@ import stat
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
 
 from tools.private_api_dns.probe_csr import REGIONS, manifest
 from tools.private_api_dns.probe_slot import inspect
 
 
-def private_dir(path):
+def private_dir(path: Path) -> None:
+    """Refuse any journal directory that is not private to this user."""
     info = path.lstat()
-    if (
-        not stat.S_ISDIR(info.st_mode)
-        or info.st_uid != os.getuid()
-        or info.st_mode & 0o077
-    ):
-        raise ValueError("PRIVATE_JOURNAL_DIRECTORY_REQUIRED")
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        msg = "PRIVATE_JOURNAL_DIRECTORY_REQUIRED"
+        raise ValueError(msg)
 
 
-def sync_dir(path):
+def sync_dir(path: Path) -> None:
+    """Fsync the directory entry itself for durable publication."""
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(fd)
@@ -31,7 +34,7 @@ def sync_dir(path):
         os.close(fd)
 
 
-def persist(path, value):
+def persist(path: Path, value: bytes) -> None:
     """Publish a complete fsynced receipt without overwriting an existing one."""
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
         try:
@@ -41,42 +44,54 @@ def persist(path, value):
             os.link(tmp.name, path)
             sync_dir(path.parent)
         finally:
-            os.unlink(tmp.name)
+            Path(tmp.name).unlink()
 
 
-def submit(root, region, pem, create):
+def submit(
+    root: Path,
+    region: str,
+    pem: bytes,
+    create: "Callable[[Mapping[str, object]], Mapping[str, object]]",
+) -> str:
     """Reserve locally before the network call. An uncertain result requires review."""
     req = manifest(region, pem)
     private_dir(root)
     slot = root / region
     slot.mkdir(mode=0o700, exist_ok=False)
     sync_dir(root)
-    persist(
-        slot / "request.pem", base64.b64decode(req["spec"]["request"], validate=True)
-    )
+    spec_bytes = cast("str", cast("Mapping[str, object]", req["spec"])["request"])
+    persist(slot / "request.pem", base64.b64decode(spec_bytes, validate=True))
     result = create(req)
-    uid = result["metadata"]["uid"]
+    uid = cast("str", cast("Mapping[str, object]", result["metadata"])["uid"])
     state = inspect(region, pem, result, uid)
     persist(slot / "uid", uid.encode())
     return state
 
 
-def resume(root, region, get):
+def resume(
+    root: Path,
+    region: str,
+    get: "Callable[[str], Mapping[str, object]]",
+) -> str:
     """Only GET the fixed slot; require both the original request and receipt UID."""
     if region not in REGIONS:
-        raise ValueError("INVALID_REGION")
+        msg = "INVALID_REGION"
+        raise ValueError(msg)
     private_dir(root)
     slot = root / region
     private_dir(slot)
     if not (slot / "uid").is_file():
-        raise ValueError("CREATE_OUTCOME_UNKNOWN")
+        msg = "CREATE_OUTCOME_UNKNOWN"
+        raise ValueError(msg)
     pem = (slot / "request.pem").read_bytes()
     uid = (slot / "uid").read_text()
     req = manifest(region, pem)
-    return inspect(region, pem, get(req["metadata"]["name"]), uid)
+    meta = cast("Mapping[str, object]", req["metadata"])
+    return inspect(region, pem, get(cast("str", meta["name"])), uid)
 
 
-def kube(*args, body=None):
+def kube(*args: str, body: "Mapping[str, object] | None" = None) -> "Mapping[str, object]":
+    """One reviewed kubectl call against the pinned API server endpoint."""
     result = subprocess.run(
         [
             "kubectl",
@@ -94,7 +109,7 @@ def kube(*args, body=None):
         timeout=12,
         check=True,
     )
-    return json.loads(result.stdout)
+    return cast("Mapping[str, object]", json.loads(result.stdout))
 
 
 if __name__ == "__main__":

@@ -14,9 +14,7 @@ def test_generated_recovery_shell_passes_strict_shellcheck() -> None:
     """The publisher emitted from trusted graph inputs is executable and lint-clean."""
     generated = RepositoryGraph.open(ROOT).render()
     publisher = next(
-        item
-        for item in generated.files
-        if item.path.name == "quality-graph-publish.yml"
+        item for item in generated.files if item.path.name == "quality-graph-publish.yml"
     )
     workflow = yaml.safe_load(publisher.content)
     job = workflow["jobs"]["recover"]
@@ -38,9 +36,7 @@ def test_generated_recovery_shell_fails_before_network_without_run_identity() ->
     """Missing workflow identity cannot become an unscoped API request."""
     generated = RepositoryGraph.open(ROOT).render()
     publisher = next(
-        item
-        for item in generated.files
-        if item.path.name == "quality-graph-publish.yml"
+        item for item in generated.files if item.path.name == "quality-graph-publish.yml"
     )
     script = yaml.safe_load(publisher.content)["jobs"]["recover"]["steps"][0]["run"]
     result = subprocess.run(

@@ -21,6 +21,17 @@ LEGACY = {
 }
 
 
+def workflow_events(path: Path) -> object:
+    """Keep plain keys such as `on` as text, without permitting unsafe constructors."""
+    loader = yaml.SafeLoader(path.read_text())
+    loader.yaml_implicit_resolvers = {}
+    try:
+        document = loader.get_single_data()
+    finally:
+        loader.dispose()
+    return document["on"]
+
+
 def main() -> None:
     """Validate operational triggers independently of generated CI."""
     seen = {
@@ -29,21 +40,29 @@ def main() -> None:
         if p.suffix.lower() in {".yaml", ".yml"}
     }
     if diff := seen ^ (GENERATED | LEGACY):
-        raise SystemExit(f"Workflow inventory drift: {sorted(diff)}; declare CI in qg.yaml")
+        msg = f"Workflow inventory drift: {sorted(diff)}; declare CI in qg.yaml"
+        raise SystemExit(msg)
 
     for name in LEGACY:
-        data = yaml.load((ROOT / ".github/workflows" / name).read_text(), Loader=yaml.BaseLoader)
-        triggers = data["on"]
-        events = {triggers} if isinstance(triggers, str) else set(triggers)
+        triggers = workflow_events(ROOT / ".github/workflows" / name)
+        if isinstance(triggers, str):
+            events = {triggers}
+        elif isinstance(triggers, (dict, list)):
+            events = set(triggers)
+        else:
+            msg = f"Invalid workflow trigger declaration in {name}"
+            raise SystemExit(msg)
         expected = {"workflow_dispatch"}
         if name == "entrance-renewal-wire.yml":
             expected.add("schedule")
         if name == "spi-release.yml":
             expected.add("push")
             if not isinstance(triggers, dict) or triggers.get("push") != {"branches": ["main"]}:
-                raise SystemExit("SPI release must only publish from pushes to main")
+                msg = "SPI release must only publish from pushes to main"
+                raise SystemExit(msg)
         if events != expected:
-            raise SystemExit(f"Non-QG event trigger drift in {name}: {sorted(events)}")
+            msg = f"Non-QG event trigger drift in {name}: {sorted(events)}"
+            raise SystemExit(msg)
 
 
 if __name__ == "__main__":

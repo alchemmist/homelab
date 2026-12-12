@@ -10,6 +10,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts" / "descheduler"
+ACTIVE_DEADLINE_SECONDS = 90
 
 
 def test_descheduler_render_preserves_periodic_eviction_contract() -> None:
@@ -28,7 +29,7 @@ def test_descheduler_render_preserves_periodic_eviction_contract() -> None:
     job = cronjobs[0]
     assert job["spec"]["schedule"] == "*/5 * * * *"
     assert job["spec"]["concurrencyPolicy"] == "Forbid"
-    assert job["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"] == 90
+    assert job["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"] == ACTIVE_DEADLINE_SECONDS
     pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
     container = pod["containers"][0]
     assert "readinessProbe" not in container

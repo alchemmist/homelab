@@ -2,14 +2,17 @@
 
 import unittest
 from pathlib import Path
+from typing import cast
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def document(path):
-    return yaml.safe_load((ROOT / path).read_text())
+def document(path: str) -> dict[str, object]:
+    """Load one resolved YAML document from the repository."""
+    values: dict[str, object] = yaml.safe_load((ROOT / path).read_text())
+    return values
 
 
 class VMApplicationPlacementTests(unittest.TestCase):
@@ -18,14 +21,16 @@ class VMApplicationPlacementTests(unittest.TestCase):
     def test_n8n_uses_original_vm_claim_without_repointing_recovery_storage(self) -> None:
         values = document("charts/n8n/values.yaml")
         assert values["nodeName"] == "socrat-5"
-        assert values["persistence"]["claimName"] == "n8n-socrat5"
+        persistence = cast("dict[str, object]", values["persistence"])
+        assert persistence["claimName"] == "n8n-socrat5"
         assert values["secretName"] == "n8n-secrets"
-        assert values["replicaCount"] in [0, 1]
-        assert values["recoveryStorage"]["name"] == "n8n-recovery-20261114"
-        assert values["recoveryStorage"]["nodeName"] == "socrat-1"
+        replica_counts = (0, 1)
+        assert values["replicaCount"] in replica_counts
+        recovery = cast("dict[str, object]", values["recoveryStorage"])
+        assert recovery["name"] == "n8n-recovery-20261114"
+        assert recovery["nodeName"] == "socrat-1"
         assert (
-            values["recoveryStorage"]["path"]
-            == "/home/alchemmist/.local/share/homelab/n8n-recovery-20261114/data"
+            recovery["path"] == "/home/alchemmist/.local/share/homelab/n8n-recovery-20261114/data"
         )
 
     def test_pr_agent_uses_vm_and_preserves_secret_identity(self) -> None:
@@ -44,12 +49,18 @@ class VMApplicationPlacementTests(unittest.TestCase):
         ]
         assert "nodeSelector" not in values
         assert role["rancher_placement_nodes"] == ["socrat-5"]
-        assert role["rancher_replicas"] == 1
+        single_replica = 1
+        assert role["rancher_replicas"] == single_replica
         assert role["rancher_chart_version"] == "2.15.3"
-        assert not values["ingress"]["enabled"]
+        ingress = cast("dict[str, object]", values["ingress"])
+        assert not ingress["enabled"]
 
-        assert values["extraEnv"] == [
+        expected_env = [
             {"name": "SSL_CERT_FILE", "value": "/var/lib/ca-certificates/ca-bundle.pem"}
         ]
-        assert role["rancher_ssl_cert_file"] == values["extraEnv"][0]["value"]
+        assert values["extraEnv"] == expected_env
+        assert (
+            role["rancher_ssl_cert_file"]
+            == cast("dict[str, object]", values["extraEnv"][0])["value"]
+        )
         assert "CATTLE_INSECURE_SKIP_VERIFY" not in str(values)

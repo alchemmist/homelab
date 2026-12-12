@@ -6,6 +6,10 @@ reach the text. psycopg ships exclusively with the SPI release image
 (services/spi/Dockerfile pins psycopg[binary]==3.2.13), so the driver seams below
 are typed through the reviewed stubs in ci/quality/stubs/psycopg.
 
+The keyset cursor orders by an ASCII-folded alertname prefix. SQLite folds
+it with COLLATE NOCASE; PostgreSQL needs the fold written out so both
+engines return the same rows in the same order for the same cursor.
+
 The translated vocabulary below carries fixed semantics worth naming. Column and
 Params are the two driver-facing shapes: one positional column value as a row
 maker receives it, and the parameter tuple callers bind to one statement. The
@@ -94,24 +98,15 @@ SCALAR_REWRITES: Final = (
     ("max(available,lease)", "greatest(available,lease)"),
 )
 
-# The keyset cursor orders by an ASCII-folded alertname prefix. SQLite folds it
-# with COLLATE NOCASE; PostgreSQL needs the fold written out so both engines
-# return the same rows in the same order for the same cursor.
-ALERTNAME_PREFIX = (
-    "coalesce(substr(json_extract(j.event,'$.labels.alertname'),1,200),'')"
-)
+ALERTNAME_PREFIX = "coalesce(substr(json_extract(j.event,'$.labels.alertname'),1,200),'')"
 
 ASCII_UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 ASCII_LOWER = "abcdefghijklmnopqrstuvwxyz"
-ALERTNAME_FOLD = (
-    f"translate({ALERTNAME_PREFIX},'{ASCII_UPPER}','{ASCII_LOWER}') COLLATE \"C\""
-)
+ALERTNAME_FOLD = f"translate({ALERTNAME_PREFIX},'{ASCII_UPPER}','{ASCII_LOWER}') COLLATE \"C\""
 NOCASE_SUFFIX = " COLLATE NOCASE"
 
 ARRAY_LENGTH_PATH = re.compile(r"json_array_length\(([\w.]+),'\$\.([\w.]+)'\)")
-ARRAY_LENGTH_INNER = re.compile(
-    r"json_array_length\(json_extract\(([\w.]+),'\$\.([\w.]+)'\)\)"
-)
+ARRAY_LENGTH_INNER = re.compile(r"json_array_length\(json_extract\(([\w.]+),'\$\.([\w.]+)'\)\)")
 EXTRACT_PATH = re.compile(r"json_extract\(([\w.]+),'\$\.([\w.]+)'\)")
 PLACEHOLDER = "?"
 DRIVER_PARAM = "%s"
@@ -183,16 +178,16 @@ class Conn:
     blank tail a trailing semicolon leaves behind.
     """
 
-    def __init__(self, db: Connection) -> None:
+    def __init__(self, db: Connection[Row]) -> None:
         """Wrap one open driver connection."""
         self.db = db
 
-    def execute(self, sql: str, params: Params = ()) -> Cursor:
+    def execute(self, sql: str, params: Params = ()) -> Cursor[Row]:
         """Run one translated statement with its values bound as parameters."""
         result = driver_call(lambda: self.db.execute(statement(sql), params or None))
-        return cast("Cursor", result)
+        return cast("Cursor[Row]", result)
 
-    def executemany(self, sql: str, rows: Sequence[Params]) -> Cursor:
+    def executemany(self, sql: str, rows: Sequence[Params]) -> Cursor[Row]:
         """Run one translated statement once per bound row."""
         return self.db.cursor().executemany(statement(sql), rows)
 
@@ -234,9 +229,7 @@ READ_ONLY_TRANSACTION = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ O
 
 
 @contextmanager
-def connection(
-    url: str, *, read_only: bool = False, intake: bool = False
-) -> Iterator[Conn]:
+def connection(url: str, *, read_only: bool = False, intake: bool = False) -> Iterator[Conn]:
     """Yield one advisory-locked transaction against the queue database.
 
     The commit and the rollback are driven here rather than left to the driver context
@@ -248,9 +241,7 @@ def connection(
     failed caller sees the same abandoned transaction on either backend before the
     error propagates.
     """
-    with psycopg.connect(
-        url, connect_timeout=CONNECT_TIMEOUT, row_factory=factory
-    ) as db:
+    with psycopg.connect(url, connect_timeout=CONNECT_TIMEOUT, row_factory=factory) as db:
         conn = Conn(db)
         try:
             if read_only:

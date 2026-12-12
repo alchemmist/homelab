@@ -1,6 +1,8 @@
 #!/usr/bin/python
 """Read a unit property or test active units without loading or changing services."""
 
+from typing import cast
+
 from ansible.module_utils.basic import AnsibleModule
 
 
@@ -20,8 +22,8 @@ def main() -> None:
         },
         supports_check_mode=True,
     )
-    units = module.params["units"]
-    prop = module.params["property"]
+    units = cast("list[str]", module.params["units"])
+    prop = cast("str", module.params["property"])
     if not units or any(not unit or unit.startswith("-") for unit in units):
         module.fail_json(msg="Unit names are required, not systemctl options")
     if prop and len(units) != 1:

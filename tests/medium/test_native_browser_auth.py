@@ -8,6 +8,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+AUTH_TLS_PORT = 443
 
 
 @pytest.mark.parametrize(
@@ -34,6 +35,7 @@ def test_direct_route_and_reject_mislabeled_backend(
         ["helm", "template", chart, str(ROOT / f"charts/{chart}"), "-f", str(override)],
         capture_output=True,
         text=True,
+        check=False,
     )
     assert p.returncode != 0
 
@@ -77,7 +79,9 @@ def test_private_reader_has_only_pinned_idp_egress_and_storage_keeps_s3_iam() ->
     assert len(policy["spec"]["egress"]) == 2 + len(values["authEgressCIDRs"]) + (
         2 if values.get("authViaTraefik") else 0
     )
-    tls = [r for r in policy["spec"]["egress"] if any(p["port"] == 443 for p in r["ports"])]
+    tls = [
+        r for r in policy["spec"]["egress"] if any(p["port"] == AUTH_TLS_PORT for p in r["ports"])
+    ]
     assert {t["ipBlock"]["cidr"] for r in tls for t in r["to"] if "ipBlock" in t} == set(
         values["authEgressCIDRs"]
     )

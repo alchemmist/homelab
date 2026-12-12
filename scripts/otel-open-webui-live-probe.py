@@ -9,9 +9,14 @@ import io
 import json
 import logging
 import urllib.request
+from typing import Final
+
+HTTP_OK = 200
+SYNTHETIC_SPAN_FLAG: Final = True
 
 
 def run() -> None:
+    """Issue one synthetic SDK request and emit a forced-flush W3C trace."""
     logging.disable(logging.CRITICAL)
     with (
         contextlib.redirect_stdout(io.StringIO()),
@@ -39,7 +44,7 @@ def run() -> None:
         with tracer.start_as_current_span(
             "homelab.synthetic.production-open-webui-request"
         ) as parent:
-            parent.set_attribute("homelab.synthetic", True)
+            parent.set_attribute("homelab.synthetic", SYNTHETIC_SPAN_FLAG)
             parent.set_status(
                 Status(
                     StatusCode.ERROR,
@@ -57,7 +62,7 @@ def run() -> None:
         flushed = provider.force_flush(timeout_millis=10000)
         provider.shutdown()
     report = {
-        "success": status == 200 and flushed is True,
+        "success": status == HTTP_OK and flushed is True,
         "httpStatus": status,
         "traceId": trace_id,
         "parentSpanId": parent_id,

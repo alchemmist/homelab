@@ -24,9 +24,12 @@ def sha(data: bytes) -> str:
 
 def unit(name: str) -> bool:
     """Report whether a systemd unit reports active."""
-    return subprocess.run(
-        ["systemctl", "is-active", "--quiet", name], timeout=5, check=False
-    ).returncode == 0
+    return (
+        subprocess.run(
+            ["systemctl", "is-active", "--quiet", name], timeout=5, check=False
+        ).returncode
+        == 0
+    )
 
 
 def install(candidate: pathlib.Path, expected: str) -> None:
@@ -71,7 +74,7 @@ def install(candidate: pathlib.Path, expected: str) -> None:
                 stream.write(payload)
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.chmod(path, 0o600)
+            path.chmod(0o600)
         fd = os.open(ROOT, os.O_DIRECTORY)
         os.fsync(fd)
         os.close(fd)
@@ -80,8 +83,8 @@ def install(candidate: pathlib.Path, expected: str) -> None:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        os.chmod(temp, 0o700)
-        os.replace(temp, DEST)
+        temp.chmod(0o700)
+        temp.replace(DEST)
         fd = os.open(DEST.parent, os.O_DIRECTORY)
         os.fsync(fd)
         os.close(fd)

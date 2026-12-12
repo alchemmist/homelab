@@ -22,13 +22,15 @@ between local testing engines and Kubernetes' own CRI.
 
 `UID` below is the identity declared by the pinned image itself (`USER appuser`,
 `appuser:x:10001:10001`) and is reused as the pod `fsGroup`, so one constant ties
-the image, the container securityContext and the pod together.
+the image, the container securityContext and the pod together. The `/tmp` and
+`/dev/shm` spellings are the reviewed Kubernetes mountPath values of the rendered
+manifest, not local temp-file paths.
 """
 
 import pathlib
 import shutil
 import unittest
-from typing import Any
+from typing import ClassVar, cast, override
 
 import yaml
 
@@ -43,11 +45,19 @@ UID = 10001
 WRITABLE_MOUNTS = {"/app/data": "data", "/dev/shm": "shm"}
 
 
+def _g(value: object) -> "dict[str, object]":
+    """Narrow one rendered manifest node to a mapping."""
+    return cast("dict[str, object]", value)
+
+
 @unittest.skipUnless(shutil.which("helm"), "helm unavailable")
 class DeeperseekerIdentityTests(unittest.TestCase):
     """The app container drops privileges without losing its writable paths."""
 
+    pod: ClassVar["dict[str, object]"]
+
     @classmethod
+    @override
     def setUpClass(cls) -> None:
         """Render with the deployed values and keep the app pod spec."""
         helm = shutil.which("helm")
@@ -65,57 +75,67 @@ class DeeperseekerIdentityTests(unittest.TestCase):
             ],
             timeout=180,
         )
-        cls.pod: dict[str, Any] = {}
+        cls.pod = {}
         for document in yaml.safe_load_all(result.stdout):
             if isinstance(document, dict) and document.get("kind") == "Deployment":
-                cls.pod = document["spec"]["template"]["spec"]
+                template = _g(_g(document["spec"])["template"])
+                cls.pod = _g(template["spec"])
         assert cls.pod, "deeperseeker Deployment did not render"
 
-    def app(self) -> dict[str, Any]:
-        for container in self.pod["containers"]:
-            if container["name"] == APP_CONTAINER:
-                return container
-        self.fail(f"container {APP_CONTAINER} dropped out of the render")
+    def app(self) -> "dict[str, object]":
+        """Return the app container node from the rendered pod spec."""
+        for container in cast("list[object]", self.pod["containers"]):
+            node = _g(container)
+            if node.get("name") == APP_CONTAINER:
+                return node
+        message = f"container {APP_CONTAINER} dropped out of the render"
+        raise AssertionError(message)
 
     def test_vpn_liveness_checks_its_own_loopback_listener(self) -> None:
-        vpn = next(item for item in self.pod["containers"] if item["name"] == "service-vpn")
-        probe = vpn.get("livenessProbe", {})
-        assert probe.get("exec", {}).get("command") == [
+        vpn = next(
+            _g(item)
+            for item in cast("list[object]", self.pod["containers"])
+            if _g(item).get("name") == "service-vpn"
+        )
+        probe = _g(vpn.get("livenessProbe") or {})
+        probe_exec = _g(probe.get("exec") or {})
+        assert probe_exec.get("command") == [
             "python3",
             "-c",
             "import socket; socket.create_connection(('127.0.0.1',1080),2).close()",
         ]
 
     def test_identity_is_pinned_and_non_root(self) -> None:
-        context = self.app().get("securityContext") or {}
-        self.assertTrue(context.get("runAsNonRoot"), "runAsNonRoot missing")
-        self.assertEqual(context.get("runAsUser"), UID)
-        self.assertEqual(context.get("runAsGroup"), UID)
+        context = _g(self.app().get("securityContext") or {})
+        assert context.get("runAsNonRoot"), "runAsNonRoot missing"
+        assert context.get("runAsUser") == UID
+        assert context.get("runAsGroup") == UID
 
     def test_identity_agrees_with_the_pod_group_and_data_volume(self) -> None:
-        """fsGroup and the PVC group must match the process UID, or writes fail."""
-        self.assertEqual((self.pod.get("securityContext") or {}).get("fsGroup"), UID)
+        """The fsGroup and PVC group must match the process UID, or writes fail."""
+        assert _g(self.pod.get("securityContext") or {}).get("fsGroup") == UID
         claims = [
             volume
-            for volume in self.pod.get("volumes", [])
-            if volume.get("name") == WRITABLE_MOUNTS["/app/data"]
+            for volume in cast("list[object]", self.pod.get("volumes") or [])
+            if _g(volume).get("name") == WRITABLE_MOUNTS["/app/data"]
         ]
-        self.assertTrue(claims, "the /app/data volume is gone")
+        assert claims, "the /app/data volume is gone"
 
     def test_privileges_are_dropped(self) -> None:
-        context = self.app().get("securityContext") or {}
-        self.assertIs(False, context.get("allowPrivilegeEscalation"))
-        self.assertTrue(context.get("readOnlyRootFilesystem"))
-        self.assertEqual((context.get("capabilities") or {}).get("drop"), ["ALL"])
+        context = _g(self.app().get("securityContext") or {})
+        assert context.get("allowPrivilegeEscalation") is False
+        assert context.get("readOnlyRootFilesystem")
+        assert _g(context.get("capabilities") or {}).get("drop") == ["ALL"]
 
     def test_writable_paths_stay_mounted(self) -> None:
         """Read-only root is only survivable while these two mounts exist."""
         mounted = {
-            mount["mountPath"]: mount["name"]
-            for mount in self.app().get("volumeMounts", [])
+            str(mount["mountPath"]): str(mount["name"])
+            for mount in cast("list[object]", self.app().get("volumeMounts") or [])
+            if isinstance(mount, dict)
         }
         for path, volume in WRITABLE_MOUNTS.items():
-            self.assertEqual(mounted.get(path), volume, path)
+            assert mounted.get(path) == volume, path
 
     def test_tmp_is_mounted_writable(self) -> None:
         """Read-only root needs an explicit writable /tmp, not just the image's own.
@@ -136,23 +156,26 @@ class DeeperseekerIdentityTests(unittest.TestCase):
         inherited from an engine default the deployment never controlled.
         """
         mounted = {
-            mount["mountPath"]: mount["name"]
-            for mount in self.app().get("volumeMounts", [])
+            str(mount["mountPath"]): str(mount["name"])
+            for mount in cast("list[object]", self.app().get("volumeMounts") or [])
+            if isinstance(mount, dict)
         }
-        self.assertEqual(mounted.get("/tmp"), "tmp")
-        volumes = {volume["name"]: volume for volume in self.pod.get("volumes", [])}
+        assert mounted.get("/tmp") == "tmp"
+        volumes = {
+            str(_g(volume)["name"]): _g(volume)
+            for volume in cast("list[object]", self.pod.get("volumes") or [])
+            if isinstance(volume, dict)
+        }
         tmp_volume = volumes.get("tmp")
-        self.assertIsNotNone(tmp_volume, "the tmp volume is gone")
-        self.assertIn("emptyDir", tmp_volume)
+        assert tmp_volume is not None, "the tmp volume is gone"
+        assert "emptyDir" in tmp_volume
 
     def test_hardening_covers_the_vpn_sidecars_too(self) -> None:
         """The app must not end up weaker than the sidecars it already hardened."""
-        for container in self.pod.get("initContainers", []):
-            context = container.get("securityContext") or {}
-            self.assertTrue(context.get("readOnlyRootFilesystem"), container["name"])
-            self.assertIs(
-                False, context.get("allowPrivilegeEscalation"), container["name"]
-            )
+        for container in cast("list[object]", self.pod.get("initContainers") or []):
+            context = _g(_g(container).get("securityContext") or {})
+            assert context.get("readOnlyRootFilesystem"), f"{_g(container)['name']}"
+            assert context.get("allowPrivilegeEscalation") is False, f"{_g(container)['name']}"
 
 
 if __name__ == "__main__":

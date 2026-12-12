@@ -23,7 +23,8 @@ def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
     """Reject ambiguous backend JSON rather than reporting healthy evidence."""
     doc = dict(pairs)
     if len(doc) != len(pairs):
-        raise ValueError("duplicate JSON key")
+        msg = "duplicate JSON key"
+        raise ValueError(msg)
     return doc
 
 
@@ -73,7 +74,8 @@ def sample(mode: str, vip: str) -> dict[str, object]:
                 try:
                     doc = (
                         json.loads(body, object_pairs_hook=_unique)
-                        if len(body) <= BODY_LIMIT else None
+                        if len(body) <= BODY_LIMIT
+                        else None
                     )
                 except (ValueError, RecursionError):
                     doc = None

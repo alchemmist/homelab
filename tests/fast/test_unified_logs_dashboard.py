@@ -3,6 +3,7 @@
 import json
 import unittest
 from pathlib import Path
+from typing import override
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -11,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class UnifiedLogsDashboardTest(unittest.TestCase):
     """Offline checks for the unified logs Grafana dashboard contract."""
 
+    @override
     def setUp(self) -> None:
         self.dashboard = json.loads(
             (ROOT / "charts/monitoring-k3s/dashboards/logs.json").read_text()

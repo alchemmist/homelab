@@ -1,4 +1,12 @@
-"""One loopback destination, distinct immutable CoreDNS responders; namespace rehearsal only."""
+"""One loopback destination, distinct immutable CoreDNS responders; namespace rehearsal only.
+
+The isolated namespace owns its nonzero conntrack marks, assigned once on
+NAT flow creation and never restamped on an established flow. Old sockets
+held idle through a switch read no queued query or stale reply: nothing is
+mistaken for a fresh result.
+"""
+
+from __future__ import annotations
 
 import errno
 import json
@@ -14,8 +22,15 @@ import tempfile
 import time
 from contextlib import ExitStack
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
-from cryptography.hazmat.primitives import serialization
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+    from multiprocessing.connection import Connection
+    from multiprocessing.process import BaseProcess
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from kernel_expiry import PORT, dig, nft, require_private_netns
 from late_kernel_vote import TABLE, admission, window
@@ -27,14 +42,32 @@ from tools.private_api_dns.flow_mark import reserve_mark
 from tools.private_api_dns.leased_source import corefile
 from tools.private_api_dns.shadow import NAME, SITES
 from tools.private_api_dns.signed_source_trial import admit_stage
-from tools.private_api_dns.witness_round import WitnessRound, statement
+from tools.private_api_dns.witness_round import WitnessRound
+from tools.private_api_dns.witness_statement import statement
 
 ENDS = {"home": "127.0.0.2", "moscow": "127.0.0.3", "nl": "127.0.0.4"}
+MAX_FLOW_EPOCH = 0xFFFFFFFF
+PREARM_WINDOW_SECONDS = 60
+FINAL_STEP = 2
+INTENT_MAX_BYTES = 1024
+MAX_UDP_ANSWER_BYTES = 512
+WRONG_STAGE_OFFSET = 8
+INITIAL_DNS_RETRY_SECONDS = 5
+RETRY_SLEEP_SECONDS = 0.1
 
 
-def select(old, tag, site, epoch, *, client_port=PORT):
-    if type(epoch) is not int or not 1 <= epoch <= 0xFFFFFFFF:
-        raise ValueError("INVALID_FLOW_EPOCH")
+def select(
+    old: str,
+    tag: str,
+    site: str,
+    epoch: int,
+    *,
+    client_port: int = PORT,
+) -> str:
+    """Render one full address-selector nftscript for the tagged epoch."""
+    if type(epoch) is not int or not 1 <= epoch <= MAX_FLOW_EPOCH:
+        msg = "INVALID_FLOW_EPOCH"
+        raise ValueError(msg)
     lines = [
         f"delete set {TABLE} {marker(old)}",
         create_marker(tag),
@@ -45,52 +78,86 @@ def select(old, tag, site, epoch, *, client_port=PORT):
     for proto in ("udp", "tcp"):
         lines.extend(
             [
-                f"add rule {TABLE} route ip daddr 127.0.0.1 {proto} dport {client_port} ct mark set {epoch} dnat ip to {ENDS[site]}:{PORT}",
-                f"add rule {TABLE} out ct direction reply ct mark {epoch} ct reply ip saddr {ENDS[site]} {proto} sport @w_{tag} {proto} sport @a_{tag} accept",
+                f"add rule {TABLE} route ip daddr 127.0.0.1 {proto} dport {client_port} "
+                f"ct mark set {epoch} dnat ip to {ENDS[site]}:{PORT}",
+                f"add rule {TABLE} out ct direction reply ct mark {epoch} "
+                f"ct reply ip saddr {ENDS[site]} {proto} sport @w_{tag} {proto} "
+                f"sport @a_{tag} accept",
                 f"add rule {TABLE} out {proto} sport {PORT} drop",
             ]
         )
     return "\n".join(lines)
 
 
-def signed_batch(round_, port, query, directory, epoch, previous, target, clock):
+def signed_batch(
+    round_: WitnessRound,
+    port: int,
+    query: Callable[[int, str], tuple[str, ...]],
+    directory: Path,
+    epoch: int,
+    previous: str,
+    target: str,
+    clock: Callable[[], float],
+) -> str:
     """Prepare only: the manager must already own the target's expiring window."""
     grant = admit_stage(round_, port, query)
     if grant is None:
-        raise ValueError("NO_STAGED_QUORUM")
+        msg = "NO_STAGED_QUORUM"
+        raise ValueError(msg)
     mark = reserve_mark(directory, epoch)
     batch = select(previous, target, grant.site, mark)
     if not grant.serves(round_.generation, (SITES[grant.site],), clock()):
-        raise ValueError("EXPIRED_AFTER_RESERVATION")
+        msg = "EXPIRED_AFTER_RESERVATION"
+        raise ValueError(msg)
     return batch
 
 
-def start_bound_round(previous, directory, epoch, generation, pins, clock, apply):
+def start_bound_round(
+    previous: str,
+    directory: Path,
+    epoch: int,
+    generation: int,
+    pins: Mapping[str, bytes],
+    clock: Callable[[], float],
+    apply: Callable[[str], None],
+) -> tuple[
+    str,
+    Callable[[str, dict[str, bool], bytes], None],
+    Callable[[int, Callable[[int, str], tuple[str, ...]]], str],
+]:
     """Pre-arm exclusively, then expose only the nonce, report sink and bound finish."""
     marker(previous)
     target = secrets.token_hex(8)
     if target == previous:
-        raise ValueError("SELECTOR_TOKEN_REUSE")
+        msg = "SELECTOR_TOKEN_REUSE"
+        raise ValueError(msg)
     start = clock()
-    apply(window(target, 60).replace("add set ", "create set "))
+    apply(window(target, PREARM_WINDOW_SECONDS).replace("add set ", "create set "))
     round_ = WitnessRound(generation, pins, clock)
 
-    def finish(port, query):
-        batch = signed_batch(
-            round_, port, query, directory, epoch, previous, target, clock
-        )
-        if not 0 <= clock() - start < 60:
-            raise ValueError("PREARM_WINDOW_EXPIRED")
+    def finish(port: int, query: Callable[[int, str], tuple[str, ...]]) -> str:
+        batch = signed_batch(round_, port, query, directory, epoch, previous, target, clock)
+        if not 0 <= clock() - start < PREARM_WINDOW_SECONDS:
+            msg = "PREARM_WINDOW_EXPIRED"
+            raise ValueError(msg)
         return batch
 
     return round_.nonce, round_.record, finish
 
 
 def signed_step(
-    site, step, previous, directory, keys, link, before, delayed, single=False
-):
-    """Disposable child manager, with synthetic regional signers and real loopback stage readback."""
-    pins = {w: key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw) for w, key in keys.items()}
+    site: str,
+    step: int,
+    previous: str,
+    directory: Path,
+    keys: Mapping[str, Ed25519PrivateKey],
+    link: Connection[object, object],
+    before: bool,
+    delayed: bool,
+    single: bool = False,
+) -> None:
+    """Disposable child manager with synthetic regional signers and real loopback."""
+    pins = {w: key.public_key().public_bytes_raw() for w, key in keys.items()}
     generation = 83 + step
     if step:
         try:
@@ -98,9 +165,10 @@ def signed_step(
         except FileExistsError:
             pass
         else:
-            raise RuntimeError("PREDECESSOR_MARK_REUSED")
+            msg = "PREDECESSOR_MARK_REUSED"
+            raise RuntimeError(msg)
 
-    def challenge():
+    def challenge() -> Callable[[int, Callable[[int, str], tuple[str, ...]]], str]:
         nonce, record, finish = start_bound_round(
             previous, directory, generation, generation, pins, time.monotonic, nft
         )
@@ -116,7 +184,7 @@ def signed_step(
 
     finish = challenge()
 
-    def readback(port, kind):
+    def readback(port: int, kind: str) -> tuple[str, ...]:
         return tuple(
             sp.check_output(
                 ["./stage_readback", str(port), kind], text=True, timeout=2
@@ -130,7 +198,8 @@ def signed_step(
         if str(exc) != "STAGE_GENERATION_MISMATCH":
             raise
     else:
-        raise AssertionError("WRONG_STAGE_GENERATION_ADMITTED")
+        msg = "WRONG_STAGE_GENERATION_ADMITTED"
+        raise AssertionError(msg)
 
     try:
         finish(stage_port, readback)
@@ -138,7 +207,8 @@ def signed_step(
         if str(exc) != "ROUND_CLOSED_OR_EXPIRED":
             raise
     else:
-        raise AssertionError("FAILED_STAGE_NONCE_REUSED")
+        msg = "FAILED_STAGE_NONCE_REUSED"
+        raise AssertionError(msg)
     finish = challenge()
     if single:
         try:
@@ -148,14 +218,16 @@ def signed_step(
                 raise
             link.send("no-quorum")
             return
-        raise RuntimeError("SINGLE_WITNESS_ADMITTED")
+        msg = "SINGLE_WITNESS_ADMITTED"
+        raise RuntimeError(msg)
     try:
-        finish(stage_port + 8, readback)
+        finish(stage_port + WRONG_STAGE_OFFSET, readback)
     except ValueError as exc:
         if str(exc) != "NO_STAGED_QUORUM":
             raise
     else:
-        raise AssertionError("WRONG_STAGE_ADDRESS_ADMITTED")
+        msg = "WRONG_STAGE_ADDRESS_ADMITTED"
+        raise AssertionError(msg)
     assert not (directory / f"mark-{generation:08x}").exists()
     finish = challenge()
     batch = finish(stage_port, readback)
@@ -172,16 +244,14 @@ def signed_step(
     link.send(target)
 
 
-def namespace_identity():
+def namespace_identity() -> list[str]:
     """Bind trial receipts to this Linux boot and socket network namespace."""
     with socket.socket(type=socket.SOCK_DGRAM) as sock:
-        cookie = sock.getsockopt(
-            socket.SOL_SOCKET, getattr(socket, "SO_NETNS_COOKIE", 71), 8
-        )
+        cookie = sock.getsockopt(socket.SOL_SOCKET, getattr(socket, "SO_NETNS_COOKIE", 71), 8)
     return [Path("/proc/sys/kernel/random/boot_id").read_text().strip(), cookie.hex()]
 
 
-def persist_intent(directory, name, previous, target):
+def persist_intent(directory: Path, name: str, previous: str, target: str) -> None:
     """Publish an exclusive intent before allowing its one-shot transaction."""
     with (directory / name).open("x") as out:
         json.dump([name, namespace_identity(), previous, target], out)
@@ -194,35 +264,67 @@ def persist_intent(directory, name, previous, target):
         os.close(fd)
 
 
-def read_intent(directory, name):
+def read_intent(directory: Path, name: str) -> list[object]:
     """Never follow a substituted slot, block on a FIFO or parse unbounded input."""
     if name not in {"pending", "withdrawal"}:
-        raise ValueError("INVALID_INTENT_SLOT")
+        msg = "INVALID_INTENT_SLOT"
+        raise ValueError(msg)
     fd = os.open(directory / name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise ValueError("REGULAR_INTENT_REQUIRED")
+            msg = "REGULAR_INTENT_REQUIRED"
+            raise ValueError(msg)
         with os.fdopen(fd, "rb", closefd=False) as inp:
-            raw = inp.read(1025)
-        if len(raw) > 1024:
-            raise ValueError("OVERSIZE_INTENT")
-        return json.loads(raw)
+            raw = inp.read(INTENT_MAX_BYTES + 1)
+        if len(raw) > INTENT_MAX_BYTES:
+            msg = "OVERSIZE_INTENT"
+            raise ValueError(msg)
+        return cast("list[object]", json.loads(raw))
     finally:
         os.close(fd)
 
 
-def observe_commit(directory, link, name="pending"):
+def snapshot(
+    ctx: mp.context.ForkContext,
+    directory: Path,
+    send: Connection[object, object],
+    recv: Connection[object, object],
+    name: str = "pending",
+) -> str | None:
+    """Observe this round's commit through its own short-lived child and pipe."""
+    observer: BaseProcess = ctx.Process(
+        target=observe_commit,
+        args=(directory, send, name),
+    )
+    observer.start()
+    observer.join(4)
+    if observer.is_alive():
+        observer.kill()
+        observer.join()
+    assert observer.exitcode == 0
+    assert recv.poll(1)
+    return cast("str | None", recv.recv())
+
+
+def observe_commit(
+    directory: Path, link: Connection[object, object] | None, name: str = "pending"
+) -> None:
     """Read one kernel table snapshot, never replay the interrupted transaction."""
     kind, identity, previous, target = read_intent(directory, name)
+    assert isinstance(kind, str)
+    assert isinstance(previous, str)
+    assert isinstance(target, str)
     if kind != name:
-        raise ValueError("INTENT_KIND_MISMATCH")
+        msg = "INTENT_KIND_MISMATCH"
+        raise ValueError(msg)
     if identity != namespace_identity():
-        raise ValueError("INTENT_NAMESPACE_MISMATCH")
+        msg = "INTENT_NAMESPACE_MISMATCH"
+        raise ValueError(msg)
     if marker(previous) == marker(target):
-        raise ValueError("INVALID_INTENT")
-    rows = json.loads(sp.check_output(["nft", "-j", "list", "table", *TABLE.split()]))[
-        "nftables"
-    ]
+        msg = "INVALID_INTENT"
+        raise ValueError(msg)
+    assert link is not None
+    rows = json.loads(sp.check_output(["nft", "-j", "list", "table", *TABLE.split()]))["nftables"]
     owners = [
         row["set"]["name"]
         for row in rows
@@ -232,16 +334,19 @@ def observe_commit(directory, link, name="pending"):
         link.send(None)
         return
     if owners != [marker(target)]:
-        raise ValueError("COMMIT_NOT_CONFIRMED")
+        msg = "COMMIT_NOT_CONFIRMED"
+        raise ValueError(msg)
     link.send(target)
 
 
-def wrong_namespace(directory):
+def wrong_namespace(directory: Path) -> None:
     """Even a copied owner marker in another netns must not confirm withdrawal."""
     import sys
 
     assert {name for _, name in socket.if_nameindex()} == {"lo"}
     _, identity, _, target = read_intent(directory, "withdrawal")
+    assert isinstance(target, str)
+    assert isinstance(identity, list)
     assert identity != namespace_identity()
     nft(f"add table {TABLE}\n" + create_marker(target))
     try:
@@ -253,7 +358,7 @@ def wrong_namespace(directory):
         sys.exit("COPIED_MARKER_ACCEPTED")
 
 
-def unavailable_journal(directory):
+def unavailable_journal(directory: Path) -> None:
     """Leave the kernel untouched and require independent intent evidence."""
     with tempfile.TemporaryDirectory(dir=directory) as work:
         view = Path(work)
@@ -271,35 +376,47 @@ def unavailable_journal(directory):
                 if error is ValueError and str(exc) != "INTENT_KIND_MISMATCH":
                     raise
             else:
-                raise AssertionError("INVALID_JOURNAL_ACCEPTED")
+                msg = "INVALID_JOURNAL_ACCEPTED"
+                raise AssertionError(msg)
             assert (slot.read_bytes() if slot.exists() else None) == content
         slot.unlink()
         slot.symlink_to(directory / "withdrawal")
         try:
             observe_commit(view, None, "withdrawal")
         except OSError as exc:
-            assert exc.errno == errno.ELOOP and slot.is_symlink()
+            assert exc.errno == errno.ELOOP
+            assert slot.is_symlink()
         else:
-            raise AssertionError("SYMLINK_ACCEPTED")
+            msg = "SYMLINK_ACCEPTED"
+            raise AssertionError(msg)
         slot.unlink()
         os.mkfifo(slot, 0o600)
         try:
             observe_commit(view, None, "withdrawal")
         except ValueError as exc:
-            assert str(exc) == "REGULAR_INTENT_REQUIRED" and slot.is_fifo()
+            assert str(exc) == "REGULAR_INTENT_REQUIRED"
+            assert slot.is_fifo()
         else:
-            raise AssertionError("FIFO_ACCEPTED")
+            msg = "FIFO_ACCEPTED"
+            raise AssertionError(msg)
         slot.unlink()
-        slot.write_bytes((directory / "withdrawal").read_bytes() + b" " * 1024)
+        valid = (directory / "withdrawal").read_bytes()
+        assert len(valid) <= INTENT_MAX_BYTES
+        boundary = valid.ljust(INTENT_MAX_BYTES, b" ")
+        slot.write_bytes(boundary)
+        assert read_intent(view, "withdrawal") == json.loads(valid)
+        slot.write_bytes(boundary + b" ")
         try:
             observe_commit(view, None, "withdrawal")
         except ValueError as exc:
             assert str(exc) == "OVERSIZE_INTENT"
         else:
-            raise AssertionError("OVERSIZE_INTENT_ACCEPTED")
+            msg = "OVERSIZE_INTENT_ACCEPTED"
+            raise AssertionError(msg)
 
 
-def withdrawal_batch(previous, target):
+def withdrawal_batch(previous: str, target: str) -> str:
+    """Render the one-shot withdrawal nftscript that supplants the old owner."""
     return "\n".join(
         (
             f"delete set {TABLE} {marker(previous)}",
@@ -311,7 +428,7 @@ def withdrawal_batch(previous, target):
     )
 
 
-def interrupted_withdrawal(directory, previous):
+def interrupted_withdrawal(directory: Path, previous: str) -> None:
     """Keep the new token local to the writer until its intent is durable."""
     target = secrets.token_hex(8)
     persist_intent(directory, "withdrawal", previous, target)
@@ -319,11 +436,12 @@ def interrupted_withdrawal(directory, previous):
     os.kill(os.getpid(), signal.SIGKILL)
 
 
-def held_query(s):
+def held_query(s: socket.socket) -> bytes:
+    """Exchange one framed ID query over the held TCP flow and read its answer."""
     q = struct.pack("!6H", 171, 256, 1, 0, 0, 0) + QUESTION
     s.sendall(struct.pack("!H", len(q)) + q)
 
-    def read(n):
+    def read(n: int) -> bytes:
         data = b""
         while len(data) < n:
             part = s.recv(n - len(data))
@@ -335,20 +453,39 @@ def held_query(s):
     return read(struct.unpack("!H", read(2))[0])
 
 
-def main(*, signed=False, before=False, delayed=False, cancel_first=False):
+def main(
+    *,
+    signed: bool = False,
+    before: bool = False,
+    delayed: bool = False,
+    cancel_first: bool = False,
+) -> None:
+    """Run the full selector race rehearsal in the isolated namespace.
+
+    Covers the three-site handoff (Home, Moscow, NL) back to Home: conntrack
+    marks are owned by the namespace, assigned once on NAT flow creation and
+    never restamped on an established flow. Both old sockets stay idle
+    throughout the intermediate sites, so no queued query or pre-switch reply
+    is mistaken for a fresh result.
+    """
     require_private_netns()
     sp.run(["ip", "link", "set", "lo", "up"], check=True)
     prev = secrets.token_hex(8)
     nft(
-        f"add table {TABLE}\nadd chain {TABLE} route {{ type nat hook output priority -100; policy accept; }}\nadd chain {TABLE} out {{ type filter hook output priority filter; policy accept; }}\n"
+        f"add table {TABLE}\n"
+        f"add chain {TABLE} route {{ type nat hook output priority dstnat; policy accept; }}\n"
+        f"add chain {TABLE} out {{ type filter hook output priority filter; policy accept; }}\n"
         + create_marker(prev)
-        + f"\nadd rule {TABLE} out udp sport {PORT} drop\nadd rule {TABLE} out tcp sport {PORT} drop"
+        + f"\nadd rule {TABLE} out udp sport {PORT} drop\n"
+        f"add rule {TABLE} out tcp sport {PORT} drop"
     )
     with tempfile.TemporaryDirectory() as work:
-        procs = []
-        counts = dict.fromkeys(ENDS, 0)
+        procs: list[sp.Popen[bytes]] = []
+        counts: dict[str, int] = dict.fromkeys(ENDS, 0)
         try:
-            sequence = ("home", "moscow", "home") if cancel_first else ("home", "moscow", "nl", "home")
+            sequence: tuple[str, ...] = (
+                ("home", "moscow", "home") if cancel_first else ("home", "moscow", "nl", "home")
+            )
             for site in dict.fromkeys(sequence):
                 ip = ENDS[site]
                 cfg = Path(work) / site
@@ -359,8 +496,8 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                         wrong_site = sites[(sites.index(staged) + 1) % len(sites)]
                         if site not in (staged, wrong_site):
                             continue
-                        stage_port = PORT + step + 1 + (0 if staged == site else 8)
-                        config += f'''{NAME}:{stage_port} {{
+                        stage_port = PORT + step + 1 + (0 if staged == site else WRONG_STAGE_OFFSET)
+                        config += f"""{NAME}:{stage_port} {{
  bind 127.0.0.1
  hosts {{
  {SITES[site]} {NAME}
@@ -370,30 +507,31 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
  answer "{NAME}. 0 IN TXT \\"{83 + step}\\""
  }}
 }}
-'''
+"""
                 cfg.write_text(config)
                 procs.append(sp.Popen(["coredns", "-conf", cfg]))
             time.sleep(0.5)
             assert all(p.poll() is None for p in procs)
-            # Isolated namespace owns these nonzero conntrack marks. Assign once
-            # on NAT flow creation, never restamp an established flow on selection.
             from itertools import count
 
             epochs = count(1)
-            keys = {w: Ed25519PrivateKey.generate() for w in SITES} if signed else {}
+            keys: dict[str, Ed25519PrivateKey] = (
+                {w: Ed25519PrivateKey.generate() for w in SITES} if signed else {}
+            )
             with (
                 socket.socket(type=socket.SOCK_STREAM) as held,
                 socket.socket(type=socket.SOCK_DGRAM) as udp,
             ):
+                q = struct.pack("!6H", 81, 256, 1, 0, 0, 0) + QUESTION
                 for step, site in enumerate(sequence):
-                    tag = secrets.token_hex(8)
+                    tag: str | None = secrets.token_hex(8)
                     if signed:
-                        ctx = mp.get_context("fork")
+                        ctx: mp.context.ForkContext = mp.get_context("fork")
                         with ExitStack() as stack:
-                            recv, send = ctx.Pipe(False)
+                            recv, send = ctx.Pipe(duplex=False)
                             stack.callback(recv.close)
                             stack.callback(send.close)
-                            child = ctx.Process(
+                            child: BaseProcess = ctx.Process(
                                 target=signed_step,
                                 args=(
                                     site,
@@ -413,34 +551,22 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                                 child.join()
                             if step == 1:
                                 assert child.exitcode == -signal.SIGKILL
+                                pending: sp.Popen[str] | None = None
                                 if delayed:
                                     assert recv.poll(1)
                                     pending = stack.enter_context(
-                                        held_transaction(recv.recv())
+                                        held_transaction(cast("str", recv.recv()))
                                     )
                                 assert not recv.poll()
 
-                                def snapshot(name="pending"):
-                                    observer = ctx.Process(
-                                        target=observe_commit,
-                                        args=(Path(work), send, name),
-                                    )
-                                    observer.start()
-                                    observer.join(4)
-                                    if observer.is_alive():
-                                        observer.kill()
-                                        observer.join()
-                                    assert observer.exitcode == 0 and recv.poll(1)
-                                    return recv.recv()
-
                                 if delayed:
-                                    assert snapshot() is None
+                                    assert snapshot(ctx, Path(work), send, recv) is None
                                     assert all(
-                                        dig(PORT, tcp, expected=SITES["home"])
+                                        dig(PORT, tcp=tcp, expected=SITES["home"])
                                         for tcp in (False, True)
                                     )
                                     if cancel_first:
-                                        writer = ctx.Process(
+                                        writer: BaseProcess = ctx.Process(
                                             target=interrupted_withdrawal,
                                             args=(Path(work), prev),
                                         )
@@ -449,13 +575,10 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                                         if writer.is_alive():
                                             writer.kill()
                                             writer.join()
-                                            raise TimeoutError(
-                                                "WITHDRAWAL_DID_NOT_FINISH"
-                                            )
-                                        assert (
-                                            writer.exitcode == -signal.SIGKILL
-                                            and not recv.poll()
-                                        )
+                                            msg = "WITHDRAWAL_DID_NOT_FINISH"
+                                            raise TimeoutError(msg)
+                                        assert writer.exitcode == -signal.SIGKILL
+                                        assert not recv.poll()
                                         import sys
 
                                         sp.run(
@@ -470,7 +593,7 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                                             check=True,
                                             timeout=4,
                                         )
-                                        probe = ctx.Process(
+                                        probe: BaseProcess = ctx.Process(
                                             target=unavailable_journal,
                                             args=(Path(work),),
                                         )
@@ -480,20 +603,24 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                                             probe.kill()
                                             probe.join()
                                         assert probe.exitcode == 0
-                                        withdrawn = snapshot("withdrawal")
+                                        withdrawn = snapshot(
+                                            ctx, Path(work), send, recv, "withdrawal"
+                                        )
                                         assert withdrawn is not None
+                                        assert pending is not None
                                         reject_stale(pending, prev)
                                         assert all(p.poll() is None for p in procs)
                                         assert not any(
-                                            dig(PORT, tcp, expected=SITES[s])
+                                            dig(PORT, tcp=tcp, expected=SITES[s])
                                             for tcp in (False, True)
                                             for s in ENDS
                                         )
                                         print(
-                                            "Withdrawal won: delayed submission rejected, neither candidate A sampled",
+                                            "Withdrawal won: delayed submission "
+                                            "rejected, neither candidate A sampled",
                                             flush=True,
                                         )
-                                        probe = ctx.Process(
+                                        resubmit: BaseProcess = ctx.Process(
                                             target=signed_step,
                                             args=(
                                                 "home",
@@ -507,21 +634,17 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                                                 True,
                                             ),
                                         )
-                                        probe.start()
-                                        probe.join(5)
-                                        if probe.is_alive():
-                                            probe.kill()
-                                            probe.join()
-                                        assert (
-                                            probe.exitcode == 0
-                                            and recv.poll(1)
-                                            and recv.recv() == "no-quorum"
-                                        )
-                                        assert not (
-                                            Path(work) / "mark-00000055"
-                                        ).exists()
+                                        resubmit.start()
+                                        resubmit.join(5)
+                                        if resubmit.is_alive():
+                                            resubmit.kill()
+                                            resubmit.join()
+                                        assert resubmit.exitcode == 0
+                                        assert recv.poll(1)
+                                        assert recv.recv() == "no-quorum"
+                                        assert not (Path(work) / "mark-00000055").exists()
                                         assert not any(
-                                            dig(PORT, tcp, expected=SITES[s])
+                                            dig(PORT, tcp=tcp, expected=SITES[s])
                                             for tcp in (False, True)
                                             for s in ENDS
                                         )
@@ -532,66 +655,65 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                                             withdrawal_batch(prev, secrets.token_hex(8))
                                         )
                                     )
+                                    assert pending is not None
                                     os.kill(pending.pid, signal.SIGCONT)
                                     assert pending.wait(timeout=3) == 0
                                     reject_stale(stale_withdrawal, prev)
-                                tag = snapshot()
+                                tag = snapshot(ctx, Path(work), send, recv)
                             else:
-                                assert child.exitcode == 0 and recv.poll(1)
-                                tag = recv.recv()
+                                assert child.exitcode == 0
+                                assert recv.poll(1)
+                                tag = cast("str | None", recv.recv())
                             if step == 1 and before:
                                 assert tag is None
                                 assert (Path(work) / "mark-00000054").is_file()
                                 assert all(
-                                    dig(PORT, tcp, expected=SITES["home"])
+                                    dig(PORT, tcp=tcp, expected=SITES["home"])
                                     for tcp in (False, True)
                                 )
                                 print(
-                                    "Unconfirmed Moscow intent; original Home answers on UDP/TCP; no replay",
+                                    "Unconfirmed Moscow intent; original Home "
+                                    "answers on UDP/TCP; no replay",
                                     flush=True,
                                 )
                                 return
                     else:
-                        nft(
-                            window(tag, 30)
-                            + "\n"
-                            + select(prev, tag, site, next(epochs))
-                        )
+                        assert tag is not None
+                        nft(window(tag, 30) + "\n" + select(prev, tag, site, next(epochs)))
+                    assert tag is not None
                     prev = tag
                     if step == 0:
-                        end = time.monotonic() + 5
+                        end = time.monotonic() + INITIAL_DNS_RETRY_SECONDS
                         while not dig(PORT, expected=SITES[site]):
                             assert all(p.poll() is None for p in procs)
                             if time.monotonic() >= end:
-                                raise RuntimeError("INITIAL_DNS_NOT_READY")
-                            time.sleep(0.1)
-                    assert dig(PORT, expected=SITES[site]) and dig(
-                        PORT, True, expected=SITES[site]
-                    )
+                                msg = "INITIAL_DNS_NOT_READY"
+                                raise RuntimeError(msg)
+                            time.sleep(RETRY_SLEEP_SECONDS)
+                    assert dig(PORT, expected=SITES[site])
+                    assert dig(PORT, tcp=True, expected=SITES[site])
                     if step == 0:
                         for sock in (held, udp):
                             sock.settimeout(0.7)
                             sock.connect(("127.0.0.1", PORT))
-                        assert held_query(held).endswith(
+                        assert held_query(held).endswith(socket.inet_aton(SITES["home"]))
+                        udp.send(q)
+                        assert udp.recv(MAX_UDP_ANSWER_BYTES).endswith(
                             socket.inet_aton(SITES["home"])
                         )
-                        q = struct.pack("!6H", 81, 256, 1, 0, 0, 0) + QUESTION
-                        udp.send(q)
-                        assert udp.recv(512).endswith(socket.inet_aton(SITES["home"]))
                     elif step == len(sequence) - 1:
-                        # Both old sockets were idle throughout Moscow: no queued
-                        # query or pre-switch reply is mistaken for a fresh result.
                         for sock in (held, udp):
                             try:
                                 if sock is held:
                                     held_query(sock)
                                 else:
                                     udp.send(q)
-                                    udp.recv(512)
+                                    udp.recv(MAX_UDP_ANSWER_BYTES)
                             except (TimeoutError, EOFError, ConnectionError):
                                 pass
                             else:
-                                raise RuntimeError("OLD_HOME_FLOW_REVIVED")
+                                msg = "OLD_HOME_FLOW_REVIVED"
+                                raise RuntimeError(msg)
             print(
                 (
                     "Home -> withdrawn -> Home"
@@ -608,17 +730,13 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                 nft("\n".join(window(t, 30) for t in tags))
                 i = race_batches(
                     prev,
-                    [
-                        select(prev, t, s, next(epochs))
-                        for t, s in zip(tags, ENDS, strict=True)
-                    ],
+                    [select(prev, t, s, next(epochs)) for t, s in zip(tags, ENDS, strict=True)],
                 )
                 win = list(ENDS)[i]
                 counts[win] += 1
                 prev = tags[i]
-                assert dig(PORT, expected=SITES[win]) and dig(
-                    PORT, True, expected=SITES[win]
-                )
+                assert dig(PORT, expected=SITES[win])
+                assert dig(PORT, tcp=True, expected=SITES[win])
                 sets = sp.check_output(["nft", "list", "table", *TABLE.split()], text=True)
                 assert all(marker(t) not in sets for j, t in enumerate(tags) if j != i)
             print(

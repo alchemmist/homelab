@@ -8,6 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ROLE = ROOT / "ansible/roles/home_ingress_ha"
+LATE_ATTEMPTS = 4
+BOUNDED_WAIT_ATTEMPTS = 60
 
 
 class KeepalivedStartupTest(unittest.TestCase):
@@ -41,6 +43,7 @@ class KeepalivedStartupTest(unittest.TestCase):
                     "STATE": str(directory / "state"),
                 },
                 timeout=5,
+                check=False,
             )
             return result, int((directory / "state").read_text())
 
@@ -52,15 +55,15 @@ class KeepalivedStartupTest(unittest.TestCase):
 
     def test_late_interface_is_waited_for(self) -> None:
         """Keep polling until the shared interface finally appears."""
-        result, attempts = self.run_wait(4)
+        result, attempts = self.run_wait(LATE_ATTEMPTS)
         assert result.returncode == 0
-        assert attempts == 4
+        assert attempts == LATE_ATTEMPTS
 
     def test_missing_interface_fails_after_bounded_wait(self) -> None:
         """Fail after exactly sixty bounded attempts when it never appears."""
         result, attempts = self.run_wait(100)
         assert result.returncode == 1
-        assert attempts == 60
+        assert attempts == BOUNDED_WAIT_ATTEMPTS
         assert "did not appear" in result.stderr
 
     def test_service_retries_and_has_time_for_prestart(self) -> None:

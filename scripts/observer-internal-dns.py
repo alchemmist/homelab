@@ -202,11 +202,14 @@ def main() -> None:
     p.add_argument(
         "--replace-owned-state",
         type=Path,
-        help="Prior accepted private receipt authorizing replacement of ONLY its exact owned key",
+        help=("Prior accepted private receipt authorizing replacement of ONLY its exact owned key"),
     )
     a = p.parse_args()
     if a.apply:
-        msg = "Legacy Authentik VIP override retired: use the reviewed public-DNS migration rollback, not installation"
+        msg = (
+            "Legacy Authentik VIP override retired: use the reviewed"
+            " public-DNS migration rollback, not installation"
+        )
         raise RuntimeError(msg)
     service = kubectl("-n", "kube-system", "get", "svc", "traefik", "-o", "json")
     cert = kubectl("-n", "cert-manager", "get", "deployment", "cert-manager", "-o", "json")

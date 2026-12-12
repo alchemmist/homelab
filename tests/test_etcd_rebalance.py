@@ -10,6 +10,8 @@ SPEC = importlib.util.spec_from_file_location(
     "etcd_members",
     Path(__file__).resolve().parents[1] / "ansible/roles/k3s_role_rebalance/files/etcd_members.py",
 )
+assert SPEC is not None
+assert SPEC.loader is not None
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
@@ -30,7 +32,7 @@ class FakeEtcd:
         }
         self.leader: int = 2
         self.healthy: set[str] = {"socrat-0", "socrat-1", "socrat-3"}
-        self.calls: list[tuple[list[str], str | None]] = []
+        self.calls: list[tuple[list[str], str | None, bool]] = []
         self.fail_remove: bool = False
         self.ambiguous_remove: bool = False
 
@@ -51,7 +53,9 @@ class FakeEtcd:
             "leader": self.leader,
         }
 
-    def call(self, args: list[str], endpoint: str | None = None, structured: object = True) -> None:
+    def call(
+        self, args: list[str], endpoint: str | None = None, *, structured: bool = True
+    ) -> None:
         """Apply one etcdctl invocation and record its arguments."""
         self.calls.append((args, endpoint, structured))
         if args[0] == "move-leader":

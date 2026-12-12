@@ -16,11 +16,13 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from typing import cast
 
 MOSCOW_PUBLIC_LISTENER = "91.189.82.238"
 OUTPUT = Path("/var/lib/node_exporter/textfile_collector/vpn-runtime.prom")
 METRICS_MODE = 0o644
 SOCKET_TABLE_MIN_FIELDS = 4
+CACHE_FRESH_SECONDS = 90
 PROFILES: dict[str, dict[str, object]] = {
     "socrat-4": {
         "component": "relay",
@@ -47,9 +49,7 @@ PROFILES: dict[str, dict[str, object]] = {
 
 def command(args: list[str], timeout: int = 30) -> subprocess.CompletedProcess[str]:
     """Run one read-only command and capture its streams."""
-    return subprocess.run(
-        args, capture_output=True, text=True, timeout=timeout, check=False
-    )
+    return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
 
 
 def active(unit: str) -> bool:
@@ -102,9 +102,12 @@ def direct_relay_healthy() -> bool:
         return False
 
 
-def direct_relay_owner(proc: Path, profile: dict[str, object]) -> bool:
-    """Require one Kubernetes Traefik process holding all seven public sockets."""
-    address = socket.inet_aton(MOSCOW_PUBLIC_LISTENER)[::-1].hex().upper()
+def _listening_inodes(proc: Path, profile: dict[str, object], address: str) -> set[str]:
+    """Collect listening socket inodes for the reviewed public listener address.
+
+    Any partial listener set yields an empty result so callers fail
+    closed instead of accepting a partially-held socket set.
+    """
     sockets: set[str] = set()
     for proto, state in (("tcp", "0A"), ("udp", "07")):
         wanted = _port_set(profile[proto])
@@ -117,25 +120,41 @@ def direct_relay_owner(proc: Path, profile: dict[str, object]) -> bool:
                 found.add(port)
                 sockets.add(f"socket:[{fields[9]}]")
         if found != wanted or not wanted:
-            return False
+            return set()
+    return sockets
+
+
+def _process_holds_sockets(pid: Path, sockets: set[str]) -> bool:
+    """Report whether one traefik process holds every listener inode.
+
+    Short-lived client connections may close during enumeration; a
+    missing listener still fails this full inode subset check.
+    """
+    if (pid / "comm").read_text().strip() != "traefik":
+        return False
+    group = (pid / "cgroup").read_text()
+    if "0::/kubepods.slice/" not in group or "/cri-containerd-" not in group:
+        return False
+    held: set[str] = set()
+    for fd in (pid / "fd").iterdir():
+        try:
+            held.add(str(fd.readlink()))
+        except FileNotFoundError:
+            continue
+        if sockets <= held:
+            break
+    return sockets <= held and group == (pid / "cgroup").read_text()
+
+
+def direct_relay_owner(proc: Path, profile: dict[str, object]) -> bool:
+    """Require one Kubernetes Traefik process holding all seven public sockets."""
+    address = socket.inet_aton(MOSCOW_PUBLIC_LISTENER)[::-1].hex().upper()
+    sockets = _listening_inodes(proc, profile, address)
+    if not sockets:
+        return False
     for pid in proc.glob("[0-9]*"):
         try:
-            if (pid / "comm").read_text().strip() != "traefik":
-                continue
-            group = (pid / "cgroup").read_text()
-            if "0::/kubepods.slice/" not in group or "/cri-containerd-" not in group:
-                continue
-            held: set[str] = set()
-            for fd in (pid / "fd").iterdir():
-                try:
-                    held.add(os.readlink(fd))
-                except FileNotFoundError:
-                    # Short-lived client connections may close during enumeration.
-                    # A missing listener still fails the full inode subset check.
-                    continue
-                if sockets <= held:
-                    break
-            if sockets <= held and group == (pid / "cgroup").read_text():
+            if _process_holds_sockets(pid, sockets):
                 return True
         except (FileNotFoundError, ProcessLookupError, PermissionError):
             continue
@@ -152,9 +171,9 @@ def classify(
 ) -> int:
     """Latch alone is insufficient: actual unit ownership must agree."""
     if profile["component"] == "relay":
-        if status.get("agent_active") is not agent or status.get(
-            "native_active"
-        ) is not all(native):
+        if status.get("agent_active") is not agent or status.get("native_active") is not all(
+            native
+        ):
             return -1
         if status.get("fallback_marker") is not marker:
             return -1
@@ -200,6 +219,38 @@ def units_snapshot(units: list[str]) -> dict[str, bool]:
     return states
 
 
+def _cached_observation(profile: dict[str, object]) -> tuple[dict[str, object], float]:
+    """Read the watchdog's persisted relay health check without starting it.
+
+    The watchdog itself is never started here.
+    """
+    path = Path(str(profile["marker"])).parent / "state.json"
+    stamp = path.stat()
+    status = json.loads(path.read_text())
+    after = path.stat()
+    if (stamp.st_ino, stamp.st_mtime_ns) != (after.st_ino, after.st_mtime_ns):
+        msg = "Concurrent state write"
+        raise ValueError(msg)
+    if type(status.get("healthy")) is not bool:
+        msg = "Missing cached health"
+        raise ValueError(msg)
+    status["data_path_healthy"] = status["healthy"]
+    return status, stamp.st_mtime
+
+
+def _live_observation(profile: dict[str, object]) -> tuple[dict[str, object], float]:
+    """Run the read-only status command once and return its parsed result."""
+    profile_command = profile["command"]
+    if not isinstance(profile_command, list):
+        reason = "Missing status command"
+        raise TypeError(reason)
+    result = command([str(x) for x in profile_command])
+    if result.returncode not in (0, 1):
+        msg = "Status command failed"
+        raise ValueError(msg)
+    return cast("dict[str, object]", json.loads(result.stdout)), time.time()
+
+
 def observe(
     profile: dict[str, object], proc: Path = Path("/proc"), *, live_check: bool = False
 ) -> dict[str, object]:
@@ -214,32 +265,12 @@ def observe(
     cached = profile["component"] == "relay" and not live_check
     if cached:
         path = Path(str(profile["marker"])).parent / "state.json"
-        stamp = path.stat()
-        # A deliberately paused watchdog no longer refreshes its health cache.
-        # Observe via the existing read-only status path; never start the watchdog.
-        if time.time() - stamp.st_mtime >= 90 and not active(str(profile["timer"])):
+        stale = time.time() - path.stat().st_mtime >= CACHE_FRESH_SECONDS
+        if stale and not active(str(profile["timer"])):
             return observe(profile, proc, live_check=True)
-        status = json.loads(path.read_text())
-        after = path.stat()
-        if (stamp.st_ino, stamp.st_mtime_ns) != (after.st_ino, after.st_mtime_ns):
-            msg = "Concurrent state write"
-            raise ValueError(msg)
-        if type(status.get("healthy")) is not bool:
-            msg = "Missing cached health"
-            raise ValueError(msg)
-        status["data_path_healthy"] = status["healthy"]
-        observed = stamp.st_mtime
+        status, observed = _cached_observation(profile)
     else:
-        profile_command = profile["command"]
-        if not isinstance(profile_command, list):
-            reason = "Missing status command"
-            raise ValueError(reason)
-        result = command([str(x) for x in profile_command])
-        if result.returncode not in (0, 1):
-            msg = "Status command failed"
-            raise ValueError(msg)
-        status = json.loads(result.stdout)
-        observed = time.time()
+        status, observed = _live_observation(profile)
     key = "data_path_healthy" if profile["component"] == "relay" else "healthy"
     if type(status.get(key)) is not bool:
         msg = "Missing health observation"
@@ -254,9 +285,7 @@ def observe(
         msg = "Concurrent runtime transition"
         raise ValueError(msg)
     if cached:
-        status.update(
-            agent_active=agent, native_active=all(native), fallback_marker=marker
-        )
+        status.update(agent_active=agent, native_active=all(native), fallback_marker=marker)
     runtime = classify(profile, status, agent=agent, native=native, marker=marker)
     if (
         runtime == -1
@@ -275,7 +304,7 @@ def observe(
     off = not (tcp & _port_set(profile["tcp"]) or udp & _port_set(profile["udp"]))
     return {
         "runtime": runtime,
-        "check_success": int(status[key]),
+        "check_success": int(cast("bool", status[key])),
         "off": int(off),
         "observation_success": 1,
         "observed_timestamp_seconds": observed,
@@ -317,17 +346,13 @@ def audit(
     """
     observation = observe(profile, live_check=True)
     native_units = [
-        command(["systemctl", "cat", unit], 5).stdout
-        for unit in _unit_list(profile["native"])
+        command(["systemctl", "cat", unit], 5).stdout for unit in _unit_list(profile["native"])
     ]
     agent = command(["systemctl", "cat", str(profile["agent"])], 5).stdout
     if host == "socrat-4":
-        boot_fence = (
-            "ExecCondition=/usr/bin/test ! -e " + str(profile["marker"]) in agent
-        )
+        boot_fence = "ExecCondition=/usr/bin/test ! -e " + str(profile["marker"]) in agent
         native_fences = all(
-            "ExecCondition=+/usr/bin/test -e " + str(profile["marker"]) in t
-            for t in native_units
+            "ExecCondition=+/usr/bin/test -e " + str(profile["marker"]) in t for t in native_units
         )
         validation = (
             command(
@@ -344,8 +369,7 @@ def audit(
         route = command(["ip", "-4", "route", "get", "10.250.0.2"], 5).stdout
         extra = {
             "relay_config_valid": validation,
-            "mesh_route_expected": "dev wg-socrat" in route
-            and "src 10.250.0.40" in route,
+            "mesh_route_expected": "dev wg-socrat" in route and "src 10.250.0.40" in route,
             "relay_binary_sha256": hashlib.sha256(
                 Path("/usr/local/libexec/xray-transit").read_bytes()
             ).hexdigest(),
@@ -374,29 +398,21 @@ def audit(
             ).returncode
             == 0
         )
-        actual = (
-            Path("/opt/homelab-vpn-failover/primary/.homelab-image").read_text().strip()
-        )
+        actual = Path("/opt/homelab-vpn-failover/primary/.homelab-image").read_text().strip()
         extra = {
             "native_files_and_live_db_valid": True,
             "native_caddy_config_valid": validation,
-            "native_image_matches_expected": bool(expected_image)
-            and actual == expected_image,
+            "native_image_matches_expected": bool(expected_image) and actual == expected_image,
             "configured_agent_is_server": config.get("agent_unit") == "k3s.service",
             "both_k3s_units_fenced": set(config.get("fenced_units", []))
             == {"k3s.service", "k3s-agent.service"},
-            "obsolete_agent_boot_fenced": "ConditionPathExists=!"
-            + str(profile["marker"])
+            "obsolete_agent_boot_fenced": "ConditionPathExists=!" + str(profile["marker"])
             in obsolete,
-            "watchdog_inhibited": Path(
-                "/var/lib/homelab-vpn-failover/inhibit"
-            ).exists(),
+            "watchdog_inhibited": Path("/var/lib/homelab-vpn-failover/inhibit").exists(),
         }
     nameservers = [
         fields[1]
-        for fields in (
-            line.split() for line in Path("/etc/resolv.conf").read_text().splitlines()
-        )
+        for fields in (line.split() for line in Path("/etc/resolv.conf").read_text().splitlines())
         if fields[:1] == ["nameserver"]
     ]
     return {

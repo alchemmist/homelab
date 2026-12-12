@@ -12,7 +12,8 @@ from typing import cast
 APPLICATIONS = ("litellm", "vllm")
 
 
-def run(pod, application="litellm") -> None:
+def run(pod: str, application: str = "litellm") -> None:
+    """Count delivered native telemetry for one allowlisted pod without reading bodies."""
     if application not in APPLICATIONS or not re.fullmatch(application + r"-[a-z0-9-]+", pod):
         message = "Expected one exact allowlisted application SDK pod identity"
         raise ValueError(message)
@@ -20,7 +21,8 @@ def run(pod, application="litellm") -> None:
     context = ssl.create_default_context(cafile=str(root / "ca.crt"))
     context.load_cert_chain(str(root / "client.crt"), str(root / "client.key"))
 
-    def get(url, tls=None) -> list[dict[str, object]]:
+    def get(url: str, tls: ssl.SSLContext | None = None) -> list[dict[str, object]]:
+        """Query one native telemetry endpoint and return its result rows."""
         with urllib.request.urlopen(url, context=tls, timeout=4) as response:
             result: dict[str, object] = json.load(response)
         if result.get("status") != "success" or result.get("warnings"):

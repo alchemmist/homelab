@@ -34,7 +34,8 @@ class IndependentAccessTest(unittest.TestCase):
     def test_four_exact_hosts_opt_in_no_implicit_enrollment(self) -> None:
         """Four exact hosts opt in with no implicit enrollment."""
         docs = mesh.manifests()
-        assert len(docs) == 8
+        render_target_count = 8
+        assert len(docs) == render_target_count
         for host in mesh.HOSTS:
             _pvc, deploy = mesh.peer(host)
             assert deploy["spec"]["replicas"] == 0
@@ -46,9 +47,9 @@ class IndependentAccessTest(unittest.TestCase):
             assert env["NB_DISABLE_CLIENT_ROUTES"] == "true"
             assert env["NB_DISABLE_DNS"] == "true"
             assert "@sha256:" in spec["containers"][0]["image"]
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"client version drift|unapproved host"):
             base.peer("socrat-1")
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="existing reviewed node required"):
             mesh.peer("new-vm")
 
     def test_native_group_router_not_single_peer_or_default_route(self) -> None:
@@ -65,8 +66,14 @@ class IndependentAccessTest(unittest.TestCase):
             "10.250.0.3/32",
             "10.250.0.5/32",
         }
-        for bad in [None, "", "All", "default", [], "group/other", "group name"]:
-            with self.subTest(bad=bad), pytest.raises(ValueError):
+        bad_groups: list[object] = [None, "", "All", "default", [], "group/other", "group name"]
+        for bad in bad_groups:
+            with (
+                self.subTest(bad=bad),
+                pytest.raises(
+                    ValueError, match="dedicated API group containing exact node agents required"
+                ),
+            ):
                 mesh.router_body(bad)
 
     def test_distinct_input_policies_keep_pilot_tcp_only(self) -> None:
@@ -88,7 +95,7 @@ class IndependentAccessTest(unittest.TestCase):
                 ("jwt", "default"),
                 ([], "nodes"),
             ]:
-                with pytest.raises(ValueError):
+                with pytest.raises(ValueError, match=r"separate genuine (admin|pilot) JWT"):
                     fn(*args)
 
     def test_relay_pinned_vps_and_no_secret_values_or_management(self) -> None:
@@ -162,7 +169,8 @@ class IndependentAccessTest(unittest.TestCase):
 
         No broad resolver rewrite is performed.
         """
-        assert len(dns.HOSTS) == 3
+        reviewed_bootstrap_hosts = 3
+        assert len(dns.HOSTS) == reviewed_bootstrap_hosts
         assert "auth.socrat.alchemmist.xyz" in dns.HOSTS
         body = dns.render().decode()
         assert "10.250." not in body

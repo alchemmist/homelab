@@ -17,15 +17,20 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import cast, override
 
 NAME = "api.socrat.alchemmist.xyz"
-observations = {}
+BACKEND_COUNT = 3
+HTTP_OK = 200
+RENEWAL_WARNING_SECONDS = 6
+observations: dict[tuple[int, bytes], float] = {}
 observation_lock = threading.Lock()
-health_allowed = {}
-unready = set()
+health_allowed: dict[int, threading.Event] = {}
+unready: set[int] = set()
 
 
-def openssl(*args):
+def openssl(*args: str) -> None:
+    """Run one reviewed openssl CA invocation against the fixture workdir."""
     subprocess.run(
         ["openssl", *args],
         check=True,
@@ -34,7 +39,8 @@ def openssl(*args):
     )
 
 
-def issue(label, lifetime):
+def issue(label: str, lifetime: int) -> float:
+    """Issue one throwaway leaf and return its expiry timestamp."""
     openssl(
         "req",
         "-new",
@@ -53,11 +59,7 @@ def issue(label, lifetime):
     end = datetime.now(UTC) + timedelta(seconds=lifetime)
     Path("ext").write_text(
         "[leaf]\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nextendedKeyUsage="
-        + (
-            "serverAuth\nsubjectAltName=DNS:" + NAME
-            if label == "server"
-            else "clientAuth"
-        )
+        + ("serverAuth\nsubjectAltName=DNS:" + NAME if label == "server" else "clientAuth")
         + "\n"
     )
     openssl(
@@ -81,37 +83,42 @@ def issue(label, lifetime):
 
 
 class Backend(http.server.BaseHTTPRequestHandler):
+    """Recording fixture backend with gated readiness and stick-by-fingerprint."""
+
     protocol_version = "HTTP/1.1"
 
-    def log_message(self, *args):
-        pass
+    @override
+    def log_message(self, *args: object) -> None:
+        """Keep the rehearsal stdout clean: access logs stay suppressed."""
 
-    def do_GET(self):
+    def do_GET(self) -> None:
+        """Record readiness proofs and gate the mirrored backend responses."""
+        server = cast("http.server.ThreadingHTTPServer", self.server)
         if self.path == "/readyz":
-            health_allowed[self.server.server_port].wait(8)
-            fingerprint = hashlib.sha256(
-                self.connection.getpeercert(binary_form=True)
-            ).digest()
+            health_allowed[server.server_port].wait(8)
+            peer = cast("ssl.SSLSocket", self.connection)
+            cert = peer.getpeercert(binary_form=True)
+            assert cert is not None
+            fingerprint = hashlib.sha256(cert).digest()
             with observation_lock:
-                observations[(self.server.server_port, fingerprint)] = time.monotonic()
-        self.send_response(
-            503
-            if self.path == "/readyz" and self.server.server_port in unready
-            else 200
-        )
-        self.send_header("X-Fixture-Backend", str(self.server.server_port))
+                observations[(server.server_port, fingerprint)] = time.monotonic()
+        self.send_response(503 if self.path == "/readyz" and server.server_port in unready else 200)
+        self.send_header("X-Fixture-Backend", str(server.server_port))
         self.send_header("Content-Length", "2")
         self.end_headers()
         self.wfile.write(b"ok")
 
 
-def port():
+def port() -> int:
+    """Pick one free loopback port for the disposable frontend."""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+        address = cast("tuple[int, ...]", sock.getsockname())
+        return address[1]
 
 
-def trial(template, gate, survivor):
+def trial(template: str, gate: Path, survivor: int) -> None:
+    """Run the full rotation rehearsal against the rendered candidate config."""
     openssl(
         "req",
         "-x509",
@@ -146,8 +153,8 @@ def trial(template, gate, survivor):
     srv.load_cert_chain("server.crt", "server.key")
     srv.load_verify_locations("ca")
     srv.verify_mode = ssl.CERT_REQUIRED
-    ports = []
-    for _ in range(3):
+    ports: list[int] = []
+    for _ in range(BACKEND_COUNT):
         b = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Backend)
         ports.append(b.server_port)
         health_allowed[b.server_port] = threading.Event()
@@ -155,7 +162,8 @@ def trial(template, gate, survivor):
         threading.Thread(target=b.serve_forever, daemon=True).start()
     front = port()
     lines = []
-    for line in template.splitlines():
+    for source in template.splitlines():
+        line = source
         if line.strip().startswith("bind {{"):
             line = f"    bind 127.0.0.1:{front}"
         if "tcp-request connection reject unless { src" in line:
@@ -168,61 +176,62 @@ def trial(template, gate, survivor):
             .replace("inter 3s", "inter 500ms")
             .replace("/etc/private-api/first-ready.lua", str(gate))
         )
-    procs = []
+    procs: list[subprocess.Popen[bytes]] = []
 
-    started = {}
+    started: dict[str, float] = {}
 
-    def fingerprint(label):
-        return hashlib.sha256(
-            ssl.PEM_cert_to_DER_cert(Path(label + ".crt").read_text())
-        ).digest()
+    def fingerprint(label: str) -> bytes:
+        return hashlib.sha256(ssl.PEM_cert_to_DER_cert(Path(label + ".crt").read_text())).digest()
 
-    def wire_reads(label, since):
+    def wire_reads(label: str, since: float) -> bool:
         leaf = fingerprint(label)
         with observation_lock:
             return all(observations.get((p, leaf), -1) >= since for p in ports)
 
-    def write_bundle(label):
+    def write_bundle(label: str) -> None:
         Path("next.pem").write_bytes(
             Path(label + ".crt").read_bytes() + Path(label + ".key").read_bytes()
         )
-        os.replace("next.pem", "client.pem")
+        Path("next.pem").replace("client.pem")
 
-    def start(label):
+    def start(label: str) -> None:
         write_bundle(label)
         started[label] = time.monotonic()
         Path("cfg").write_text(
             "\n".join(lines).replace(
                 "maxconn 256",
-                f"maxconn 256\n    nbthread 1\n    stats socket {os.getcwd()}/stats-{label} level user",
+                "maxconn 256\n"
+                f"    nbthread 1\n    stats socket {Path.cwd()}/stats-{label} level user",
             )
             + "\n"
         )
         exe = shutil.which("haproxy")
+        assert exe is not None
         subprocess.run([exe, "-c", "-f", "cfg"], check=True, stdout=subprocess.DEVNULL)
         procs.append(
             subprocess.Popen(
-                [exe, "-db", "-f", "cfg"]
-                + (["-sf", str(procs[-1].pid)] if procs else []),
+                [exe, "-db", "-f", "cfg"] + (["-sf", str(procs[-1].pid)] if procs else []),
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
         )
 
-    def states(label):
+    def states(label: str) -> list[str]:
+        """Read the backend statuses from the per-label HAProxy stats socket."""
         with socket.socket(socket.AF_UNIX) as s:
             s.settimeout(1)
             s.connect("stats-" + label)
             s.sendall(b"show stat\n")
             s.shutdown(socket.SHUT_WR)
             data = s.makefile("r").read().removeprefix("# ")
-        return [
-            r["status"]
-            for r in csv.DictReader(io.StringIO(data))
-            if r["svname"].startswith("socrat-")
-        ]
+        rows: list[str] = []
+        for record in csv.DictReader(io.StringIO(data)):
+            row = cast("dict[str, str]", record)
+            if row["svname"].startswith("socrat-"):
+                rows.append(row["status"])
+        return rows
 
-    def await_state(label, state):
+    def await_state(label: str, state: str) -> None:
         end = time.monotonic() + 8
         while time.monotonic() < end:
             try:
@@ -231,14 +240,19 @@ def trial(template, gate, survivor):
             except OSError:
                 pass
             time.sleep(0.15)
-        raise RuntimeError(f"{label}: did not reach {state} on all backends")
+        msg = f"{label}: did not reach {state} on all backends"
+        raise RuntimeError(msg)
 
-    def ping(s):
+    def ping(s: ssl.SSLSocket) -> int:
         s.sendall(f"GET /hold HTTP/1.1\r\nHost: {NAME}\r\n\r\n".encode())
+        assert callable(s.sendall)
         r = http.client.HTTPResponse(s)
         r.begin()
-        assert r.status == 200 and r.read() == b"ok"
-        return int(r.getheader("X-Fixture-Backend"))
+        assert r.status == HTTP_OK
+        assert r.read() == b"ok"
+        backend = r.getheader("X-Fixture-Backend")
+        assert backend is not None
+        return int(backend)
 
     try:
         start("first")
@@ -249,9 +263,10 @@ def trial(template, gate, survivor):
         while not Path("stats-first").exists() and time.monotonic() < deadline:
             time.sleep(0.02)
         initial = states("first")
-        assert len(initial) == 3 and all(status.startswith("UP") for status in initial)
+        assert len(initial) == BACKEND_COUNT
+        assert all(status.startswith("UP") for status in initial)
 
-        def expect_cold_rejection():
+        def expect_cold_rejection() -> None:
             try:
                 with ctx.wrap_socket(
                     socket.create_connection(("127.0.0.1", front), 1),
@@ -260,7 +275,8 @@ def trial(template, gate, survivor):
                     ping(early)
             except (ssl.SSLEOFError, ssl.SSLZeroReturnError, ConnectionResetError):
                 return
-            raise RuntimeError("routed client before first readiness proof")
+            msg = "routed client before first readiness proof"
+            raise RuntimeError(msg)
 
         expect_cold_rejection()
         only = ports[survivor]
@@ -270,9 +286,8 @@ def trial(template, gate, survivor):
         while time.monotonic() < deadline and states("first")[survivor] != "UP":
             time.sleep(0.05)
         partial = states("first")
-        assert partial[survivor] == "UP" and all(
-            partial[i].startswith("UP ") for i in range(3) if i != survivor
-        )
+        assert partial[survivor] == "UP"
+        assert all(partial[i].startswith("UP ") for i in range(BACKEND_COUNT) if i != survivor)
         expect_cold_rejection()
         unready.update(others)
         for p in others:
@@ -283,7 +298,7 @@ def trial(template, gate, survivor):
             time.sleep(0.05)
         assert states("first") == expected
 
-        def fresh_backend():
+        def fresh_backend() -> int:
             with ctx.wrap_socket(
                 socket.create_connection(("127.0.0.1", front), 2), server_hostname=NAME
             ) as s:
@@ -297,7 +312,8 @@ def trial(template, gate, survivor):
         await_state("first", "UP")
         assert {fresh_backend() for _ in range(9)} == set(ports)
         print(
-            f"single survivor slot {survivor}: 6/6 mTLS requests; all-down rejected; all slots rejoined",
+            f"single survivor slot {survivor}: 6/6 mTLS requests; "
+            "all-down rejected; all slots rejoined",
             flush=True,
         )
         print("cold start: optimistic UP did not admit client TLS", flush=True)
@@ -314,11 +330,10 @@ def trial(template, gate, survivor):
                 time.sleep(0.05)
             assert wire_reads("first", staged_at)
             with observation_lock:
-                assert not any(
-                    (p, fingerprint("second")) in observations for p in ports
-                )
+                assert not any((p, fingerprint("second")) in observations for p in ports)
             print(
-                "PEM replaced without reload: fresh checks on all slots still presented the old leaf"
+                "PEM replaced without reload: "
+                "fresh checks on all slots still presented the old leaf"
             )
             start("second")
             await_state("second", "UP")
@@ -331,11 +346,11 @@ def trial(template, gate, survivor):
             warning, critical, stop = (threading.Event() for _ in range(3))
             Path("ca.key").rename("offline-ca.key")
 
-            def renew():
+            def renew() -> int:
                 failures = 0
                 while not stop.is_set():
                     remaining = expiry - time.time()
-                    if remaining <= 6:
+                    if remaining <= RENEWAL_WARNING_SECONDS:
                         if remaining <= 0:
                             critical.set()
                         else:
@@ -353,20 +368,22 @@ def trial(template, gate, survivor):
             with ThreadPoolExecutor(max_workers=1) as supervisor:
                 renewal = supervisor.submit(renew)
                 try:
-                    assert warning.wait(16) and time.time() < expiry
+                    assert warning.wait(16)
+                    assert time.time() < expiry
                     assert fresh_backend() in ports
                     assert critical.wait(12)
                     await_state("second", "DOWN")
                     assert Path("client.pem").read_bytes() == active_pem
                     expect_cold_rejection()
                     ping(held)
-                    os.replace("offline-ca.key", "ca.key")
+                    Path("offline-ca.key").replace("ca.key")
                     assert renewal.result(timeout=8) >= 1
                     await_state("replacement", "UP")
                     assert {fresh_backend() for _ in range(9)} == set(ports)
                     ping(held)
                     print(
-                        "signer outage: pre-expiry warning, expired clients denied; automatic renewal and all three backends recovered"
+                        "signer outage: pre-expiry warning, expired clients denied; "
+                        "automatic renewal and all three backends recovered"
                     )
                 finally:
                     stop.set()
@@ -377,12 +394,8 @@ def trial(template, gate, survivor):
 
 
 if __name__ == "__main__":
-    template = Path(
-        "ansible/templates/private-kubernetes-api-candidate.cfg.j2"
-    ).read_text()
-    gate = Path("ansible/files/private-kubernetes-api/first-ready.lua").resolve(
-        strict=True
-    )
+    template = Path("ansible/templates/private-kubernetes-api-candidate.cfg.j2").read_text()
+    gate = Path("ansible/files/private-kubernetes-api/first-ready.lua").resolve(strict=True)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--survivor", type=int, choices=range(3), default=0)
     args = parser.parse_args()

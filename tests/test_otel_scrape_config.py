@@ -5,7 +5,7 @@ import importlib.util
 import json
 import unittest
 from pathlib import Path
-from typing import NotRequired, TypedDict
+from typing import NotRequired, TypedDict, cast
 
 import pytest
 import yaml
@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
     "scrape_config", ROOT / "scripts/otel-scrape-config.py"
 )
+assert SPEC is not None
+assert SPEC.loader is not None
 SCRAPE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SCRAPE)
 
@@ -237,7 +239,13 @@ class ScrapeConfigTests(unittest.TestCase):
                 targets["activeTargets"][0]["labels"]["job"] = "unregistered"
             else:
                 targets["activeTargets"].pop()
-            with self.subTest(mutate=mutate), pytest.raises(ValueError):
+            with (
+                self.subTest(mutate=mutate),
+                pytest.raises(
+                    ValueError,
+                    match=r"Unknown or mixed source ownership|Exactly one independent node source",
+                ),
+            ):
                 SCRAPE.compile_config(source, targets)
 
     def test_validation_assets_are_inert_and_do_not_mutate_the_real_config(
@@ -260,9 +268,9 @@ class ScrapeConfigTests(unittest.TestCase):
 
     def test_unsafe_file_dependency_is_rejected(self) -> None:
         """Unsafe file dependency is rejected."""
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Unsupported source file dependency"):
             SCRAPE.assets({"credentials_file": "/etc/otel/source-auth/../outside"})
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Unsupported source file dependency"):
             SCRAPE.assets({"credentials_file": "/etc/shadow"})
 
 
@@ -295,6 +303,6 @@ def test_retire_frozen_switcher_only() -> None:
     other = {"job_name": "unrelated"}
     source = {"scrape_configs": [job, other]}
     assert SCRAPE.retire_switcher_probe(source) == {"scrape_configs": [other]}
-    job["params"]["target"] = ["http://different/"]
-    with pytest.raises(ValueError, match="Unreviewed model-switcher"):
+    cast("dict[str, object]", job["params"])["target"] = ["http://different/"]
+    with pytest.raises(ValueError, match=r"Unreviewed model-switcher"):
         SCRAPE.retire_switcher_probe(source)

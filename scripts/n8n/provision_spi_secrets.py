@@ -32,20 +32,28 @@ if worker is None:
  master=get('llm','litellm-env')['LITELLM_MASTER_KEY']
  svc=json.loads(subprocess.check_output(k+['-n','llm','get','svc','litellm','-o','json'],stderr=subprocess.DEVNULL))['spec']
  url='http://'+svc['clusterIP']+':'+str(svc['ports'][0]['port'])+'/key/generate'
- body={'key_alias':'socrat-spi-triage','models':['qwen3.8-27b','v-deepseek-uc'],'rpm_limit':3,'tpm_limit':30000,'max_parallel_requests':1,'metadata':{'purpose':'read-only incident triage'}}
- with urllib.request.urlopen(urllib.request.Request(url,data=json.dumps(body).encode(),headers={'Authorization':'Bearer '+master,'Content-Type':'application/json'}),timeout=30)as r:key=json.load(r)['key']
- worker={'WORKER_TOKEN':secrets.token_urlsafe(40),'LITELLM_KEY':key,'GRAFANA_TOKEN':get('cattle-monitoring-system','grafana-mcp-credentials')['grafana-token']}
+ body={'key_alias':'socrat-spi-triage','rpm_limit':3,'tpm_limit':30000,'max_parallel_requests':1}
+ body['models']=['qwen3.8-27b','v-deepseek-uc']
+ body['metadata']={'purpose':'read-only incident triage'}
+ req=urllib.request.Request(url,data=json.dumps(body).encode())
+ req.add_header('Authorization','Bearer '+master)
+ req.add_header('Content-Type','application/json')
+ with urllib.request.urlopen(req,timeout=30)as r:key=json.load(r)['key']
+ worker={'WORKER_TOKEN':secrets.token_urlsafe(40),'LITELLM_KEY':key}
+ worker['GRAFANA_TOKEN']=get('cattle-monitoring-system','grafana-mcp-credentials')['grafana-token']
  put('automation','spi-triage',worker)
 # Reuse only the native internal bot API token, never its Telegram token/DB URL.
 if 'BOT_INTERNAL_TOKEN' not in worker:
  worker['BOT_INTERNAL_TOKEN']=get('socrat-bot','socrat-bot-env')['INTERNAL_TOKEN']
  put('automation','spi-triage',worker)
-if get('automation','spi-github-installation',True)is None:put('automation','spi-github-installation',{'token':''})
+if get('automation','spi-github-installation',True)is None:
+ put('automation','spi-github-installation',{'token':''})
 print(json.dumps({'worker':worker['WORKER_TOKEN'],'ingress':ingress['token']}))
 """
 
 
 def main() -> None:
+    """Provision the SPI triage runtime secrets over SSH, deferring native rollout."""
     r = subprocess.run(
         ["ssh", "socrat-0", "python3 -c " + shlex.quote(REMOTE)],
         text=True,

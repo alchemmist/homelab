@@ -1,4 +1,8 @@
-"""Small operator DTO and atomic cancellation. No execution or retry controls."""
+"""Small operator DTO and atomic cancellation. No execution or retry controls.
+
+Sort keys use fixed SQL identifiers only; no client text is ever
+interpolated into SQL.
+"""
 
 import hmac
 import math
@@ -6,9 +10,12 @@ import re
 import time
 from collections.abc import Mapping
 from email.message import Message
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
-from core import Failure, Store
+if TYPE_CHECKING:
+    from services.spi.backend.core import Failure, Store
+else:
+    from core import Failure, Store
 
 STATES = (
     "queued",
@@ -33,7 +40,6 @@ REQUEST_TOKENS = 30000
 MAX_CANCEL_BATCH = 4000
 MAX_SORT_VALUE_CHARS = 200
 JOB_ID_PATTERN = "[0-9a-f]{64}"
-# Fixed SQL identifiers only; no client text is interpolated into SQL.
 SORTS = {
     "created": ("created", "id"),
     "alert": ("sort_alert", "created", "id"),
@@ -95,7 +101,7 @@ class QueueAdmin:
             or direction not in SORT_DIRECTIONS
         ):
             raise Failure(CODE_INVALID_QUERY)
-        columns = cast("tuple[str, ...]", SORTS[sort])
+        columns = SORTS[sort]
         values: list[object] = []
         if after is not None:
             if (
@@ -117,9 +123,9 @@ class QueueAdmin:
                         or (column == "id" and not re.fullmatch(JOB_ID_PATTERN, value))
                     ):
                         raise Failure(CODE_INVALID_QUERY)
-                elif type(value) not in (int, float) or not math.isfinite(value):
+                elif type(value) not in (int, float) or not math.isfinite(cast("float", value)):
                     raise Failure(CODE_INVALID_QUERY)
-        selected = PENDING_VIEW if state == "pending" else (cast("str", state),)
+        selected = PENDING_VIEW if state == "pending" else (state,)
         now = time.time()
         with self.store.db() as c:
             counts = {

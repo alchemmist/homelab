@@ -1,3 +1,5 @@
+"""Timer dispatch must never withdraw a writer on incomplete evidence."""
+
 import importlib
 import json
 from pathlib import Path
@@ -10,10 +12,10 @@ import pytest
     "case",
     ["no-release", "interrupted", "healthy", "witness-error", "listeners-present"],
 )
-def test_timer_never_withdraws_on_incomplete_evidence(case, monkeypatch, tmp_path):
-    monkeypatch.syspath_prepend(
-        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
-    )
+def test_timer_never_withdraws_on_incomplete_evidence(
+    case: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime"))
     m = importlib.import_module("writer_timer")
     monkeypatch.setattr(m, "JOURNAL", tmp_path)
     w = Mock()
@@ -40,11 +42,7 @@ def test_timer_never_withdraws_on_incomplete_evidence(case, monkeypatch, tmp_pat
     monkeypatch.setattr(
         m.subprocess,
         "run",
-        Mock(
-            return_value=Mock(
-                returncode={"healthy": 0, "listeners-present": 1}.get(case, 2)
-            )
-        ),
+        Mock(return_value=Mock(returncode={"healthy": 0, "listeners-present": 1}.get(case, 2))),
     )
     monkeypatch.setattr(
         m, "require_absent_udp", Mock(side_effect=RuntimeError("listeners present"))

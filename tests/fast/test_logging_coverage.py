@@ -10,6 +10,8 @@ SPEC = importlib.util.spec_from_file_location(
     "coverage_check",
     Path(__file__).resolve().parents[2] / "scripts/logging-coverage.py",
 )
+assert SPEC is not None
+assert SPEC.loader is not None
 M = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(M)
 
@@ -79,14 +81,14 @@ class CoverageTests(unittest.TestCase):
             {"metric": {"body": "secret"}, "value": [0, "1"]},
             {"metric": {}, "value": [0, "NaN"]},
         ):
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match=r"Unsafe metadata|Invalid count"):
                 M.validate(
                     {
                         "status": "success",
                         "data": {"resultType": "vector", "result": [point]},
                     }
                 )
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Invalid or partial metadata response"):
             M.validate(
                 {
                     "status": "success",
@@ -181,7 +183,7 @@ class CoverageTests(unittest.TestCase):
         assert all(r["exists"] is True and r["emission"] == "unknown" for r in registry)
         rows = M.assess(M.inventory({}, {}, registry), [], [])
         assert all(r["status"] == "unknown" and r["emits"] is None for r in rows)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Invalid or duplicate inventory unit"):
             M.host_registry(snapshots + snapshots)
 
     def test_host_canonical_requires_matching_host_and_unit(self) -> None:

@@ -22,6 +22,8 @@ def test_staging_does_not_publish_moscow_web_records() -> None:
     spec = importlib.util.spec_from_file_location(
         "moscow_stage_zone", ROOT / "ansible/scripts/public_dns_zone.py"
     )
+    assert spec is not None
+    assert spec.loader is not None
     zone = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(zone)
     for home, vps in [(True, True), (True, False), (False, True), (False, False)]:

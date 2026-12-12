@@ -6,22 +6,32 @@ import ssl
 import subprocess
 import sys
 from collections import deque
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic, sleep
+from typing import cast
 
 
-def elapsed(start):
+def elapsed(start: float) -> float:
+    """Return milliseconds since ``start``, rounded to one decimal."""
     return round((monotonic() - start) * 1000, 1)
 
 
-def resolve(host):
-    # libc getaddrinfo has no portable timeout. Reap the isolated resolver even
-    # when a nameserver stops answering; a timed-out thread would keep running.
-    program = "import json,socket,sys; print(json.dumps(socket.getaddrinfo(sys.argv[1],443,type=socket.SOCK_STREAM)))"
+def resolve(host: str) -> list[tuple[socket.AddressFamily, int, int, str, tuple[object, ...]]]:
+    """Resolve ``host`` in an isolated child with a hard three second deadline.
+
+    libc getaddrinfo has no portable timeout, so the isolated resolver is
+    reaped even when a nameserver stops answering; a timed-out thread
+    would keep running.
+    """
+    program = (
+        "import json,socket,sys;"
+        " print(json.dumps(socket.getaddrinfo(sys.argv[1],443,type=socket.SOCK_STREAM)))"
+    )
     try:
         result = subprocess.run(
-            [sys.executable, "-c", program, host], capture_output=True, timeout=3
+            [sys.executable, "-c", program, host], capture_output=True, timeout=3, check=False
         )
     except subprocess.TimeoutExpired as exc:
         msg = "DNS deadline"
@@ -31,18 +41,18 @@ def resolve(host):
         raise socket.gaierror(msg)
     try:
         rows = json.loads(result.stdout)
-        if not isinstance(rows, list) or not rows:
-            msg = "expected resolved addresses"
-            raise ValueError(msg)
-        return [(socket.AddressFamily(f), k, p, n, tuple(a)) for f, k, p, n, a in rows]
     except (ValueError, TypeError) as exc:
         msg = "invalid resolver response"
         raise socket.gaierror(msg) from exc
+    if not isinstance(rows, list) or not rows:
+        msg = "invalid resolver response"
+        raise socket.gaierror(msg)
+    return [(socket.AddressFamily(f), k, p, n, tuple(a)) for f, k, p, n, a in rows]
 
 
-def samples(host, context):
+def samples(host: str, context: ssl.SSLContext | None) -> Iterator[dict[str, object]]:
     """Keep each candidate distinct; IPv6 failure does not imply IPv4 failure."""
-    row = {"utc": datetime.now(UTC).isoformat(), "host": host}
+    row: dict[str, object] = {"utc": datetime.now(UTC).isoformat(), "host": host}
     start = monotonic()
     try:
         addresses = resolve(host)
@@ -56,17 +66,17 @@ def samples(host, context):
         return
     row["dns_ms"] = elapsed(start)
     for family, kind, proto, _, address in dict.fromkeys(addresses):
-        result = {**row, "family": family.name, "ip": address[0]}
+        result: dict[str, object] = {**row, "family": family.name, "ip": address[0]}
         stage = "tcp"
         start = monotonic()
         try:
             with socket.socket(family, kind, proto) as sock:
                 sock.settimeout(3)
-                sock.connect(address)
+                sock.connect(cast("tuple[int, int] | tuple[str, int, int, int]", address))
                 result["tcp_ms"] = elapsed(start)
                 stage = "tls"
                 start = monotonic()
-                with context.wrap_socket(sock, server_hostname=host):
+                with cast("ssl.SSLContext", context).wrap_socket(sock, server_hostname=host):
                     result["tls_ms"] = elapsed(start)
             yield {**result, "stage": "ok"}
         except OSError as exc:
@@ -78,15 +88,20 @@ def samples(host, context):
             }
 
 
-def batch(context):
+def batch(context: ssl.SSLContext | None) -> list[dict[str, object]]:
+    """Sample both egress witness targets once, in order."""
     return [
         row for target in ("api.telegram.org", "example.com") for row in samples(target, context)
     ]
 
 
-def periodic(context) -> None:
-    # Per-address diagnostics stay local. No unbounded container logs or IP labels.
-    batches = deque(maxlen=120)
+def periodic(context: ssl.SSLContext | None) -> None:
+    """Publish rolling samples forever on a fixed thirty second cadence.
+
+    Per-address diagnostics stay local: no unbounded container logs or
+    IP labels.
+    """
+    batches = deque[list[dict[str, object]]](maxlen=120)
     target = Path("/samples/recent.json")
     storage_failed = False
     while True:
@@ -102,7 +117,7 @@ def periodic(context) -> None:
             storage_failed = True
         else:
             storage_failed = False
-        # Skip missed ticks rather than immediately launching a catch-up batch.
+        ("Skip missed ticks rather than immediately launching a catch-up batch.")
         sleep(30 - ((monotonic() - start) % 30))
 
 

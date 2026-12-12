@@ -214,8 +214,8 @@ def _anchor(scope: AnchorScope, certs: object, requests: object, now: datetime) 
         reason="request-binding-changed",
     )
     conditions = _mapping(req["status"])["conditions"]
-    for condition in _items(conditions):
-        condition = _mapping(condition)
+    for raw_condition in _items(conditions):
+        condition = _mapping(raw_condition)
         if condition.get("type") in {"Approved", "Ready"} and "observedGeneration" in condition:
             require(
                 ok=(

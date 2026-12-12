@@ -6,9 +6,54 @@ import copy
 import json
 import re
 from pathlib import Path
-from typing import Protocol, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
-from core import Failure
+if TYPE_CHECKING:
+    from services.spi.backend.core import Failure
+else:
+    from core import Failure
+
+MAX_OPEN_TOPICS = 20
+TOPIC_TITLE_MAX = 160
+
+
+ROUTING_RULES = (
+    ("spi", ("spi-triage", "spi-github", "n8n-extensions"), ("spi triage",)),
+    ("observer", ("observer-membership",), ("observer",)),
+    ("metricsapi", ("metrics.k8s.io",), ("aggregatedapi",)),
+    ("imgproxy", ("img-proxy", "imageproxy"), ("imageproxy",)),
+    ("harbor", ("harbor",), ("harbor",)),
+    ("lms", ("lms",), ("lmsunavailable",)),
+    ("kuma", ("uptime-kuma",), ()),
+    ("network", ("netbird", "stun", "vpn", "trojan"), ("vpn",)),
+    ("observability", ("otel",), ()),
+    ("storage", ("rustfs", "nfs-", "storage"), ()),
+    ("calendar", ("yandex-calendar",), ("yandex",)),
+    ("n8n", ("n8n",), ("n8n",)),
+    ("memory", (), ("memoryovercommit",)),
+    ("node", (), ("nodeunreachable", "nodenotready", "kubeletinstanceunreachable")),
+    ("capacity", (), ("pressure", "resourcecontention", "diskspace", "nodefilesystem")),
+    ("prometheus", (), ("compaction", "tsdb", "prometheusunavailable")),
+    ("notifications", (), ("notification", "alertmanager")),
+    (
+        "observability",
+        ("otel", "node-exporter", "monitoring-etcd"),
+        ("metricsstale", "retentionmetrics", "targetdown"),
+    ),
+    ("registry", (), ("imagepull", "registry")),
+)
+
+
+def _topic(scope: str, alert: str, severity: object) -> str:
+    """Use the first matching workstream, then the severity-dependent probe fallback."""
+    for key, sources, alerts in ROUTING_RULES:
+        if any(source in scope for source in sources) or any(term in alert for term in alerts):
+            return key
+    if str(severity).lower() not in {"critical", "high"} and any(
+        term in alert for term in ("service", "podnotready", "replicasmismatch", "watchdog")
+    ):
+        return "probes"
+    return "review"
 
 
 class GitHubApi(Protocol):
@@ -19,26 +64,35 @@ class GitHubApi(Protocol):
         ...
 
 
+def _policy_object(value: object) -> dict[str, object]:
+    """Reject non-object JSON before inspecting catalog fields."""
+    if not isinstance(value, dict):
+        msg = "INVALID_CATALOG_POLICY"
+        raise Failure(msg)
+    return value
+
+
 class ManagedCatalog:
-    def __init__(self, policy: dict[str, object] | None = None) -> None:
-        self.policy = (
+    """The reviewed fixed routing table; every topic alias is bound to one durable issue."""
+
+    def __init__(self, policy: object = None) -> None:
+        """Load and fully validate the sealed policy (or the shipped default)."""
+        self.policy = _policy_object(
             copy.deepcopy(policy)
             if policy is not None
             else json.loads(Path(__file__).with_suffix(".json").read_text())
         )
-        p = self.policy
+        p: dict[str, object] = self.policy
         if (
-            not isinstance(p, dict)
-            or type(p.get("version")) is not int
+            type(p.get("version")) is not int
             or p.get("version") != 1
-            or p.get("max_open") != 20
+            or p.get("max_open") != MAX_OPEN_TOPICS
             or p.get("automatic_create") is not False
         ):
             msg = "INVALID_CATALOG_POLICY"
             raise Failure(msg)
-        self.topics: dict[str, dict[str, object]] = cast(
-            "dict[str, dict[str, object]]", p.get("topics", {})
-        )
+        topics = _policy_object(p.get("topics"))
+        self.topics = {key: _policy_object(topic) for key, topic in topics.items()}
         expected = {
             "registry",
             "observability",
@@ -61,27 +115,31 @@ class ManagedCatalog:
             "observer",
             "metricsapi",
         }
-        if not isinstance(self.topics, dict) or set(self.topics) != expected:
+        if set(self.topics) != expected:
             msg = "INVALID_CATALOG_POLICY"
             raise Failure(msg)
         if (
-            not isinstance(self.topics, dict)
-            or not 1 <= len(self.topics) <= 20
-            or not {"review", "probes", "spi"} <= self.topics.keys()
+            not 1 <= len(self.topics) <= MAX_OPEN_TOPICS
+            or not {
+                "review",
+                "probes",
+                "spi",
+            }
+            <= self.topics.keys()
         ):
             msg = "INVALID_CATALOG_POLICY"
             raise Failure(msg)
         self.aliases: dict[int, int] = {}
         self.by_issue: dict[int, str] = {}
         for key, topic in self.topics.items():
-            if not isinstance(topic, dict) or not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", key):
+            if not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", key):
                 msg = "INVALID_CATALOG_POLICY"
                 raise Failure(msg)
             title = topic.get("title")
             if (
                 not isinstance(topic.get("members"), list)
                 or not isinstance(title, str)
-                or not 1 <= len(title) <= 160
+                or not 1 <= len(title) <= TOPIC_TITLE_MAX
             ):
                 msg = "INVALID_CATALOG_POLICY"
                 raise Failure(msg)
@@ -125,61 +183,7 @@ class ManagedCatalog:
                 )
             ).lower()
             alert = str(labels.get("alertname", "")).lower()
-            if (
-                any(x in scope for x in ("spi-triage", "spi-github", "n8n-extensions"))
-                or "spi triage" in alert
-            ):
-                key = "spi"
-            elif "observer" in alert or "observer-membership" in scope:
-                key = "observer"
-            elif "aggregatedapi" in alert or "metrics.k8s.io" in scope:
-                key = "metricsapi"
-            elif any(x in scope for x in ("img-proxy", "imageproxy")) or "imageproxy" in alert:
-                key = "imgproxy"
-            elif "harbor" in scope or "harbor" in alert:
-                key = "harbor"
-            elif "lms" in scope or "lmsunavailable" in alert:
-                key = "lms"
-            elif "uptime-kuma" in scope:
-                key = "kuma"
-            elif any(x in scope for x in ("netbird", "stun", "vpn", "trojan")) or "vpn" in alert:
-                key = "network"
-            elif "otel" in scope:
-                key = "observability"
-            elif any(x in scope for x in ("rustfs", "nfs-", "storage")):
-                key = "storage"
-            elif "yandex-calendar" in scope or "yandex" in alert:
-                key = "calendar"
-            elif "n8n" in scope or "n8n" in alert:
-                key = "n8n"
-            elif "memoryovercommit" in alert:
-                key = "memory"
-            elif any(
-                x in alert
-                for x in ("nodeunreachable", "nodenotready", "kubeletinstanceunreachable")
-            ):
-                key = "node"
-            elif any(
-                x in alert
-                for x in ("pressure", "resourcecontention", "diskspace", "nodefilesystem")
-            ):
-                key = "capacity"
-            elif "compaction" in alert or "tsdb" in alert or "prometheusunavailable" in alert:
-                key = "prometheus"
-            elif "notification" in alert or "alertmanager" in alert:
-                key = "notifications"
-            elif any(x in scope for x in ("otel", "node-exporter", "monitoring-etcd")) or any(
-                x in alert for x in ("metricsstale", "retentionmetrics", "targetdown")
-            ):
-                key = "observability"
-            elif any(x in alert for x in ("imagepull", "registry")):
-                key = "registry"
-            elif str(labels.get("severity", "")).lower() not in {"critical", "high"} and any(
-                x in alert for x in ("service", "podnotready", "replicasmismatch", "watchdog")
-            ):
-                key = "probes"
-            else:
-                key = "review"
+            key = _topic(scope, alert, labels.get("severity", ""))
         return {
             "version": 1,
             "topic": key,
@@ -220,6 +224,7 @@ class ManagedCatalog:
         }
 
     def banner(self, route: dict[str, object], original_number: int) -> str:
+        """Render the fixed workstream banner line for the routed report."""
         return (
             "## Managed workstream\n\nFiled under **"
             + cast("str", self.topics[cast("str", route["topic"])]["title"])

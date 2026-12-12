@@ -14,6 +14,9 @@ DASHBOARD = ROOT / "charts/monitoring-k3s/dashboards/nodes.json"
 PROMTOOL = os.environ.get("PROMTOOL") or shutil.which("promtool")
 
 
+THROTTLING_TILE_ID = 215
+
+
 def _mapping(value: object) -> dict[str, object]:
     """Validate each JSON key without inventing types for unknown nested fields."""
     assert isinstance(value, dict)
@@ -35,7 +38,7 @@ def panel() -> dict[str, object]:
     return next(
         _mapping(item)
         for item in _list(_mapping(dashboard)["panels"])
-        if _mapping(item).get("id") == 215
+        if _mapping(item).get("id") == THROTTLING_TILE_ID
     )
 
 
@@ -47,9 +50,18 @@ def fixtures() -> dict[str, object]:
     source = 'up{job="kubelet",metrics_path="/metrics/cadvisor",instance="node:10250"}'
     ksm = 'up{job="kube-state-metrics"}'
     info = 'kube_node_info{job="kube-state-metrics",node="socrat-3"}'
-    rules = 'prometheus_rule_group_last_evaluation_timestamp_seconds{rule_group="/rules/file;kubernetes-resources"}'
-    quota = 'kube_pod_container_resource_limits{job="kube-state-metrics",node="socrat-3",resource="cpu",namespace="app",pod="app-1",container="app"}'
-    periods = 'container_cpu_cfs_periods_total{job="kubelet",metrics_path="/metrics/cadvisor",node="socrat-3",container="app"}'
+    rules = (
+        "prometheus_rule_group_last_evaluation_timestamp_seconds"
+        '{rule_group="/rules/file;kubernetes-resources"}'
+    )
+    quota = (
+        'kube_pod_container_resource_limits{job="kube-state-metrics",node="socrat-3",'
+        'resource="cpu",namespace="app",pod="app-1",container="app"}'
+    )
+    periods = (
+        'container_cpu_cfs_periods_total{job="kubelet",metrics_path="/metrics/cadvisor",'
+        'node="socrat-3",container="app"}'
+    )
     healthy = {
         source: "1x12",
         ksm: "1x12",
@@ -66,7 +78,10 @@ def fixtures() -> dict[str, object]:
                     "kube_pod_container_resource_limits",
                     "kube_pod_init_container_resource_limits",
                 ): "2x12",
-                'kube_pod_init_container_status_running{job="kube-state-metrics",namespace="app",pod="app-1",container="app"}': "1x12",
+                (
+                    'kube_pod_init_container_status_running{job="kube-state-metrics",'
+                    'namespace="app",pod="app-1",container="app"}'
+                ): "1x12",
             },
             None,
         ),
@@ -77,7 +92,10 @@ def fixtures() -> dict[str, object]:
                     "kube_pod_container_resource_limits",
                     "kube_pod_init_container_resource_limits",
                 ): "2x12",
-                'kube_pod_init_container_status_running{job="kube-state-metrics",namespace="app",pod="app-1",container="app"}': "0x12",
+                (
+                    'kube_pod_init_container_status_running{job="kube-state-metrics",'
+                    'namespace="app",pod="app-1",container="app"}'
+                ): "0x12",
             },
             -1,
         ),
@@ -100,14 +118,20 @@ def fixtures() -> dict[str, object]:
         (
             "firing alert takes precedence over not applicable",
             {
-                'ALERTS{alertname="CPUThrottlingHigh",alertstate="firing",instance="node:10250"}': "1x12"
+                (
+                    'ALERTS{alertname="CPUThrottlingHigh",alertstate="firing",'
+                    'instance="node:10250"}'
+                ): "1x12"
             },
             2,
         ),
         (
             "pending alert takes precedence over not applicable",
             {
-                'ALERTS{alertname="CPUThrottlingHigh",alertstate="pending",instance="node:10250"}': "1x12"
+                (
+                    'ALERTS{alertname="CPUThrottlingHigh",alertstate="pending",'
+                    'instance="node:10250"}'
+                ): "1x12"
             },
             1,
         ),

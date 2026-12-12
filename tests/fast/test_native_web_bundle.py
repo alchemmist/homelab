@@ -57,9 +57,7 @@ def test_exact_owner_and_alias_set(owner: str) -> None:
         assert route["tls"] == {}
         assert route["entryPoints"] == ["websecure"]
         path = (
-            "(Path(`/mcp`) || PathPrefix(`/mcp/`))"
-            if owner == "grafana-mcp"
-            else "PathPrefix(`/`)"
+            "(Path(`/mcp`) || PathPrefix(`/mcp/`))" if owner == "grafana-mcp" else "PathPrefix(`/`)"
         )
         assert route["rule"] == f"Host(`{host}`) && {path}"
         if owner in {"grafana", "rancher"}:
@@ -260,9 +258,7 @@ def test_observed_idp_does_not_promote_pending_wall_or_shadow_password_owner() -
     routers = _g(http["routers"])
     assert len(routers) == IDP_ROUTER_COUNT
     assert str(_g(routers["idp-wall"])["rule"]).endswith("PathPrefix(`/authwall`)")
-    assert str(_g(routers["idp-theme"])["rule"]).endswith(
-        "PathPrefix(`/-/quiet-mono/v1/`)"
-    )
+    assert str(_g(routers["idp-theme"])["rule"]).endswith("PathPrefix(`/-/quiet-mono/v1/`)")
     assert _g(routers["idp-root"])["service"] == "idp-authentik-server"
     for key, path in [
         ("signup", "/signup"),

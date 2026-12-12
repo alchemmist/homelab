@@ -2,6 +2,7 @@
 
 import subprocess
 from pathlib import Path
+from typing import cast
 
 import yaml
 
@@ -20,8 +21,17 @@ def _objects() -> list[dict[str, object]]:
 
 def _deployments() -> dict[str, dict[str, object]]:
     return {
-        str(item["metadata"]["name"]): item for item in _objects() if item["kind"] == "Deployment"
+        str(cast("dict[str, object]", item["metadata"])["name"]): item
+        for item in _objects()
+        if item["kind"] == "Deployment"
     }
+
+
+def _pod_spec(deployments: dict[str, dict[str, object]], name: str) -> dict[str, object]:
+    """Extract one rendered deployment's pod template spec."""
+    spec = cast("dict[str, object]", deployments[name]["spec"])
+    template = cast("dict[str, object]", spec["template"])
+    return cast("dict[str, object]", template["spec"])
 
 
 def test_monori_pods_use_dedicated_non_automounting_service_account() -> None:
@@ -37,14 +47,14 @@ def test_monori_pods_use_dedicated_non_automounting_service_account() -> None:
     assert service_account["automountServiceAccountToken"] is False
 
     deployments = _deployments()
-    assert WORKLOADS <= set(deployments)
+    assert set(deployments) >= WORKLOADS
     for name in sorted(WORKLOADS):
-        pod = deployments[name]["spec"]["template"]["spec"]
+        pod = _pod_spec(deployments, name)
         assert pod["serviceAccountName"] == "monori", name
         assert pod["automountServiceAccountToken"] is False, name
 
     for name in sorted(WORKLOADS):
-        pod = deployments[name]["spec"]["template"]["spec"]
+        pod = _pod_spec(deployments, name)
         assert pod["nodeSelector"] == {"kubernetes.io/hostname": "socrat-0"}, name
 
 

@@ -11,6 +11,13 @@ from typing import TypedDict
 IngressRule = TypedDict("IngressRule", {"from": list["Node"], "ports": list["Node"]})
 
 
+class EgressRule(TypedDict):
+    """One egress rule read by the tavrik migration policy contract."""
+
+    to: list[Node]
+    ports: list[Node]
+
+
 class Node(TypedDict, total=False):
     """Fields read by the offline renderer and disposable runtime smoke."""
 
@@ -24,6 +31,8 @@ class Node(TypedDict, total=False):
     strategy: Node
     selector: Node
     podSelector: Node
+    namespaceSelector: Node
+    egress: list[EgressRule]
     labels: dict[str, str]
     annotations: dict[str, str]
     matchLabels: dict[str, str]
@@ -60,6 +69,7 @@ class Node(TypedDict, total=False):
     configMap: Node
     secret: Node
     secretName: str
+    items: list[Node]
     defaultMode: int
     medium: str
     emptyDir: Node
@@ -91,6 +101,12 @@ class Node(TypedDict, total=False):
     readinessProbe: Node
     livenessProbe: Node
     exec: Node
+    http: Node
+    paths: list[Node]
+    backend: Node
+    service: Node
+    timeoutSeconds: int
+    startupProbe: Node
     httpGet: Node
     scheme: str
     httpHeaders: list[dict[str, str]]

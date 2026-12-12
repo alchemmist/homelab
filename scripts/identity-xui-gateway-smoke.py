@@ -43,7 +43,7 @@ import uuid
 from typing import cast
 
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Response, sync_playwright
+from playwright.sync_api import Request, Response, sync_playwright
 
 BASE = "https://auth.socrat.alchemmist.xyz"
 HTTP_OK = 200
@@ -167,9 +167,10 @@ try:
         denials: list[bool] = []
         authorization_scopes: list[str] = []
 
-        def observe(response: Response) -> None:
+        def observe(response: object) -> None:
             """Perform the observe operation."""
-            parsed = urllib.parse.urlparse(response.url)
+            r = cast("Response", response)
+            parsed = urllib.parse.urlparse(r.url)
             if (
                 parsed.hostname == "auth.socrat.alchemmist.xyz"
                 and parsed.path == "/application/o/authorize/"
@@ -177,19 +178,19 @@ try:
                 authorization_scopes.extend(
                     urllib.parse.parse_qs(parsed.query).get("scope", [""])[0].split()
                 )
-            if response.status == HTTP_FORBIDDEN and parsed.hostname in [
+            if r.status == HTTP_FORBIDDEN and parsed.hostname in [
                 "auth.socrat.alchemmist.xyz",
                 "vpn.alchemmist.xyz",
             ]:
                 denials.append(True)
-                print("Native policy HTTP denial:", response.status, flush=True)
-            if "/api/v3/flows/executor/" not in response.url or response.status not in [
+                print("Native policy HTTP denial:", r.status, flush=True)
+            if "/api/v3/flows/executor/" not in r.url or r.status not in [
                 HTTP_OK,
                 HTTP_BAD_REQUEST,
             ]:
                 return
             try:
-                data = response.json()
+                data = cast("dict[str, str]", r.json())
                 component = data.get("component")
                 if component:
                     components.append(component)
@@ -320,7 +321,7 @@ try:
         else:
             msg = "Explicit fixture admission did not reach native login"
             raise AssertionError(msg)
-        cookies = context.cookies("https://vpn.alchemmist.xyz")
+        cookies = cast("list[dict[str, str]]", context.cookies("https://vpn.alchemmist.xyz"))
         proxy = [c for c in cookies if c["name"].startswith("authentik_proxy")]
         if not proxy or not all(c["secure"] and c["httpOnly"] for c in proxy):
             msg = "Proxy cookies must be Secure and HttpOnly"
@@ -386,13 +387,13 @@ try:
         page.locator("input[type=password]").fill(secrets.token_urlsafe(24))
         if page.locator("input[autocomplete=one-time-code]").count():
             page.locator("input[autocomplete=one-time-code]").fill("000000")
-        rejected = []
+        rejected: list[int] = []
         page.on(
             "response",
             lambda r: (
-                rejected.append(r.status)
-                if r.request.method == "POST"
-                and urllib.parse.urlparse(r.url).path
+                rejected.append(cast("Response", r).status)
+                if cast("Response", r).request.method == "POST"
+                and urllib.parse.urlparse(cast("Response", r).url).path
                 == urllib.parse.urlparse(launch).path + "login"
                 else None
             ),
@@ -402,7 +403,7 @@ try:
             page.wait_for_timeout(200)
             proxy = [
                 c
-                for c in context.cookies("https://vpn.alchemmist.xyz")
+                for c in cast("list[dict[str, str]]", context.cookies("https://vpn.alchemmist.xyz"))
                 if c["name"].startswith("authentik_proxy")
             ]
             if (
@@ -440,13 +441,14 @@ try:
             if "offline_access" not in authorization_scopes:
                 msg = "Live proxy authorization must request offline_access"
                 raise RuntimeError(msg)
-            navigations = []
+            navigations: list[bool] = []
             page.on(
                 "request",
                 lambda r: (
                     navigations.append(True)
-                    if r.is_navigation_request()
-                    and urllib.parse.urlparse(r.url).hostname == "auth.socrat.alchemmist.xyz"
+                    if cast("Request", r).is_navigation_request()
+                    and urllib.parse.urlparse(cast("Request", r).url).hostname
+                    == "auth.socrat.alchemmist.xyz"
                     else None
                 ),
             )
@@ -462,7 +464,7 @@ try:
             )
             if not all(
                 c["secure"] and c["httpOnly"]
-                for c in context.cookies("https://vpn.alchemmist.xyz")
+                for c in cast("list[dict[str, str]]", context.cookies("https://vpn.alchemmist.xyz"))
                 if c["name"].startswith("authentik_proxy")
             ):
                 msg = "Proxy cookies must remain Secure and HttpOnly after expiry"

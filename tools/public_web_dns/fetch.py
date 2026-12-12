@@ -3,26 +3,34 @@
 import json
 import subprocess
 from pathlib import Path
+from typing import cast
+
+IPS = {"home": "109.173.40.247", "moscow": "91.189.82.238", "nl": "109.120.141.60"}
 
 
-def answers(local, owners):
+def answers(local: "dict[str, str]", owners: "list[str]") -> "dict[str, str]":
+    """Return the committed site choices for the requested owner cohort.
+
+    On any fetch failure the pinned decision cache and the last verified
+    snapshot are the fallbacks, each re-validated against the reviewed
+    allowlist; with no snapshot the local answers stand. When the managed
+    Kosm wildcard owner is in the cohort and any snapshot exists, a
+    snapshot that fails validation refuses the decision instead of
+    silently retaining the existing zone.
+    """
     base = Path("/var/lib/public-web-priority")
     cache = base / "sites.json"
-    ips = {"home": "109.173.40.247", "moscow": "91.189.82.238", "nl": "109.120.141.60"}
     verified = base / "last-verified-sites.json"
 
-    def validate(raw):
+    def validate(raw: bytes) -> "dict[str, str]":
         """Keep unknown owners and unknown site values out of the zone."""
-        data = json.loads(raw)
-        if (
-            not isinstance(data, dict)
-            or set(data) != set(owners)
-            or not all(isinstance(v, str) and v in ips for v in data.values())
-        ):
-            raise ValueError("Invalid owner or site")
-        return data
+        sites = cast("dict[str, str]", json.loads(raw))
+        if set(sites) != set(owners) or not all(v in IPS for v in sites.values()):
+            message = "Invalid owner or site"
+            raise ValueError(message)
+        return sites
 
-    def write_snapshot(path, raw):
+    def write_snapshot(path: Path, raw: bytes) -> None:
         """Replace a complete verified snapshot atomically."""
         tmp = path.with_suffix(".tmp")
         tmp.write_bytes(raw)
@@ -57,14 +65,19 @@ def answers(local, owners):
         write_snapshot(verified, raw)
         write_snapshot(cache, raw)
     except (subprocess.SubprocessError, ValueError, OSError):
-        for snapshot in (cache, verified):
+        try:
+            sites = validate(cache.read_bytes())
+        except (ValueError, OSError):
+            sites = None
+        if sites is None:
             try:
-                sites = validate(snapshot.read_bytes())
-                break
+                sites = validate(verified.read_bytes())
             except (ValueError, OSError):
-                continue
-        else:
+                sites = None
+        if sites is None:
             if "*.apps.socrat" in owners and (cache.exists() or verified.exists()):
-                raise ValueError("Both managed DNS snapshots are invalid; retaining the existing zone") from None
+                message = "Both managed DNS snapshots are invalid; retaining the existing zone"
+                raise ValueError(message) from None
             return local
-    return {name: ips[sites[name]] for name in owners}
+    decided = cast("dict[str, str]", sites)
+    return {name: IPS[decided[name]] for name in owners}

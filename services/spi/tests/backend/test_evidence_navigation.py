@@ -13,22 +13,38 @@ import pathlib
 import stat
 import sys
 import unittest
-from typing import cast
+from typing import TYPE_CHECKING, cast
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "backend"))
 import graph_evidence as graphs
 import pytest
-import test_graph_evidence as fixture
-from core import Failure
-from evidence_bundle import (
-    grafana_panel_url,
-    navigation_markdown,
-    prepare_bundle,
-    storage_markdown,
-    storage_objects,
-)
+
+if TYPE_CHECKING:
+    import services.spi.tests.backend.test_graph_evidence as fixture
+    from services.spi.backend.core import Failure
+    from services.spi.backend.evidence_bundle import (
+        prepare_bundle,
+        storage_markdown,
+        storage_objects,
+    )
+else:
+    import test_graph_evidence as fixture
+    from core import Failure
+    from evidence_bundle import (
+        prepare_bundle,
+        storage_markdown,
+        storage_objects,
+    )
+
+if TYPE_CHECKING:
+    from services.spi.backend.evidence_bundle import (
+        grafana_panel_url,
+        navigation_markdown,
+    )
+else:
+    from evidence_bundle import grafana_panel_url, navigation_markdown
 from graph_contract import GraphError
 from telemetry import TelemetryCollector, grafana_explore_url
 from test_triage import event
@@ -84,6 +100,15 @@ class NavigationTests(unittest.TestCase):
             assert "](" + url + ")" not in navigation_markdown(
                 {"links": [{"title": "bad", "url": url}]}
             )
+
+    def test_malformed_url_does_not_hide_valid_navigation(self) -> None:
+        """Report a malformed URL as omitted and still publish the valid link after it."""
+        good = "https://grafana.socrat.alchemmist.xyz/explore?x=1"
+        text = navigation_markdown(
+            {"links": [{"url": 42}, {"url": None}, {"title": "Good", "url": good}]}
+        )
+        assert "[Good](" + good + "&forceLogin=true)" in text
+        assert "2 navigation links omitted" in text
 
     def test_panel_url_keeps_absolute_png_range_and_variables(self) -> None:
         """Panel URLs keep the absolute PNG range and rendered variables."""
@@ -152,7 +177,7 @@ class PrivateSpoolTests(unittest.TestCase):
     def test_fsgroup_modes_are_tightened_without_re_render_or_content_change(self) -> None:
         """Fsgroup modes tighten without re-render or content change."""
         captured, _ = graphs.collect(self.event, self.client)
-        ref = captured[0]["reference"]
+        ref = cast("dict[str, str]", captured[0]["reference"])
         root = graphs.ARTIFACT_ROOT
         d = root / ref["event_key"]
         png = d / (ref["render_digest"] + ".png")

@@ -5,6 +5,7 @@ import io
 import json
 import sys
 import unittest
+from collections.abc import Collection, Iterable
 from pathlib import Path
 from typing import NotRequired, TypedDict
 from unittest.mock import MagicMock, patch
@@ -17,6 +18,7 @@ DESCRIPTION_SPEC = importlib.util.spec_from_file_location(
     "dashboard_descriptions", ROOT / "ansible/files/dashboard_descriptions.py"
 )
 assert DESCRIPTION_SPEC is not None
+assert DESCRIPTION_SPEC.loader is not None
 DESCRIPTIONS = importlib.util.module_from_spec(DESCRIPTION_SPEC)
 DESCRIPTION_SPEC.loader.exec_module(DESCRIPTIONS)
 SPEC = importlib.util.spec_from_file_location(
@@ -24,6 +26,7 @@ SPEC = importlib.util.spec_from_file_location(
     ROOT / "ansible/roles/monitoring_rancher/files/name_node_series.py",
 )
 assert SPEC is not None
+assert SPEC.loader is not None
 RENDERER = importlib.util.module_from_spec(SPEC)
 with patch.dict(sys.modules, {"dashboard_descriptions": DESCRIPTIONS}):
     SPEC.loader.exec_module(RENDERER)
@@ -62,7 +65,9 @@ class _HomeDocument(TypedDict):
 class RancherDashboardFilteringTest(unittest.TestCase):
     """Verify Rancher dashboard rendering filters disallowed resources."""
 
-    def render(self, resources, allowed=()) -> tuple[list[_Document], MagicMock]:
+    def render(
+        self, resources: Iterable[object], allowed: Collection[str] = ()
+    ) -> tuple[list[_Document], MagicMock]:
         """Render resources through the fixture runner."""
         output = io.StringIO()
         with (
@@ -155,9 +160,9 @@ class RancherDashboardFilteringTest(unittest.TestCase):
             patch.object(RENDERER, "RANCHER_DASHBOARD_UIDS", {"required"}),
             patch.object(sys, "stdin", io.StringIO(yaml.safe_dump(self.home()))),
             patch.object(sys, "stdout", io.StringIO()),
+            pytest.raises(RuntimeError, match="missing Rancher dashboards: required"),
         ):
-            with pytest.raises(RuntimeError, match="missing Rancher dashboards: required"):
-                RENDERER.main()
+            RENDERER.main()
 
 
 if __name__ == "__main__":

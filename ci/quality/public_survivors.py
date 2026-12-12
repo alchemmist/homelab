@@ -8,6 +8,7 @@ import yaml
 from ci.quality.closed_root_backend import view
 from ci.quality.public_web import CATALOG
 
+EVIDENCE_FIELDS = ("endpoint_evidence", "isolation_evidence", "dns_evidence")
 ENTRIES = {
     name: item["publicIP"] for name, item in yaml.safe_load(CATALOG.read_text())["replicas"].items()
 }
@@ -51,8 +52,10 @@ def endpoint_coverage(
     matrix = cases(catalog)
     records = {}
     duplicates = set()
-    for record in survivor_evidence or []:
-        if not isinstance(record, dict) or not all(
+    if survivor_evidence is None:
+        survivor_evidence = []
+    for record in survivor_evidence:
+        if not all(
             isinstance(record.get(k), str) and record[k] for k in ("namespace", "host", "site")
         ):
             message = "invalid survivor identity"
@@ -70,29 +73,34 @@ def endpoint_coverage(
         )
         entries = view(catalog["replicas"])
 
-        def proven(entry: str) -> bool:
-            key = (ns, host, entry)
+        def proven(entry: str, *, namespace: str, hostname: str, ok: bool) -> bool:
+            key = (namespace, hostname, entry)
             record = records.get(key, {})
             refs = [
                 record.get(name)
                 for name in ("endpoint_evidence", "isolation_evidence", "dns_evidence")
             ]
             return (
-                eligible
+                ok
                 and key not in duplicates
                 and results.get(key) is True
                 and record.get("status") == "pass"
                 and all(isinstance(ref, str) and ref.strip() for ref in refs)
-                and len(set(refs)) == 3
+                and len(set(refs)) == len(EVIDENCE_FIELDS)
             )
 
         output[ns, host] = {
-            "sole_survivor_acceptance": bool(entries) and all(proven(e) for e in entries),
+            "sole_survivor_acceptance": bool(entries)
+            and all(proven(e, namespace=ns, hostname=host, ok=eligible) for e in entries),
             "all_fixed_ip_endpoints_pass": eligible
             and bool(entries)
             and all(results.get((ns, host, entry)) is True for entry in entries),
             "sole_survivor_evidence": {
-                entry: ("evidenced" if proven(entry) else "unverified")
+                entry: (
+                    "evidenced"
+                    if proven(entry, namespace=ns, hostname=host, ok=eligible)
+                    else "unverified"
+                )
                 if eligible
                 else matrix[ns, host, entry]
                 for entry in entries

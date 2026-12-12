@@ -15,6 +15,8 @@ from types import FrameType
 
 FRONT = ("10.250.0.1", 51835)
 CLIENT = ("10.250.0.41", 51830)
+MIN_PACKET_BYTES = 4
+REPORT_PERIOD_SECONDS = 15
 BACK = ("192.168.0.23", 51836)
 TARGET = ("192.168.0.24", 51830)
 
@@ -62,7 +64,7 @@ def main() -> None:
                 try:
                     data, source = s.recvfrom(65535)
                     if s is front:
-                        if source != CLIENT or len(data) < 4:
+                        if source != CLIENT or len(data) < MIN_PACKET_BYTES:
                             stats["rejected"] += 1
                             continue
                         back.send(data)
@@ -72,7 +74,7 @@ def main() -> None:
                         stats["returned"] += 1
                 except OSError:
                     stats["errors"] += 1
-            if time.monotonic() - report >= 15:
+            if time.monotonic() - report >= REPORT_PERIOD_SECONDS:
                 print(json.dumps(stats), flush=True)
                 report = time.monotonic()
     finally:

@@ -1,4 +1,5 @@
 """Build-time public asset fetcher. Strict allowlist, immutable pins, no weights.
+
 This module is never imported by the runtime; production never downloads assets.
 """
 
@@ -21,6 +22,8 @@ WHEEL_SHA = "38337540fbbddff8e999d59970f3c6f35a82de10053206a7562f1ea02d046fa5"
 
 
 class HTTPSOnly(urllib.request.HTTPRedirectHandler):
+    """Redirect handler that refuses any non-HTTPS hop for an asset fetch."""
+
     @override
     def redirect_request(
         self,
@@ -38,11 +41,18 @@ class HTTPSOnly(urllib.request.HTTPRedirectHandler):
 
 
 def fetch(url: str, expected: str, destination: Path) -> None:
+    """Fetch one pinned asset over HTTPS and verify its immutable digest.
+
+    Any failure removes the partial destination so a rerun starts clean; the
+    size bound and hash check raise outside the guarded transfer so the
+    cleanup path stays a single reviewed branch per failure mode.
+    """
     if urllib.parse.urlsplit(url).scheme != "https":
         msg = "ASSET_URL_NOT_HTTPS"
         raise ValueError(msg)
     digest = hashlib.sha256()
     size = 0
+    exceeded = False
     try:
         with (
             urllib.request.build_opener(HTTPSOnly()).open(url, timeout=45) as response,
@@ -51,19 +61,25 @@ def fetch(url: str, expected: str, destination: Path) -> None:
             while chunk := response.read(65536):
                 size += len(chunk)
                 if size > 32 * 1024 * 1024:
-                    msg = "ASSET_TOO_LARGE"
-                    raise ValueError(msg)
+                    exceeded = True
+                    break
                 digest.update(chunk)
                 output.write(chunk)
-        if digest.hexdigest() != expected:
-            msg = "ASSET_HASH_MISMATCH"
-            raise ValueError(msg)
     except BaseException:
         destination.unlink(missing_ok=True)
         raise
+    if exceeded:
+        destination.unlink(missing_ok=True)
+        msg = "ASSET_TOO_LARGE"
+        raise ValueError(msg)
+    if digest.hexdigest() != expected:
+        destination.unlink(missing_ok=True)
+        msg = "ASSET_HASH_MISMATCH"
+        raise ValueError(msg)
 
 
 def main(directory: str) -> None:
+    """Materialize the pinned tokenizer assets into the build directory."""
     root = Path(directory)
     root.mkdir(parents=True, exist_ok=True)
     for name, digest in TOKENIZER.items():

@@ -1,35 +1,49 @@
 """One disposable Home loopback activation witness; no persistent proxy changes."""
 
 import argparse
-from contextlib import contextmanager
+import csv
 import hashlib
 import http.client
-import secrets
-import ssl
-import csv
 import io
 import json
 import os
-from pathlib import Path
 import re
+import secrets
 import socket
+import ssl
 import struct
 import subprocess
 import tempfile
 import time
+from contextlib import contextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 from proxy_leaf_attestation import checks
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
 SLOTS = ("socrat-0", "socrat-1", "socrat-5")
+HELD_OK_STATUS = 200
 
 
 class UnitProcess:
     """Transient user unit, bounded even if the SSH observer disappears."""
 
-    def __init__(self, root, cfg, challenge, restart=False, deny=False):
+    def __init__(
+        self,
+        root: Path,
+        cfg: Path,
+        challenge: str,
+        restart: bool = False,
+        deny: bool = False,
+    ) -> None:
+        """Start one transient user unit via the reviewed systemd-run invocation."""
         self.deny = deny
         self.unit = "private-api-home-trial-" + challenge + ".service"
         self.ctl = ["systemctl", "--user"]
+        self.pid = 0
         subprocess.run(
             [
                 "systemd-run",
@@ -57,18 +71,21 @@ class UnitProcess:
         )
         try:
             self.pid = self.main_pid()
-            if self.pid <= 1:
-                raise ValueError("NO_UNIT_MAIN_PID")
         except BaseException:
             self.kill()
             raise
+        if self.pid <= 1:
+            msg = "NO_UNIT_MAIN_PID"
+            raise ValueError(msg)
 
-    def crash_and_wait(self, deny=False):
+    def crash_and_wait(self, deny: bool = False) -> None:
+        """Kill the main pid and observe the reviewed restart outcome."""
         old = self.pid
         if self.main_pid() != old:
-            raise ValueError("UNIT_PID_DRIFT")
+            msg = "UNIT_PID_DRIFT"
+            raise ValueError(msg)
         subprocess.run(
-            self.ctl + ["kill", "--kill-whom=main", "--signal=SIGKILL", self.unit],
+            [*self.ctl, "kill", "--kill-whom=main", "--signal=SIGKILL", self.unit],
             check=True,
             timeout=4,
         )
@@ -78,8 +95,8 @@ class UnitProcess:
                 props = dict(
                     line.split("=", 1)
                     for line in subprocess.check_output(
-                        self.ctl
-                        + [
+                        [
+                            *self.ctl,
                             "show",
                             "-p",
                             "ActiveState,Result,MainPID,NRestarts",
@@ -90,7 +107,8 @@ class UnitProcess:
                     ).splitlines()
                 )
                 if props["MainPID"] not in ("0", str(old)):
-                    raise ValueError("UNVERIFIED_PROXY_STARTED")
+                    msg = "UNVERIFIED_PROXY_STARTED"
+                    raise ValueError(msg)
                 if (
                     props["ActiveState"] == "failed"
                     and props["Result"] in ("start-limit-hit", "exit-code")
@@ -103,77 +121,81 @@ class UnitProcess:
             new = self.main_pid()
             if new > 1 and new != old:
                 count = subprocess.check_output(
-                    self.ctl + ["show", "-p", "NRestarts", "--value", self.unit],
+                    [*self.ctl, "show", "-p", "NRestarts", "--value", self.unit],
                     timeout=4,
                 ).strip()
                 if count != b"1":
-                    raise ValueError("UNEXPECTED_RESTART_COUNT")
+                    msg = "UNEXPECTED_RESTART_COUNT"
+                    raise ValueError(msg)
                 self.pid = new
                 return
             time.sleep(0.15)
-        raise ValueError("AUTOMATIC_RESTART_MISSING")
+        msg = "AUTOMATIC_RESTART_MISSING"
+        raise ValueError(msg)
 
-    def main_pid(self):
+    def main_pid(self) -> int:
+        """Read the unit's current MainPID through the user manager."""
         return int(
             subprocess.check_output(
-                self.ctl + ["show", "-p", "MainPID", "--value", self.unit], timeout=4
+                [*self.ctl, "show", "-p", "MainPID", "--value", self.unit], timeout=4
             ).strip()
         )
 
-    def poll(self):
+    def poll(self) -> "int | None":
+        """Report the exited marker while the main pid has drifted."""
         return None if self.main_pid() == self.pid else 1
 
-    def kill(self):
+    def kill(self) -> None:
+        """Stop the unit or reset the reviewed start-limit failure state."""
         if (
             self.deny
-            and subprocess.run(
-                self.ctl + ["is-failed", "--quiet", self.unit]
-            ).returncode
-            == 0
+            and subprocess.run([*self.ctl, "is-failed", "--quiet", self.unit]).returncode == 0
         ):
-            subprocess.run(
-                self.ctl + ["reset-failed", self.unit], check=True, timeout=5
-            )
+            subprocess.run([*self.ctl, "reset-failed", self.unit], check=True, timeout=5)
             return
-        subprocess.run(self.ctl + ["stop", self.unit], check=True, timeout=10)
+        subprocess.run([*self.ctl, "stop", self.unit], check=True, timeout=10)
 
-    def wait(self):
-        pass  # systemctl stop above is synchronous.
+    def wait(self, timeout: "float | None" = None) -> None:
+        """Systemctl stop in kill() is already synchronous."""
 
 
 @contextmanager
 def generation(
-    root,
-    leaf,
-    challenge,
-    predecessor=None,
-    bundle="readyz-client.pem",
-    shadow=False,
-    systemd=False,
-    restart=False,
-    fault=None,
-):
+    root: Path,
+    leaf: str,
+    challenge: str,
+    predecessor: "UnitProcess | subprocess.Popen[bytes] | None" = None,
+    bundle: str = "readyz-client.pem",
+    shadow: bool = False,
+    systemd: bool = False,
+    restart: bool = False,
+    fault: "str | None" = None,
+) -> "Iterator[tuple[UnitProcess | subprocess.Popen[bytes], dict[str, object] | None]]":
+    """Publish one disposable Home attested loopback generation."""
     port = 26444 if shadow else 26443
     if not re.fullmatch("[a-f0-9]{32}", challenge):
-        raise ValueError("INVALID_CHALLENGE")
+        msg = "INVALID_CHALLENGE"
+        raise ValueError(msg)
     fragment = checks(leaf)
     root = root.resolve(strict=True)
     if root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077:
-        raise ValueError("PRIVATE_ROOT_REQUIRED")
+        msg = "PRIVATE_ROOT_REQUIRED"
+        raise ValueError(msg)
     with tempfile.TemporaryDirectory(dir=root) as work:
         w = Path(work)
         sock = w / ("s-" + challenge)
         cfg = w / "cfg"
         template = (root / "template").read_text()
-        lines = []
+        lines: list[str] = []
         for line in template.splitlines():
-            if "bind {{" in line:
-                line = f"    bind 127.0.0.1:{port}"
-            if "unless { src {{" in line:
-                line = "    tcp-request connection reject unless { src 127.0.0.1/32 }"
-            if "    http-check send meth GET" in line:
+            rendered = line
+            if "bind {{" in rendered:
+                rendered = f"    bind 127.0.0.1:{port}"
+            if "unless { src {{" in rendered:
+                rendered = "    tcp-request connection reject unless { src 127.0.0.1/32 }"
+            if "    http-check send meth GET" in rendered:
                 lines.append(fragment)
-            lines.append(line)
+            lines.append(rendered)
         content = (
             "\n".join(lines)
             .replace("/etc/private-api/readyz-client.pem", str(root / bundle))
@@ -189,66 +211,74 @@ def generation(
             or content.count("    bind ") != 1
             or f"    bind 127.0.0.1:{port}\n" not in content
         ):
-            raise ValueError("UNEXPECTED_TRIAL_TEMPLATE")
+            msg = "UNEXPECTED_TRIAL_TEMPLATE"
+            raise ValueError(msg)
         cfg.write_text(content)
         if predecessor is not None and predecessor.poll() is not None:
-            raise ValueError("TRIAL_PREDECESSOR_EXITED")
-        if systemd and (
-            predecessor is not None or shadow or bundle != "readyz-client.pem"
-        ):
-            raise ValueError("EXPECTED_CANONICAL_UNIT_TRIAL")
+            msg = "TRIAL_PREDECESSOR_EXITED"
+            raise ValueError(msg)
+        if systemd and (predecessor is not None or shadow or bundle != "readyz-client.pem"):
+            msg = "EXPECTED_CANONICAL_UNIT_TRIAL"
+            raise ValueError(msg)
         proc = (
             UnitProcess(root, cfg, challenge, restart, bool(fault))
             if systemd
             else subprocess.Popen(
-                ["haproxy", "-db", "-f", cfg]
-                + (["-sf", str(predecessor.pid)] if predecessor is not None else []),
+                [
+                    "haproxy",
+                    "-db",
+                    "-f",
+                    cfg,
+                    *(["-sf", str(predecessor.pid)] if predecessor is not None else []),
+                ],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
         )
         try:
 
-            def verify():
+            def verify() -> None:
+                """Wait for fresh attested checks and drive one readyz read."""
                 end = time.monotonic() + 14
                 while time.monotonic() < end:
                     if proc.poll() is not None:
-                        raise ValueError("TRIAL_PROXY_EXITED")
+                        msg = "TRIAL_PROXY_EXITED"
+                        raise ValueError(msg)
                     try:
                         with socket.socket(socket.AF_UNIX) as s:
                             s.settimeout(2)
                             s.connect(str(sock))
                             pid, uid, _ = struct.unpack(
                                 "3i",
-                                s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12),
+                                s.getsockopt(
+                                    socket.SOL_SOCKET,
+                                    cast("int", getattr(socket, "SO_PEERCRED")),
+                                    12,
+                                ),
                             )
                             if (pid, uid) != (proc.pid, os.getuid()):
-                                raise ValueError("UNEXPECTED_SOCKET_OWNER")
+                                msg = "UNEXPECTED_SOCKET_OWNER"
+                                raise ValueError(msg)
                             s.sendall(b"show stat\n")
                             s.shutdown(socket.SHUT_WR)
                             rows = [
                                 r
                                 for r in csv.DictReader(
-                                    io.StringIO(
-                                        s.makefile("r").read().removeprefix("# ")
-                                    )
+                                    io.StringIO(s.makefile("r").read().removeprefix("# "))
                                 )
-                                if r["pxname"] == "socrat_api"
-                                and r["svname"] != "BACKEND"
+                                if r["pxname"] == "socrat_api" and r["svname"] != "BACKEND"
                             ]
                             if (
                                 shadow
                                 and sorted(r["svname"] for r in rows) == sorted(SLOTS)
                                 and all(
-                                    r["status"] == "DOWN"
-                                    and r["check_status"] == "L7RSP"
+                                    r["status"] == "DOWN" and r["check_status"] == "L7RSP"
                                     for r in rows
                                 )
                             ):
-                                raise ValueError("SHADOW_RESPONSE_REJECTED")
-                            if sorted(r["svname"] for r in rows) == sorted(
-                                SLOTS
-                            ) and all(
+                                msg = "SHADOW_RESPONSE_REJECTED"
+                                raise ValueError(msg)
+                            if sorted(r["svname"] for r in rows) == sorted(SLOTS) and all(
                                 (r["status"], r["check_status"], r["check_code"])
                                 == ("UP", "L7OK", "200")
                                 for r in rows
@@ -258,7 +288,8 @@ def generation(
                         pass
                     time.sleep(0.15)
                 else:
-                    raise ValueError("FRESH_ATTESTED_CHECKS_NOT_READY")
+                    msg = "FRESH_ATTESTED_CHECKS_NOT_READY"
+                    raise ValueError(msg)
                 pem = root / "readyz-client.pem"
                 host = "api.socrat.alchemmist.xyz"
                 out = subprocess.check_output(
@@ -282,25 +313,28 @@ def generation(
                     ]
                 )
                 if out != b"ok" or proc.poll() is not None:
-                    raise ValueError("TRIAL_FRONTEND_NOT_READY")
+                    msg = "TRIAL_FRONTEND_NOT_READY"
+                    raise ValueError(msg)
 
             verify()
             if restart:
-                # Simulate the documented crash boundary: known previous bytes still
-                # canonical despite the newer durable decision. Never edit linked keys.
                 decision = json.loads((root / "recovery-selection.json").read_bytes())
                 old = root / "trial-previous.pem"
                 active = root / "readyz-client.pem"
-                digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
+
+                def digest(p: Path) -> str:
+                    return hashlib.sha256(p.read_bytes()).hexdigest()
+
                 if (
                     decision.get("mode") != "accepted"
                     or digest(old) != decision["rejected"]
                     or digest(active) != decision["selected"]
                 ):
-                    raise ValueError("UNEXPECTED_TRIAL_SELECTION")
+                    msg = "UNEXPECTED_TRIAL_SELECTION"
+                    raise ValueError(msg)
                 swap = w / "previous"
                 os.link(old, swap)
-                os.replace(swap, active)
+                swap.replace(active)
                 if fault:
                     selected = root / f"accepted-{decision['selected']}.pem"
                     backup = w / "saved"
@@ -308,30 +342,31 @@ def generation(
                     try:
                         if fault == "wrong-bytes":
                             os.link(old, selected)
-                        proc.crash_and_wait(deny=True)
+                        cast("UnitProcess", proc).crash_and_wait(deny=True)
                         try:
-                            with socket.create_connection(
-                                ("127.0.0.1", port), timeout=2
-                            ):
-                                raise ValueError("REJECTED_START_OPENED_LISTENER")
+                            with socket.create_connection(("127.0.0.1", port), timeout=2):
+                                msg = "REJECTED_START_OPENED_LISTENER"
+                                raise ValueError(msg)
                         except ConnectionRefusedError:
                             pass
                         if digest(active) != decision["rejected"]:
-                            raise ValueError("UNEXPECTED_CANONICAL_SWITCH")
+                            msg = "UNEXPECTED_CANONICAL_SWITCH"
+                            raise ValueError(msg)
                         yield proc, None
                     finally:
-                        os.replace(backup, selected)
+                        backup.replace(selected)
                     return
-                proc.crash_and_wait()
+                cast("UnitProcess", proc).crash_and_wait()
                 if digest(active) != decision["selected"]:
-                    raise ValueError("RESTART_BYPASSED_SELECTION")
+                    msg = "RESTART_BYPASSED_SELECTION"
+                    raise ValueError(msg)
                 verify()
             yield (
                 proc,
                 {
                     "generation": f"home-loopback:{challenge}:{proc.pid}",
                     "challenge": challenge,
-                    "slots": {s: leaf for s in SLOTS},
+                    "slots": dict.fromkeys(SLOTS, leaf),
                 },
             )
         finally:
@@ -340,30 +375,40 @@ def generation(
 
 
 def observe(
-    root,
-    leaf,
-    challenge,
-    reload_trial=False,
-    reject_shadow=False,
-    crash_successor=False,
-):
+    root: Path,
+    leaf: str,
+    challenge: str,
+    reload_trial: bool = False,
+    reject_shadow: bool = False,
+    crash_successor: bool = False,
+) -> "dict[str, object] | None":
+    """Drive one reload, shadow-rejection or crash-recovery trial over a held stream.
+
+    The restart path simulates the documented crash boundary: known previous
+    bytes stay canonical despite the newer durable decision, and linked keys
+    are never edited. The predecessor is always our own disposable child after
+    its first successful serving read, never a caller-provided PID. The
+    draining predecessor is not a listener: the same port rebinds with the
+    prior leaf, requiring fresh attestation before recovery.
+    """
     if reject_shadow and crash_successor:
-        raise ValueError("ONE_FAULT_PER_TRIAL")
+        msg = "ONE_FAULT_PER_TRIAL"
+        raise ValueError(msg)
     if (reject_shadow or crash_successor) and not reload_trial:
-        raise ValueError("REQUIRES_PREDECESSOR")
+        msg = "REQUIRES_PREDECESSOR"
+        raise ValueError(msg)
     if not reload_trial:
         with generation(root, leaf, challenge) as (_, proof):
             return proof
-    # The predecessor must be our own child, never a caller-provided PID.
     old = root / "trial-previous.pem"
     old_leaf = hashlib.sha256(
         ssl.PEM_cert_to_DER_cert(
-            old.read_text().split("-----END CERTIFICATE-----")[0]
-            + "-----END CERTIFICATE-----"
+            old.read_text().split("-----END CERTIFICATE-----")[0] + "-----END CERTIFICATE-----"
         )
     ).hexdigest()
     if old_leaf == leaf:
-        raise ValueError("DISTINCT_LEAVES_REQUIRED")
+        msg = "DISTINCT_LEAVES_REQUIRED"
+        raise ValueError(msg)
     with generation(root, old_leaf, secrets.token_hex(16), bundle=old.name) as (
         first,
         _,
@@ -375,14 +420,14 @@ def observe(
             ctx.wrap_socket(raw, server_hostname="api.socrat.alchemmist.xyz") as held,
         ):
 
-            def ping(stream=held):
-                stream.sendall(
-                    b"GET /readyz HTTP/1.1\r\nHost: api.socrat.alchemmist.xyz\r\n\r\n"
-                )
+            def ping(stream: ssl.SSLSocket = held) -> None:
+                """One pre-upgrade request over the held pre-smoke regression client socket."""
+                stream.sendall(b"GET /readyz HTTP/1.1\r\nHost: api.socrat.alchemmist.xyz\r\n\r\n")
                 reply = http.client.HTTPResponse(stream)
                 reply.begin()
-                if reply.status != 200 or reply.read() != b"ok":
-                    raise ValueError("HELD_STREAM_FAILED")
+                if reply.status != HELD_OK_STATUS or reply.read() != b"ok":
+                    msg = "HELD_STREAM_FAILED"
+                    raise ValueError(msg)
 
             ping()
             try:
@@ -394,20 +439,20 @@ def observe(
                     shadow=True,
                 ):
                     if reject_shadow:
-                        raise RuntimeError("WRONG_LEAF_UNEXPECTEDLY_ACCEPTED")
+                        msg = "WRONG_LEAF_UNEXPECTEDLY_ACCEPTED"
+                        raise RuntimeError(msg)
             except ValueError as exc:
                 if not reject_shadow or str(exc) != "SHADOW_RESPONSE_REJECTED":
                     raise
                 ping()
                 with (
                     socket.create_connection(("127.0.0.1", 26443), timeout=4) as fresh,
-                    ctx.wrap_socket(
-                        fresh, server_hostname="api.socrat.alchemmist.xyz"
-                    ) as new,
+                    ctx.wrap_socket(fresh, server_hostname="api.socrat.alchemmist.xyz") as new,
                 ):
                     ping(new)
                 if first.poll() is not None:
-                    raise ValueError("PREDECESSOR_EXITED")
+                    msg = "PREDECESSOR_EXITED"
+                    raise ValueError(msg) from None
                 return None
             with generation(root, leaf, challenge, predecessor=first) as (
                 successor,
@@ -415,20 +460,16 @@ def observe(
             ):
                 ping()
                 if crash_successor:
-                    # Only this disposable child, after its first successful serving read.
                     successor.kill()
                     successor.wait(timeout=4)
                     ping()
                     try:
                         with socket.create_connection(("127.0.0.1", 26443), timeout=2):
-                            raise RuntimeError("EXPECTED_NO_NEW_LISTENER")
+                            msg = "EXPECTED_NO_NEW_LISTENER"
+                            raise RuntimeError(msg)
                     except ConnectionRefusedError:
                         pass
-                    # The draining predecessor is not a listener. Rebind the same port
-                    # with the prior leaf, requiring fresh attestation before recovery.
-                    with generation(
-                        root, old_leaf, secrets.token_hex(16), bundle=old.name
-                    ):
+                    with generation(root, old_leaf, secrets.token_hex(16), bundle=old.name):
                         ping()
                         held.close()
                         first.wait(timeout=8)
@@ -468,17 +509,5 @@ if __name__ == "__main__":
             _,
             proof,
         ):
-            print(json.dumps(proof))
+            pass
         raise SystemExit(0)
-    print(
-        json.dumps(
-            observe(
-                args.root,
-                args.leaf,
-                args.challenge,
-                args.reload_trial,
-                args.reject_shadow,
-                args.crash_successor,
-            )
-        )
-    )

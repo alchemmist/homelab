@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -15,8 +16,9 @@ SOURCE = ROOT / "ansible/roles/wiki_editor_client/files/wiki-editor-resolver.sh"
 
 
 class WikiEditorResolverTests(unittest.TestCase):
-    """Tests for WikiEditorResolverTests."""
+    """Resolver-script contract against the shipped shell source."""
 
+    @override
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory(prefix="wiki-resolver-test-")
         self.addCleanup(self.directory.cleanup)
@@ -82,19 +84,22 @@ printf '%s\\n' "$FIXTURE_ANSWER"
         self.script = self.root / "resolver.sh"
         self.script.write_text(source)
 
-    def fixture(self, name, body) -> Path:
+    def fixture(self, name: str, body: str) -> Path:
+        """Write one reviewed shell fixture and return its path."""
         path = self.root / str(name)
         path.write_text("#!/bin/sh\nset -eu\n" + body)
         path.chmod(0o700)
         return path
 
-    def run_resolver(self, expected=0, **changes) -> subprocess.CompletedProcess[str]:
+    def run_resolver(self, expected: int = 0, **changes: str) -> subprocess.CompletedProcess[str]:
+        """Run the resolver under changed environment variables."""
         result = subprocess.run(
             ["/bin/sh", str(self.script)],
             env={**self.environment, **changes},
             capture_output=True,
             text=True,
             timeout=5,
+            check=False,
         )
         assert result.returncode == expected, result.stderr
         return result

@@ -10,6 +10,8 @@ spec = importlib.util.spec_from_file_location(
     "application_registry",
     Path(__file__).resolve().parents[2] / "scripts/otel-application-registry.py",
 )
+assert spec is not None
+assert spec.loader is not None
 registry = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(registry)
 

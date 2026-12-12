@@ -8,19 +8,28 @@ import os
 import tarfile
 import urllib.request
 from pathlib import Path
+from typing import cast
 
 spec = importlib.util.spec_from_file_location(
     "native_images", Path(__file__).with_name("otel-validation-binaries.py")
 )
+if spec is None or spec.loader is None:
+    msg = "otel-validation-binaries loader spec could not be resolved"
+    raise RuntimeError(msg)
 images = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(images)
 
 
-def run(lock, component, output) -> None:
+def run(lock: Path, component: str, output: Path) -> None:
+    """Import one pinned image into a hash-verified local OCI archive."""
     os.umask(0o077)
     output.mkdir(mode=0o700, exist_ok=False)
-    image = json.loads(lock.read_text())["images"][component]
-    repository = image["repository"].removeprefix("docker.io/")
+    images_document = json.loads(lock.read_text())["images"][component]
+    if not isinstance(images_document, dict):
+        msg = "Lock file does not carry the requested component image"
+        raise TypeError(msg)
+    image: dict[str, object] = images_document
+    repository = cast("str", image["repository"]).removeprefix("docker.io/")
     token = images.token_for(repository)
     blobs = output / "oci" / "blobs" / "sha256"
     blobs.mkdir(mode=0o700, parents=True)
@@ -34,6 +43,9 @@ def run(lock, component, output) -> None:
         raise ValueError(msg)
     (blobs / image["linuxAMD64Digest"].split(":")[1]).write_bytes(manifest)
     document = json.loads(manifest)
+    if not isinstance(document, dict):
+        msg = "Upstream manifest is not an OCI document"
+        raise TypeError(msg)
     for descriptor in [document["config"], *document["layers"]]:
         path = blobs / descriptor["digest"].split(":")[1]
         digest = hashlib.sha256()
@@ -67,9 +79,9 @@ def run(lock, component, output) -> None:
                         "size": len(manifest),
                         "platform": {"os": "linux", "architecture": "amd64"},
                         "annotations": {
-                            "org.opencontainers.image.ref.name": image["repository"]
-                            + ":"
-                            + image["version"]
+                            "org.opencontainers.image.ref.name": (
+                                f"{image['repository']}:{image['version']}"
+                            ),
                         },
                     }
                 ],

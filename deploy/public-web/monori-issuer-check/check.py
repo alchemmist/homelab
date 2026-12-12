@@ -9,8 +9,8 @@ import signal
 import socket
 import ssl
 import sys
-from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Final, cast
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Final, Protocol, cast
 
 if TYPE_CHECKING:
     from types import FrameType
@@ -38,10 +38,19 @@ NOT_JSON_200: Final = "not-json-200:"
 INCOMPLETE_OR_OVERSIZED: Final = "incomplete-or-oversized"
 UNEXPECTED_OIDC_ENDPOINTS: Final = "unexpected-oidc-endpoints"
 EMPTY_KEY_SET: Final = "empty-key-set"
+SAMPLE_TLS: Final = True
+SAMPLE_CLEAR: Final = False
 
 JsonDoc = dict[str, object]
 Pairs = Sequence[tuple[str, object]]
-Sampler = Callable[[str, bool], tuple[JsonDoc, JsonDoc]]
+
+
+class Sampler(Protocol):
+    """Fetch a discovery document plus key set from one endpoint."""
+
+    def __call__(self, ip: str, tls: bool) -> tuple[JsonDoc, JsonDoc]:
+        """Fetch both metadata documents over the requested transport."""
+        ...
 
 
 def unique(pairs: Pairs) -> JsonDoc:
@@ -129,21 +138,21 @@ def native_service(fetch_sample: Sampler = sample) -> bool:
     An independently valid HOME after-control is required even on
     rejection.
     """
-    before = fetch_sample(HOME, True)
+    before = fetch_sample(HOME, SAMPLE_TLS)
     try:
-        direct = fetch_sample(BACK, True)
+        direct = fetch_sample(BACK, SAMPLE_TLS)
     finally:
-        after = fetch_sample(HOME, True)
+        after = fetch_sample(HOME, SAMPLE_TLS)
     return before == direct == after
 
 
 def check() -> bool:
     """Confirm the candidate frontend serves the exact reference metadata."""
-    reference = sample(HOME, True)
+    reference = sample(HOME, SAMPLE_TLS)
     print("trusted-home-before", flush=True)
-    candidate = sample(BACK, False)
+    candidate = sample(BACK, SAMPLE_CLEAR)
     print("native-http-metadata-sampled", flush=True)
-    return reference == candidate == sample(HOME, True)
+    return reference == candidate == sample(HOME, SAMPLE_TLS)
 
 
 def _deadline(_signum: int, _frame: FrameType | None) -> None:

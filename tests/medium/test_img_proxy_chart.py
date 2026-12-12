@@ -6,6 +6,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+NGINX_UID = 101
 CHART = ROOT / "charts" / "img-proxy"
 
 
@@ -25,7 +26,8 @@ def test_rendered_img_proxy_identity_and_dependency_free_probes() -> None:
     assert pod["serviceAccountName"] == "img-proxy"
     assert pod["automountServiceAccountToken"] is False
     container = next(item for item in pod["containers"] if item["name"] == "nginx")
-    assert pod["securityContext"]["runAsUser"] == pod["securityContext"]["fsGroup"] == 101
+    assert pod["securityContext"]["runAsUser"] == NGINX_UID
+    assert pod["securityContext"]["fsGroup"] == NGINX_UID
     assert container["securityContext"]["readOnlyRootFilesystem"] is True
     writable = {
         m["name"]: m["mountPath"] for m in container["volumeMounts"] if not m.get("readOnly")

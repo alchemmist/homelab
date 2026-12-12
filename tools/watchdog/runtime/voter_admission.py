@@ -8,16 +8,17 @@ import contextlib
 import fcntl
 import os
 import stat
+from collections.abc import Iterator
 from pathlib import Path
 
 
 @contextlib.contextmanager
-def exclusive(path: Path, expected: tuple[int, int]):
+def exclusive(path: Path, expected: tuple[int, int]) -> Iterator[None]:
     """Never wait, create, unlink, or accept an inode other than the commissioned one."""
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
 
-        def identity():
+        def identity() -> None:
             info = os.fstat(fd)
             if (
                 (info.st_dev, info.st_ino) != expected
@@ -26,7 +27,8 @@ def exclusive(path: Path, expected: tuple[int, int]):
                 or info.st_nlink != 1
                 or not os.path.samestat(info, path.lstat())
             ):
-                raise RuntimeError("Invalid direct admission barrier identity")
+                refusal = "Invalid direct admission barrier identity"
+                raise RuntimeError(refusal)
 
         identity()
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

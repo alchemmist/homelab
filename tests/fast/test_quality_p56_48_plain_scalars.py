@@ -44,13 +44,18 @@ def test_monitoring_annotation_and_relabel_scalars_keep_exact_values() -> None:
 
 
 def test_transit_worker_fence_message_keeps_exact_value() -> None:
-    """The native-fence assertion reports the full enrollment refusal text."""
+    """The native-fence assertion reports the full enrollment refusal text.
+
+    The playbook's other pre-task assert (the Moscow voting-server
+    refusal) carries no fail_msg, so the fenced enrollment guard is the
+    one assert that does.
+    """
     path = ROOT / "ansible/playbooks/k3s-transit-worker.yml"
     [play] = yaml.safe_load(path.read_text(encoding="utf-8"))
     [guard] = [
         task["ansible.builtin.assert"]
         for task in play["pre_tasks"]
-        if "ansible.builtin.assert" in task
+        if "fail_msg" in task.get("ansible.builtin.assert", {})
     ]
     assert guard["that"] == "not native_fence.stat.exists"
     assert guard["fail_msg"] == (

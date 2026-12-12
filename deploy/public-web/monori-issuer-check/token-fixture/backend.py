@@ -9,14 +9,21 @@ import base64
 import http.server
 import socketserver
 import ssl
+from typing import override
 from urllib.parse import parse_qs
+
+MAX_BODY_BYTES = 512
 
 
 class Sink(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *_):
-        pass
+    """Accept only the one synthetic Monori-shaped token exchange request."""
 
-    def do_POST(self):
+    @override
+    def log_message(self, *_: object) -> None:
+        """Suppress default request-line logging."""
+
+    def do_POST(self) -> None:
+        """Grade the synthetic exchange and answer with the reviewed refusal."""
         length = int(self.headers.get("Content-Length", 0))
         expected = "Basic " + base64.b64encode(b"fixture-client:fixture-secret").decode()
         accepted = (
@@ -26,7 +33,7 @@ class Sink(http.server.BaseHTTPRequestHandler):
             and self.headers.get("X-Forwarded-Proto") == "https"
             and not self.headers.get("Cookie")
             and self.headers.get_content_type() == "application/x-www-form-urlencoded"
-            and 0 < length < 512
+            and 0 < length < MAX_BODY_BYTES
             and parse_qs(self.rfile.read(length).decode())
             == {
                 "grant_type": ["authorization_code"],

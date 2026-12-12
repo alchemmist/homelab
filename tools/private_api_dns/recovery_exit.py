@@ -8,6 +8,10 @@ import secrets
 import ssl
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
 
 if __package__:
     from .recovery_selection import check, private
@@ -15,26 +19,39 @@ else:
     from recovery_selection import check, private
 
 
-def promote(root, region, expected_pin, candidate_digest, observe):
-    """observe must run a trusted bounded proxy trial on the exact candidate path."""
-    private(root, True)
+def promote(
+    root: Path,
+    region: str,
+    expected_pin: str,
+    candidate_digest: str,
+    observe: "Callable[[str, Path, str, str], Mapping[str, object] | None]",
+) -> str:
+    """Observe must run a trusted bounded proxy trial on the exact candidate path.
+
+    The immutable bytes publish before the single atomic decision point: a
+    crash before replacement leaves recovery authoritative; afterwards
+    startup resumes.
+    """
+    private(root, directory=True)
     fd = os.open(root, os.O_DIRECTORY | os.O_RDONLY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         pin = root / "recovery-selection.json"
         private(pin)
         raw = pin.read_bytes()
-        saved = json.loads(raw)
+        saved = cast("dict[str, object]", json.loads(raw))
         if (
             hashlib.sha256(raw).hexdigest() != expected_pin
             or set(saved) != {"region", "rejected", "selected"}
             or saved["region"] != region
         ):
-            raise ValueError("RECOVERY_PIN_CONFLICT")
+            msg = "RECOVERY_PIN_CONFLICT"
+            raise ValueError(msg)
         active = root / "readyz-client.pem"
         private(active)
         if hashlib.sha256(active.read_bytes()).hexdigest() != saved["selected"]:
-            raise ValueError("RECOVERY_NOT_RESTORED")
+            msg = "RECOVERY_NOT_RESTORED"
+            raise ValueError(msg)
         candidate = root / "exit-candidate.pem"
         private(candidate)
         data = candidate.read_bytes()
@@ -43,7 +60,8 @@ def promote(root, region, expected_pin, candidate_digest, observe):
             or candidate_digest != saved["rejected"]
             or candidate_digest == saved["selected"]
         ):
-            raise ValueError("CANDIDATE_CHANGED")
+            msg = "CANDIDATE_CHANGED"
+            raise ValueError(msg)
         leaf = hashlib.sha256(
             ssl.PEM_cert_to_DER_cert(
                 data.split(b"-----END CERTIFICATE-----", 1)[0].decode()
@@ -58,14 +76,13 @@ def promote(root, region, expected_pin, candidate_digest, observe):
             or proof.get("challenge") != nonce
             or not isinstance(proof.get("generation"), str)
             or not proof["generation"]
-            or proof.get("slots")
-            != {s: leaf for s in ("socrat-0", "socrat-1", "socrat-5")}
+            or proof.get("slots") != dict.fromkeys(("socrat-0", "socrat-1", "socrat-5"), leaf)
         ):
-            raise ValueError("EXIT_NOT_ATTESTED")
+            msg = "EXIT_NOT_ATTESTED"
+            raise ValueError(msg)
         if candidate.read_bytes() != data or pin.read_bytes() != raw:
-            raise ValueError("EXIT_STATE_CHANGED")
-        # Publish immutable bytes before the single atomic decision point. A crash
-        # before replacement leaves recovery authoritative; afterwards startup resumes.
+            msg = "EXIT_STATE_CHANGED"
+            raise ValueError(msg)
         target = root / f"accepted-{candidate_digest}.pem"
         with tempfile.NamedTemporaryFile(dir=root) as f:
             f.write(data)
@@ -76,7 +93,8 @@ def promote(root, region, expected_pin, candidate_digest, observe):
             except FileExistsError:
                 private(target)
                 if target.read_bytes() != data:
-                    raise ValueError("ACCEPTED_BUNDLE_CONFLICT")
+                    msg = "ACCEPTED_BUNDLE_CONFLICT"
+                    raise ValueError(msg) from None
             os.fsync(fd)
         decision = {
             "mode": "accepted",
@@ -84,7 +102,7 @@ def promote(root, region, expected_pin, candidate_digest, observe):
             "selected": candidate_digest,
             "rejected": saved["selected"],
             "previous_pin_sha256": expected_pin,
-            "generation": proof["generation"],
+            "generation": cast("str", proof["generation"]),
             "challenge": nonce,
             "leaf": leaf,
         }
@@ -95,7 +113,7 @@ def promote(root, region, expected_pin, candidate_digest, observe):
                 f.write(json.dumps(decision, sort_keys=True).encode())
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(next_pin, pin)
+            next_pin.replace(pin)
             os.fsync(fd)
         return candidate_digest
     finally:

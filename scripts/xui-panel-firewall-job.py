@@ -23,14 +23,16 @@ def host(args):
 # No SSH/sudo policy change and no x-ui/Xray process command.
 print('Host systemd reachable:',host(['/usr/bin/systemctl','show','--property=Version']).strip())
 unit_path=pathlib.Path('/host/etc/systemd/system/homelab-xui-panel-auth.service')
-if unit_path.exists() and unit_path.read_text()!=UNIT:raise RuntimeError('Unmanaged existing service; refusing overwrite')
+if unit_path.exists() and unit_path.read_text()!=UNIT:
+ raise RuntimeError('Unmanaged existing service; refusing overwrite')
 pathlib.Path('/host/etc/xui-panel-auth/rules.nft').write_text(RULES)
 os.chmod('/host/etc/xui-panel-auth/rules.nft',0o600)
 unit_path.write_text(UNIT);os.chmod(unit_path,0o644)
 host(['/usr/bin/systemctl','daemon-reload'])
 host(['/usr/bin/systemctl','enable','--now','homelab-xui-panel-auth.service'])
 host(['/usr/bin/systemctl','reload-or-restart','homelab-xui-panel-auth.service'])
-print('Panel-only firewall service:',host(['/usr/bin/systemctl','is-active','homelab-xui-panel-auth.service']).strip())
+active=host(['/usr/bin/systemctl','is-active','homelab-xui-panel-auth.service']).strip()
+print('Panel-only firewall service:',active)
 """
 code = "UNIT=" + repr(unit) + "\nRULES=" + repr(rules) + "\n" + code
 j = {

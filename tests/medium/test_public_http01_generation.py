@@ -775,7 +775,7 @@ def test_one_namespace_scan_cannot_resurrect_a_slot_from_an_older_inflight_round
 @pytest.mark.parametrize("remaining", [False, 0.0, -1, "0", None])
 def test_malformed_remaining_count_never_closes_snapshot(remaining: object) -> None:
     """Even an empty terminal page needs valid completeness metadata."""
-    page = {
+    page: dict[str, object] = {
         "apiVersion": "acme.cert-manager.io/v1",
         "kind": "ChallengeList",
         "metadata": {"resourceVersion": "42", "remainingItemCount": remaining},

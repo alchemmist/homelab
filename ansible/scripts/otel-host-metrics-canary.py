@@ -61,6 +61,7 @@ Phase = Literal[
 ]
 
 OTLP_BACKEND_PORT = 43170
+SAMPLE_PAIR_LEN = 2
 SCRAPE_CONTRACT_MAX_AGE = 900
 NATIVE_AGENT_COUNT = 4
 AGENT_CONVERGENCE_SAMPLES = 3
@@ -113,7 +114,11 @@ def as_str(value: object, label: str) -> str:
 
 def sample(value: object, label: str) -> tuple[float, str]:
     """Read a Prometheus timestamp and its string-encoded value."""
-    if not isinstance(value, list) or len(value) != 2 or not isinstance(value[1], str):
+    if (
+        not isinstance(value, list)
+        or len(value) != SAMPLE_PAIR_LEN
+        or not isinstance(value[1], str)
+    ):
         msg = f"Expected a sample pair for {label}"
         raise TypeError(msg)
     return as_float(value[0], label), value[1]

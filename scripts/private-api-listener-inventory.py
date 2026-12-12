@@ -21,11 +21,10 @@ def trust_files(host: str, expected: str) -> tuple[str, str]:
         for line in sp.check_output(["ssh", "-G", host], text=True).splitlines()
         if " " in line
     )
-    alias = (
-        settings.get("hostkeyalias") or f"[{settings['hostname']}]:{settings['port']}"
-    )
+    alias = settings.get("hostkeyalias") or f"[{settings['hostname']}]:{settings['port']}"
     if alias != expected:
-        raise ValueError(f"{host}: unexpected SSH identity")
+        msg = f"{host}: unexpected SSH identity"
+        raise ValueError(msg)
     for name in shlex.split(settings["userknownhostsfile"]):
         path = Path(name).expanduser()
         if (
@@ -36,7 +35,8 @@ def trust_files(host: str, expected: str) -> tuple[str, str]:
             == 0
         ):
             return settings["userknownhostsfile"], settings["globalknownhostsfile"]
-    raise ValueError(f"{host}: no existing operator pin")
+    msg = f"{host}: no existing operator pin"
+    raise ValueError(msg)
 
 
 def main() -> None:

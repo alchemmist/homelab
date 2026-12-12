@@ -43,10 +43,11 @@ def _verify_unprofiled_fallback(actual: dict[str, object]) -> None:
 
 def _verify_returned_pod(returned: Pod, container_type: str, profile: Profile) -> None:
     """Compare the dry-run-returned pod against the authoritative profile."""
-    for container in returned["spec"][container_type]:
+    spec = cast("dict[str, object]", returned["spec"])
+    for container in cast("list[Container]", spec[container_type]):
         actual = container["resources"]
         if container["name"] not in profile["containers"]:
-            _verify_unprofiled_fallback(actual)
+            _verify_unprofiled_fallback(cast("dict[str, object]", actual))
             continue
         expected = profile["containers"][container["name"]]
         for mode in RESOURCE_MODES:
@@ -66,6 +67,25 @@ def _verify_returned_pod(returned: Pod, container_type: str, profile: Profile) -
             raise ValueError(("removeCpuLimit profile kept a cpu limit", container["name"], actual))
         if actual["limits"]["nvidia.com/gpu"] != "1":
             raise ValueError(("gpu limit must survive admission", container["name"], actual))
+
+
+def _dry_run_pod(document: object, kind: str, submitted: list[Container]) -> Pod:
+    """Require a complete dry-run inventory before comparing resource quantities."""
+    spec = document.get("spec") if isinstance(document, dict) else None
+    listed = spec.get(kind) if isinstance(spec, dict) else None
+    if not isinstance(listed, list):
+        message = f"Dry-run Pod missing spec.{kind} list"
+        raise TypeError(message)
+    names = [row.get("name") for row in listed if isinstance(row, dict)]
+    if (
+        len(names) != len(listed)
+        or not all(isinstance(name, str) for name in names)
+        or len(set(names)) != len(listed)
+        or not {row["name"] for row in submitted}.issubset(names)
+    ):
+        message = f"Dry-run Pod changed the submitted spec.{kind} inventory"
+        raise ValueError(message)
+    return cast("Pod", document)
 
 
 def check(namespace: str, kubectl: str, kubeconfig: str, profile: Profile, owner_name: str) -> None:
@@ -128,7 +148,7 @@ def check(namespace: str, kubectl: str, kubeconfig: str, profile: Profile, owner
             check=True,
             timeout=40,
         )
-        returned = cast("Pod", json.loads(result.stdout))
+        returned = _dry_run_pod(json.loads(result.stdout), container_type, containers)
         expected_selector = dict(spec.get("nodeSelector", {}), **profile.get("nodeSelector", {}))
         if returned["spec"].get("nodeSelector", {}) != expected_selector:
             raise ValueError(
@@ -172,6 +192,12 @@ if __name__ == "__main__":
     except subprocess.CalledProcessError as error:
         print(error.stderr or error.stdout or str(error), file=sys.stderr, flush=True)
         sys.exit(1)
-    except (ValueError, RuntimeError, AssertionError, subprocess.TimeoutExpired) as error:
+    except (
+        TypeError,
+        ValueError,
+        RuntimeError,
+        AssertionError,
+        subprocess.TimeoutExpired,
+    ) as error:
         print(str(error), file=sys.stderr, flush=True)
         sys.exit(1)

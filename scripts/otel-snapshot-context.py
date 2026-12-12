@@ -19,7 +19,10 @@ def require(expected: object, message: str) -> None:
         raise ValueError(message)
 
 
-def bind(source, output, proof_path, expected_path, binary) -> None:
+PROOF_CHECK_COUNT = 3
+
+
+def bind(source: Path, output: Path, proof_path: Path, expected_path: Path, binary: Path) -> None:
     """Bind the snapshot context: write block metadata and run inventory.
 
     Inventory recomputes every ordinary-label, timestamp and
@@ -51,7 +54,7 @@ def bind(source, output, proof_path, expected_path, binary) -> None:
         "Historical query proof does not identify this restored snapshot",
     )
     require(
-        len(proof.get("checks", [])) == 3
+        len(proof.get("checks", [])) == PROOF_CHECK_COUNT
         and not any(
             check.get("originalHistoricalRawLabelsAndFloatBitsMatch") is not True
             or check.get("sourceSampleTimestampMatches") is not True

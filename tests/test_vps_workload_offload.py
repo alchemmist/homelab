@@ -52,7 +52,8 @@ class VPSWorkloadOffloadTests(unittest.TestCase):
         ]
         assert template["nodeSelector"]["kubernetes.io/hostname"] is None
 
-        def term(nodes):
+        def term(nodes: list[str]) -> dict[str, object]:
+            """Build one hostname node-affinity term for the given nodes."""
             return {
                 "matchExpressions": [
                     {"key": "kubernetes.io/hostname", "operator": "In", "values": nodes}

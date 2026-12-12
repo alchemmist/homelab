@@ -15,8 +15,19 @@ MODULE_PATH = (
     / "ansible/roles/uptime_kuma_private_monitoring/files/configure_monitor.py"
 )
 SPEC = importlib.util.spec_from_file_location("configure_monitor", MODULE_PATH)
+assert SPEC is not None
+assert SPEC.loader is not None
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
+
+MIGRATED_MONITOR_ID = 7
+OWNER_MODE = 0o700
+PRIVATE_FILE_MODE = 0o600
+SNAPSHOT_QUERIES = {
+    "monitor": "SELECT * FROM monitor",
+    "heartbeat": "SELECT * FROM heartbeat",
+    "monitor_group": "SELECT * FROM monitor_group",
+}
 
 
 class KumaPrivateMonitorTests(unittest.TestCase):
@@ -53,10 +64,7 @@ class KumaPrivateMonitorTests(unittest.TestCase):
         with closing(sqlite3.connect(path or self.path)) as db, db:
             return cast(
                 "dict[str, list[sqlite3.Row]]",
-                {
-                    table: db.execute(f"SELECT * FROM {table}").fetchall()
-                    for table in ("monitor", "heartbeat", "monitor_group")
-                },
+                {table: db.execute(query).fetchall() for table, query in SNAPSHOT_QUERIES.items()},
             )
 
     def test_migration_preserves_history_groups_identity_and_unrelated_fields(
@@ -65,7 +73,7 @@ class KumaPrivateMonitorTests(unittest.TestCase):
         """Rewrite identity while preserving history, groups, and layout."""
         before = self.snapshot()
         result = MODULE.configure(self.path)
-        assert result["monitor_id"] == 7
+        assert result["monitor_id"] == MIGRATED_MONITOR_ID
         assert result["changed"]
         assert self.snapshot(result["backup"]) == before
         after = self.snapshot()
@@ -80,17 +88,20 @@ class KumaPrivateMonitorTests(unittest.TestCase):
             assert row is not None
             assert {key: row[key] for key in MODULE.DESIRED} == MODULE.DESIRED
         backup = Path(result["backup"])
-        assert backup.stat().st_mode & 511 == 384
-        assert backup.parent.stat().st_mode & 511 == 448
+        assert backup.stat().st_mode & 511 == PRIVATE_FILE_MODE
+        assert backup.parent.stat().st_mode & 511 == OWNER_MODE
 
     def test_check_is_read_only_and_apply_is_idempotent(self) -> None:
         """Keep check mode read-only and apply idempotently once."""
         before = self.path.read_bytes()
-        assert MODULE.configure(self.path, check=True) == {"changed": True, "monitor_id": 7}
+        assert MODULE.configure(self.path, check=True) == {
+            "changed": True,
+            "monitor_id": MIGRATED_MONITOR_ID,
+        }
         assert self.path.read_bytes() == before
         assert not (self.path.parent / "backups").exists()
         MODULE.configure(self.path)
-        expected = {"changed": False, "monitor_id": 7}
+        expected: dict[str, object] = {"changed": False, "monitor_id": MIGRATED_MONITOR_ID}
         assert MODULE.configure(self.path) == expected
         assert MODULE.configure(self.path, check=True) == expected
         assert len(list((self.path.parent / "backups").iterdir())) == 1

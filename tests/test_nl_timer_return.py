@@ -12,10 +12,8 @@ import pytest
     "case",
     ["cooldown", "busy", "accepted", "stop-unknown", "owner-changed", "claim-lost"],
 )
-def test_timer_return(monkeypatch, tmp_path, case):
-    monkeypatch.syspath_prepend(
-        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
-    )
+def test_timer_return(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, case: str) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime"))
     m = importlib.import_module("writer_timer_return")
     monkeypatch.setattr(m, "require_capacity", Mock())
     j = tmp_path / "live"
@@ -23,9 +21,7 @@ def test_timer_return(monkeypatch, tmp_path, case):
     owner = (8756432, "8", 1, 2, 3, 4, 5, 6)
     (j / "coordinator-released").write_text("boot")
     (j / "accepted-owner").write_text(
-        json.dumps(
-            {"owner": owner, "boot": "boot", "accepted": 10, "retired_uid": "old"}
-        )
+        json.dumps({"owner": owner, "boot": "boot", "accepted": 10, "retired_uid": "old"})
     )
     (j / "native-recovery-accepted").write_text(
         json.dumps({"phase": "native-recovery-accepted", "uid": "old", "boot": "boot"})
@@ -55,9 +51,7 @@ def test_timer_return(monkeypatch, tmp_path, case):
                 {
                     "metadata": meta,
                     "status": {
-                        "containerStatuses": [
-                            {"containerID": "containerd://cid", "ready": True}
-                        ]
+                        "containerStatuses": [{"containerID": "containerd://cid", "ready": True}]
                     },
                 },
             ]
@@ -73,9 +67,7 @@ def test_timer_return(monkeypatch, tmp_path, case):
         "confirm",
     ):
         monkeypatch.setattr(m, key, Mock())
-    stop = Mock(
-        side_effect=TimeoutError("uncertain stop") if case == "stop-unknown" else None
-    )
+    stop = Mock(side_effect=TimeoutError("uncertain stop") if case == "stop-unknown" else None)
     monkeypatch.setattr(m.subprocess, "run", stop)
     monkeypatch.setattr(
         m.subprocess,
@@ -84,7 +76,7 @@ def test_timer_return(monkeypatch, tmp_path, case):
     )
     visible = Mock(side_effect=[False, True])
     monkeypatch.setattr(m, "writer_visible", visible)
-    grant = Mock(side_effect=lambda session, pin, verify: verify())
+    grant = Mock(side_effect=lambda _session, _pin, verify: verify())
     monkeypatch.setattr(m, "readmit", grant)
     if case == "accepted":
         observations = list(m.query.side_effect)
@@ -99,6 +91,4 @@ def test_timer_return(monkeypatch, tmp_path, case):
             m.resume(w, j, "boot")
     assert stop.call_count == int(case in ("accepted", "stop-unknown"))
     assert grant.call_count == int(case == "accepted")
-    assert len(list(tmp_path.glob("completed-*/return-released"))) == int(
-        case == "accepted"
-    )
+    assert len(list(tmp_path.glob("completed-*/return-released"))) == int(case == "accepted")

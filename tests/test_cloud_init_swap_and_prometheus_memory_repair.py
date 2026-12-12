@@ -16,7 +16,9 @@ RECEIPT_MODE = 0o600
 def load(name: str) -> ModuleType:
     """Load one operator script module by file name from scripts/."""
     spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / (name + ".py"))
-    module = importlib.util.module_from_spec(cast("importlib.machinery.ModuleSpec", spec))
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
     cast("importlib.machinery.SourceFileLoader", spec.loader).exec_module(module)
     return module
 

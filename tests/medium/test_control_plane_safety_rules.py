@@ -3,12 +3,25 @@
 import copy
 import shutil
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+@dataclass(frozen=True, kw_only=True)
+class PowerSample:
+    """Synthetic node power readings; missing telemetry is not a zero reading."""
+
+    online: int = 1
+    capacity: int = 88
+    missing: bool = False
+
+
+HEALTHY_POWER = PowerSample()
 
 
 @pytest.mark.skipif(
@@ -28,7 +41,8 @@ def test_power_and_quorum_with_native_promtool(tmp_path: Path) -> None:
     )
     group = resource["spec"]["groups"][0]
     rules = {r["alert"]: r for r in group["rules"]}
-    assert len(rules) == 4
+    control_plane_rule_count = 4
+    assert len(rules) == control_plane_rule_count
     assert rules["SocratControlPlaneOnBattery"]["for"] == "2m"
     assert rules["SocratControlPlaneBatteryLow"]["for"] == "2m"
     assert rules["SocratEtcdVoterHealthUnavailable"]["for"] == "1m"
@@ -38,25 +52,25 @@ def test_power_and_quorum_with_native_promtool(tmp_path: Path) -> None:
     def fixture(
         name: str,
         *,
-        online: int = 1,
-        capacity: int = 88,
+        power: PowerSample = HEALTHY_POWER,
         voters: int = 3,
         fire: tuple[str, ...] = (),
-        missing: bool = False,
         stale: bool = False,
     ) -> dict[str, object]:
         """Build one promtool unit test around the rendered rules."""
         series: list[dict[str, str]] = (
             []
-            if missing
+            if power.missing
             else [
                 {
                     "series": 'node_power_supply_online{instance="node1:9100",power_supply="ACAD"}',
-                    "values": f"{online}x20",
+                    "values": f"{power.online}x20",
                 },
                 {
-                    "series": 'node_power_supply_capacity{instance="node1:9100",power_supply="BATT"}',
-                    "values": f"{capacity}x20",
+                    "series": (
+                        'node_power_supply_capacity{instance="node1:9100",power_supply="BATT"}'
+                    ),
+                    "values": f"{power.capacity}x20",
                 },
                 {
                     "series": 'node_uname_info{instance="node1:9100",nodename="socrat-1"}',
@@ -67,17 +81,18 @@ def test_power_and_quorum_with_native_promtool(tmp_path: Path) -> None:
         voter_ids = (0, 2, 4)
         assert 0 <= voters <= len(voter_ids)
         assert not stale or voters == len(voter_ids), "staleness fixture requires the third voter"
-        for n in voter_ids[:voters]:
-            series.append(
-                {
-                    "series": f'etcd_server_has_leader{{job="kube-etcd",node="socrat-{n}"}}',
-                    "values": "1x20" if not stale or n != 4 else "1 1 1 1 1 _ _ _ _ _ _",
-                }
-            )
+        stale_values = "1 1 1 1 1 _ _ _ _ _ _"
+        stale_voter = 4
+        series.extend(
+            {
+                "series": f'etcd_server_has_leader{{job="kube-etcd",node="socrat-{n}"}}',
+                "values": (stale_values if stale and n == stale_voter else "1x20"),
+            }
+            for n in voter_ids[:voters]
+        )
         checks: list[dict[str, object]] = []
-        expected: list[dict[str, object]] = []
         for alert, rule in rules.items():
-            expected = []
+            expected: list[dict[str, object]] = []
             if alert in fire:
                 labels = copy.deepcopy(rule["labels"])
                 if "ControlPlane" in alert:
@@ -97,19 +112,19 @@ def test_power_and_quorum_with_native_promtool(tmp_path: Path) -> None:
         fixture("healthy"),
         fixture(
             "AC disconnected before battery critical",
-            online=0,
+            power=PowerSample(online=0),
             fire=("SocratControlPlaneOnBattery",),
         ),
         fixture(
             "weak charger/low battery still matters while AC online",
-            capacity=15,
+            power=PowerSample(capacity=15),
             fire=("SocratControlPlaneBatteryLow",),
         ),
         fixture("one voter missing removes failure margin", voters=2, fire=(warning,)),
         fixture("two voters missing", voters=1, fire=(warning, critical)),
         fixture(
             "no health telemetry must not look healthy",
-            missing=True,
+            power=PowerSample(missing=True),
             voters=0,
             fire=(warning, critical),
         ),
@@ -128,6 +143,7 @@ def test_power_and_quorum_with_native_promtool(tmp_path: Path) -> None:
         cwd=tmp_path,
         capture_output=True,
         text=True,
+        check=False,
     )
     assert run.returncode == 0, run.stdout + run.stderr
 

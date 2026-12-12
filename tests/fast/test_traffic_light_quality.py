@@ -10,6 +10,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 from unittest.mock import patch
 
 import pytest
@@ -18,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(
     "quality", ROOT / "scripts/build-traffic-light-quality.py"
 )
+assert SPEC is not None
+assert SPEC.loader is not None
 Q = importlib.util.module_from_spec(SPEC)
 
 AI_BLOCK_PANEL_ID = 930
@@ -33,7 +36,9 @@ SPEC.loader.exec_module(Q)
 class QualityPanelsTest(unittest.TestCase):
     """Tests for QualityPanelsTest."""
 
+    @override
     def setUp(self) -> None:
+        """Load the committed dashboard the generator must reproduce."""
         self.d = json.loads(Q.SOURCE.read_text())
         self.p = {p["id"]: p for p in self.d["panels"]}
 
@@ -87,7 +92,7 @@ class QualityPanelsTest(unittest.TestCase):
 
     def test_will_not_move_owner_panels_to_force_space(self) -> None:
         self.d["panels"][0]["gridPos"] = {"x": 12, "y": 14, "w": 4, "h": 4}
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="overlaps owner layout"):
             Q.build(self.d)
 
     def test_backup_latest_state_not_last_known_good(self) -> None:

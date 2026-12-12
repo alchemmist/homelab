@@ -11,19 +11,14 @@ import yaml
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def main():
-    tasks = yaml.safe_load(
-        (ROOT / "ansible/roles/k3s_worker/tasks/main.yml").read_text()
-    )
+def main() -> None:
+    """Prove the worker role's guard always precedes its real reachability probe."""
+    tasks = yaml.safe_load((ROOT / "ansible/roles/k3s_worker/tasks/main.yml").read_text())
     (probe,) = [
-        t
-        for t in tasks
-        if t.get("name") == "Verify the API is reachable through WireGuard"
+        t for t in tasks if t.get("name") == "Verify the API is reachable through WireGuard"
     ]
     (guard,) = [
-        t
-        for t in tasks
-        if t.get("name") == "Require an unambiguous HTTPS registration authority"
+        t for t in tasks if t.get("name") == "Require an unambiguous HTTPS registration authority"
     ]
     assert tasks.index(guard) < tasks.index(probe)
     wait = probe["ansible.builtin.wait_for"]
@@ -96,7 +91,8 @@ def main():
                                 {
                                     "ansible.builtin.assert": {
                                         "that": [
-                                            "ansible_failed_task.name == 'Require an unambiguous HTTPS registration authority'"
+                                            "ansible_failed_task.name == "
+                                            "'Require an unambiguous HTTPS registration authority'"
                                         ]
                                     }
                                 }

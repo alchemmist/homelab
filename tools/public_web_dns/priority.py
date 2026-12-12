@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 
+AGREEING_ROUNDS = 2
 PRIORITY = ("home", "moscow", "nl")
 
 
@@ -15,11 +16,8 @@ def decisions(
             (
                 site
                 for site in PRIORITY
-                if sum(
-                    report.get(owner, {}).get(site) is True
-                    for report in rounds.values()
-                )
-                >= 2
+                if sum(report.get(owner, {}).get(site) is True for report in rounds.values())
+                >= AGREEING_ROUNDS
             ),
             None,
         )

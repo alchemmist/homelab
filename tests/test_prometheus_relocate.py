@@ -4,11 +4,14 @@ import importlib.util
 import unittest
 from pathlib import Path
 from types import ModuleType
+from typing import TypedDict
 
 
 def load(relative: str) -> ModuleType:
     source = Path(__file__).resolve().parents[1] / relative
     spec = importlib.util.spec_from_file_location(source.stem, source)
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -18,17 +21,36 @@ RELOCATE = load("ansible/roles/monitoring_thanos/files/prometheus_relocate.py")
 GUARD = load("ansible/roles/monitoring_k3s/files/prometheus_scrape_guard.py")
 
 
-def pod(node: str) -> dict[str, object]:
+class PodFixture(TypedDict, total=False):
+    """Mutable subset of a consumer pod used by relocation checks."""
+
+    metadata: dict[str, str]
+    spec: dict[str, object]
+    status: dict[str, object]
+
+
+class VolumeFixture(TypedDict, total=False):
+    """Volume with an independently editable claim reference and affinity."""
+
+    spec: dict[str, dict[str, object]]
+    status: dict[str, object]
+
+
+def pod(node: str) -> PodFixture:
+    """Build one nodeName-selected pod fragment."""
     return {
         "metadata": {"name": "prometheus-kube-prometheus-stack-prometheus-0"},
         "spec": {"nodeName": node},
     }
 
 
-def volume(
-    node,
-    claim="prometheus-kube-prometheus-stack-prometheus-db-prometheus-kube-prometheus-stack-prometheus-0",
-) -> dict[str, object]:
+DEFAULT_CLAIM = (
+    "prometheus-kube-prometheus-stack-prometheus-db-prometheus-kube-prometheus-stack-prometheus-0"
+)
+
+
+def volume(node: str, claim: str = DEFAULT_CLAIM) -> VolumeFixture:
+    """Build one claim-selected volume fragment."""
     return {
         "spec": {
             "claimRef": {"name": claim},
@@ -78,15 +100,11 @@ class RelocateTests(unittest.TestCase):
         payload["relocate"] = True
         decision = RELOCATE.evaluate(payload)
         assert decision["action"] == "refuse"
-        assert decision["claim"].startswith(
-            "prometheus-kube-prometheus-stack-prometheus-db"
-        )
+        assert decision["claim"].startswith("prometheus-kube-prometheus-stack-prometheus-db")
 
     def test_renamed_claim_requires_review(self) -> None:
         """The historical claim cannot authorize an ambiguous recovery."""
-        new = volume(
-            "socrat-5", "metrics-s5-tsdb-prometheus-kube-prometheus-stack-prometheus-0"
-        )
+        new = volume("socrat-5", "metrics-s5-tsdb-prometheus-kube-prometheus-stack-prometheus-0")
         old = volume("socrat-0")
         for claims in ([new], [old, new], [new, old]):
             decision = RELOCATE.evaluate(
@@ -112,12 +130,13 @@ class RelocateTests(unittest.TestCase):
             "volumes": [pv],
         }
         assert RELOCATE.evaluate(payload)["action"] == "proceed"
-        for drift in (
+        drifts: tuple[dict[str, object], ...] = (
             {"desired": "socrat-0"},
             {"pods": []},
             {"volumes": []},
             {"template": "other"},
-        ):
+        )
+        for drift in drifts:
             assert RELOCATE.evaluate(payload | drift)["action"] == "refuse"
 
     def test_monitoring_roles_do_not_delete_history(self) -> None:
@@ -169,7 +188,8 @@ class ScrapeGuardTests(unittest.TestCase):
                 }
             ]
         }
-        assert len(GUARD.problems(document)) == 2
+        guard_problems = 2
+        assert len(GUARD.problems(document)) == guard_problems
 
     def test_missing_prometheus_is_rejected(self) -> None:
         """Missing prometheus is rejected."""
@@ -184,7 +204,7 @@ class EffectiveMemoryGuardTests(unittest.TestCase):
     """Check the effective memory guard across spec and runtime limits."""
 
     def documents(
-        self, spec_limit="8Gi", runtime_limit="8Gi"
+        self, spec_limit: str = "8Gi", runtime_limit: str = "8Gi"
     ) -> tuple[dict[str, object], dict[str, object]]:
         """Build spec and runtime limit documents."""
         cr: dict[str, object] = {

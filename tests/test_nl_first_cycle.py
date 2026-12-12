@@ -7,10 +7,8 @@ from unittest.mock import Mock
 import pytest
 
 
-def test_first_cycle_never_replays(monkeypatch, tmp_path):
-    monkeypatch.syspath_prepend(
-        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
-    )
+def test_first_cycle_never_replays(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime"))
     m = importlib.import_module("writer_first_cycle")
     session = Mock()
     session.poll.return_value = None
@@ -18,7 +16,7 @@ def test_first_cycle_never_replays(monkeypatch, tmp_path):
     submit = Mock(side_effect=TimeoutError("ambiguous API write"))
     monkeypatch.setattr(m, "submit", submit)
     journal = tmp_path / "transaction"
-    args = (
+    args: tuple[object, ...] = (
         session,
         [],
         {"boot": "fixture", "uid": "old"},
@@ -36,15 +34,13 @@ def test_first_cycle_never_replays(monkeypatch, tmp_path):
     submit.assert_called_once()
 
 
-def test_first_recovery_refuses_attempted_grant(monkeypatch, tmp_path):
-    monkeypatch.syspath_prepend(
-        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
-    )
+def test_first_recovery_refuses_attempted_grant(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime"))
     m = importlib.import_module("writer_first_cycle")
     native = Mock()
-    monkeypatch.setattr(
-        importlib.import_module("writer_native_admission"), "start_retired", native
-    )
+    monkeypatch.setattr(importlib.import_module("writer_native_admission"), "start_retired", native)
     for phase in (
         "submitting-fence",
         "submitting-replace",

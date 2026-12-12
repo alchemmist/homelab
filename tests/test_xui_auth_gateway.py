@@ -9,8 +9,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def render(*args) -> list[dict[str, object]]:
-    """Test behavior for render."""
+def render(*args: str) -> list[dict[str, object]]:
+    """Render the gateway chart with the passed reviewed option strings."""
     return [
         d
         for d in yaml.safe_load_all(
@@ -70,7 +70,7 @@ def test_retired_auth_override_is_rejected() -> None:
 def test_retired_controller_cannot_provision_or_apply() -> None:
     """Require the retired controller to fail before it can provision."""
     source = ROOT / "ansible/roles/identity_integrations/files/xui_gateway.py"
-    p = subprocess.run(["python3", str(source)], capture_output=True, text=True)
+    p = subprocess.run(["python3", str(source)], capture_output=True, text=True, check=False)
     assert p.returncode != 0
     assert "retired" in p.stderr
     assert not (ROOT / "deploy/xui-auth-gateway").exists()

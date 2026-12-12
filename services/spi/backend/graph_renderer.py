@@ -14,14 +14,38 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, NoReturn
 
-from graph_contract import MAX_PNG_BYTES, GraphError, canonical, render_path, validate_png
-from s3_evidence import HTTPConnection
+if TYPE_CHECKING:
+    from services.spi.backend.graph_contract import (
+        MAX_PNG_BYTES,
+        GraphError,
+        canonical,
+        render_path,
+        validate_png,
+    )
+else:
+    from graph_contract import MAX_PNG_BYTES, GraphError, canonical, render_path, validate_png
+if TYPE_CHECKING:
+    from services.spi.backend.s3_evidence import HTTPConnection
+else:
+    from s3_evidence import HTTPConnection
 
 type _Transport = Callable[[str, float], tuple[int, str, bytes]]
 
+
+def _expire() -> NoReturn:
+    """Mark an upstream fetch as expired by raising its reviewed timeout signal."""
+    raise TimeoutError
+
+
 GRAFANA_HOST = "kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local"
 MAX_REQUEST_BYTES = 32768
+TOKEN_MIN_PRINTABLE_ORD = 33
+TOKEN_MAX_PRINTABLE_ORD = 126
+CACHE_TTL_SECONDS = 3600
+HTTP_OK = 200
+MAX_RENDER_SECONDS = 20
 
 
 class Renderer:
@@ -43,22 +67,17 @@ class Renderer:
         clock: Callable[[], float] = time.monotonic,
         cache_bytes: int = 16 * 1024 * 1024,
     ) -> None:
-        if (
-            not isinstance(token, str)
-            or not token
-            or any(ord(c) < 33 or ord(c) > 126 for c in token)
+        """Validate the gateway credential and the reviewed panel policy."""
+        if not token or any(
+            ord(c) < TOKEN_MIN_PRINTABLE_ORD or ord(c) > TOKEN_MAX_PRINTABLE_ORD for c in token
         ):
             msg = "GRAPH_CONFIGURATION_INVALID"
             raise ValueError(msg)
-        if not isinstance(policy, dict) or not policy:
+        if not policy:
             msg = "GRAPH_CONFIGURATION_INVALID"
             raise ValueError(msg)
-        for key, names in policy.items():
-            if (
-                not isinstance(key, str)
-                or not isinstance(names, list)
-                or any(not isinstance(n, str) for n in names)
-            ):
+        for names in policy.values():
+            if any(not isinstance(n, str) for n in names):
                 msg = "GRAPH_CONFIGURATION_INVALID"
                 raise ValueError(msg)
         if type(cache_bytes) is not int or not MAX_PNG_BYTES <= cache_bytes <= 64 * 1024 * 1024:
@@ -96,7 +115,7 @@ class Renderer:
 
     def _cached(self, digest: str) -> tuple[bytes, str] | None:
         item = self._cache.get(digest)
-        if item and self._clock() - item[0] >= 3600:
+        if item and self._clock() - item[0] >= CACHE_TTL_SECONDS:
             self._bytes -= len(item[1][0])
             del self._cache[digest]
             item = None
@@ -108,7 +127,7 @@ class Renderer:
     def _render_target(self, request: Mapping[str, object]) -> tuple[str, str]:
         """Validate the request digest and authorize the panel before any IO."""
         if not isinstance(request, dict) or len(canonical(request)) > MAX_REQUEST_BYTES:
-            raise GraphError()
+            raise GraphError
         if set(request) != {
             "version",
             "dashboard_uid",
@@ -122,13 +141,13 @@ class Renderer:
             "mode",
             "digest",
         }:
-            raise GraphError()
+            raise GraphError
         if (
             type(request["version"]) is not int
             or request["version"] != 1
             or request["mode"] not in ("onset", "ongoing", "resolved")
         ):
-            raise GraphError()
+            raise GraphError
         digest = request["digest"]
         expected = hashlib.sha256(
             canonical({k: v for k, v in request.items() if k != "digest"}).encode("ascii")
@@ -138,7 +157,7 @@ class Renderer:
             or not re.fullmatch(r"[0-9a-f]{64}", digest)
             or not hmac.compare_digest(digest, expected)
         ):
-            raise GraphError()
+            raise GraphError
         path = render_path(request)
         key = request["dashboard_uid"] + ":" + str(request["panel_id"])
         if key not in self._policy or sorted(request["variables"]) != sorted(self._policy[key]):
@@ -151,17 +170,17 @@ class Renderer:
         try:
             remaining = deadline - self._clock()
             if remaining <= 0:
-                raise TimeoutError
+                _expire()
             status, mime, body = (self._transport or self._wire)(path, remaining)
             if self._clock() > deadline:
-                raise TimeoutError
+                _expire()
         except TimeoutError:
             msg = "RENDER_TIMEOUT"
             raise GraphError(msg) from None
         except (OSError, ValueError, http.client.HTTPException):
             msg = "RENDER_FAILED"
             raise GraphError(msg) from None
-        if status != 200 or mime.split(";")[0].strip().lower() != "image/png":
+        if status != HTTP_OK or mime.split(";")[0].strip().lower() != "image/png":
             msg = "RENDER_FAILED"
             raise GraphError(msg)
         return body
@@ -199,9 +218,9 @@ class Renderer:
         if (
             caller not in ("telegram", "spi")
             or type(seconds) not in (int, float)
-            or not 0 < seconds <= 20
+            or not 0 < seconds <= MAX_RENDER_SECONDS
         ):
-            raise GraphError()
+            raise GraphError
         digest, path = self._render_target(request)
         deadline = self._clock() + seconds
         with self._lock:

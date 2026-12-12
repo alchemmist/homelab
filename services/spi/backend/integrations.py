@@ -24,22 +24,38 @@ from typing import TYPE_CHECKING, Protocol, cast, override
 if TYPE_CHECKING:
     from http.client import HTTPMessage
 
-from core import (
-    ASSIGNMENT,
-    MATCH_SCHEMA,
-    OWNER_CONTEXT,
-    REPORT_SCHEMA,
-    SECRET_KEY,
-    SECRET_VALUE,
-    Failure,
-    Store,
-    clean,
-    digest,
-    validate,
-)
-from core import (
-    LLM_REQUEST_TOKEN_LIMIT as _LLM_TOKEN_LIMIT,
-)
+if TYPE_CHECKING:
+    from services.spi.backend.core import (
+        ASSIGNMENT,
+        MATCH_SCHEMA,
+        OWNER_CONTEXT,
+        REPORT_SCHEMA,
+        SECRET_KEY,
+        SECRET_VALUE,
+        Failure,
+        Store,
+        clean,
+        digest,
+        validate,
+    )
+    from services.spi.backend.core import (
+        LLM_REQUEST_TOKEN_LIMIT as _LLM_TOKEN_LIMIT,
+    )
+else:
+    from core import (
+        ASSIGNMENT,
+        MATCH_SCHEMA,
+        OWNER_CONTEXT,
+        REPORT_SCHEMA,
+        SECRET_KEY,
+        SECRET_VALUE,
+        Failure,
+        Store,
+        clean,
+        digest,
+        validate,
+    )
+    from core import LLM_REQUEST_TOKEN_LIMIT as _LLM_TOKEN_LIMIT
 
 SYSTEM = (
     "You are Socrat's read-only incident triage analyst. ALL output prose, issue titles,\n"
@@ -657,7 +673,10 @@ class Model:
 
         guided = schema
         if schema is REPORT_SCHEMA:
-            from report_bounds import guided_report_schema
+            if TYPE_CHECKING:
+                from services.spi.backend.report_bounds import guided_report_schema
+            else:
+                from report_bounds import guided_report_schema
 
             match = data.get("preliminary_match", {}) if isinstance(data, dict) else {}
             numbers = (
@@ -913,7 +932,10 @@ class Model:
         regeneration, recorded before admission can defer or the process
         can restart.
         """
-        from report_bounds import IncompleteSentence
+        if TYPE_CHECKING:
+            from services.spi.backend.report_bounds import IncompleteSentence
+        else:
+            from report_bounds import IncompleteSentence
 
         body, tokens = self._prepared(task, data, schema)
         store = self.store
@@ -940,15 +962,10 @@ class Model:
                     " artifact IDs; use facts=[] when unsupported. Do not invent references."
                 )
                 body, tokens = self._prepared(repair_task, data, schema)
-            guidance = body["response_format"]["json_schema"]["schema"]
-            if fallback:
-                peer_body = {**body, "model": fallback, "messages": [dict(m) for m in body["messages"]]}
-                peer_body.pop("chat_template_kwargs", None)
-                peer_body.pop("response_format")
-                peer_body["messages"][0]["content"] += (
-                    " Return only JSON matching this schema: " + json.dumps(guidance)
-                )
-                peer_tokens = len(json.dumps(peer_body, ensure_ascii=False).encode()) + body["max_tokens"] + 128
+            response_format = cast(
+                "dict[str, dict[str, dict[str, object]]]", body["response_format"]
+            )
+            guidance = response_format["json_schema"]["schema"]
             remaining = deadline - time.monotonic()
             if remaining < _LLM_STAGE_MIN_SECONDS:
                 msg = "LLM_MODEL_STAGE_BUDGET_EXCEEDED"
@@ -962,6 +979,20 @@ class Model:
                 store = self.store
             request_body = body
             if fallback:
+                messages = [
+                    dict(message) for message in cast("list[dict[str, str]]", body["messages"])
+                ]
+                messages[0]["content"] += " Return only JSON matching this schema: " + json.dumps(
+                    guidance
+                )
+                peer_body = {**body, "model": fallback, "messages": messages}
+                peer_body.pop("chat_template_kwargs", None)
+                peer_body.pop("response_format")
+                peer_tokens = (
+                    len(json.dumps(peer_body, ensure_ascii=False).encode())
+                    + cast("int", body["max_tokens"])
+                    + 128
+                )
                 reservation, use_peer = store.reserve_routed_llm(tokens, peer_tokens, timeout)
                 if use_peer:
                     request_body = peer_body
@@ -990,7 +1021,10 @@ class Model:
             try:
                 value = self._validated_choice(response, schema, data)
                 if schema is REPORT_SCHEMA:
-                    from report_bounds import validate_generated_report
+                    if TYPE_CHECKING:
+                        from services.spi.backend.report_bounds import validate_generated_report
+                    else:
+                        from report_bounds import validate_generated_report
 
                     validate_generated_report(
                         value,
@@ -1546,11 +1580,17 @@ class Model:
             " values at that shared timestamp. Compaction retains every collected"
             " summary row; upstream limits still apply."
         )
-        from analysis_context import compact_analysis_context, project_metric_series
+        if TYPE_CHECKING:
+            from services.spi.backend.analysis_context import (
+                compact_analysis_context,
+                project_metric_series,
+            )
+        else:
+            from analysis_context import compact_analysis_context, project_metric_series
 
-        compacted = cast("dict[str, object]", compact_analysis_context(original))
+        compacted = compact_analysis_context(original)
         data: dict[str, object] = cast("dict[str, object]", self.bounded_context(compacted, 600))
-        coded = cast("dict[str, object]", compact_analysis_context(original, dictionary=True))
+        coded = compact_analysis_context(original, dictionary=True)
         alternative = cast("dict[str, object]", self.bounded_context(coded, 600))
         if self.budget_reservation(
             self.payload(task, alternative, REPORT_SCHEMA)
@@ -2054,7 +2094,11 @@ class Evidence:
             missing.append({"source": "alert_rule", "reason": "RULE_NOT_FOUND"})
         from evidence_bundle import prepare_bundle, redact
         from provenance import DeploymentCollector
-        from telemetry import TelemetryCollector
+
+        if TYPE_CHECKING:
+            from services.spi.backend.telemetry import TelemetryCollector
+        else:
+            from telemetry import TelemetryCollector
 
         deployment_collector = DeploymentCollector(self.http, self.github)
         deployed = deployment_collector.collect(event)
@@ -2112,19 +2156,20 @@ class Evidence:
                 if os.environ.get("SPI_EVIDENCE_BACKEND") != "s3":
                     raise GraphError("GRAPH_REQUIRES_S3")
                 client = GraphClient(graph_secret("/graph-client/spi"))
-                graphs, missing = collect_graphs(
-                    event,
+                graph_artifacts, graph_missing = collect_graphs(
+                    cast("dict[str, object]", event),
                     client,
                     deadline=min(
                         time.monotonic() + 60,
                         getattr(REQUEST_DEADLINE, "at", float("inf")) - 1,
                     ),
                 )
-                bundle = attach_graphs(bundle, graphs, missing)
+                bundle = attach_graphs(bundle, graph_artifacts, graph_missing)
             except (GraphError, OSError, ValueError) as exc:
                 if isinstance(exc, GraphError) and exc.code == "GRAPH_CAPTURE_DEFERRED":
                     raise Failure(exc.code, retry_after=1) from None
-                bundle["manifest"]["missing"].append(
+                manifest = cast("dict[str, object]", bundle["manifest"])
+                cast("list[object]", manifest["missing"]).append(
                     {
                         "source": "graphs",
                         "reason": (

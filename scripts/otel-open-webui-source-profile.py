@@ -8,9 +8,11 @@ SDK source privacy guard must already be active before this module installs.
 """
 
 import sys
+from typing import override
 
 
 def activate() -> None:
+    """Install the source-safe HTTP-only profile before native setup."""
     from opentelemetry.sdk.trace import TracerProvider
 
     if not getattr(TracerProvider, "_homelab_source_privacy", False):
@@ -25,9 +27,13 @@ def activate() -> None:
         return
 
     class SourceSafeHttpInstrumentor(native.Instrumentor):
+        """Install only the reviewed official HTTP instrumentors."""
+
         _homelab_http_only_profile = True
 
-        def _instrument(self, **kwargs) -> None:
+        @override
+        def _instrument(self, **kwargs: object) -> None:
+            """Attach the pinned HTTP-only instrumentor stack to the app."""
             self.instrumentors = []
             native.FastAPIInstrumentor.instrument_app(
                 app=self.app,
@@ -43,9 +49,11 @@ def activate() -> None:
                 instrumentor.instrument()
                 self.instrumentors.append(instrumentor)
 
-        def _uninstrument(self, **kwargs) -> None:
+        @override
+        def _uninstrument(self, **kwargs: object) -> None:
+            """Detach the HTTP-only instrumentors without touching the app."""
             native.FastAPIInstrumentor.uninstrument_app(self.app)
             for instrumentor in getattr(self, "instrumentors", []):
                 instrumentor.uninstrument()
 
-    native.Instrumentor = SourceSafeHttpInstrumentor
+    vars(native)["Instrumentor"] = SourceSafeHttpInstrumentor

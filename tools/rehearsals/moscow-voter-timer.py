@@ -6,9 +6,11 @@ import hmac
 import os
 import secrets
 import socket
+import socketserver
 import sys
 import time
 from pathlib import Path
+from types import ModuleType
 from typing import TYPE_CHECKING, ClassVar, cast, override
 
 if TYPE_CHECKING:
@@ -25,7 +27,6 @@ INTERRUPT_DEADLINE_SECONDS = 15
 
 def answer() -> None:
     """Serve the HMAC echo challenge one Lima guest cycle listens to."""
-    import socketserver
 
     class Challenge(socketserver.StreamRequestHandler):
         timeout: ClassVar[float | None] = 3.0
@@ -42,6 +43,34 @@ def answer() -> None:
 
     with Server((PUBLIC, CHALLENGE_PORT), Challenge) as listener:
         listener.serve_forever()
+
+
+def witness_udp_tunnels(relay: ModuleType) -> None:
+    """Run the staged UDP witness script inside the isolated netns."""
+    relay.run(
+        [
+            "ip",
+            "netns",
+            "exec",
+            "voter-udp",
+            sys.executable,
+            "-I",
+            "/tmp/moscow-wireguard-peer.py",
+        ],
+        timeout=30,
+    )
+
+
+def interrupt_release_wait() -> None:
+    """Block the interrupt-exercise path until the harness marks release."""
+    deadline = time.monotonic() + INTERRUPT_DEADLINE_SECONDS
+    released = False
+    while not released:
+        if time.monotonic() >= deadline:
+            message = "fault harness deadline"
+            raise RuntimeError(message)
+        time.sleep(0.05)
+        released = (LAB / "held-release").exists()
 
 
 def tick() -> None:
@@ -78,18 +107,7 @@ def tick() -> None:
                     raise RuntimeError(message)
 
             if self.config.get("fixture_udp_witness") is True:
-                r.run(
-                    [
-                        "ip",
-                        "netns",
-                        "exec",
-                        "voter-udp",
-                        sys.executable,
-                        "-I",
-                        "/tmp/moscow-wireguard-peer.py",
-                    ],
-                    timeout=30,
-                )
+                witness_udp_tunnels(r)
                 self.receipt("fixture-tunnels-verified", phase=self.state["mode"])
 
         @override
@@ -105,14 +123,7 @@ def tick() -> None:
                 and (LAB / "interrupt-stopped").is_file()
             ):
                 (LAB / "held-ready").touch(exist_ok=False)
-                deadline = time.monotonic() + INTERRUPT_DEADLINE_SECONDS
-                released = False
-                while not released:
-                    if time.monotonic() >= deadline:
-                        message = "fault harness deadline"
-                        raise RuntimeError(message)
-                    time.sleep(0.05)
-                    released = (LAB / "held-release").exists()
+                interrupt_release_wait()
             return record
 
         def native_pid(self) -> str:

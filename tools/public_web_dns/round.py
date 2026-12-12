@@ -25,6 +25,11 @@ def probe_host(owner: str) -> str:
 
 
 def choose(owner: str) -> tuple[str, str | None]:
+    """Choose the first entrance that admits this zone writer.
+
+    The managed Kosm wildcard is exercised through the reviewed API and
+    suffix canaries, matching only when both canaries are admitted.
+    """
     host = probe_host(owner)
     hosts = (host, KOSM_SUFFIX_CANARY) if owner == KOSM_WILDCARD else (host,)
     for site, ip in SITES.items():

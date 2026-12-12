@@ -9,7 +9,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
-image = json.load(open("deploy/authentik/quiet-mono/static-image.json"))["image"]
+with Path("deploy/authentik/quiet-mono/static-image.json").open("rb") as static:
+    image = json.load(static)["image"]
 icon = Path("deploy/xui-auth-gateway/xui-icon.png").read_bytes()
 icon_name = __import__("hashlib").sha256(icon).hexdigest()[:12] + ".png"
 config = """worker_processes 1;

@@ -14,13 +14,13 @@ samples = runpy.run_path(
 
 def test_dns_error() -> None:
     with patch("subprocess.run", side_effect=subprocess.TimeoutExpired("resolver", 3)):
-        assert list(samples("example.com", None))[0]["stage"] == "dns"
+        assert next(iter(samples("example.com", None)))["stage"] == "dns"
 
 
 def test_tcp_and_tls_are_distinct() -> None:
     address = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", 443))
     with (
-        patch.dict(samples.__globals__, {"resolve": lambda host: [address, address]}),
+        patch.dict(samples.__globals__, {"resolve": lambda _: [address, address]}),
         patch("socket.socket") as ctor,
     ):
         sock = ctor.return_value.__enter__.return_value
@@ -46,7 +46,7 @@ def test_tcp_and_tls_are_distinct() -> None:
 
 def test_malformed_resolver_output() -> None:
     with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout=b"[")):
-        assert list(samples("example.com", None))[0]["stage"] == "dns"
+        assert next(iter(samples("example.com", None)))["stage"] == "dns"
 
 
 def test_each_distinct_address_is_sampled() -> None:
@@ -54,7 +54,7 @@ def test_each_distinct_address_is_sampled() -> None:
         (socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443)) for ip in ("192.0.2.1", "192.0.2.2")
     ]
     with (
-        patch.dict(samples.__globals__, {"resolve": lambda host: targets}),
+        patch.dict(samples.__globals__, {"resolve": lambda _: targets}),
         patch("socket.socket"),
     ):
         assert [r["ip"] for r in samples("example.com", MagicMock())] == [
@@ -108,7 +108,8 @@ def test_periodic_chart_isolated_and_bounded() -> None:
     assert bot["nodeSelector"]["kubernetes.io/hostname"] == "socrat-1"
     assert not relay["automountServiceAccountToken"]
     stream = next(c for c in relay["containers"] if c["name"] == "stream")
-    assert "env" not in stream and "envFrom" not in stream
+    assert "env" not in stream
+    assert "envFrom" not in stream
     assert (
         specs["socrat-telegram-path-control"]["nodeSelector"]["kubernetes.io/hostname"]
         == "socrat-2"
@@ -152,10 +153,11 @@ def test_overrun_skips_ticks_and_transient_write_failure_recovers(tmp_path: Path
     periodic = samples.__globals__["periodic"]
     rows = iter([1, 2])
     ticks = iter([0, 38, 60, 65, 90])
-    waits = []
+    waits: list[int] = []
     write = Path.write_text
 
-    def flaky_write(path, data):
+    def flaky_write(path: Path, data: str) -> object:
+        """Drop the first persisted batch, then write through unchanged."""
         if not waits:
             msg = "simulated transient failure"
             raise OSError(msg)
@@ -175,5 +177,5 @@ def test_overrun_skips_ticks_and_transient_write_failure_recovers(tmp_path: Path
         contextlib.suppress(StopIteration),
     ):
         periodic(None)
-    assert waits == [22, 25]
+    assert list(waits) == [22, 25]
     assert json.loads((tmp_path / "recent.json").read_text()) == [1, 2]

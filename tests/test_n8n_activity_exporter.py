@@ -1,14 +1,18 @@
 """Offline checks for the read-only n8n activity exporter."""
 
 import importlib.util
+import types
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 PATH = Path(__file__).resolve().parents[1] / "charts/monitoring-k3s/files/n8n-activity-exporter.py"
 spec = importlib.util.spec_from_file_location("observer", PATH)
-observer = importlib.util.module_from_spec(spec)
+assert spec is not None
+assert spec.loader is not None
+observer: types.ModuleType = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(observer)
 
 
@@ -40,27 +44,29 @@ class ActivityTest(unittest.TestCase):
 
     def test_running_is_fetched_separately_and_old_runs_still_count(self) -> None:
         """Count an old running row fetched by the explicit running query."""
-        old = observer.get_page
-        observer.get_page = lambda cursor=None, status=None: {
-            "data": [{"id": "old", "startedAt": "2020-01-01T00:00:00Z", "status": "running"}]
-            if status
-            else [],
-            "nextCursor": None,
-        }
-        try:
+        with patch.object(
+            observer,
+            "get_page",
+            lambda _cursor=None, status=None: {
+                "data": [{"id": "old", "startedAt": "2020-01-01T00:00:00Z", "status": "running"}]
+                if status
+                else [],
+                "nextCursor": None,
+            },
+        ):
             assert observer.collect()["running", 0] == 1
-        finally:
-            observer.get_page = old
 
     def test_scan_budget_does_not_publish_partial_counts(self) -> None:
         """Refuse a history scan that never reaches the end of the window."""
-        old = observer.get_page
-        observer.get_page = lambda *args: {"data": [], "nextCursor": "more"}
-        try:
-            with pytest.raises(RuntimeError):
-                observer.collect()
-        finally:
-            observer.get_page = old
+        with (
+            patch.object(
+                observer,
+                "get_page",
+                lambda *_a, **_k: {"data": [], "nextCursor": "more"},
+            ),
+            pytest.raises(RuntimeError, match="scan exceeds"),
+        ):
+            observer.collect()
 
     def test_read_only_and_no_execution_payloads(self) -> None:
         """Require the exporter source to stay read-only and free of payload prints."""

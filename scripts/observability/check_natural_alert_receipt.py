@@ -1,10 +1,13 @@
-"""Read-only evidence: join a recent natural SPI receipt to applied Telegram copies."""
+"""Read-only evidence: join a recent natural SPI receipt to applied Telegram copies.
+
+Ephemeral salted copy handles stay in the operator process and are never logged.
+"""
 
 import json
 import secrets
-import subprocess
+import subprocess as sp
+from typing import cast
 
-# Ephemeral salted copy handles stay in the operator process. Do not log them.
 SPI = """
 WITH recent AS MATERIALIZED (SELECT episode,max(created) created FROM jobs
  WHERE created > extract(epoch FROM now()-interval '48 hours') GROUP BY episode
@@ -23,15 +26,38 @@ SELECT md5(%s || json_build_array(c.key,c.chat_id,c.message_id)::text),
  AND c.message_id>0 AND md5(%s || json_build_array(c.key,c.chat_id,c.message_id)::text)=ANY(%s)
 """
 
+PROGRAM = (
+    "import json,os,psycopg\n"
+    "with psycopg.connect(os.environ[ENV].replace("
+    '"postgresql+psycopg:","postgresql:"),options="-c default_transaction_read_only=on '
+    '-c statement_timeout=6000",connect_timeout=4) as db:\n'
+    " args=ARGS\n"
+    ' if OWNER:args.insert(1,int(os.environ["TELEGRAM_OWNER_ID"]))\n'
+    " print(json.dumps(db.execute(SQL,args).fetchall()))"
+)
 
-def query(namespace, deploy, container, env, sql, args, owner=False):
-    program = """import json,os,psycopg
-with psycopg.connect(os.environ[ENV].replace("postgresql+psycopg:","postgresql:"),options="-c default_transaction_read_only=on -c statement_timeout=6000",connect_timeout=4) as db:
- args=ARGS
- if OWNER:args.insert(1,int(os.environ["TELEGRAM_OWNER_ID"]))
- print(json.dumps(db.execute(SQL,args).fetchall()))"""
-    code = "ENV,ARGS,OWNER,SQL=" + repr((env, args, owner, sql)) + "\n" + program
-    p = subprocess.run(
+KUBECTL_QUERY_TIMEOUT_SECONDS = 15
+SPI_NAMESPACE = "automation"
+SPI_DEPLOY = "spi-triage"
+SPI_CONTAINER = "worker"
+SPI_ENV = "SPI_POSTGRES_URL"
+BOT_NAMESPACE = "socrat-bot"
+BOT_ENV = "DATABASE_URL"
+
+
+def query(
+    namespace: str,
+    deploy: str,
+    container: str,
+    env: str,
+    sql: str,
+    args: "list[object]",
+    *,
+    owner: bool = False,
+) -> "list[tuple[object, object, object]]":
+    """Run one read-only SQL lookup inside the pod and return its joined rows."""
+    code = "ENV,ARGS,OWNER,SQL=" + repr((env, args, owner, sql)) + "\n" + PROGRAM
+    p = sp.run(
         [
             "kubectl",
             "--context",
@@ -50,40 +76,41 @@ with psycopg.connect(os.environ[ENV].replace("postgresql+psycopg:","postgresql:"
         input=code,
         text=True,
         capture_output=True,
-        timeout=15,
+        timeout=KUBECTL_QUERY_TIMEOUT_SECONDS,
+        check=False,
     )
     if p.returncode:
-        raise RuntimeError("read-only receipt lookup failed: " + deploy)
-    return json.loads(p.stdout)
+        msg = "read-only receipt lookup failed: " + deploy
+        raise RuntimeError(msg)
+    return cast("list[tuple[object, object, object]]", json.loads(p.stdout))
 
 
-def main():
+def main() -> None:
+    """Join the newest natural receipt to an applied owner delivery in the bounded window."""
     salt = secrets.token_hex(32)
-    receipts = query(
-        "automation", "spi-triage", "worker", "SPI_POSTGRES_URL", SPI, [salt]
-    )
-    handles = list({r[2] for r in receipts})
+    receipts = query(SPI_NAMESPACE, SPI_DEPLOY, SPI_CONTAINER, SPI_ENV, SPI, [salt])
+    handles = list({row[2] for row in receipts})
     if not handles:
-        raise SystemExit("No recent observed receipts; do not replay.")
+        no_receipts = "No recent observed receipts; do not replay."
+        raise SystemExit(no_receipts)
     copies = query(
-        "socrat-bot",
-        "socrat-bot",
-        "socrat-bot",
-        "DATABASE_URL",
+        BOT_NAMESPACE,
+        BOT_NAMESPACE,
+        BOT_NAMESPACE,
+        BOT_ENV,
         BOT,
         [salt, salt, handles],
-        True,
+        owner=True,
     )
     for t, status, h in receipts:
-        if any(
-            handle == h and owner and current == status
-            for handle, current, owner in copies
-        ):
+        if any(handle == h and owner and current == status for handle, current, owner in copies):
             print(
-                f"Recent job UTC: {t}; receipt/card status: {status}; configured owner copy and applied delivery revision matched."
+                f"Recent job UTC: {t}; receipt/card status: {status};"
+                " configured owner copy and applied delivery revision matched."
             )
             return
-    raise SystemExit("No matching current owner copy in bounded window; do not replay.")
+    no_match = "No matching current owner copy in bounded window; do not replay."
+    raise SystemExit(no_match)
 
 
 if __name__ == "__main__":

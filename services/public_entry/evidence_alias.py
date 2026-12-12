@@ -21,9 +21,7 @@ def render(catalog: "dict[str, object]") -> "dict[str, object]":
         cast("dict[str, object]", catalog["hosts"])["identity"],
     )
     rustfs_hosts = {
-        h
-        for h, p in pins.items()
-        if str(p.get("tlsSourceName")) == "rustfs-browser-tls"
+        h for h, p in pins.items() if str(p.get("tlsSourceName")) == "rustfs-browser-tls"
     }
     if rustfs_hosts != {HOST, CANONICAL} or any(
         str(pins[h].get("dns")) != "managed" for h in (HOST, CANONICAL)
@@ -47,9 +45,7 @@ def render(catalog: "dict[str, object]") -> "dict[str, object]":
                     "loadBalancer": {
                         "passHostHeader": True,
                         "servers": [
-                            {
-                                "url": "http://rustfs-gateway.identity.svc.cluster.local:8080"
-                            }
+                            {"url": "http://rustfs-gateway.identity.svc.cluster.local:8080"}
                         ],
                     }
                 }
@@ -98,9 +94,7 @@ def verify_rustfs_owner() -> None:
         )
     )
     if (
-        hashlib.sha256(
-            json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()
-        ).hexdigest()
+        hashlib.sha256(json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         != "13e42d924582e20f730b5383a15197f5fa77312467a4e28ce173399b72185694"
     ):
         raise ValueError(DRIFT)

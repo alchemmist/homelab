@@ -1,6 +1,7 @@
 """HTTP app for the wallpaper gallery and Authentik scene CSS."""
 
 import base64
+import contextlib
 import email
 import hashlib
 import hmac
@@ -29,6 +30,37 @@ from authwall.store import notify_n8n, open_store
 
 if TYPE_CHECKING:
     from authwall.store import S3Store
+
+
+def _validated_size(raw: bytes) -> tuple[int, int]:
+    """Return one decoded source's size, refusing all but a single still frame."""
+    with Image.open(io.BytesIO(raw)) as image:
+        if image.format not in {"JPEG", "PNG", "WEBP", "GIF"} or getattr(image, "n_frames", 1) != 1:
+            msg = "Unsupported image"
+            raise ValueError(msg)
+        width, height = image.size
+    return width, height
+
+
+def _execution_link(reply: dict[str, object]) -> str:
+    """Return the n8n execution URL, refusing anything but an https link."""
+    url = str(reply.get("executionUrl", ""))
+    if not url.startswith("https://"):
+        msg = "Missing workflow execution link"
+        raise ValueError(msg)
+    return url
+
+
+def _await_both_webp(bucket: "S3Store", full: str, thumb: str) -> None:
+    """Wait until the workflow produced both WebPs; refuse to run past the deadline."""
+    deadline = time.monotonic() + 300
+    while time.monotonic() < deadline:
+        if bucket.has_webp(full) and bucket.has_webp(thumb):
+            return
+        time.sleep(2)
+    msg = "Wallpaper workflow did not produce both WebPs"
+    raise TimeoutError(msg)
+
 
 UI = Path(__file__).resolve().parents[2] / "ui"
 PREFIX = "/wallpapers"
@@ -99,28 +131,11 @@ class App:
             thumb_key(wallpaper_id),
         )
         try:
-            with Image.open(io.BytesIO(self.store.get(source))) as image:
-                if (
-                    image.format not in {"JPEG", "PNG", "WEBP", "GIF"}
-                    or getattr(image, "n_frames", 1) != 1
-                ):
-                    msg = "Unsupported image"
-                    raise ValueError(msg)
-                width, height = image.size
+            width, height = _validated_size(self.store.get(source))
             reply = notify_n8n(wallpaper_id, bucket.job_urls(source, full, thumb))
-            url = str(reply.get("executionUrl", ""))
-            if not url.startswith("https://"):
-                msg = "Missing workflow execution link"
-                raise ValueError(msg)
-            self.db.set_execution(wallpaper_id, url)
-            deadline = time.monotonic() + 300
-            while time.monotonic() < deadline:
-                if bucket.has_webp(full) and bucket.has_webp(thumb):
-                    self.db.set_status(wallpaper_id, "ready", width, height, None)
-                    return
-                time.sleep(2)
-            msg = "Wallpaper workflow did not produce both WebPs"
-            raise TimeoutError(msg)
+            self.db.set_execution(wallpaper_id, _execution_link(reply))
+            _await_both_webp(bucket, full, thumb)
+            self.db.set_status(wallpaper_id, "ready", width, height, None)
         except Exception as exc:
             self.db.set_status(
                 wallpaper_id,
@@ -140,10 +155,8 @@ class App:
             full_key(wallpaper_id),
             thumb_key(wallpaper_id),
         ):
-            try:
+            with contextlib.suppress(Exception):
                 self.store.delete(key)
-            except Exception:
-                continue
         self.db.delete(wallpaper_id)
 
     def scene_css(self, seed: str) -> str:
@@ -426,7 +439,7 @@ def make_handler(app: App) -> "type[BaseHTTPRequestHandler]":
                     self._json(404, {"error": "missing"})
                     return
                 active = bool(json.loads(body.decode() or "{}").get("active"))
-                app.db.set_active(wallpaper_id, active)
+                app.db.set_active(wallpaper_id, active=active)
                 self._json(200, app.db.get(wallpaper_id))
                 return
             self._json(404, {"error": "not found"})

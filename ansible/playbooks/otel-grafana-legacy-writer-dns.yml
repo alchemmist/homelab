@@ -10,7 +10,7 @@
   tasks:
     - name: Identify the exact root-owned installed file
       ansible.builtin.stat:
-        path: '{{ writer }}'
+        path: "{{ writer }}"
         checksum_algorithm: sha256
       register: before
     - name: Refuse any other revision or host
@@ -21,15 +21,15 @@
           - before.stat.checksum in [original_sha, dns_sha]
     - name: Replace only the original URL expression and retain a private backup
       ansible.builtin.replace:
-        path: '{{ writer }}'
+        path: "{{ writer }}"
         regexp: "'https://10\\.250\\.0\\.3:' \\+ str\\(port\\)"
-        replace: 'f"https://otel-{name.lower()}.cattle-monitoring-system.svc.cluster.local:{port}"'
+        replace: f"https://otel-{name.lower()}.cattle-monitoring-system.svc.cluster.local:{port}"
         backup: true
         validate: /usr/bin/python3 -m py_compile %s
       when: before.stat.checksum == original_sha
     - name: Hash the resulting writer
       ansible.builtin.stat:
-        path: '{{ writer }}'
+        path: "{{ writer }}"
         checksum_algorithm: sha256
       register: after
       when: not ansible_check_mode

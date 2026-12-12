@@ -18,7 +18,7 @@ GATEWAY_DOC_COUNT = 4
 class Namespace(unittest.TestCase):
     """Rendered RustFS namespace boundaries and the fixed S3 destination."""
 
-    def render(self, namespace) -> str:
+    def render(self, namespace: str) -> str:
         return subprocess.check_output(
             [
                 "helm",
@@ -62,10 +62,11 @@ class Namespace(unittest.TestCase):
                 + "}}\n          podSelector: {matchLabels: {app: rustfs-gateway}}"
                 in text
             )
-            assert (
-                "namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: rustfs}}\n          podSelector: {matchLabels: {app: rustfs}}"
-                in text
+            flat_pod_selector = (
+                "namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: rustfs}}\n"
+                "          podSelector: {matchLabels: {app: rustfs}}"
             )
+            assert flat_pod_selector in text
             assert "0.0.0.0/0" not in text
             storage = next(d for d in docs if "kind: Deployment" in d and "  name: rustfs\n" in d)
             assert "namespace: identity" not in storage
@@ -88,6 +89,8 @@ class Namespace(unittest.TestCase):
                 "https://public.example",
                 "http://rustfs.rustfs.svc.cluster.local:9000/evil",
             ):
-                with patch.dict(os.environ, S3_ENDPOINT=endpoint):
-                    with pytest.raises(ValueError):
-                        Reader()
+                with (
+                    patch.dict(os.environ, S3_ENDPOINT=endpoint),
+                    pytest.raises(ValueError, match="fixed S3 service required"),
+                ):
+                    Reader()

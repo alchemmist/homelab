@@ -9,15 +9,47 @@ import signal
 import subprocess
 import sys
 import time
+from typing import TYPE_CHECKING, cast
 
 from .lease_clock import boot_elapsed
 from .leased_source import corefile
 from .shadow import SITES
 
+GUARD_SECONDS = 60
 
-def start_guard(site, port, deadline):
-    # Open our own pidfd before spawn: PID reuse cannot redirect the watch.
-    fd = os.pidfd_open(os.getpid())
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+DEFER_TIMER_SECONDS = 0.5
+
+
+def _pidfd_open(pid: int) -> int:
+    return cast("Callable[[int], int]", getattr(os, "pidfd_open"))(pid)
+
+
+def _timerfd_settime(fd: int, *, flags: int, initial: float) -> None:
+    cast("Callable[[int, int, float], object]", getattr(os, "timerfd_settime"))(fd, flags, initial)
+
+
+def _boottime_clock() -> int:
+    return cast("int", getattr(time, "CLOCK_BOOTTIME"))
+
+
+def _tfd_timer_abstime() -> int:
+    return cast("int", getattr(os, "TFD_TIMER_ABSTIME"))
+
+
+def _timerfd_create(clock_id: int) -> int:
+    return cast("Callable[[int], int]", getattr(os, "timerfd_create"))(clock_id)
+
+
+def _memfd_create(name: str, flags: int) -> int:
+    return cast("Callable[[str, int], int]", getattr(os, "memfd_create"))(name, flags)
+
+
+def start_guard(site: str, port: int, deadline: float) -> "subprocess.Popen[bytes]":
+    """Open our own pidfd before spawn: PID reuse cannot redirect the watch."""
+    fd = _pidfd_open(os.getpid())
     try:
         return subprocess.Popen(
             [
@@ -35,33 +67,33 @@ def start_guard(site, port, deadline):
         os.close(fd)
 
 
-def guard(site, port, deadline, owner_fd, inner=False):
-    if not math.isfinite(deadline) or not 1 < deadline - boot_elapsed() <= 60:
-        raise ValueError("INVALID_SOURCE_DEADLINE")
-    timer = os.timerfd_create(time.CLOCK_BOOTTIME)
-    cfg = os.memfd_create("private-api-trial", 0)
-    p = None
+def guard(site: str, port: int, deadline: float, owner_fd: int, inner: bool = False) -> None:
+    """Watch one bounded source until its lease deadline on both guard levels."""
+    if not math.isfinite(deadline) or not 1 < deadline - boot_elapsed() <= GUARD_SECONDS:
+        msg = "INVALID_SOURCE_DEADLINE"
+        raise ValueError(msg)
+    timer = _timerfd_create(_boottime_clock())
+    cfg = _memfd_create("private-api-trial", 0)
+    p: subprocess.Popen[bytes] | None = None
     try:
-        os.timerfd_settime(timer, flags=os.TFD_TIMER_ABSTIME, initial=deadline - 0.5)
+        _timerfd_settime(timer, flags=_tfd_timer_abstime(), initial=deadline - DEFER_TIMER_SECONDS)
         os.write(cfg, corefile(site, port).encode())
         os.lseek(cfg, 0, os.SEEK_SET)
         poll = select.poll()
         poll.register(timer, select.POLLIN)
         poll.register(owner_fd, select.POLLIN)
         if poll.poll(0):
-            raise ValueError("SOURCE_ALREADY_FENCED")
+            msg = "SOURCE_ALREADY_FENCED"
+            raise ValueError(msg)
         parent = os.getpid()
         libc = ctypes.CDLL(None)
 
-        def die_with_guard():
-            # This dedicated supervisor is single-threaded. Close the parent-death
-            # race before exec; a non-privileged CoreDNS preserves PR_SET_PDEATHSIG.
+        def die_with_guard() -> None:
+            """Close the parent-death race before exec in this single-threaded supervisor."""
             if libc.prctl(1, signal.SIGKILL, 0, 0, 0) != 0 or os.getppid() != parent:
                 os._exit(125)
 
-        # Both levels arm the original deadline *before* starting a child.
-        # If either guard alone is stopped the other still expires the source.
-        command = (
+        command: list[str] = (
             ["coredns", "-conf", f"/proc/self/fd/{cfg}"]
             if inner
             else [
@@ -80,17 +112,18 @@ def guard(site, port, deadline, owner_fd, inner=False):
             pass_fds=(cfg,) if inner else (owner_fd,),
             preexec_fn=die_with_guard,
         )
-        child_fd = os.pidfd_open(p.pid)
+        child_fd = _pidfd_open(p.pid)
         try:
             poll.register(child_fd, select.POLLIN)
-            events = dict(poll.poll())
+            events: dict[int, int] = dict(poll.poll())
             if (
                 child_fd in events
                 and timer not in events
                 and owner_fd not in events
                 and (inner or p.wait() != 0)
             ):
-                raise RuntimeError("SOURCE_EXITED_BEFORE_DEADLINE")
+                msg2 = "SOURCE_EXITED_BEFORE_DEADLINE"
+                raise RuntimeError(msg2)
         finally:
             os.close(child_fd)
     finally:
