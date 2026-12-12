@@ -670,8 +670,10 @@ def navigation_markdown(manifest: object) -> str:
     for link in cast("list[dict[str, object]]", manifest_map.get("links", []))[
         :NAVIGATION_LINK_LIMIT
     ]:
-        url = cast("str", link.get("url", ""))
-        if any(ord(c) < URL_PRINTABLE_MIN_ORDINAL or c in "<>()[]\\" for c in url):
+        url = link.get("url", "")
+        if not isinstance(url, str) or any(
+            ord(c) < URL_PRINTABLE_MIN_ORDINAL or c in "<>()[]\\" for c in url
+        ):
             omitted += 1
             continue
         try:
