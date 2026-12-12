@@ -128,6 +128,21 @@ class PolicyTests(unittest.TestCase):
         with pytest.raises(Failure):
             ManagedCatalog(p)
 
+    def test_malformed_json_objects_report_catalog_failure(self) -> None:
+        """Malformed document, topic map and individual topic all use the policy error."""
+        policy = ManagedCatalog().policy
+        topics = cast("dict[str, object]", policy["topics"])
+        for invalid in (
+            [],
+            {**policy, "topics": []},
+            {**policy, "topics": {**topics, "review": []}},
+        ):
+            with (
+                self.subTest(invalid=invalid),
+                pytest.raises(Failure, match="INVALID_CATALOG_POLICY"),
+            ):
+                ManagedCatalog(invalid)
+
     def test_unknown_critical_incident_has_visible_review_bucket(self) -> None:
         """An unknown critical incident lands in the visible review bucket."""
         e = f.event()
