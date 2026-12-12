@@ -1,0 +1,39 @@
+---
+- name: Preserve the deployed HOME credential writer and change only its Grafana URL expression
+  hosts: socrat-0
+  gather_facts: false
+  become: true
+  vars:
+    writer: /var/lib/homelab-otel/credentials.py
+    original_sha: 4b15cc65bf62923d79f2db55938ffe47a0196878c54b7649c435dad694c113aa
+    dns_sha: 6eb2e697153935013d0240cc223d38640250968c7c35946d880cbc3cdf10c92c
+  tasks:
+    - name: Identify the exact root-owned installed file
+      ansible.builtin.stat:
+        path: '{{ writer }}'
+        checksum_algorithm: sha256
+      register: before
+    - name: Refuse any other revision or host
+      ansible.builtin.assert:
+        that:
+          - inventory_hostname == 'socrat-0'
+          - before.stat.isreg and before.stat.uid == 0 and before.stat.mode == '0600'
+          - before.stat.checksum in [original_sha, dns_sha]
+    - name: Replace only the original URL expression and retain a private backup
+      ansible.builtin.replace:
+        path: '{{ writer }}'
+        regexp: "'https://10\\.250\\.0\\.3:' \\+ str\\(port\\)"
+        replace: 'f"https://otel-{name.lower()}.cattle-monitoring-system.svc.cluster.local:{port}"'
+        backup: true
+        validate: /usr/bin/python3 -m py_compile %s
+      when: before.stat.checksum == original_sha
+    - name: Hash the resulting writer
+      ansible.builtin.stat:
+        path: '{{ writer }}'
+        checksum_algorithm: sha256
+      register: after
+      when: not ansible_check_mode
+    - name: Require exact candidate bytes
+      ansible.builtin.assert:
+        that: after.stat.checksum == dns_sha
+      when: not ansible_check_mode
