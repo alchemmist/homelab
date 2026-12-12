@@ -28,6 +28,8 @@ PIN = "format-quorum-tls"
 OUTPUT = ROOT / "deploy/public-web/closed-root-owners.yaml"
 FORMAT_QUORUM_DOCUMENT_COUNT = 6
 VENICE_DOCUMENT_COUNT = 8
+_FRONTEND_ROUTE = {"traefik.ingress.kubernetes.io/router.priority": "1"}
+PUBLIC_WEB_LABEL = "homelab.alchemmist.xyz/public-web"
 
 
 ROOTS = {
@@ -281,14 +283,17 @@ def eligible(
         d for d in items if d["kind"] == "Service" and plain(view(d["metadata"])["name"]) == name
     ]
     if (
-        len(owners) != 1
+        len(owners) != (2 if owner == "wishlist" else 1)
         or len(services) != 1
         or any(
             d["kind"] in {"IngressRoute", "HTTPRoute", "IngressRouteTCP", "TLSRoute"} for d in items
         )
     ):
         return False
-    ing, svc = owners[0], services[0]
+    named = [d for d in owners if plain(view(d["metadata"])["name"]) == name]
+    if len(named) != 1:
+        return False
+    ing, svc = named[0], services[0]
     if any(
         plain(view(d["metadata"])["name"]) != name
         or view(d["metadata"]).get("namespace", ns if wiki else None) != ns
@@ -299,13 +304,14 @@ def eligible(
         (target_port == "http" and owner != "remark42") or owner in {"lms", "blog"}
     ) and not _named_runtime(items, ns, name, selector, host, wiki=wiki):
         return False
+    if owner == "wishlist":
+        return _wishlist_split(items, ns, name, host, pin, svc_port, selector, owners)
     port = {"name": "http"} if wiki else {"number": svc_port}
     source_hosts = ["alchemmist.xyz", host] if owner == "blog" else [host]
     return (
         ing["apiVersion"] == "networking.k8s.io/v1"
         and svc["apiVersion"] == "v1"
-        and view(view(ing["metadata"]).get("labels", {})).get("homelab.alchemmist.xyz/public-web")
-        == "true"
+        and view(view(ing["metadata"]).get("labels", {})).get(PUBLIC_WEB_LABEL) == "true"
         and view(ing["metadata"]).get("annotations")
         == {"cert-manager.io/cluster-issuer": "letsencrypt-http01"}
         and ing["spec"]
@@ -506,6 +512,143 @@ def main() -> int:
         return int(not OUTPUT.is_file() or OUTPUT.read_text() != value)
     OUTPUT.write_text(value)
     return 0
+
+
+def _wishlist_split(
+    items: Docs,
+    ns: str,
+    name: str,
+    host: str,
+    pin: str,
+    svc_port: int,
+    selector: dict[str, str],
+    owners: Docs,
+) -> bool:
+    """Admit the reviewed wishlist backend + stateless frontend ingress split.
+
+    The closed egress selector binds the backend ``wishlist`` Service.  The
+    frontend Ingress is an internal stateless split on the same host and TLS
+    that must never carry the public-web label at all: the closed replica
+    selects Ingresses on that label, so any value could pull the frontend into
+    the public entrance.  The exact 12-document set, both Services, both
+    Ingresses and the backend Deployment are validated completely, so any
+    mutation (including one to the frontend split) is rejected.
+    """
+    if sorted((plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items) != [
+        ("ConfigMap", "wishlist-performance"),
+        ("Deployment", name),
+        ("Deployment", "wishlist-frontend"),
+        ("Deployment", "wishlist-image-optimizer"),
+        ("Ingress", name),
+        ("Ingress", "wishlist-frontend"),
+        ("NetworkPolicy", "wishlist-image-optimizer"),
+        ("PersistentVolumeClaim", "wishlist-data"),
+        ("Service", name),
+        ("Service", "wishlist-frontend"),
+        ("Service", "wishlist-image-optimizer"),
+        ("ServiceAccount", name),
+    ]:
+        return False
+    backend_service = {
+        "selector": selector,
+        "ports": [
+            {"name": "http", "port": svc_port, "targetPort": "http"},
+            {"name": "metrics", "port": 8001, "targetPort": "metrics"},
+        ],
+    }
+    backend_services = [
+        d for d in items if d["kind"] == "Service" and plain(view(d["metadata"])["name"]) == name
+    ]
+    if len(backend_services) != 1:
+        return False
+    svc = backend_services[0]
+    if (
+        svc["apiVersion"] != "v1"
+        or svc["spec"] != backend_service
+        or view(svc["metadata"]).get("annotations")
+    ):
+        return False
+    frontend_services = [
+        d
+        for d in items
+        if d["kind"] == "Service" and plain(view(d["metadata"])["name"]) == "wishlist-frontend"
+    ]
+    frontend_service = {
+        "selector": {
+            "app.kubernetes.io/name": "wishlist-frontend",
+            "app.kubernetes.io/instance": name,
+        },
+        "ports": [{"name": "http", "port": 80, "targetPort": "http"}],
+    }
+    if len(frontend_services) != 1 or (
+        frontend_services[0]["apiVersion"] != "v1"
+        or frontend_services[0]["spec"] != frontend_service
+        or view(frontend_services[0]["metadata"]).get("annotations")
+    ):
+        return False
+    if len(owners) != 2 or any(
+        view(doc["metadata"]).get("namespace") != ns for doc in [*owners, *frontend_services]
+    ):
+        return False
+    backend = next(d for d in owners if plain(view(d["metadata"])["name"]) == name)
+    frontend = next(d for d in owners if plain(view(d["metadata"])["name"]) != name)
+    api = "networking.k8s.io/v1"
+    if backend["apiVersion"] != api or frontend["apiVersion"] != api:
+        return False
+    if view(backend["metadata"]).get("annotations") != {
+        "cert-manager.io/cluster-issuer": "letsencrypt-http01"
+    }:
+        return False
+    if view(backend["metadata"]).get("labels", {}).get(PUBLIC_WEB_LABEL) != "true":
+        return False
+    if view(frontend["metadata"]).get("annotations") != _FRONTEND_ROUTE:
+        return False
+    if PUBLIC_WEB_LABEL in view(frontend["metadata"].get("labels", {})):
+        return False
+    backend_paths = [
+        {
+            "path": path,
+            "pathType": "Prefix",
+            "backend": {"service": {"name": name, "port": {"number": svc_port}}},
+        }
+        for path in (
+            "/api",
+            "/login",
+            "/logout",
+            "/media",
+            "/docs",
+            "/redoc",
+            "/openapi.json",
+        )
+    ] + [
+        {
+            "path": "/",
+            "pathType": "Exact",
+            "backend": {"service": {"name": name, "port": {"number": svc_port}}},
+        }
+    ]
+    frontend_paths = [
+        {
+            "path": "/",
+            "pathType": "Prefix",
+            "backend": {
+                "service": {"name": "wishlist-frontend", "port": {"number": 80}},
+            },
+        }
+    ]
+    if backend["spec"] != {
+        "ingressClassName": "traefik",
+        "tls": [{"hosts": [host], "secretName": pin}],
+        "rules": [{"host": host, "http": {"paths": backend_paths}}],
+    }:
+        return False
+    if frontend["spec"] != {
+        "ingressClassName": "traefik",
+        "tls": [{"hosts": [host], "secretName": pin}],
+        "rules": [{"host": host, "http": {"paths": frontend_paths}}],
+    }:
+        return False
+    return _named_runtime(items, ns, name, selector, host, wiki=False)
 
 
 if __name__ == "__main__":

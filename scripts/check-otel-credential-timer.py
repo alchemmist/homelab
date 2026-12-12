@@ -6,6 +6,7 @@ import sys
 import time
 
 UNIT = "homelab-otel-credentials"
+RECENT_COMPLETION_US = 300_000_000
 
 
 def show(suffix, keys):
@@ -39,7 +40,7 @@ def assess(timer, service, now_us):
     age = now_us - end_us
     if age < 0:
         return 2, "inconsistent_clock"
-    if age > 300_000_000:
+    if age > RECENT_COMPLETION_US:
         return 1, "completion_older_than_5min"
     return 0, "waiting_recent_success"
 

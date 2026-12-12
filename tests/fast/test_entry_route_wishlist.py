@@ -25,10 +25,12 @@ def test_owner_render_and_drift() -> None:
     load_balancer = load_balancer_of(result, "wishlist-native")
     assert load_balancer["servers"] == [{"url": "http://wishlist.wishlist.svc.cluster.local:80"}]
     assert load_balancer["passHostHeader"] is True
-    changed = copy.deepcopy(objects)
-    ingress = next(o for o in changed if o["kind"] == "Ingress")
-    path_of(ingress, 0)["path"] = "/changed"
-    with pytest.raises(ValueError, match=DRIFT):
-        compile_route(changed, catalog)
+    for index, obj in enumerate(objects):
+        if obj["kind"] != "Ingress":
+            continue
+        changed = copy.deepcopy(objects)
+        path_of(changed[index], 0)["path"] = "/changed"
+        with pytest.raises(ValueError, match=DRIFT):
+            compile_route(changed, catalog)
     with pytest.raises(ValueError, match=DRIFT):
         compile_route([], catalog)
