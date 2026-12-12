@@ -6,8 +6,7 @@ import socket
 import ssl
 import subprocess
 import urllib.request
-from collections.abc import Callable
-from typing import Protocol, cast
+from typing import cast
 
 _JSON = dict[str, object]
 _ITEMS = list[dict[str, object]]
@@ -32,10 +31,14 @@ def _name(item: dict[str, object]) -> str:
     return cast("str", cast("_JSON", item["metadata"])["name"])
 
 
-class _RedirectableHTTPSConnection(Protocol):
-    """An HTTPS connection whose private socket factory is replaceable."""
-
-    _create_connection: Callable[[str, float | None, tuple[str, int] | None], object] | object
+def gateway_connection(gateway: str) -> http.client.HTTPSConnection:
+    """Use a pinned TCP destination and source, but authenticate the Rancher DNS name."""
+    host = "rancher.socrat.alchemmist.xyz"
+    context = ssl.create_default_context()
+    connection = http.client.HTTPSConnection(host, timeout=30, context=context)
+    with socket.create_connection((gateway, 443), 30, source_address=("10.250.0.1", 0)) as raw:
+        connection.sock = context.wrap_socket(raw, server_hostname=host)
+    return connection
 
 
 def verify() -> None:
@@ -66,21 +69,7 @@ def verify() -> None:
             "X-Forwarded-Proto": "https",
         }
         if name.startswith("gateway-"):
-            connection = http.client.HTTPSConnection(
-                "rancher.socrat.alchemmist.xyz",
-                timeout=30,
-                context=ssl.create_default_context(),
-            )
-            redirected = cast("_RedirectableHTTPSConnection", connection)
-            redirected._create_connection = (
-                lambda _target, timeout, source_address=None, endpoint=endpoint: (
-                    socket.create_connection(
-                        (endpoint, 443),
-                        timeout,
-                        source_address=source_address or ("10.250.0.1", 0),
-                    )
-                )
-            )
+            connection = gateway_connection(endpoint)
             try:
                 connection.request("GET", "/k8s/clusters/local/v1/nodes", headers=headers)
                 response = connection.getresponse()
