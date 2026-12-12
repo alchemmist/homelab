@@ -53,6 +53,8 @@ def main() -> int:
             env.pop(key)
     env["KUBECONFIG"] = "/dev/null"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    if args.suite == "medium":
+        env["ANSIBLE_COLLECTIONS_PATH"] = str(ROOT / ".quality-tools/collections")
     argv = [
         sys.executable,
         "-m",
@@ -91,6 +93,11 @@ def main() -> int:
             "PATH=" + env["PATH"],
             "KUBECONFIG=/dev/null",
             "PYTHONDONTWRITEBYTECODE=1",
+            *(
+                ["ANSIBLE_COLLECTIONS_PATH=" + env["ANSIBLE_COLLECTIONS_PATH"]]
+                if args.suite == "medium"
+                else []
+            ),
             *(["QUALITY_SYNTHETIC_SPI_SORT=1"] if args.suite == "fast" else []),
             *argv,
         ]

@@ -42,13 +42,20 @@ def _text(value: str | None) -> str:
     return value
 
 
-@pytest.mark.parametrize("content", [b"", b"abc", bytes(range(256)) * 1024])
+@pytest.mark.parametrize(
+    "content",
+    [b"", b"abc", bytes(range(256)) * 1024],
+    ids=["empty", "abc", "multi-block"],
+)
 def test_stream_digest_matches_sha256(tmp_path: Path, content: bytes) -> None:
     file = tmp_path / "snapshot"
     file.write_bytes(content)
     result = run_hash(file)
     assert result.returncode == 0, result.stderr
-    assert json.loads(_text(result.stdout))["digest"] == hashlib.sha256(content).hexdigest()
+    assert (
+        json.loads(_text(result.stdout))["digest"]
+        == hashlib.sha256(content).hexdigest()
+    )
 
 
 def test_snapshot_larger_than_container_limit(tmp_path: Path) -> None:
@@ -82,7 +89,9 @@ def test_missing_snapshot_is_failure_not_success_digest(tmp_path: Path) -> None:
 
 def test_backup_calls_stream_helper_and_preserves_safety_contract() -> None:
     source = SCRIPT.read_text()
-    assert "databaseSha256: await sha256File(path.join(data, 'database.sqlite'))" in source
+    assert (
+        "databaseSha256: await sha256File(path.join(data, 'database.sqlite'))" in source
+    )
     assert "readFileSync" not in source
     assert "db.backup(path.join(data, 'database.sqlite'))" in source
     assert "PRAGMA integrity_check" in source
