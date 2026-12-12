@@ -527,7 +527,7 @@ def _wishlist_split(
     """Admit the reviewed wishlist backend + stateless frontend ingress split.
 
     The closed egress selector binds the backend ``wishlist`` Service.  The
-    frontend Ingress is an internal stateless split on the same host and TLS
+    frontend Ingress is a stateless split on the same host and TLS
     that must never carry the public-web label at all: the closed replica
     selects Ingresses on that label, so any value could pull the frontend into
     the public entrance.  The exact 12-document set, both Services, both
@@ -647,6 +647,36 @@ def _wishlist_split(
         "tls": [{"hosts": [host], "secretName": pin}],
         "rules": [{"host": host, "http": {"paths": frontend_paths}}],
     }:
+        return False
+    frontend_selector = frontend_service["selector"]
+    targets = []
+    for obj in items:
+        if obj["kind"] != "Deployment":
+            continue
+        template = view(view(obj["spec"])["template"])
+        labels = view(view(template["metadata"])["labels"])
+        if all(labels.get(k) == v for k, v in frontend_selector.items()):
+            targets.append(obj)
+    if len(targets) != 1 or view(targets[0]["metadata"]).get("name") != "wishlist-frontend":
+        return False
+    pod = view(view(view(targets[0]["spec"])["template"])["spec"])
+    containers = entries(pod["containers"])
+    if (
+        len(containers) != 1
+        or pod.get("hostNetwork")
+        or pod.get("automountServiceAccountToken") is not False
+    ):
+        return False
+    container = view(containers[0])
+    if container.get("command") != [
+        "uvicorn",
+        "app.frontend:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+        "--no-access-log",
+    ] or container.get("ports") != [{"name": "http", "containerPort": 8000}]:
         return False
     return _named_runtime(items, ns, name, selector, host, wiki=False)
 
