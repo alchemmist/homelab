@@ -53,6 +53,7 @@ def main() -> int:
             env.pop(key)
     env["KUBECONFIG"] = "/dev/null"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["ANSIBLE_COLLECTIONS_PATH"] = str(ROOT / ".quality-tools/collections")
     argv = [
         sys.executable,
         "-m",
