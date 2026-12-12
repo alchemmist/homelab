@@ -1,6 +1,11 @@
+"""Verify the HOME relay plan against synthetic panel and runtime snapshots."""
+
 import copy
 import runpy
+import socket
+from ipaddress import IPv4Address
 from pathlib import Path
+from typing import TypedDict
 
 import pytest
 
@@ -8,8 +13,28 @@ ROOT = Path(__file__).resolve().parents[2]
 plan = runpy.run_path(str(ROOT / "ci/vpn/vpn-home-web-plan.py"))
 
 
-def inputs():
-    template = {
+EXPECTED_HOME_DOMAINS = 41
+
+
+class Routing(TypedDict):
+    """Rules and matching strategy stored by the panel."""
+
+    domainStrategy: str
+    rules: list[dict[str, object]]
+
+
+class Snapshot(TypedDict, total=False):
+    """Fields exercised by the panel and live preimage checks."""
+
+    routing: Routing
+    outbounds: list[dict[str, str]]
+    log: dict[str, str]
+    inbounds: list[dict[str, object]]
+
+
+def inputs() -> tuple[Snapshot, Snapshot]:
+    """Build independent mutable panel and runtime inputs."""
+    template: Snapshot = {
         "routing": {
             "domainStrategy": "AsIs",
             "rules": copy.deepcopy(plan["BASE_RULES"]),
@@ -22,16 +47,17 @@ def inputs():
     }
     runtime = copy.deepcopy(template)
     runtime["inbounds"] = [
-        dict(port=p, tag=t, protocol=k) for p, (t, k) in plan["INBOUNDS"].items()
+        {"port": p, "tag": t, "protocol": k} for p, (t, k) in plan["INBOUNDS"].items()
     ]
     return template, runtime
 
 
-def test_exact_additions_leave_baseline_intact():
+def test_exact_additions_leave_baseline_intact() -> None:
     t, r = inputs()
     old = copy.deepcopy(t)
     new = plan["prepare"](t, r)
-    assert t == old and new["log"] == old["log"]
+    assert t == old
+    assert new["log"] == old["log"]
     assert new["outbounds"][:-1] == t["outbounds"]
     assert new["routing"]["rules"][:-2] == t["routing"]["rules"]
     domains, ip = new["routing"]["rules"][-2:]
@@ -51,7 +77,7 @@ def test_exact_additions_leave_baseline_intact():
 
 
 @pytest.mark.parametrize("fault", ["reapply", "order", "runtime", "duplicate"])
-def test_refuses_unreviewed_state(fault):
+def test_refuses_unreviewed_state(fault: str) -> None:
     t, r = inputs()
     if fault == "reapply":
         t = plan["prepare"](t, r)
@@ -65,14 +91,14 @@ def test_refuses_unreviewed_state(fault):
         plan["prepare"](t, r)
 
 
-def test_domain_expansion_requires_exact_home_and_postimage():
+def test_domain_expansion_requires_exact_home_and_postimage() -> None:
     template, runtime = inputs()
     accepted = plan["prepare"](template, runtime)
     current = {**runtime, **copy.deepcopy(accepted)}
     answers = dict.fromkeys(plan["HOME_AUTHORITIES"], ("109.173.40.247",))
     result = plan["expand_domains"](accepted, current, answers)
     domains = result["routing"]["rules"][-2]["domain"]
-    assert len(set(domains)) == 41
+    assert len(set(domains)) == EXPECTED_HOME_DOMAINS
     assert not {"full:vpn.alchemmist.xyz", "full:inform.sch1357.ru"} & set(domains)
     result["routing"]["rules"][-2]["domain"] = accepted["routing"]["rules"][-2]["domain"]
     assert result == accepted
@@ -84,7 +110,7 @@ def test_domain_expansion_requires_exact_home_and_postimage():
 
 
 @pytest.mark.parametrize("drift", [None, "panel", "routing", "outbounds", "inbound"])
-def test_domain_withdrawal_refuses_concurrent_changes(drift):
+def test_domain_withdrawal_refuses_concurrent_changes(drift: str | None) -> None:
     t, r = inputs()
     accepted = plan["prepare"](t, r)
     expanded = plan["expand_domains"](
@@ -109,7 +135,7 @@ def test_domain_withdrawal_refuses_concurrent_changes(drift):
         plan["withdraw_domains"](accepted, expanded, live)
 
 
-def test_four_profile_expansion_preserves_every_other_field():
+def test_four_profile_expansion_preserves_every_other_field() -> None:
     t, r = inputs()
     accepted = plan["prepare"](t, r)
     answers = dict.fromkeys(plan["HOME_AUTHORITIES"], ("109.173.40.247",))
@@ -117,19 +143,19 @@ def test_four_profile_expansion_preserves_every_other_field():
     live = {**r, **copy.deepcopy(current)}
     for p, tag, protocol, net in plan["PROFILE_INPUTS"]:
         live["inbounds"].append(
-            dict(
-                port=p,
-                tag=tag,
-                protocol=protocol,
-                listen="127.0.0.1",
-                streamSettings={"network": net},
-            )
+            {
+                "port": p,
+                "tag": tag,
+                "protocol": protocol,
+                "listen": "127.0.0.1",
+                "streamSettings": {"network": net},
+            }
         )
     proposed = plan["expand_profiles"](current, live, answers)
     for rule in proposed["routing"]["rules"][-2:]:
         assert rule["inboundTag"][2:] == [i[1] for i in plan["PROFILE_INPUTS"]]
         del rule["inboundTag"][2:]
     assert proposed == current
-    live["inbounds"][-1]["listen"] = "0.0.0.0"
+    live["inbounds"][-1]["listen"] = str(IPv4Address(socket.INADDR_ANY))
     with pytest.raises(ValueError, match="BRIDGE_MISMATCH"):
         plan["expand_profiles"](current, live, answers)
