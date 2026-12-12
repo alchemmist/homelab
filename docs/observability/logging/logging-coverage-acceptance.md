@@ -7,6 +7,31 @@ or saves source log bodies. Do not attach TLS files, raw pod inventory, journal
 output or HTTP errors to evidence. Treat source identities in the report as
 operational metadata; distribute only through the approved evidence channel.
 
+## Native operator Service DNS
+
+The Loki readers, `otel-application-trace-verify.py` (Tempo) and
+`otel-application-http-smoke.py` (OTLP) now dial Service FQDNs. Use an
+approved execution context with cluster DNS and the existing mTLS files.
+On socrat-1 the following transient unit uses the verified native agent
+resolver **only for this command**. Use trusted script input and a fresh
+private output location; do not bind the resolver globally.
+
+```sh
+sudo systemd-run --quiet --collect --wait --pipe \
+  -p BindReadOnlyPaths=/etc/homelab-otel/native-agent-resolv.conf:/etc/resolv.conf \
+  /usr/bin/python3 -I -B - --output /root/otel-http-check-NEW \
+  < scripts/otel-application-http-smoke.py
+```
+
+The HTTP check belongs on the ingress host. The trace verifier needs Python
+3.12+ and a reviewed trace ID. The coverage inventory also requires its own
+approved kubectl context; do not inherit an unrelated root kubeconfig.
+The standalone delivery matrix uses one pod query plus six exact host queries
+and one remainder at the same timestamp. A failed partition invalidates the
+report. The combined host result retains the original byte and series limits.
+These are separate from the four coverage queries below. Revert the affected
+reader to its previous revision for rollback after checking the old route.
+
 ## Run
 
 Run on an existing trusted admin host with read-only Kubernetes access and the

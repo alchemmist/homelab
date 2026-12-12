@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Read-only, metadata-only logging acceptance. No range/log-stream API calls."""
+"""Read-only, metadata-only logging acceptance. No range/log-stream API calls.
+
+Needs cluster Service DNS. On qualified hosts use the unit-private resolver;
+see docs/observability/logging/logging-coverage-acceptance.md.
+"""
 
 import argparse
 import concurrent.futures
@@ -15,6 +19,7 @@ import urllib.request
 from pathlib import Path
 from typing import TypedDict, cast
 
+LOKI = "https://otel-loki.cattle-monitoring-system.svc.cluster.local:3100"
 SAFE = re.compile(r"[A-Za-z0-9_.@:-]{1,253}")
 SEVERITIES = {"trace", "debug", "info", "warn", "error", "fatal", "unknown"}
 LABELS = {
@@ -275,7 +280,10 @@ def kubectl(resource: str) -> dict[str, object]:
 def fetch(base: str, context: ssl.SSLContext, selector: str, window: int) -> list[Observation]:
     """Fetch one bounded metadata aggregation over the private mTLS connection."""
     url = base + "/loki/api/v1/query?" + urllib.parse.urlencode({"query": query(selector, window)})
-    with urllib.request.urlopen(url, context=context, timeout=15) as response:
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
+    )
+    with opener.open(url, timeout=15) as response:
         body = response.read(READ_LIMIT)
     if len(body) > BODY_BUDGET:
         msg = "Response budget exceeded"
@@ -304,7 +312,7 @@ def main() -> None:
         help="Reviewed JSON host/service_facts snapshots; all emission expectations remain unknown",
     )
     parser.add_argument("--tls-dir", type=Path, default=Path("/var/lib/homelab-otel/tls"))
-    parser.add_argument("--loki", default="https://10.250.0.3:3100")
+    parser.add_argument("--loki", default=LOKI)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if not re.fullmatch(r"https://[A-Za-z0-9.:-]+", args.loki):

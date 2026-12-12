@@ -2,6 +2,9 @@
 
 Observed counts are delivery evidence, not SDK coverage or explanations for
 missing sources. Join against the independently captured source registry.
+
+Needs cluster Service DNS. On qualified hosts use the unit-private resolver;
+see docs/observability/logging/logging-coverage-acceptance.md.
 """
 
 import argparse
@@ -67,6 +70,17 @@ def select_counts(document: object) -> list[object]:
     return results
 
 
+def partitions(name: str) -> list[str]:
+    """Keep the host rollup below the server series limit without losing new hosts."""
+    query = QUERIES[name]
+    if name != "hostUnits":
+        return [query]
+    hosts = [f"socrat-{i}" for i in range(6)]
+    selectors = [f'host_name="{host}"' for host in hosts]
+    selectors.append('host_name!="",host_name!~"' + "|".join(hosts) + '"')
+    return [query.replace('host_name!=""', selector) for selector in selectors]
+
+
 def run(output: Path) -> None:
     """Collect the bounded per-source delivery counters into a fresh file.
 
@@ -87,16 +101,24 @@ def run(output: Path) -> None:
         "fullSourceCoverageAccepted": False,
         "missingSourceClassificationStillRequired": True,
     }
-    for name, query in QUERIES.items():
-        url = "https://10.250.0.3:3100/loki/api/v1/query?" + urllib.parse.urlencode(
-            {"query": query}
-        )
-        with urllib.request.urlopen(url, context=context, timeout=4) as response:
-            data = response.read(4 * 1024**2 + 1)
-        if len(data) > 4 * 1024**2:
-            msg = "Metadata response exceeded budget"
-            raise ValueError(msg)
-        result[name] = select_counts(json.loads(data))
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
+    )
+    endpoint = "https://otel-loki.cattle-monitoring-system.svc.cluster.local:3100/loki/api/v1/query?"
+    for name in QUERIES:
+        remaining = 4 * 1024**2
+        rows: list[object] = []
+        for query in partitions(name):
+            url = endpoint + urllib.parse.urlencode({"query": query, "time": result["observedAtUnix"]})
+            with opener.open(url, timeout=4) as response:
+                data = response.read(remaining + 1)
+            remaining -= len(data)
+            if remaining < 0:
+                raise ValueError("Metadata response exceeded budget")
+            rows.extend(select_counts(json.loads(data)))
+            if len(rows) > MAX_SERIES:
+                raise ValueError("Combined delivery matrix exceeds source budget")
+        result[name] = rows
     with output.open("x") as target:
         target.write(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result))
