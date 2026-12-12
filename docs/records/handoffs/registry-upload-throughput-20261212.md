@@ -32,12 +32,15 @@ clock is stable and the depth is what varies, so the client dies on a timer at r
 wherever the byte stream happens to be. The build side is identical across these runs,
 which is why the same image pushes in 10 s at one hour and fails at 62 s in another.
 
-So the defect is a ~60 s deadline on the upload path, and the layers that were checked and
-cleared of it are listed below. The remaining candidate is the home Traefik that fronts
-`harbor.socrat.alchemmist.xyz` on `192.168.0.23/.24`, whose `respondingTimeouts.readTimeout`
-is already `0s` for `web` and `websecure` but whose `writeTimeout` and `idleTimeout` are
-left at Traefik defaults; neither has been read from the live config yet. That is the one
-open step, and it should be read before any change is proposed.
+So the defect is a ~60 s deadline on the upload path. It is not on the server, and the
+hypothesis this record carried an hour ago that the home Traefik still had a 60 s body-read
+deadline was wrong and is retracted. All server layers are cleared below, by reading them.
+
+That leaves the client side. The likely mechanism is a slow-start stall rather than a
+steady trickle: 2.77 MB in 62 s and 1.49 MB in 63 s are not consistent with a 0.03 MB/s
+connection that then took 9.8 s to finish the same content. A few seconds of good throughput
+followed by a stall that lasts out the rest of the window fits both numbers. The stall itself
+is not in any log available here, so this stays a hypothesis.
 
 ## A removed timeout is not the same as no timeout
 
@@ -54,6 +57,27 @@ What `496bc2aa` removed was Traefik's default 60 s body-read deadline on `web` a
 `tests/medium/test_harbor_gitops_runtime.py`. That change stands and is correct; it is
 simply not the whole path. Do not revert it. The remaining 60 s belongs to another layer
 and needs its own fix.
+
+## Every server layer is read, not assumed
+
+The push path is `harbor.socrat.alchemmist.xyz` -> `kube-system/traefik` -> `harbor-core` ->
+`harbor-registry`. Each hop was read from the live cluster:
+
+- Traefik `3.7.13`, args contain `respondingTimeouts.readTimeout=0s` on both `web` and
+  `websecure`. Upstream defaults are `readTimeout` 60s, `writeTimeout` 0s, `idleTimeout`
+  180s, so the one default that could cut a request body was already disabled and the two
+  that remain cannot: `writeTimeout` is off and `idleTimeout` only fires on an idle
+  connection, which a streaming upload is not.
+- `harbor-ingress` has no timeout annotations, only `proxy-body-size: 0`, and its class is
+  the in-cluster Traefik controller.
+- Harbor core carries no timeout configuration at all.
+- Harbor's front nginx sets `proxy_read_timeout 900` and `proxy_send_timeout 900`.
+- The registry's `idletimeout: 60s` is in the redis pool block, not the HTTP server. Do not
+  read that as the upload deadline; it is not.
+
+Corroborating this, `harbor-core` logs `http: proxy error: context canceled` at each failure
+timestamp. That is Go's phrase for the downstream going away, so the cancellation arrives
+from the client side of Traefik rather than from anything in Harbor.
 
 ## Evidence against the OOMKill
 
@@ -174,11 +198,11 @@ Each was checked and produced nothing:
   `up`, so no metric-backed throughput or memory series could be pulled. Nothing in this
   record rests on a metric except the values read earlier through the working path.
 
-What is still needed is narrower than it looked: the deadline owner has to be read from
-the live config, not inferred. Start with `writeTimeout` and `idleTimeout` on the home
-Traefik entrypoints, then Harbor's own front proxy, and only then consider a push from
-inside the cluster to confirm the client side. A Prometheus token that returns series and
-`log.level=DEBUG` for one push are still useful but no longer the critical path.
+Every server layer is now read rather than assumed, so there is nothing left to read on
+the home side. What would actually advance this is measuring the client: a push from inside
+the cluster, or one push with Traefik access logging on, to see whether the connection stalls
+or runs slow throughout. Without that, the client-side explanation is the best remaining but
+is not proven, and no config change in this repo is justified by it.
 
 ## Repro notes
 
