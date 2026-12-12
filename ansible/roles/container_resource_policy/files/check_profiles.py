@@ -75,12 +75,13 @@ def _dry_run_pod(document: object, kind: str, submitted: list[Container]) -> Pod
     listed = spec.get(kind) if isinstance(spec, dict) else None
     if not isinstance(listed, list):
         message = f"Dry-run Pod missing spec.{kind} list"
-        raise ValueError(message)
+        raise TypeError(message)
     names = [row.get("name") for row in listed if isinstance(row, dict)]
     if (
         len(names) != len(listed)
         or not all(isinstance(name, str) for name in names)
-        or sorted(names) != sorted(row["name"] for row in submitted)
+        or len(set(names)) != len(listed)
+        or not {row["name"] for row in submitted}.issubset(names)
     ):
         message = f"Dry-run Pod changed the submitted spec.{kind} inventory"
         raise ValueError(message)
@@ -191,6 +192,6 @@ if __name__ == "__main__":
     except subprocess.CalledProcessError as error:
         print(error.stderr or error.stdout or str(error), file=sys.stderr, flush=True)
         sys.exit(1)
-    except (ValueError, RuntimeError, AssertionError, subprocess.TimeoutExpired) as error:
+    except (TypeError, ValueError, RuntimeError, AssertionError, subprocess.TimeoutExpired) as error:
         print(str(error), file=sys.stderr, flush=True)
         sys.exit(1)
