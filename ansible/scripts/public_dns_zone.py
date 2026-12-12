@@ -181,9 +181,9 @@ MIN_ZONE_LINE_FIELDS = 3
 
 def render(
     serial: int,
-    *,
     home_up: bool,
     vps_up: bool,
+    *,
     monori_health: "tuple[bool, bool] | None" = None,
     web_answers: "dict[str, str] | None" = None,
     moscow_canary: bool = False,
