@@ -86,7 +86,7 @@ python3 scripts/identity-restore-check.py --service open-webui \
   --backup "$HOME/.config/homelab/REVIEWED_WEBUI_BACKUP.aesgcm"
 ```
 
-These are real operations creating disposable restore resources in the cluster
+The Authentik and Harbor commands create disposable restore resources in the cluster
 for PG, not a read-only lint. PG runs socket-only without a Service, with a
 temporary `emptyDir`, without a runtime SA token; data is not written into the
 production DB. Cleanup in `finally`. Run only with sufficient resource headroom
@@ -111,9 +111,19 @@ The LiteLLM pre-change archive `litellm-before-oidc-20261101.aesgcm` passed
 SHA-256 and authenticated decryption, then an isolated network-disabled
 PG18.7 logical restore without owners or ACLs. User, verification-token and
 Prisma migration tables were nonempty. This supersedes the earlier PG17
-TOC-only check (PG16 rejected format 1.16). `identity-restore-check.py` does
-not implement `--service litellm`. Neither historical trial establishes current
-CNPG recoverability or working application credentials.
+TOC-only check (PG16 rejected format 1.16). The same archive passed a second restore
+using the local-only checker below with PostgreSQL 18.7. Supply a trusted local
+PG18 installation and only trusted encrypted snapshots. This starts a temporary
+server under your OS account in a private directory with no TCP listener. It
+restores as an unprivileged database role and does not use SSH or Kubernetes.
+It does not restore application secrets, grants or ownership. Neither historical
+trial establishes current CNPG recoverability or working application credentials.
+
+```sh
+python3 scripts/identity-restore-check.py --service litellm \
+  --local-pg-bin /path/to/postgresql-18/bin \
+  --backup "$HOME/.config/homelab/REVIEWED_LITELLM_BACKUP.aesgcm"
+```
 
 The registry of sanitized evidence is `deploy/identity/migration-evidence/`.
 Hashes of specific snapshots may live in evidence/old notes; do not keep the

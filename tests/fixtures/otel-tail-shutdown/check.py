@@ -18,7 +18,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary")
     parser.add_argument("template", type=pathlib.Path)
-    parser.add_argument(
+    scenario = parser.add_mutually_exclusive_group()
+    scenario.add_argument(
+        "--after-decision",
+        action="store_true",
+        help="Wait for an ERROR parent at the sink before submitting a late OK child",
+    )
+    scenario.add_argument(
         "--late-error",
         action="store_true",
         help="Only the post-restart child has ERROR status",
@@ -31,6 +37,7 @@ def main():
     args = parser.parse_args()
     template = yaml.safe_load(args.template.read_text())
     seen = []
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     class Sink(http.server.BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -109,22 +116,23 @@ def main():
                         time.sleep(0.1)
                 for phase in phases:
                     now = time.time_ns()
+                    ok = (args.late_error and phase == "before") or (
+                        args.after_decision and phase == "after"
+                    )
                     span = {
                         "traceId": "0123456789abcdef" * 2,
                         "spanId": ("01" if phase == "before" else "02") * 8,
                         "name": phase,
                         "startTimeUnixNano": str(now - 1000000),
                         "endTimeUnixNano": str(now),
-                        "status": {
-                            "code": 1 if args.late_error and phase == "before" else 2
-                        },
+                        "status": {"code": 1 if ok else 2},
                     }
                     if phase == "after":
                         span["parentSpanId"] = "01" * 8
                     body = json.dumps(
                         {"resourceSpans": [{"scopeSpans": [{"spans": [span]}]}]}
                     ).encode()
-                    with urllib.request.urlopen(
+                    with opener.open(
                         urllib.request.Request(
                             f"http://127.0.0.1:{port}/v1/traces",
                             body,
@@ -133,27 +141,35 @@ def main():
                         timeout=4,
                     ) as resp:
                         assert resp.status == 200
-                    if phase == "before":
+                    if phase == "before" and not args.after_decision:
                         time.sleep(1)
-                    else:
-                        for _ in range(90):
-                            if "after" in seen:
-                                break
-                            time.sleep(0.5)
-                        assert "after" in seen, (
-                            "control did not reach sink within decision window"
+                        continue
+                    for _ in range(90):
+                        if phase in seen:
+                            break
+                        time.sleep(0.5)
+                    if not (
+                        args.after_decision
+                        and phase == "after"
+                        and not args.uninterrupted
+                    ):
+                        assert phase in seen, (
+                            "expected span did not reach sink within decision window"
                         )
+                    if args.after_decision and phase == "before":
+                        print("parent delivered before child submission", flush=True)
                 print(phases, "before SIGTERM:", list(seen), flush=True)
             finally:
                 proc.terminate()
                 proc.wait(timeout=15)
             assert proc.returncode == 0
             print(phases, "after clean exit:", list(seen), flush=True)
-        expected = (
-            ["after"]
-            if args.late_error and not args.uninterrupted
-            else ["after", "before"]
-        )
+        expected = ["after", "before"]
+        if not args.uninterrupted:
+            if args.late_error:
+                expected = ["after"]
+            elif args.after_decision:
+                expected = ["before"]
         assert sorted(seen) == expected, "unexpected delivery set or duplicate"
         sink.shutdown()
 

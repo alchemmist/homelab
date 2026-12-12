@@ -127,7 +127,7 @@ class QueueAdmin:
                     raise Failure(CODE_INVALID_QUERY)
         selected = PENDING_VIEW if state == "pending" else (state,)
         now = time.time()
-        with self.store.db() as c:
+        with self.store.read_db() as c:
             counts = {
                 r["state"]: r["n"]
                 for r in c.execute("SELECT state,count(*) n FROM jobs GROUP BY state")

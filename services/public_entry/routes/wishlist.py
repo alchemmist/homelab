@@ -3,18 +3,9 @@
 from ci.quality.closed_root_backend import Obj
 from ci.quality.closed_root_owners import eligible
 
-HOST = "wishlist.alchemmist.xyz"
-BACKEND_RULE = f"Host(`{HOST}`) && PathPrefix(`/`)"
-
 
 def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
-    """Fail closed on owner drift; native root ingress has no method restriction.
-
-    The reviewed backend Ingress admits the host catch-all, so the closed router
-    keeps the identical catch-all rule.  The unlabelled frontend split serves
-    every other path from the static frontend, and admission pins its exact
-    shape, so the closed router and the reviewed matchers cannot drift apart.
-    """
+    """Fail closed on owner drift; native root ingress has no method restriction."""
     try:
         admitted = eligible(objects, catalog, owner="wishlist")
     except (KeyError, TypeError, ValueError, IndexError) as exc:
@@ -23,24 +14,38 @@ def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
     if not admitted:
         message = "unsupported Wishlist owner objects"
         raise ValueError(message)
+    host = "Host(`wishlist.alchemmist.xyz`)"
+    backend = (
+        host
+        + " && (Path(`/`) || PathRegexp(`^/(api|login|logout|media|docs|redoc|openapi[.]json)(/|$)`))"
+    )
+    frontend = host + " && PathPrefix(`/`)"
+    routes = {
+        "wishlist-native": (backend, "wishlist"),
+        "wishlist-frontend": (frontend, "wishlist-frontend"),
+    }
     return {
         "http": {
             "routers": {
-                "wishlist-native": {
+                name: {
                     "entryPoints": ["websecure"],
                     "tls": {},
-                    "rule": BACKEND_RULE,
-                    "priority": len(BACKEND_RULE.encode()),
-                    "service": "wishlist-native",
+                    "rule": rule,
+                    "priority": len(rule.encode()),
+                    "service": name,
                 }
+                for name, (rule, _) in routes.items()
             },
             "services": {
-                "wishlist-native": {
+                name: {
                     "loadBalancer": {
                         "passHostHeader": True,
-                        "servers": [{"url": "http://wishlist.wishlist.svc.cluster.local:80"}],
+                        "servers": [
+                            {"url": f"http://{service}.wishlist.svc.cluster.local:80"}
+                        ],
                     }
                 }
+                for name, (_, service) in routes.items()
             },
         }
     }

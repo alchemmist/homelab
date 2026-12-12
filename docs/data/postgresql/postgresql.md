@@ -2,6 +2,8 @@
 
 [Unexpected loss of `socrat-1`, 21 November 2026](../../records/incidents/socrat-1-loss-20261121.md): `pg-critical` failed over from node `1` to node `5`, and the former primary rejoined using `pg_rewind`. The test did not cover other clusters.
 
+For human access see the [pgAdmin runbook](pgadmin.md) and [database access catalog](pgadmin-catalog.md). `pg-internal` is a third, single-instance cluster serving Schoolbot at `pg-internal-rw.postgres.svc.cluster.local:5432`. It has no standby. The table below describes the two original replicated clusters, not the current database inventory.
+
 This snapshot follows the switchovers on 20 November 2026. See the [user guide](https://wiki.socrat.alchemmist.xyz/platform/postgresql/) for an overview and the [operations runbook](postgres-platform.md) for maintenance and CA rotation. Configuration is owned by `charts/postgres-platform`, Argo Application `postgres-platform`, namespace `postgres`.
 
 | In-cluster writer endpoint | Database and service | Durability contract |
