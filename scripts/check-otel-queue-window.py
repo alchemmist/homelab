@@ -54,6 +54,10 @@ def main():
         b["sent_log_records"] < a["sent_log_records"] for a, b in zip(rows, rows[1:])
     ):
         raise ValueError("export counter reset; discard window")
+    failures = [r.get("enqueue_failed_log_records") for r in rows]
+    visible = all(x is not None for x in failures)
+    if visible and any(b < a for a, b in zip(failures, failures[1:])):
+        raise ValueError("enqueue failure counter reset; discard window")
     print(
         json.dumps(
             {
@@ -62,9 +66,10 @@ def main():
                 "queue_samples_bytes": [r["queue_size"] for r in rows],
                 "sent_records_delta": rows[-1]["sent_log_records"]
                 - rows[0]["sent_log_records"],
-                "enqueue_failure_counter_visible": all(
-                    "enqueue_failed_log_records" in r for r in rows
-                ),
+                "enqueue_failure_counter_visible": visible,
+                "enqueue_failed_records_delta": failures[-1] - failures[0]
+                if visible
+                else None,
             }
         )
     )
