@@ -71,5 +71,17 @@ def main():
     return 0 if passed else 1
 
 
+def cli():
+    """Keep an unavailable observation path distinct from a measured rejection."""
+    try:
+        return main()
+    except (subprocess.SubprocessError, OSError, ValueError, KeyError) as exc:
+        print(
+            f"probe_status=unknown observation_error={type(exc).__name__}",
+            file=sys.stderr,
+        )
+        return 2
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli())
