@@ -103,14 +103,14 @@ kube-prometheus-stack:
             - matchExpressions:
                 - key: kubernetes.io/hostname
                   operator: In
-                  values: [socrat-0, socrat-1]
+                  values: [socrat-5, socrat-0, socrat-1]
         preferredDuringSchedulingIgnoredDuringExecution:
           - weight: 100
             preference:
               matchExpressions:
                 - key: kubernetes.io/hostname
                   operator: In
-                  values: [socrat-0]
+                  values: [socrat-5]
     resources:
       limits:
         memory: 128Mi
