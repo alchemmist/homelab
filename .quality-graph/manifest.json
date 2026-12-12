@@ -6,7 +6,7 @@
     ]
   },
   "defaultBranch": "main",
-  "graphDigest": "333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976",
+  "graphDigest": "edcfd41980257a8a98aadb9b0e6bb68e8e58e124e5a4a7a36bbb3629cf45909b",
   "graphVersion": 0,
   "labels": {
     "enabled": false
@@ -1172,6 +1172,9 @@
         },
         {
           "run": "uv run python -m ci.quality.install_tools --tools promtool"
+        },
+        {
+          "run": "uv run python -m ci.quality.install_collections"
         },
         {
           "run": "set -euo pipefail\nread -r image < ci/quality/nginx-syntax-image.txt\ndocker pull \"${image}\"\n"
