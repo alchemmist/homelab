@@ -1,18 +1,12 @@
 {{- if .Values.enabled }}
-{{- $instances := list false }}
-{{- if and .Values.wishlistReader .Values.wishlistReaderLogin }}{{ $instances = append $instances true }}{{ end }}
-{{- range $limited := $instances }}
-{{- $name := ternary "pgadmin-wishlist" "pgadmin" $limited }}
-{{- $host := ternary "pg-wishlist.socrat.alchemmist.xyz" "pg.socrat.alchemmist.xyz" $limited }}
-{{- $login := ternary "pgadmin_antropophag" "pgadmin_browser" $limited }}
-{{- $database := ternary "wishlist" "postgres" $limited }}
-{{- $tiers := ternary (list "common") (list "common" "critical" "internal") $limited }}
+{{- $scoped := and .Values.wishlistReader .Values.wishlistReaderLogin }}
+{{- $config := ternary "pgadmin-config-browser-v5" "pgadmin-config-browser-v4" $scoped }}
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
   namespace: {{ $.Release.Namespace | quote }}
-  name: {{ $name }}-config-browser-v4
+  name: {{ $config }}
 data:
   config_local.py: |
     from pathlib import Path
@@ -20,12 +14,20 @@ data:
     OAUTH2_AUTO_LOGIN = True
     OAUTH2_CONFIG = [{
         'OAUTH2_NAME': 'authentik', 'OAUTH2_DISPLAY_NAME': 'Authentik',
-        'OAUTH2_CLIENT_ID': 'socrat-{{ $name }}',
+        'OAUTH2_CLIENT_ID': 'socrat-pgadmin',
         'OAUTH2_CLIENT_SECRET': Path('/run/pgadmin-oidc/client-secret').read_bytes().decode('utf-8'),
-        'OAUTH2_SERVER_METADATA_URL': 'https://auth.socrat.alchemmist.xyz/application/o/{{ $name }}/.well-known/openid-configuration',
+        'OAUTH2_SERVER_METADATA_URL': 'https://auth.socrat.alchemmist.xyz/application/o/pgadmin/.well-known/openid-configuration',
         'OAUTH2_API_BASE_URL': 'https://auth.socrat.alchemmist.xyz/application/o/',
         'OAUTH2_USERINFO_ENDPOINT': 'userinfo/', 'OAUTH2_SCOPE': 'openid email profile groups',
-        'OAUTH2_USERNAME_CLAIM': 'email', 'OAUTH2_ADDITIONAL_CLAIMS': {'groups': {{ if $limited }}['pgadmin-wishlist-reader']{{ else }}['homelab-owner', 'pgadmin-reader']{{ end }}},
+        'OAUTH2_USERNAME_CLAIM': 'email', 'OAUTH2_ADDITIONAL_CLAIMS': {'groups': ['homelab-owner', 'pgadmin-reader'{{ if $scoped }}, 'pgadmin-reader-wishlist'{{ end }}]},
+        {{- if $scoped }}
+        'OAUTH2_SERVER_GROUP_CLAIM': 'groups',
+        'OAUTH2_SERVER_GROUP_CLAIM_MAPPING': {
+            'homelab-owner': ['Socrat'],
+            'pgadmin-reader': ['Socrat'],
+            'pgadmin-reader-wishlist': ['Wishlist'],
+        },
+        {{- end }}
     }]
     ALLOW_SAVE_PASSWORD = False
     MASTER_PASSWORD_REQUIRED = False
@@ -39,23 +41,41 @@ data:
     from pathlib import Path
 
     env = os.environ
-    targets = {f'pg-{t}-rw.postgres.svc.cluster.local': t for t in {{ if $limited }}('common',){{ else }}('common', 'critical', 'internal'){{ end }}}
+    targets = {f'pg-{t}-rw.postgres.svc.cluster.local': t for t in ('common', 'critical', 'internal')}
     tier = targets.get(env.get('PGADMIN_PASSEXEC_HOST'))
-    {{- if $limited }}
-    expected = Path('/browser-auth/identity').read_text().strip()
-    if (not expected or env.get('PGADMIN_PASSEXEC_PGADMIN_USER') != expected
-            or env.get('PGADMIN_PASSEXEC_DATABASE') != 'wishlist'):
-        sys.exit(1)
-    {{- end }}
     if (not tier or env.get('PGADMIN_PASSEXEC_AUTH_SOURCE') != 'oauth2'
-            or env.get('PGADMIN_PASSEXEC_USERNAME') != '{{ $login }}'
+            {{- if not $scoped }}
+            or env.get('PGADMIN_PASSEXEC_USERNAME') != 'pgadmin_browser'
+            {{- end }}
             or env.get('PGADMIN_PASSEXEC_PORT') != '5432'):
         sys.exit(1)
+    {{- if $scoped }}
+    user = env.get('PGADMIN_PASSEXEC_PGADMIN_USER')
+    login = env.get('PGADMIN_PASSEXEC_USERNAME')
+    database = env.get('PGADMIN_PASSEXEC_DATABASE')
+    root = Path('/browser-auth')
+    global_users = set((root / 'global-users').read_text().splitlines())
+    scoped_users = set((root / 'wishlist-users').read_text().splitlines())
+    if not user or user in global_users & scoped_users:
+        sys.exit(1)
+    if login == 'pgadmin_browser' and user in global_users and database == 'postgres':
+        key = tier
+    elif (login == 'pgadmin_wishlist_reader' and user in scoped_users
+          and tier == 'common' and database == 'wishlist'):
+        key = 'wishlist'
+    else:
+        sys.exit(1)
+    sys.stdout.write((root / key).read_text())
+    {{- else }}
     sys.stdout.write(Path('/browser-auth', tier).read_text())
+    {{- end }}
   servers.json: |
     {"Servers":{
-    {{- range $i,$tier := $tiers }}
-      {{ if $i }},{{ end }}"{{ add $i 1 }}":{"Name":"pg-{{ $tier }}","Group":"Socrat","Host":"pg-{{ $tier }}-rw.postgres.svc.cluster.local","Port":5432,"MaintenanceDB":"{{ $database }}","Username":"{{ $login }}","SharedUsername":"{{ $login }}","PasswordExecCommand":"cluster-browser","Shared":true,"ConnectionParameters":{"sslmode":"verify-full","connect_timeout":5,"sslrootcert":"CNPG:/{{ $tier }}.crt"}}
+    {{- range $i,$tier := list "common" "critical" "internal" }}
+      {{ if $i }},{{ end }}"{{ add $i 1 }}":{"Name":"pg-{{ $tier }}","Group":"Socrat","Host":"pg-{{ $tier }}-rw.postgres.svc.cluster.local","Port":5432,"MaintenanceDB":"postgres","Username":"pgadmin_browser","SharedUsername":"pgadmin_browser","PasswordExecCommand":"cluster-browser","Shared":true,"ConnectionParameters":{"sslmode":"verify-full","connect_timeout":5,"sslrootcert":"CNPG:/{{ $tier }}.crt"}}
+    {{- end }}
+    {{- if $scoped }}
+      ,"4":{"Name":"pg-common / wishlist","Group":"Wishlist","Host":"pg-common-rw.postgres.svc.cluster.local","Port":5432,"MaintenanceDB":"wishlist","Username":"pgadmin_wishlist_reader","SharedUsername":"pgadmin_wishlist_reader","PasswordExecCommand":"cluster-browser","Shared":true,"ConnectionParameters":{"sslmode":"verify-full","connect_timeout":5,"sslrootcert":"CNPG:/common.crt"}}
     {{- end }}
     }}
 ---
@@ -63,7 +83,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   namespace: {{ $.Release.Namespace | quote }}
-  name: {{ $name }}-state
+  name: pgadmin-state
 spec:
   storageClassName: local-ssd
   accessModes: [ReadWriteOnce]
@@ -73,13 +93,13 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   namespace: {{ $.Release.Namespace | quote }}
-  name: {{ $name }}
+  name: pgadmin
 spec:
   replicas: 1
   strategy: {type: Recreate}
-  selector: {matchLabels: {app: {{ $name }}}}
+  selector: {matchLabels: {app: pgadmin}}
   template:
-    metadata: {labels: {app: {{ $name }}}}
+    metadata: {labels: {app: pgadmin}}
     spec:
       automountServiceAccountToken: false
       securityContext: {runAsUser: 5050, runAsGroup: 5050, fsGroup: 5050, seccompProfile: {type: RuntimeDefault}}
@@ -89,7 +109,7 @@ spec:
         - name: build-cnpg-trust
           image: dpage/pgadmin4:9.19@sha256:3591b3d02910dcd817dec6fcaa681c278ba6966945283dd0ea0042731c330c83
           command: [/bin/sh, -ec]
-          args: ['umask 022; for tier in {{ join " " $tiers }}; do cat /cnpg/$tier.crt; echo; done > /trust/root.crt; test -s /trust/root.crt']
+          args: ['umask 022; for tier in common critical internal; do cat /cnpg/$tier.crt; echo; done > /trust/root.crt; test -s /trust/root.crt']
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           resources: {requests: {cpu: 5m, memory: 16Mi}, limits: {memory: 64Mi}}
           volumeMounts:
@@ -108,7 +128,7 @@ spec:
             - {name: PGADMIN_LISTEN_PORT, value: "5050"}
             - {name: PGADMIN_DISABLE_POSTFIX, value: "1"}
             - {name: PGADMIN_DEFAULT_EMAIL, value: pgadmin-bootstrap@alchemmist.xyz}
-            - {name: PGADMIN_DEFAULT_PASSWORD, valueFrom: {secretKeyRef: {name: {{ $name }}-bootstrap, key: password}}}
+            - {name: PGADMIN_DEFAULT_PASSWORD, valueFrom: {secretKeyRef: {name: pgadmin-bootstrap, key: password}}}
           volumeMounts:
             - {name: oidc, mountPath: /run/pgadmin-oidc, readOnly: true}
             - {name: state, mountPath: /var/lib/pgadmin}
@@ -121,40 +141,40 @@ spec:
       volumes:
         - name: oidc
           secret:
-            secretName: {{ $name }}-oidc
+            secretName: pgadmin-oidc
             defaultMode: 288  # 0440, fsGroup 5050
             items: [{key: client-secret, path: client-secret}]
         - {name: browser-trust, emptyDir: {}}
         - {name: state, persistentVolumeClaim: {claimName: pgadmin-state}}
-        - {name: config, configMap: {name: {{ $name }}-config-browser-v4}}
+        - {name: config, configMap: {name: {{ $config }}}}
         - name: browser-auth
           projected:
             defaultMode: 0440
             sources:
-            {{- if $limited }}
-              - secret: {name: pgadmin-antropophag, items: [{key: password, path: common}, {key: email, path: identity}]}
-            {{- else }}
-            {{- range $tier := $tiers }}
+            {{- range $tier := list "common" "critical" "internal" }}
               - secret: {name: pgadmin-browser-{{ $tier }}, items: [{key: password, path: {{ $tier }}}]}
             {{- end }}
+            {{- if $scoped }}
+              - secret: {name: pgadmin-wishlist-reader, items: [{key: password, path: wishlist}]}
+              - secret: {name: pgadmin-reader-access, items: [{key: global-users, path: global-users}, {key: wishlist-users, path: wishlist-users}]}
             {{- end }}
         - name: cas
           projected:
             sources:
-            {{- range $tier := $tiers }}
+            {{- range $tier := list "common" "critical" "internal" }}
               - secret: {name: pg-{{ $tier }}-ca, items: [{key: ca.crt, path: {{ $tier }}.crt}]}
             {{- end }}
 ---
 apiVersion: v1
 kind: Service
-metadata: {namespace: {{ $.Release.Namespace | quote }}, name: {{ $name }}}
-spec: {selector: {app: {{ $name }}}, ports: [{name: http, port: 80, targetPort: http}]}
+metadata: {namespace: {{ $.Release.Namespace | quote }}, name: pgadmin}
+spec: {selector: {app: pgadmin}, ports: [{name: http, port: 80, targetPort: http}]}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {namespace: {{ $.Release.Namespace | quote }}, name: {{ $name }}-web}
+metadata: {namespace: {{ $.Release.Namespace | quote }}, name: pgadmin-web}
 spec:
-  podSelector: {matchLabels: {app: {{ $name }}}}
+  podSelector: {matchLabels: {app: pgadmin}}
   ingress:
     - from:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
@@ -163,31 +183,30 @@ spec:
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {namespace: {{ $.Release.Namespace | quote }}, name: {{ $name }}-database-access}
+metadata: {namespace: {{ $.Release.Namespace | quote }}, name: pgadmin-database-access}
 spec:
-  podSelector: {matchExpressions: [{key: cnpg.io/cluster, operator: In, values: {{ if $limited }}[pg-common]{{ else }}[pg-common, pg-critical, pg-internal]{{ end }}}]}
+  podSelector: {matchExpressions: [{key: cnpg.io/cluster, operator: In, values: [pg-common, pg-critical, pg-internal]}]}
   ingress:
-    - from: [{podSelector: {matchLabels: {app: {{ $name }}}}}]
+    - from: [{podSelector: {matchLabels: {app: pgadmin}}}]
       ports: [{port: 5432}]
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   namespace: {{ $.Release.Namespace | quote }}
-  name: {{ $name }}
+  name: pgadmin
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-http01
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
     traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
   ingressClassName: traefik
-  tls: [{hosts: [{{ $host }}], secretName: {{ $name }}-tls}]
+  tls: [{hosts: [pg.socrat.alchemmist.xyz], secretName: pgadmin-tls}]
   rules:
-    - host: {{ $host }}
+    - host: pg.socrat.alchemmist.xyz
       http:
         paths:
           - path: /
             pathType: Prefix
-            backend: {service: {name: {{ $name }}, port: {number: 80}}}
-{{- end }}
+            backend: {service: {name: pgadmin, port: {number: 80}}}
 {{- end }}

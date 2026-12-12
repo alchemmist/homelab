@@ -13,6 +13,8 @@ spec:
     helm:
       valuesObject:
         enabled: true
+        wishlistReader: true
+        wishlistReaderLogin: false
   destination:
     namespace: postgres
     server: https://kubernetes.default.svc

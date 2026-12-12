@@ -43,46 +43,44 @@ At verification time, `pgadmin_browser` could connect to all 26 non-template dat
 
 **Troubleshooting:** if the server expands but one database returns `permission denied for database`, check `CONNECT` on that database. If libpq reports a missing `root.crt`, check the file in the running pod; do not disable TLS verification. After the CA fix, a temporary Chrome user completed OAuth2 and TOTP and expanded all three servers. The test account and profile were removed. This verified connectivity, not write access.
 
-## Isolated Wishlist reader (opt-in, not deployed by default)
+## Scoped access in the existing pgAdmin (opt-in)
 
-Use a separate origin `pg-wishlist.socrat.alchemmist.xyz`, OAuth client, PVC and
-single-login pgAdmin instance. Never grant the global reader group for this request.
-The helper sees the **maintenance** database, not every connection target. CNPG HBA,
-not the UI or a database filter, enforces the database boundary. PostgreSQL catalog
-names may remain visible. No broad PUBLIC privilege changes are required.
+`pgadmin-reader-<database>` is a naming convention, not a wildcard grant.
+Only `pgadmin-reader-wishlist` is mapped, to group `Wishlist` on the existing
+`pg.socrat.alchemmist.xyz` application. `homelab-owner` and `pgadmin-reader`
+map to `Socrat`. Server visibility is not an SQL privilege boundary. pgAdmin
+passes its authenticated username and maintenance database to the password
+helper. The helper also checks independent email allowlists; PostgreSQL HBA
+must deny connections to every other database even when PUBLIC has CONNECT.
 
-1. Check that the active Authentik identity `antropophag` has no global pgAdmin
-   admission or conflicting grants. Review the existing Argo diff first. Back up
-   identity and database permissions. Create the unprivileged, unnested group
-   `pgadmin-wishlist-reader` with this single direct member. Never reuse this group
-   or SQL login for another person. Provision only the HOME DNS entry following
-   the public DNS approval procedure; do not run the main pgAdmin DNS tool as-is.
-2. Run `scripts/provision-pgadmin-wishlist-oidc.py` with the approved private
-   `--credentials` path. Review the GET-only plan, then use `--apply` with
-   `--approve-plan-hash` and a fresh `--backup-receipt`. The journal and
-   `pgadmin-wishlist-oidc` Secret are independent of global pgAdmin.
-3. Provision two new Secrets in `postgres` using independent generated passwords:
-   `pgadmin-wishlist-bootstrap` (password) and `pgadmin-antropophag`
-   (kubernetes.io/basic-auth, username `pgadmin_antropophag`, password, plus
-   `email` matching the verified Authentik email used as the pgAdmin username).
-   Do not expose values in Git, arguments, or output. Check both new SQL role
-   names are unused before first reconciliation.
-4. In the postgres-platform Application Helm values enable `wishlistReader`
-   only. Verify both roles are NOLOGIN, membership is correct, and effective
-   `pg_hba_file_rules` on every pg-common instance allows this role only via
-   TLS to wishlist before rejecting other hosts/databases. Check for earlier
-   matching rules and reload errors. Stop if anything differs.
-5. Run `psql -X -d wishlist -f scripts/pgadmin-wishlist-grants.sql` on the
-   verified pg-common primary with authorized grant rights. Default privileges
-   apply only to future objects created by `wishlist` in `public`. Recheck
-   effective rights before enabling `wishlistReaderLogin` in Git.
-6. Verify public TLS, nonmember denial, fresh personal SSO/MFA and `SELECT
-   current_user, current_database()` in Query Tool. Verify SELECT on an approved
-   table, write denial on a disposable fixture, and actual connection rejection
-   for `postgres` and other databases, including manual registrations. Check
-   that the global pgAdmin is unavailable to this user. Do not impersonate them.
-
-To revoke, remove the membership, disable `wishlistReaderLogin` while retaining
-`wishlistReader` and the HBA rules, verify NOLOGIN, and separately revoke active
-sessions under operator approval. Argo auto-prune is off: verify retained resources
-and do not assume disabling rendering stops the deployment. Preserve the PVC.
+1. Review the current Argo diff, take permission and identity backups, verify
+   both new SQL role names are free and verify the active account `antropophag`
+   has a unique, verified email and no global admission. Confirm email changes
+   cannot impersonate another reader. Create `pgadmin-reader-wishlist` as an
+   empty, unprivileged Authentik group with no parents, children or roles.
+   Do not bind it or add members until all controls below are live.
+2. In `postgres` provision `pgadmin-wishlist-reader` (basic-auth username
+   `pgadmin_wishlist_reader`, independent generated password) and the private
+   Secret `pgadmin-reader-access`. Its `global-users` key lists all verified
+   existing global readers and owners, and `wishlist-users` lists the verified
+   scoped email, one pgAdmin email per line. Keep lists disjoint. Never put
+   identities or passwords in Git. These lists require operator updates when
+   memberships change. SQL auditing sees the database-specific login.
+3. Enable `wishlistReader` alone in postgres-platform Helm values via Git.
+   Verify both roles are NOLOGIN, membership is correct, and effective HBA
+   rules on every pg-common instance allow only TLS to wishlist for this login
+   before rejecting all other connections. Check reload and earlier rules.
+4. Run `psql -X -d wishlist -f scripts/pgadmin-wishlist-grants.sql` on the
+   verified primary with grant rights. Default privileges cover only future
+   tables created by `wishlist` in `public`. Verify the grants and back up
+   pgAdmin state before enabling `wishlistReaderLogin` through Git.
+5. Verify the v5 configuration, shared server import and existing global
+   access after fresh SSO. Confirm the scoped helper denies all global logins
+   and actual PostgreSQL connections to other databases fail. Then bind the
+   empty group to the existing `pgadmin` application and add `antropophag`.
+   Verify fresh personal SSO, SELECT, denied writes on a disposable fixture,
+   and denial for nonmembers. Do not impersonate users.
+6. To revoke, remove the scoped allowlist entry and membership, check projected
+   Secret updates and separately invalidate active sessions. Before reverting
+   to v4 remove the scoped admission binding and invalidate scoped sessions:
+   v4 has no per-user helper check. Preserve HBA while the login exists.
