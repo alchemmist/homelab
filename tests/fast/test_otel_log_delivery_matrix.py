@@ -90,3 +90,41 @@ class LogDeliveryMatrixTests(unittest.TestCase):
                         },
                     }
                 )
+
+
+def test_host_partitions_share_a_timestamp_and_include_unknown_hosts(tmp_path, monkeypatch):
+    """Keep exact node selectors, a disjoint remainder and a single observation time."""
+    import io
+    import json
+    import urllib.parse
+    from unittest.mock import Mock
+
+    helper = module()
+    monkeypatch.setattr(helper.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(helper.os, "umask", lambda _: None)
+    monkeypatch.setattr(helper.ssl, "create_default_context", Mock())
+    opener = Mock()
+    monkeypatch.setattr(helper.urllib.request, "build_opener", lambda *args: opener)
+    payload = {
+        "status": "success",
+        "data": {"resultType": "vector", "result": [{"metric": {}, "value": [1, "1"]}]},
+    }
+    opener.open.side_effect = lambda *a, **k: io.BytesIO(json.dumps(payload).encode())
+    output = tmp_path / "matrix.json"
+    helper.run(output)
+    calls = [urllib.parse.urlsplit(c.args[0]) for c in opener.open.call_args_list]
+    assert len(calls) == 8
+    assert {c.netloc for c in calls} == {
+        "otel-loki.cattle-monitoring-system.svc.cluster.local:3100"
+    }
+    queries = [urllib.parse.parse_qs(c.query) for c in calls]
+    assert len({q["time"][0] for q in queries}) == 1
+    names = [f"socrat-{i}" for i in range(6)]
+    for i, name in enumerate(names):
+        assert '{host_name="' + name + '"}' in queries[i + 1]["query"][0]
+    assert '{host_name!="",host_name!~"' + "|".join(names) + '"}' in queries[-1]["query"][0]
+    assert len(json.loads(output.read_text())["hostUnits"]) == 7
+    monkeypatch.setattr(helper, "MAX_SERIES", 6)
+    with pytest.raises(ValueError, match="Combined"):
+        helper.run(tmp_path / "failed.json")
+    assert not (tmp_path / "failed.json").exists()
