@@ -168,7 +168,9 @@ def collect(
     try so the surrounding except folds them into a missing-gap receipt
     instead of aborting the whole snapshot.
     """
-    annotations = cast("dict[str, object]", event.get("annotations", {}))
+    annotations = event.get("annotations", {})
+    if not isinstance(annotations, dict):
+        raise GraphError
     specs = parse_annotation(annotations.get("spi_graphs"))
     if not specs:
         return [], []

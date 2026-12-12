@@ -138,6 +138,14 @@ class GraphEvidenceTests(unittest.TestCase):
             assert capture.read_text() == raw
         self.client.render.assert_called_once()
 
+    def test_non_object_annotations_are_invalid_not_absent(self) -> None:
+        """An invalid envelope fails before storage or network; absent graph specs remain optional."""
+        with pytest.raises(GraphError, match="INVALID_SPEC"):
+            graphs.collect({**self.event, "annotations": []}, self.client)
+        assert graphs.collect({**self.event, "annotations": {}}, self.client) == ([], [])
+        self.client.render.assert_not_called()
+        assert not graphs.ARTIFACT_ROOT.exists()
+
     def test_collection_budget_defers_without_losing_captured_png(self) -> None:
         """A deferred capture keeps its PNG and completes on a wider deadline."""
         annotations = cast("dict[str, object]", self.event["annotations"])
