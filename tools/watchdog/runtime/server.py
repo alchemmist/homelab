@@ -792,8 +792,8 @@ class Watchdog:
         return self._coordinated_writer(workload_transfer, activating=False)
 
     def coordinated_activation(
-        self, transfer: "Callable[[subprocess.Popen[bytes]], dict[str, object]]"
-    ) -> "dict[str, object]":
+        self, transfer: Callable[[subprocess.Popen[bytes]], dict[str, object]]
+    ) -> dict[str, object]:
         """Use a distinct completion contract for Kubernetes-to-native transfer."""
         if not (
             self.config.get("timer_policy") == "workload-only-v1"
@@ -811,13 +811,13 @@ class Watchdog:
 
     def coordinated_first_cycle(
         self,
-        k: "list[str]",
-        old: "dict[str, object]",
-        lock_pin: "tuple[int, int]",
-        permit_pin: "tuple[int, int]",
+        k: list[str],
+        old: dict[str, object],
+        lock_pin: tuple[int, int],
+        permit_pin: tuple[int, int],
         journal: Path,
-        check_recovery: "Callable[[], object]",
-    ) -> "dict[str, object]":
+        check_recovery: Callable[[], object],
+    ) -> dict[str, object]:
         """Hold the same persistent claim until first Pod or native recovery acceptance."""
         from writer_first_cycle import commissioned_source, first_cycle
 
@@ -828,7 +828,7 @@ class Watchdog:
             msg = "First commissioning requires the workload coordinator"
             raise RuntimeError(msg)
 
-        def transfer(session: "subprocess.Popen[bytes]") -> "dict[str, object]":
+        def transfer(session: subprocess.Popen[bytes]) -> dict[str, object]:
             return first_cycle(
                 session, k, old, lock_pin, permit_pin, journal, commissioned_source, check_recovery
             )
@@ -923,7 +923,7 @@ class Watchdog:
                 stdin.close()
                 lock.terminate()
 
-    def warm_return(self, lock: "subprocess.Popen[bytes] | None" = None) -> "dict[str, object]":
+    def warm_return(self, lock: subprocess.Popen[bytes] | None = None) -> dict[str, object]:
         """Re-activate Kubernetes when the cluster path is verified healthy.
 
         Preflight must not remove a fence. The external probe is a provisioned,
