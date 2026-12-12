@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 if TYPE_CHECKING:
-    from tests.tavrik_contract import EgressRule, Node
+    from tests.support.tavrik_contract import EgressRule, Node
 
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts/tavrik"

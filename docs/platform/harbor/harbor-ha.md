@@ -53,7 +53,7 @@ Files:
 
 - `deploy/harbor/ha-policy.json`: conservative initial component envelopes;
 - `scripts/harbor-ha-preflight.py`: read-only host and Kubernetes capacity gate;
-- `tests/test_harbor_ha_preflight.py`: gate regression tests.
+- `tests/fast/cluster/test_harbor_ha_preflight.py`: gate regression tests.
 
 Run from the repository root:
 

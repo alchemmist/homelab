@@ -95,7 +95,7 @@ subsequent acceptance gates; this milestone did not perform them.
   creation, DB edits, setup key or native human role grants.
 
 Tests before application publication: `/tmp/homelab-iam-tests/bin/python -m
-pytest -q tests/test_netbird*.py`: **63 passed, 1 skipped, 97 subtests passed**.
+pytest -q tests/fast/netbird/test_netbird*.py tests/medium/netbird/test_netbird*.py tests/integration/netbird/test_netbird*.py`: **63 passed, 1 skipped, 97 subtests passed**.
 
 ## Bounded milestone 3 — published and actually verified
 

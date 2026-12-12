@@ -9,7 +9,7 @@ import yaml
 from ci.quality.closed_root_backend import Obj, view
 from ci.quality.closed_root_owners import CATALOG, owner_render
 from services.public_entry.routes.pr_agent import compile_route
-from tests.entry_route_view import Doc, container_of, load_balancer_of, path_of, router_of
+from tests.support.entry_route_view import Doc, container_of, load_balancer_of, path_of, router_of
 
 
 def test_owner_render_and_drift() -> None:
