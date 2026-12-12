@@ -6,8 +6,6 @@ import sys
 import time
 
 UNIT = "homelab-otel-credentials"
-# A successful credential refresh is considered recent within five minutes,
-# expressed in the microseconds used by the systemd monotonic timestamps.
 RECENT_COMPLETION_US = 300_000_000
 
 
@@ -29,7 +27,10 @@ def assess(timer, service, now_us):
         return 1, "timer_not_scheduled"
     if service["ActiveState"] == "failed" or service["Result"] not in ("", "success"):
         return 1, "service_failed"
-    if service["ActiveState"] in ("activating", "active") or timer["SubState"] == "running":
+    if (
+        service["ActiveState"] in ("activating", "active")
+        or timer["SubState"] == "running"
+    ):
         return 2, "run_in_progress"
     if timer["SubState"] != "waiting":
         return 2, "unexpected_timer_state"

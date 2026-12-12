@@ -320,7 +320,20 @@ def trial(template: str, gate: Path, survivor: int) -> None:
         with ctx.wrap_socket(
             socket.create_connection(("127.0.0.1", front), 2), server_hostname=NAME
         ) as held:
-            ping(held)
+            pinned = ping(held)
+            unready.add(pinned)
+            expected = ["DOWN" if p == pinned else "UP" for p in ports]
+            deadline = time.monotonic() + 8
+            while states("first") != expected and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert states("first") == expected
+            assert {fresh_backend() for _ in range(12)} == set(ports) - {pinned}
+            assert ping(held) == pinned
+            unready.remove(pinned)
+            await_state("first", "UP")
+            assert {fresh_backend() for _ in range(9)} == set(ports)
+            assert ping(held) == pinned
+            print("503 isolated from new connections; held TLS survived exclusion and recovery")
             expiry = issue("second", 16)
             assert fingerprint("first") != fingerprint("second")
             write_bundle("second")
@@ -337,7 +350,7 @@ def trial(template: str, gate: Path, survivor: int) -> None:
             )
             start("second")
             await_state("second", "UP")
-            ping(held)
+            assert ping(held) == pinned
             print(
                 "all three backends saw both leaves; established client survived reload",
                 flush=True,

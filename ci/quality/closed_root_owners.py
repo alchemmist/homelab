@@ -586,7 +586,9 @@ def _wishlist_split(
         or view(frontend_services[0]["metadata"]).get("annotations")
     ):
         return False
-    if len(owners) != 2:
+    if len(owners) != 2 or any(
+        view(doc["metadata"]).get("namespace") != ns for doc in [*owners, *frontend_services]
+    ):
         return False
     backend = next(d for d in owners if plain(view(d["metadata"])["name"]) == name)
     frontend = next(d for d in owners if plain(view(d["metadata"])["name"]) != name)

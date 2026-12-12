@@ -1,4 +1,4 @@
-"""Exactly the same 77 resources, split between five single-service Applications."""
+"""Exactly the same 78 resources, split between five single-service Applications."""
 
 import copy
 import hashlib
@@ -332,10 +332,6 @@ def _placement_patch(spec: _Spec, kind: str, name: str) -> None:
     )
     selectors = cast("dict[str, str]", pod["nodeSelector"])
     assert selectors == {"kubernetes.io/os": "linux"}
-    # kube-state-metrics pins its large scrape to socrat-5 (the collector), so it
-    # carries the socrat-5-preferred affinity rather than the two-home-node
-    # affinity.  The handoff still collapses it to the socrat-1 nodeSelector
-    # below, so the affinity is compared here before it is removed.
     if name == "kube-prometheus-stack-kube-state-metrics":
         assert pod.pop("affinity") == collector_affinity()
     elif kind == "Deployment":

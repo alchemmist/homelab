@@ -444,7 +444,13 @@ def test_network_namespace_preserves_locked_tool_path(
         "run",
         lambda argv, **kw: _record_subprocess(calls, argv, kw),
     )
-    assert runner.main() == 0
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    with patch.object(runner.install_collections, "main") as prepare:
+        assert runner.main() == 0
+        if suite == "medium":
+            prepare.assert_called_once_with()
+        else:
+            prepare.assert_not_called()
     argv, kw = calls[0]
     assert f"tests/{suite}" in argv
     env = view(kw["env"])
@@ -477,7 +483,8 @@ def test_wall_budget_timeout_exits_without_traceback_or_report(
         raise subprocess.TimeoutExpired(str(argv), 0)
 
     monkeypatch.setattr(runner.subprocess, "run", _explode)
-    assert runner.main() == WALL_BUDGET_EXIT
+    with patch.object(runner.install_collections, "main"):
+        assert runner.main() == WALL_BUDGET_EXIT
     captured = capsys.readouterr()
     assert "wall budget" in captured.err
     assert not (tmp_path / "reports/tests-medium.xml").exists()
