@@ -53,7 +53,7 @@
   ansible.builtin.command:
     argv: [python3, "{{ monitoring_thanos_directory }}/prometheus_relocate.py"]
     stdin: >-
-      {{ {'desired': monitoring_prometheus_desired_node, 'relocate': monitoring_prometheus_relocate
+      {{ {'namespace': monitoring_thanos_namespace, 'desired': monitoring_prometheus_desired_node, 'relocate': monitoring_prometheus_relocate
       | default(false) | bool, 'pods': ((monitoring_thanos_prometheus_pods.stdout
       | from_json)['items'] if monitoring_thanos_prometheus_pods.rc == 0 else []),
       'volumes': (monitoring_thanos_persistent_volumes.stdout | from_json)['items']} | to_json }}
