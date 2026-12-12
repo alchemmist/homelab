@@ -6,6 +6,7 @@
   become: true
   any_errors_fatal: true
   vars:
+    native_dns_hosts: [socrat-0, socrat-1, socrat-2, socrat-4, socrat-5]
     native_files: [ca.crt, client.crt, client.key, server.crt, server.key]
   handlers:
     - name: Restart validated host agent
@@ -217,14 +218,28 @@
 
           WantedBy=multi-user.target
       notify: Restart validated host agent
-    - name: Preserve single-CPU telemetry tuning on Moscow
+    - name: Prepare drop-in directory on DNS-qualified hosts
       ansible.builtin.file:
         path: /etc/systemd/system/homelab-otel-agent.service.d
         state: directory
         owner: root
         group: root
         mode: "0755"
-      when: inventory_hostname == 'socrat-4'
+      when: inventory_hostname in native_dns_hosts
+    - name: Install qualified host agent resolver and DNS override
+      ansible.builtin.copy:
+        src: "{{ playbook_dir | dirname }}/files/otel/{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - src: native-agent-resolv.conf
+          dest: /etc/homelab-otel/native-agent-resolv.conf
+        - src: 60-native-service-dns.conf
+          dest: /etc/systemd/system/homelab-otel-agent.service.d/60-native-service-dns.conf
+      when: inventory_hostname in native_dns_hosts
+      notify: Restart validated host agent
     - name: Install Moscow-only Collector parallelism override
       ansible.builtin.copy:
         src: "{{ playbook_dir | dirname }}/files/otel/socrat4-cpu.conf"
@@ -245,7 +260,7 @@
         OTEL_STORAGE_DIR: /var/lib/homelab-otel-agent
         OTEL_TLS_DIR: /var/lib/homelab-otel/tls
         OTEL_SCRAPE_CONFIG: /etc/homelab-otel/scrape.yaml
-        OTEL_CLUSTER_ENDPOINT: 10.250.0.1:4317
+        OTEL_CLUSTER_ENDPOINT: "{{ 'otel-native-agent-ingress.cattle-monitoring-system.svc.cluster.local:4317' if inventory_hostname in native_dns_hosts else '10.250.0.1:4317' }}"
         OTEL_CLUSTER_TLS_NAME: kube-prometheus-stack-prometheus.cattle-monitoring-system.svc
         OTEL_LOG_INGESTION_START_NS: "{{ otel_production_boundary }}"
       changed_when: false

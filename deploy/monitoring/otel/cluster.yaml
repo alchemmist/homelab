@@ -120,6 +120,11 @@ exporters:
       queue_size: 268435456
       num_consumers: 2
       block_on_overflow: true
+      batch:
+        sizer: items
+        min_size: 16
+        max_size: 32
+        flush_timeout: 300ms
     retry_on_failure:
       enabled: true
       max_elapsed_time: 0s

@@ -27,6 +27,7 @@ if spec is None or spec.loader is None:
     raise RuntimeError(LOAD_ERROR)
 iam = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(iam)
+ADMISSION_GROUP = "homelab-owner"
 HOST = "pg.socrat.alchemmist.xyz"
 CLIENT = "socrat-pgadmin"
 COOKIE_SECRET_BYTES = 32
@@ -106,9 +107,20 @@ def inspect(
     "dict[str, object] | None",
 ]:
     """Collect the owner group, provider settings and live identity state."""
-    owner_entry = iam.one(api, "core/groups/", "name", "homelab-owner")
+    owner_entry = iam.one(api, "core/groups/", "name", ADMISSION_GROUP)
     check(owner_entry is not None, "Existing owner group missing")
     owner = cast("dict[str, object]", owner_entry)
+    if ADMISSION_GROUP == "pgadmin-wishlist-reader":
+        user = iam.one(api, "core/users/", "username", "antropophag")
+        check(
+            isinstance(user, dict)
+            and user.get("is_active") is True
+            and bool(user.get("email"))
+            and owner.get("is_superuser") is False
+            and all(not owner[k] for k in ("roles", "parents", "children"))
+            and owner.get("users") == [user["pk"]],
+            "Expected isolated Wishlist group with only active antropophag",
+        )
     flows: dict[str, dict[str, object]] = {}
     for key, value in iam.FLOWS.items():
         entry = iam.one(api, "flows/instances/", "slug", value)
@@ -286,7 +298,7 @@ def main(
                 {
                     "plan_hash": digest,
                     "creates": 0 if provider else 3,
-                    "allowed_groups": ["homelab-owner", *extra],
+                    "allowed_groups": [ADMISSION_GROUP, *extra],
                     "existing_identities_modified": False,
                 }
             )
