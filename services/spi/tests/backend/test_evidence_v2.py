@@ -715,6 +715,13 @@ class DownloadTests(unittest.TestCase):
         ]
         files = module.reconstruct(comments, e["event_key"])
         assert json.loads(files["E001-logs.json"]) == "line one\nline two ` data"
+        manifest = {"event_key": e["event_key"], "artifacts": [
+            {"id": "E001", "name": "empty", "stored_chars": 0, "sha256": "incorrect"}
+        ]}
+        empty_files = {"MANIFEST-event.json": json.dumps(manifest).encode()}
+        module._verify_manifest(empty_files, e["event_key"])
+        with pytest.raises(ValueError, match="MANIFEST_CHECKSUM_MISMATCH"):
+            module._verify_manifest({**empty_files, "E001-empty": b""}, e["event_key"])
         tampered = cast("str", comments[1]["body"]).replace("line one", "tampered")
         comments[1]["body"] = tampered
         with pytest.raises(ValueError, match="CHECKSUM"):
