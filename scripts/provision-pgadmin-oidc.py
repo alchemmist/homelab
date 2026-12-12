@@ -27,7 +27,6 @@ if spec is None or spec.loader is None:
     raise RuntimeError(LOAD_ERROR)
 iam = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(iam)
-ADMISSION_GROUP = "homelab-owner"
 HOST = "pg.socrat.alchemmist.xyz"
 CLIENT = "socrat-pgadmin"
 COOKIE_SECRET_BYTES = 32
@@ -107,20 +106,9 @@ def inspect(
     "dict[str, object] | None",
 ]:
     """Collect the owner group, provider settings and live identity state."""
-    owner_entry = iam.one(api, "core/groups/", "name", ADMISSION_GROUP)
+    owner_entry = iam.one(api, "core/groups/", "name", "homelab-owner")
     check(owner_entry is not None, "Existing owner group missing")
     owner = cast("dict[str, object]", owner_entry)
-    if ADMISSION_GROUP == "pgadmin-wishlist-reader":
-        user = iam.one(api, "core/users/", "username", "antropophag")
-        check(
-            isinstance(user, dict)
-            and user.get("is_active") is True
-            and bool(user.get("email"))
-            and owner.get("is_superuser") is False
-            and all(not owner[k] for k in ("roles", "parents", "children"))
-            and owner.get("users") == [user["pk"]],
-            "Expected isolated Wishlist group with only active antropophag",
-        )
     flows: dict[str, dict[str, object]] = {}
     for key, value in iam.FLOWS.items():
         entry = iam.one(api, "flows/instances/", "slug", value)
@@ -226,20 +214,20 @@ def pgadmin_reader_binding(api: IamClient, app: object) -> "dict[str, object]":
     if not isinstance(app, dict):
         reason = "pgAdmin application identity required"
         raise TypeError(reason)
-    reader = iam.one(api, "core/groups/", "name", "pgadmin-reader")
-    if not isinstance(reader, dict):
-        return {}
-    check(
-        reader["is_superuser"] is False
-        and all(not reader[k] for k in ("roles", "parents", "children")),
-        "Unexpected privileged pgAdmin reader group",
-    )
     bindings = api.rows("policies/bindings/?target=" + str(app["pk"]))
-    return (
-        {"pgadmin-reader": reader["pk"]}
-        if any(b.get("group") == reader["pk"] for b in bindings)
-        else {}
-    )
+    result: dict[str, object] = {}
+    for name in ("pgadmin-reader", "pgadmin-reader-wishlist"):
+        reader = iam.one(api, "core/groups/", "name", name)
+        if not isinstance(reader, dict):
+            continue
+        check(
+            reader["is_superuser"] is False
+            and all(not reader[k] for k in ("roles", "parents", "children")),
+            "Unexpected privileged pgAdmin reader group",
+        )
+        if any(b.get("group") == reader["pk"] for b in bindings):
+            result[name] = reader["pk"]
+    return result
 
 
 def main(
@@ -298,7 +286,7 @@ def main(
                 {
                     "plan_hash": digest,
                     "creates": 0 if provider else 3,
-                    "allowed_groups": [ADMISSION_GROUP, *extra],
+                    "allowed_groups": ["homelab-owner", *extra],
                     "existing_identities_modified": False,
                 }
             )
