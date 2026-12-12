@@ -4,7 +4,7 @@ import json
 import re
 import ssl
 from pathlib import Path
-from typing import TYPE_CHECKING, TypedDict, cast
+from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -46,10 +46,18 @@ class ClosedPull(TypedDict):
     base: Base
 
 
+class ServiceMetadata(TypedDict):
+    """Identity for guarded deletion and optional reconciliation annotations."""
+
+    name: str
+    uid: str
+    annotations: NotRequired[dict[str, str]]
+
+
 class KubeItem(TypedDict):
     """One KosmService object as listed by the Kubernetes API."""
 
-    metadata: dict[str, str]
+    metadata: ServiceMetadata
     spec: dict[str, object]
 
 
@@ -149,6 +157,29 @@ def image(name: str, sha: str) -> str | None:
     return f"{HARBOR}/{repo}@{digest}"
 
 
+def sync_preview(existing: dict[str, KubeItem], name: str, sha: str, ref: str) -> None:
+    """Keep the image spec and recorded source revision in sync independently."""
+    obj = {
+        "apiVersion": "platform.kosm.io/v1alpha1",
+        "kind": "KosmService",
+        "metadata": {
+            "name": name,
+            "annotations": {"wishlist.alchemmist.xyz/head-sha": sha},
+        },
+        "spec": {"image": ref, "port": 8000},
+    }
+    if name not in existing:
+        kube("", "POST", obj)
+    elif (
+        existing[name]["spec"] != obj["spec"]
+        or existing[name]["metadata"]
+        .get("annotations", {})
+        .get("wishlist.alchemmist.xyz/head-sha")
+        != sha
+    ):
+        kube("/" + name, "PATCH", obj)
+
+
 def reconcile() -> None:
     """Mirror every open pull request onto the beta Kosm services it published."""
     existing = {
@@ -178,19 +209,7 @@ def reconcile() -> None:
             ref = image(name, sha)
             if not ref:
                 continue
-            obj = {
-                "apiVersion": "platform.kosm.io/v1alpha1",
-                "kind": "KosmService",
-                "metadata": {
-                    "name": name,
-                    "annotations": {"wishlist.alchemmist.xyz/head-sha": sha},
-                },
-                "spec": {"image": ref, "port": 8000},
-            }
-            if name not in existing:
-                kube("", "POST", obj)
-            elif existing[name]["spec"] != obj["spec"]:
-                kube("/" + name, "PATCH", obj)
+            sync_preview(existing, name, sha, ref)
         if len(prs) < GITHUB_PAGE_SIZE:
             break
         page += 1
