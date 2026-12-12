@@ -31,7 +31,7 @@ class FakeEtcd:
             for index, name in enumerate(MODULE.ENDPOINTS)
         }
         self.leader: int = 2
-        self.healthy: set[str] = {"socrat-0", "socrat-1", "socrat-3"}
+        self.healthy: set[str] = {"socrat-0", "socrat-1", "socrat-4"}
         self.calls: list[tuple[list[str], str | None, bool]] = []
         self.fail_remove: bool = False
         self.ambiguous_remove: bool = False
@@ -101,7 +101,7 @@ class RebalanceTest(unittest.TestCase):
 
     def test_unhealthy_required_member_blocks_mutation(self) -> None:
         """Refuse mutation while any required member is unhealthy."""
-        for name in ("socrat-0", "socrat-1", "socrat-3"):
+        for name in ("socrat-0", "socrat-1", "socrat-4"):
             client = FakeEtcd()
             client.healthy.remove(name)
             with pytest.raises(RuntimeError):
@@ -111,7 +111,7 @@ class RebalanceTest(unittest.TestCase):
     def test_learner_blocks_mutation(self) -> None:
         """Refuse mutation while any member is still a learner."""
         client = FakeEtcd()
-        client.membership["socrat-3"]["learner"] = True
+        client.membership["socrat-4"]["learner"] = True
         with pytest.raises(RuntimeError):
             MODULE.remove_socrat_1(client)
         assert client.calls == []
@@ -119,7 +119,7 @@ class RebalanceTest(unittest.TestCase):
     def test_unknown_membership_blocks_mutation(self) -> None:
         """Refuse mutation on unexpected membership."""
         client = FakeEtcd()
-        client.membership["unknown"] = client.membership.pop("socrat-3")
+        client.membership["unknown"] = client.membership.pop("socrat-4")
         with pytest.raises(RuntimeError):
             MODULE.remove_socrat_1(client)
         assert client.calls == []
