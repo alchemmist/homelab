@@ -4,6 +4,7 @@ import json
 import runpy
 from copy import deepcopy
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -95,3 +96,30 @@ def test_plan_is_atomic_and_idempotent(monkeypatch: "pytest.MonkeyPatch") -> Non
     w["activeVersionId"] = "older"
     with pytest.raises(ValueError, match="VERSION_DRIFT"):
         plan(w, svc)
+
+
+def test_native_patch_accepts_empty_success_body_and_never_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    folder = Path(__file__).resolve().parents[2] / "services/spi/integrations/n8n"
+    monkeypatch.syspath_prepend(str(folder))
+    publisher = runpy.run_path(str(folder / "publish_dns.py"))
+    client = Mock()
+    body = {"versionId": "approved"}
+    for status in (200, 409):
+        client.reset_mock()
+        client.fetch.return_value.status = status
+        if status == 200:
+            publisher["native_request"](client, "PATCH", body)
+        else:
+            with pytest.raises(RuntimeError, match="NATIVE_HTTP_409"):
+                publisher["native_request"](client, "PATCH", body)
+        client.fetch.assert_called_once_with(
+            publisher["URL"],
+            method="PATCH",
+            data=body,
+            max_redirects=0,
+            max_retries=0,
+            timeout=10000,
+        )
+        client.fetch.return_value.json.assert_not_called()
