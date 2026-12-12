@@ -43,6 +43,8 @@ def test_blog_only_needs_exact_local_graph() -> None:
         lambda g: cast(
             "dict[str, object]", cast("dict[str, object]", g["routers"])["api@internal"]
         ).update(entryPoints=["websecure"]),
+        lambda g: cast("dict[str, object]", g["routers"]).update({"api@internal": None}),
+        lambda g: cast("dict[str, object]", g["routers"]).update({"api@internal": {}}),
         lambda g: g.update({"tcpRouters": cast("object", {"legacy@file": {}})}),
         lambda g: cast(
             "dict[str, object]", cast("dict[str, object]", g["routers"])["blog-www@file"]
