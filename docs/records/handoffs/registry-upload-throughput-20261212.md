@@ -8,31 +8,61 @@ Investigation only. No ingress, network or Traefik configuration was changed her
 The failure is the upload path, not the build. A re-run of the same job published
 successfully, so the defect is not in the workflow, the image, or credentials.
 
-The remaining explanation is throughput-related loss while pushing large blobs to
-`harbor.socrat.alchemmist.xyz`, and it sits on `kube-system/traefik`, the LoadBalancer
-controller that owns those addresses (see below). Two candidates were tested and
-eliminated: a request-body deadline, and the `traefik-edge` OOMKill. This is a strong
-inference from failure timing and copied byte counts, not a measurement; what would be
-needed to measure it is listed under dead ends.
+Both earlier explanations were wrong, including the uplink-saturation one that gave this
+file its name, and the measurement that settles it is the pairing of the CI job duration
+with `harbor-registry`'s own disconnect log.
 
-## Evidence against a timeout
+For every failed push the upload ends at the moment the registry reports
+`client disconnected`, within 0.7 s:
 
-Disconnects land at scattered fractions of the blob, between 1.49 MB and 18.3 MB of
-roughly 15 MB and 19 MB layers, i.e. 10 % to 97 % copied. A fixed read timeout would
-produce a consistent elapsed time, not a random depth. The earlier 60 s home-Traefik
-timeout was already removed in `496bc2aa` on 2026-11-04, and that setting is pinned by
-the `test_home_ingress_disables_request_body_deadline_preserving_arguments` test in
-`tests/medium/test_harbor_gitops_runtime.py`;
-`web` and `websecure` currently carry no body-read deadline. Reverting it would
-reintroduce a known bug and is not a candidate fix.
+| run | push duration | bytes copied when it died | implied throughput |
+| --- | --- | --- | --- |
+| 48990081492 | 62.1 s | 2.77 MB | 0.045 MB/s |
+| 48990730278 | 63.1 s | 1.49 MB | 0.024 MB/s |
+| 48992110964 | 62.5 s | 12.94 MB | 0.207 MB/s |
+| 48990592602 | 63.8 s | 18.30 MB | 0.287 MB/s |
+
+Successes finish in 9.8 s, 14.0 s, 16.1 s, 23.5 s and 31.4 s, and produce no disconnect
+line at all.
+
+The implied throughput spans a 12x range while the duration is pinned between 62.1 s and
+68.1 s. That is the signature of a fixed deadline, not of contention: if the uplink were
+saturated, elapsed time would spread and depth would be the stable quantity. Here the
+clock is stable and the depth is what varies, so the client dies on a timer at roughly 60 s
+wherever the byte stream happens to be. The build side is identical across these runs,
+which is why the same image pushes in 10 s at one hour and fails at 62 s in another.
+
+So the defect is a ~60 s deadline on the upload path, and the layers that were checked and
+cleared of it are listed below. The remaining candidate is the home Traefik that fronts
+`harbor.socrat.alchemmist.xyz` on `192.168.0.23/.24`, whose `respondingTimeouts.readTimeout`
+is already `0s` for `web` and `websecure` but whose `writeTimeout` and `idleTimeout` are
+left at Traefik defaults; neither has been read from the live config yet. That is the one
+open step, and it should be read before any change is proposed.
+
+## A removed timeout is not the same as no timeout
+
+The section this one replaces argued that a scattered disconnect depth ruled out a fixed
+read timeout. The depth argument was sound and the conclusion drawn from it was not, and
+that is what cost the extra investigation: depth varies because the client is the thing
+that dies, and it dies mid-stream wherever the bytes happen to be at 60 s. Elapsed time,
+not depth, is the discriminator, and elapsed time is constant. Kept as a note because the
+inverse mistake is easy to repeat here.
+
+What `496bc2aa` removed was Traefik's default 60 s body-read deadline on `web` and
+`websecure`, pinned by
+`test_home_ingress_disables_request_body_deadline_preserving_arguments` in
+`tests/medium/test_harbor_gitops_runtime.py`. That change stands and is correct; it is
+simply not the whole path. Do not revert it. The remaining 60 s belongs to another layer
+and needs its own fix.
 
 ## Evidence against the OOMKill
 
 `traefik-edge` had ten restarts, last OOMKilled at 13:28:39 UTC. Fifteen of the sixteen
 observed registry disconnects happened between roughly 15:00 and 15:58 UTC, two to
 fourteen hours after that restart. Correlation is absent. The 00:00-09:00 UTC window is
-clean, and the failures cluster in daytime hours, which matches uplink contention
-rather than a process lifetime.
+clean. The daytime clustering looked like contention when this was written; the duration
+table in the conclusion shows a fixed deadline instead, so what clusters is other people's
+pushes, not bandwidth.
 
 ## Correction to an earlier claim in this same record
 
@@ -144,11 +174,11 @@ Each was checked and produced nothing:
   `up`, so no metric-backed throughput or memory series could be pulled. Nothing in this
   record rests on a metric except the values read earlier through the working path.
 
-To go further the next session needs one of: a token that actually returns series, access
-logging or at least `log.level=DEBUG` on `kube-system/traefik` websecure for one push, or
-a push performed from inside the cluster to separate uplink from proxy. Without one of
-those, "uplink saturation" stays an inference from failure timing and copied byte counts,
-not a measurement.
+What is still needed is narrower than it looked: the deadline owner has to be read from
+the live config, not inferred. Start with `writeTimeout` and `idleTimeout` on the home
+Traefik entrypoints, then Harbor's own front proxy, and only then consider a push from
+inside the cluster to confirm the client side. A Prometheus token that returns series and
+`log.level=DEBUG` for one push are still useful but no longer the critical path.
 
 ## Repro notes
 
