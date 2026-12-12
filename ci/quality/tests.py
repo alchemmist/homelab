@@ -14,6 +14,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from ci.quality import install_collections
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -54,6 +56,8 @@ def main() -> int:
     env["KUBECONFIG"] = "/dev/null"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     if args.suite == "medium":
+        if env.get("GITHUB_ACTIONS") == "true":
+            install_collections.main()
         env["ANSIBLE_COLLECTIONS_PATH"] = str(ROOT / ".quality-tools/collections")
     argv = [
         sys.executable,

@@ -444,7 +444,13 @@ def test_network_namespace_preserves_locked_tool_path(
         "run",
         lambda argv, **kw: _record_subprocess(calls, argv, kw),
     )
-    assert runner.main() == 0
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    with patch.object(runner.install_collections, "main") as prepare:
+        assert runner.main() == 0
+        if suite == "medium":
+            prepare.assert_called_once_with()
+        else:
+            prepare.assert_not_called()
     argv, kw = calls[0]
     assert f"tests/{suite}" in argv
     env = view(kw["env"])
@@ -477,7 +483,8 @@ def test_wall_budget_timeout_exits_without_traceback_or_report(
         raise subprocess.TimeoutExpired(str(argv), 0)
 
     monkeypatch.setattr(runner.subprocess, "run", _explode)
-    assert runner.main() == WALL_BUDGET_EXIT
+    with patch.object(runner.install_collections, "main"):
+        assert runner.main() == WALL_BUDGET_EXIT
     captured = capsys.readouterr()
     assert "wall budget" in captured.err
     assert not (tmp_path / "reports/tests-medium.xml").exists()
@@ -620,8 +627,7 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
         run.assert_called_once_with(codes, roots.split())
     assert (
         recipe("tests-medium")
-        == "uv run --locked python -m ci.quality.install_collections "
-        "uv run --locked python -m ci.quality.tests medium --isolate-network"
+        == "uv run --locked python -m ci.quality.tests medium --isolate-network"
     )
     assert graph["ansible"]["policy"]["blocking"] is True
     local = json.loads((ROOT / "ci/quality/local-checks.json").read_text())
