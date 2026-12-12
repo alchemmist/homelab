@@ -30,7 +30,6 @@ FORMAT_QUORUM_DOCUMENT_COUNT = 6
 VENICE_DOCUMENT_COUNT = 8
 _FRONTEND_ROUTE = {"traefik.ingress.kubernetes.io/router.priority": "1"}
 PUBLIC_WEB_LABEL = "homelab.alchemmist.xyz/public-web"
-PUBLIC_WEB_VALUES = frozenset({"true", "reviewed"})
 
 
 ROOTS = {
@@ -529,11 +528,11 @@ def _wishlist_split(
 
     The closed egress selector binds the backend ``wishlist`` Service.  The
     frontend Ingress is an internal stateless split on the same host and TLS
-    that must never carry a label value the public-web replica selects on
-    (``true`` or ``reviewed``), so it cannot acquire the closed route.  The
-    exact 12-document set, both Services, both Ingresses and the backend
-    Deployment are validated completely, so any mutation (including one to the
-    frontend split) is rejected.
+    that must never carry the public-web label at all: the closed replica
+    selects Ingresses on that label, so any value could pull the frontend into
+    the public entrance.  The exact 12-document set, both Services, both
+    Ingresses and the backend Deployment are validated completely, so any
+    mutation (including one to the frontend split) is rejected.
     """
     if sorted((plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items) != [
         ("ConfigMap", "wishlist-performance"),
@@ -602,7 +601,7 @@ def _wishlist_split(
         return False
     if view(frontend["metadata"]).get("annotations") != _FRONTEND_ROUTE:
         return False
-    if view(frontend["metadata"]).get("labels", {}).get(PUBLIC_WEB_LABEL) in PUBLIC_WEB_VALUES:
+    if PUBLIC_WEB_LABEL in view(frontend["metadata"].get("labels", {})):
         return False
     backend_paths = [
         {
