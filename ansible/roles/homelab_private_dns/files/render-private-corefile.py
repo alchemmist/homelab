@@ -9,28 +9,24 @@ from pathlib import Path
 STANDARD_DNS_PORT = 53
 
 
-def main() -> None:
-    """Compile dnsmasq-styled mesh configuration into per-zone CoreDNS files.
+def add_record(entries: dict[str, list[ipaddress.IPv4Address]], value: str) -> None:
+    """Append validated IPv4 addresses for a single forward record."""
+    name, *record_ips = value.split(",")
+    if not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", name) or not record_ips:
+        msg = "Invalid host record"
+        raise ValueError(msg)
+    entries.setdefault(name, []).extend(ipaddress.IPv4Address(ip_text) for ip_text in record_ips)
 
-    The directive parse is one reviewed chain: every later gate (private
-    listener, complete local set, standard port) depends on the exact records
-    collected by the earlier branches.
-    """
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="/etc/homelab-private-dns.conf", type=Path)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--test-port", type=int)
-    args = parser.parse_args()
-    root = args.output.resolve()
-    root.mkdir(exist_ok=True)
+
+def parse_source(
+    lines: list[str],
+) -> tuple[dict[str, list[ipaddress.IPv4Address]], list[str], ipaddress.IPv4Address, int]:
+    """Validate the complete production source before applying a test bind override."""
     entries: dict[str, list[ipaddress.IPv4Address]] = {}
     locals_: set[str] = set()
     upstreams: list[str] = []
     listener: ipaddress.IPv4Address | None = None
     port: int | None = None
-    lines = args.config.read_text().splitlines()
-    for snippet in sorted(Path("/etc/homelab-private-dns.d").glob("*.conf")):
-        lines.extend(snippet.read_text().splitlines())
     for line in map(str.strip, lines):
         if (
             not line
@@ -57,13 +53,7 @@ def main() -> None:
         elif key == "local":
             locals_.add(value.strip("/"))
         elif key == "host-record":
-            name, *record_ips = value.split(",")
-            if not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", name) or not record_ips:
-                msg = "Invalid host record"
-                raise ValueError(msg)
-            entries.setdefault(name, []).extend(
-                ipaddress.IPv4Address(ip_text) for ip_text in record_ips
-            )
+            add_record(entries, value)
         else:
             msg = f"Unsupported mesh DNS directive: {key}"
             raise ValueError(msg)
@@ -76,6 +66,27 @@ def main() -> None:
     ):
         msg = "Incomplete mesh source"
         raise ValueError(msg)
+    return entries, upstreams, listener, port
+
+
+def main() -> None:
+    """Compile dnsmasq-styled mesh configuration into per-zone CoreDNS files.
+
+    The directive parse is one reviewed chain: every later gate (private
+    listener, complete local set, standard port) depends on the exact records
+    collected by the earlier branches.
+    """
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", default="/etc/homelab-private-dns.conf", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--test-port", type=int)
+    args = parser.parse_args()
+    root = args.output.resolve()
+    root.mkdir(exist_ok=True)
+    lines = args.config.read_text().splitlines()
+    for snippet in sorted(Path("/etc/homelab-private-dns.d").glob("*.conf")):
+        lines.extend(snippet.read_text().splitlines())
+    entries, upstreams, listener, port = parse_source(lines)
     bind = "127.0.0.1" if args.test_port else str(listener)
     port = args.test_port or port
     zones = {n: [f"@ IN A {ip}" for ip in ips] for n, ips in entries.items()}
