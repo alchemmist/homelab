@@ -36,6 +36,12 @@ So the defect is a ~60 s deadline on the upload path. It is not on the server, a
 hypothesis this record carried an hour ago that the home Traefik still had a 60 s body-read
 deadline was wrong and is retracted. All server layers are cleared below, by reading them.
 
+The Traefik HTTP router on `harbor.socrat` is also not the owner, which is worth stating
+because `forwardingTimeouts` defaults to 30 s and would look like a candidate. The Harbor
+route is a plain networking `Ingress` with no Traefik CRD in the namespace, and no
+Traefik instance declares `forwardingTimeouts`, so the router timeout is the default of
+no limit. No server layer sets a body deadline between 1.2 s and 60 s.
+
 That leaves the client side. The likely mechanism is a slow-start stall rather than a
 steady trickle: 2.77 MB in 62 s and 1.49 MB in 63 s are not consistent with a 0.03 MB/s
 connection that then took 9.8 s to finish the same content. A few seconds of good throughput
@@ -198,10 +204,18 @@ Each was checked and produced nothing:
   sit about a second after two confirmed push failures. Wrong traffic. The upstream is
   `10.43.25.232:443`, which is `public-entry-private/local-entrance`, on listener `:19443`
   (`sharedweb`); Harbor core is `10.43.2.168` and arrives over `websecure`.
-- The Prometheus token used in this session (`monitoring/prometheus-access`, group
-  `ci-reader`) is read-only and returns empty for every query including
-  `up`, so no metric-backed throughput or memory series could be pulled. Nothing in this
-  record rests on a metric except the values read earlier through the working path.
+- Prometheus is reachable and useful, but not where the old record said and not for the
+  series you would reach for first. It lives in `cattle-monitoring-system`, not
+  `monitoring`; the fastest read is
+  `kubectl -n cattle-monitoring-system port-forward svc/prometheus-operated 9090:9090`
+  then `curl localhost:9090/api/v1/query`; `exec` into the Prometheus pod fails because
+  the distroless image has no shell. Three traps in the Traefik metrics there:
+  `traefik_entrypoint_requests_bytes_total` counts headers only, measured at 35 bytes per
+  request on `websecure`, so a rate of 0 does not mean an idle listener. `traefik_router_*`
+  series are absent, so nothing can be attributed to a host or service. And the histogram
+  `traefik_entrypoint_request_duration_seconds` records only `GET`, `POST`, `HEAD`,
+  `OPTIONS`, `DELETE` and `CONNECT`; it never records `PUT`, so the registry blob upload is
+  invisible to it. Read that histogram as requests Traefik finished, not traffic it carried.
 
 Every server layer is now read rather than assumed, so there is nothing left to read on
 the home side. What would actually advance this is measuring the client: a push from inside
