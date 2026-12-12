@@ -3,7 +3,8 @@
   ansible.builtin.set_fact:
     monitoring_prometheus_claim_template: >-
       {{ (lookup('file', playbook_dir + '/../../charts/prometheus/values.yaml') |
-      from_yaml)['kube-prometheus-stack'].prometheus.prometheusSpec.storageSpec.volumeClaimTemplate.metadata.name }}
+      from_yaml)['kube-prometheus-stack'].prometheus.prometheusSpec.storageSpec
+      .volumeClaimTemplate.metadata.name }}
     monitoring_prometheus_desired_node:
       "{{ (lookup('file', playbook_dir + '/../../charts/prometheus/values.yaml') |
       from_yaml)['kube-prometheus-stack'].prometheus.prometheusSpec.nodeSelector['kubernetes.io/\
@@ -56,7 +57,9 @@
   ansible.builtin.command:
     argv: [python3, "{{ monitoring_thanos_directory }}/prometheus_relocate.py"]
     stdin: >-
-      {{ {'template': monitoring_prometheus_claim_template, 'namespace': monitoring_thanos_namespace, 'desired': monitoring_prometheus_desired_node, 'relocate': monitoring_prometheus_relocate
+      {{ {'template': monitoring_prometheus_claim_template,
+      'namespace': monitoring_thanos_namespace,
+      'desired': monitoring_prometheus_desired_node, 'relocate': monitoring_prometheus_relocate
       | default(false) | bool, 'pods': ((monitoring_thanos_prometheus_pods.stdout
       | from_json)['items'] if monitoring_thanos_prometheus_pods.rc == 0 else []),
       'volumes': (monitoring_thanos_persistent_volumes.stdout | from_json)['items']} | to_json }}

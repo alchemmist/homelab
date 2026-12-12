@@ -7,6 +7,8 @@ import sys
 import time
 from urllib.parse import urlencode
 
+MAX_SAMPLE_AGE_SECONDS = 30
+EXPECTED_EXPORTERS = 2
 NS = "cattle-monitoring-system"
 TARGET = "nfs-server.storage.svc.cluster.local:2049"
 LEGACY_TARGET = "192.168.0.23:2049"
@@ -60,13 +62,13 @@ def main(target=TARGET):
     stamps = {
         key(r): float(r["value"][1]) for r in query(f"timestamp({SELECTOR})", now)
     }
-    fresh = [r for r in query(SELECTOR, now) if 0 <= now - stamps.get(key(r), 0) <= 30]
+    fresh = [r for r in query(SELECTOR, now) if 0 <= now - stamps.get(key(r), 0) <= MAX_SAMPLE_AGE_SECONDS]
     good = {
         r["metric"].get("pod")
         for r in fresh
         if r["metric"].get("instance") == target and float(r["value"][1]) == 1
     }
-    passed = len(ready) == len(fresh) == 2 and good == ready
+    passed = len(ready) == len(fresh) == EXPECTED_EXPORTERS and good == ready
     print(
         f"ready_pods={len(ready)} fresh_samples={len(fresh)} instance={target} successful_matching_pods={len(good)} accepted={passed}"
     )

@@ -103,7 +103,7 @@
 
     - name: Publish pod-facing NFS service identity
       ansible.builtin.command:
-        argv: [k3s, kubectl, apply, -f, '-']
+        argv: [k3s, kubectl, apply, -f, "-"]
         stdin: "{{ lookup('template', '../files/storage/nfs-server-dns.yaml.j2') }}"
       register: nfs_dns_apply
       changed_when: "'created' in nfs_dns_apply.stdout or 'configured' in nfs_dns_apply.stdout"
