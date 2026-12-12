@@ -284,6 +284,28 @@ def read_intent(directory: Path, name: str) -> list[object]:
         os.close(fd)
 
 
+def snapshot(
+    ctx: mp.context.ForkContext,
+    directory: Path,
+    send: Connection[object, object],
+    recv: Connection[object, object],
+    name: str = "pending",
+) -> str | None:
+    """Observe this round's commit through its own short-lived child and pipe."""
+    observer: BaseProcess = ctx.Process(
+        target=observe_commit,
+        args=(directory, send, name),
+    )
+    observer.start()
+    observer.join(4)
+    if observer.is_alive():
+        observer.kill()
+        observer.join()
+    assert observer.exitcode == 0
+    assert recv.poll(1)
+    return cast("str | None", recv.recv())
+
+
 def observe_commit(
     directory: Path, link: Connection[object, object] | None, name: str = "pending"
 ) -> None:
@@ -532,22 +554,8 @@ def main(
                                     )
                                 assert not recv.poll()
 
-                                def snapshot(name: str = "pending") -> str | None:
-                                    observer: BaseProcess = ctx.Process(
-                                        target=observe_commit,
-                                        args=(Path(work), send, name),
-                                    )
-                                    observer.start()
-                                    observer.join(4)
-                                    if observer.is_alive():
-                                        observer.kill()
-                                        observer.join()
-                                    assert observer.exitcode == 0
-                                    assert recv.poll(1)
-                                    return cast("str | None", recv.recv())
-
                                 if delayed:
-                                    assert snapshot() is None
+                                    assert snapshot(ctx, Path(work), send, recv) is None
                                     assert all(
                                         dig(PORT, tcp=tcp, expected=SITES["home"])
                                         for tcp in (False, True)
@@ -590,7 +598,9 @@ def main(
                                             probe.kill()
                                             probe.join()
                                         assert probe.exitcode == 0
-                                        withdrawn = snapshot("withdrawal")
+                                        withdrawn = snapshot(
+                                            ctx, Path(work), send, recv, "withdrawal"
+                                        )
                                         assert withdrawn is not None
                                         assert pending is not None
                                         reject_stale(pending, prev)
@@ -644,7 +654,7 @@ def main(
                                     os.kill(pending.pid, signal.SIGCONT)
                                     assert pending.wait(timeout=3) == 0
                                     reject_stale(stale_withdrawal, prev)
-                                tag = snapshot()
+                                tag = snapshot(ctx, Path(work), send, recv)
                             else:
                                 assert child.exitcode == 0
                                 assert recv.poll(1)

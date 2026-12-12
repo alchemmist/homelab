@@ -59,39 +59,51 @@ def main() -> None:
             assert batch.count(f"ct mark set {gen} dnat ip to {ip}:") == DNAT_RULE_PER_BATCH * 2
 
         for epoch, late in [(85, False), (86, True)]:
-            previous = "2" * 16
-            armed: list[str] = []
-            now = [100.0]
+            verify_prearmed_round(root, pins, keys, epoch, late=late)
 
-            def apply(script: str) -> None:
-                """Collect the armed nft script and advance the synthetic clock."""
-                armed.append(script)
-                now[0] += 5
 
-            nonce, record, finish = start_bound_round(
-                previous, root, epoch, epoch, pins, lambda: now[0], apply
-            )
-            target = armed[0].split(" w_", 1)[1][:16]
-            assert armed[0].count("create set ") == ARMED_SETS_PER_SCRIPT
-            ready = {s: s == "moscow" for s in SITES}
-            for w in both:
-                record(w, ready, keys[w].sign(statement(w, epoch, nonce, ready)))
-            now[0] = 160.0 if late else 159.0
+def verify_prearmed_round(
+    root: Path,
+    pins: dict[str, bytes],
+    keys: dict[str, Ed25519PrivateKey],
+    epoch: int,
+    *,
+    late: bool,
+) -> None:
+    """Give each bound finish its own clock, captured script and generation."""
+    previous = "2" * 16
+    armed: list[str] = []
+    now = [100.0]
 
-            def readback(_: int, kind: str) -> "tuple[str, ...]":
-                return (f'"{epoch}"',) if kind == "TXT" else (SITES["moscow"],)
+    def apply(script: str) -> None:
+        """Collect the armed nft script and advance the synthetic clock."""
+        armed.append(script)
+        now[0] += 5
 
-            try:
-                batch = finish(12345, readback)
-            except ValueError as exc:
-                assert late is True
-                assert str(exc) == "PREARM_WINDOW_EXPIRED"
-            else:
-                assert late is False
-                assert f"owner_{previous}" in batch
-                assert f"@w_{target}" in batch
-                assert f"@a_{target}" in batch
-            assert (root / f"mark-{epoch:08x}").exists()
+    nonce, record, finish = start_bound_round(
+        previous, root, epoch, epoch, pins, lambda: now[0], apply
+    )
+    target = armed[0].split(" w_", 1)[1][:16]
+    assert armed[0].count("create set ") == ARMED_SETS_PER_SCRIPT
+    ready = {s: s == "moscow" for s in SITES}
+    for w in ("home", "moscow"):
+        record(w, ready, keys[w].sign(statement(w, epoch, nonce, ready)))
+    now[0] = 160.0 if late else 159.0
+
+    def readback(_: int, kind: str) -> "tuple[str, ...]":
+        return (f'"{epoch}"',) if kind == "TXT" else (SITES["moscow"],)
+
+    try:
+        batch = finish(12345, readback)
+    except ValueError as exc:
+        assert late is True
+        assert str(exc) == "PREARM_WINDOW_EXPIRED"
+    else:
+        assert late is False
+        assert f"owner_{previous}" in batch
+        assert f"@w_{target}" in batch
+        assert f"@a_{target}" in batch
+    assert (root / f"mark-{epoch:08x}").exists()
 
 
 if __name__ == "__main__":

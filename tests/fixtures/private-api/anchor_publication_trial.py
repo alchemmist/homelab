@@ -322,6 +322,21 @@ def terminate(signum: int, _frame: object) -> None:
     raise SystemExit(128 + signum)
 
 
+def staged_query(
+    anchor: ConfigMapAnchor, *, displace: bool
+) -> Callable[[int, str], tuple[str, ...]]:
+    """Isolate each trial's observed query sequence and optional competing update."""
+    seen: list[str] = []
+
+    def query(_: int, kind: str) -> tuple[str, ...]:
+        seen.append(kind)
+        if displace and seen == ["TXT", "A", "TXT"]:
+            anchor.advance(83, 84)
+        return ('"83"',) if kind == "TXT" else (SITES["home"],)
+
+    return query
+
+
 def main() -> None:
     """Run the publication trial against one disposable ConfigMap."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -413,14 +428,7 @@ def main() -> None:
                             ready,
                             keys[w].sign(statement(w, 83, nonce, ready)),
                         )
-                    seen: list[str] = []
-
-                    def query(_: int, kind: str) -> tuple[str, ...]:
-                        seen.append(kind)
-                        if displace and seen == ["TXT", "A", "TXT"]:
-                            anchor.advance(83, 84)
-                        return ('"83"',) if kind == "TXT" else (SITES["home"],)
-
+                    query = staged_query(anchor, displace=displace)
                     if not displace:
                         assert owner.commit(nonce, 0, query)
                         continue
