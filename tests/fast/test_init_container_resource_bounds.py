@@ -98,10 +98,11 @@ def test_spi_triage_init_containers_are_bounded() -> None:
     pod = _spi_triage_pod()
     for init in entries(pod["initContainers"]):
         container = view(init)
-        resources = view(container["resources"])
-        requests = view(resources["requests"])
-        limits = view(resources["limits"])
-        assert "cpu" in requests, container["name"]
-        assert "memory" in requests, container["name"]
-        assert "cpu" in limits, container["name"]
-        assert "memory" in limits, container["name"]
+        name = container["name"]
+        resources = container.get("resources")
+        assert isinstance(resources, dict), f"{name}: missing resources mapping"
+        for field in ("requests", "limits"):
+            quantities = resources.get(field)
+            assert isinstance(quantities, dict), f"{name}: missing resources.{field} mapping"
+            for resource in ("cpu", "memory"):
+                assert resource in quantities, f"{name}: missing resources.{field}.{resource}"
