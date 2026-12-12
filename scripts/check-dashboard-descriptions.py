@@ -33,7 +33,7 @@ def panel_descriptions(dashboard: dict[str, object]) -> dict[str, str]:
     result: dict[str, str] = {}
     for panel in cast("list[dict[str, object]]", dashboard.get("panels", [])):
         if panel.get("type") not in {"row", "text"}:
-            result[cast("str", panel["id"])] = cast("str", panel.get("description", ""))
+            result[str(panel["id"])] = cast("str", panel.get("description", ""))
         result.update(panel_descriptions(panel))
     return result
 
