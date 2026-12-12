@@ -41,7 +41,7 @@ MULTI = {
 }
 PINS = {
     "openhands": "c850787e45a0528cb95828399342a2149abd093227b078614aa2459697ec349a",
-    "spi-triage": "cafdce7613ed93972ca1de50723cd8065131a2c6bc38d3f0d29590d1767c2751",
+    "spi-triage": "eb7212109eb7508c04e30dc97c0a7cd5af91305dd0f7b0909bbccb7502c9ff2e",
     "grafana": "51f516e4852992cc34adabb4801a6d3ce733b2d29fc2ffdffd35ee8b11f3e5b3",
     "rancher": "4ff364e20d92e5ff237b144100eefb9da034349ed6fe90ead2d4a30f82837f31",
     "grafana-mcp": "2930ef66c220f26fc85b21df95136da71512f1ee8826e0206fe4db4377e6cddf",
@@ -223,7 +223,7 @@ def bot_routes() -> "dict[str, object]":
     digest = hashlib.sha256(
         json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
-    if digest != "f13134a55602e42c9a1e2bcb513afc7233bc84fdfe50781c19cca07ff7955463":
+    if digest != "90762f8309e8bc7b5c62ffac6deb5d5066001b491ed3f071e5c37a51750de5af":
         raise ValueError(DRIFT)
     graph = bot_owner.fixture(docs, yaml.safe_load(CATALOG.read_text()), strict=False)
     http = cast("dict[str, object]", graph["http"])
