@@ -178,6 +178,14 @@ def profiled_pod() -> Pod:
 class RolloutTests(unittest.TestCase):
     """Check container resource rollout reconciliation decisions."""
 
+    def test_missing_profile_container_requires_reconciliation(self) -> None:
+        """A healthy main container cannot satisfy a policy requiring a sidecar."""
+        expected = profile()
+        expected["containers"]["sidecar"] = copy.deepcopy(expected["containers"]["main"])
+        value = profiled_pod()
+        assert ROLLOUT.profile_mismatches(value, expected) == ["sidecar/missing-container"]
+        assert ROLLOUT.needs_reconcile(value, [expected])
+
     def test_profile_node_selector_requires_reconciliation_when_missing_or_different(
         self,
     ) -> None:
