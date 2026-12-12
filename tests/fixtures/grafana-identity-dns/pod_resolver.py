@@ -4,7 +4,6 @@ import socket
 import struct
 import threading
 
-
 NAMES = {"auth.example.test": "192.0.2.20", "other.example.test": "192.0.2.11"}
 
 
