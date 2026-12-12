@@ -93,7 +93,9 @@ must deny connections to every other database even when PUBLIC has CONNECT.
 
 `deploy/platform/postgres-platform/database-access.yaml` is the shared GitOps
 input to the PostgreSQL and Authentik Applications. Add a new project database
-under its cluster in the same change that provisions it. Argo renders two CNPG
+under its cluster in the same change that provisions it. Compare the Authentik
+render, confirm the web routes did not change, then refresh the catalog checksum
+in `services/public_entry/authentik_fixture.sha256`. Argo renders two CNPG
 NOLOGIN roles (`<db>_reader`, `<db>_writer`) and two create-only Authentik groups
 (`pgadmin-reader-<db>`, `pgadmin-writer-<db>`). Database names are preserved,
 including underscores. Shared `app` and `postgres` names use the cluster prefix
