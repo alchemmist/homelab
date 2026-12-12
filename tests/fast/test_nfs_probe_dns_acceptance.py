@@ -10,7 +10,7 @@ SPEC = importlib.util.spec_from_file_location("check_nfs_probe_dns", PATH)
 CHECK = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(CHECK)
 DNS = CHECK.TARGET
-IP = "192.0.2.1:2049"
+IP = CHECK.LEGACY_TARGET
 NOW = 1000
 
 
@@ -60,6 +60,10 @@ def test_acceptance(monkeypatch, samples, deleting, expected):
 
     monkeypatch.setattr(CHECK, "query", query)
     assert CHECK.main() == expected
+    legacy_accepted = (
+        all(instance == IP for _, instance, _, _ in samples) and not deleting
+    )
+    assert CHECK.main(IP) == (0 if legacy_accepted else 1)
 
 
 def test_observer_unavailable(monkeypatch, capsys):
