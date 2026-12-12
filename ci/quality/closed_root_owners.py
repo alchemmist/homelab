@@ -28,6 +28,17 @@ PIN = "format-quorum-tls"
 OUTPUT = ROOT / "deploy/public-web/closed-root-owners.yaml"
 FORMAT_QUORUM_DOCUMENT_COUNT = 6
 VENICE_DOCUMENT_COUNT = 8
+WISHLIST_DOCUMENT_COUNT = 12
+WISHLIST_FRONTEND_MIN_REPLICAS = 2
+WISHLIST_BACKEND_PATHS: Final = (
+    "/api",
+    "/login",
+    "/logout",
+    "/media",
+    "/docs",
+    "/redoc",
+    "/openapi.json",
+)
 
 
 ROOTS = {
@@ -152,6 +163,14 @@ def eligible(
       services/public_entry/routes/umami.py.
     * the owner Ingress is validated completely, and only www is emitted
       by the closed chart.
+    * wishlist publishes through two reviewed Ingresses: the API backend
+      keeps the exact reviewed prefix set plus the exact root, and the
+      stateless frontend Deployment is the only catch-all. The frontend is
+      digest-pinned to the same reviewed image as the backend, mounts no
+      persistent volume, mounts no service-account token and never runs
+      privileged; its exact document count is an admission-set guard, and
+      lowering the frontend replica count below the reviewed HA floor fails
+      the admission.
     """
     ns, name, host, pin, svc_port, target_port, selector = ROOTS[owner]
     wiki = owner == "wiki-runtime"
@@ -267,6 +286,8 @@ def eligible(
         ("ServiceAccount", name),
     ]:
         return False
+    if owner == "wishlist":
+        return _wishlist_render_is_admitted(items, ns, name, host, pin, selector)
     if owner == "blog" and sorted(
         (plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items
     ) != [
@@ -420,6 +441,148 @@ def _named_runtime(
         == [{"name": "WIKI_PUBLIC", "value": "true"}]
         and [view(v) for v in entries(c["env"]) if view(v)["name"] == "PUBLIC_ORIGIN"]
         == [{"name": "PUBLIC_ORIGIN", "value": "https://" + host}]
+    )
+
+
+def _wishlist_render_is_admitted(
+    items: Docs,
+    ns: str,
+    name: str,
+    host: str,
+    pin: str,
+    selector: dict[str, str],
+) -> bool:
+    """Admit only the complete reviewed stateless-frontend Wishlist render."""
+    frontend = name + "-frontend"
+    keys = [(plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items]
+    if len(keys) != WISHLIST_DOCUMENT_COUNT or sorted(keys) != [
+        ("ConfigMap", name + "-performance"),
+        ("Deployment", name),
+        ("Deployment", frontend),
+        ("Deployment", name + "-image-optimizer"),
+        ("Ingress", name),
+        ("Ingress", frontend),
+        ("NetworkPolicy", name + "-image-optimizer"),
+        ("PersistentVolumeClaim", name + "-data"),
+        ("Service", name),
+        ("Service", frontend),
+        ("Service", name + "-image-optimizer"),
+        ("ServiceAccount", name),
+    ]:
+        return False
+    if any(
+        d["kind"] in {"IngressRoute", "HTTPRoute", "IngressRouteTCP", "TLSRoute"} for d in items
+    ):
+        return False
+    by_key = dict(zip(keys, items, strict=True))
+    ing = by_key[("Ingress", name)]
+    front_ing = by_key[("Ingress", frontend)]
+    backend_paths = [
+        {
+            "path": path,
+            "pathType": "Prefix",
+            "backend": {"service": {"name": name, "port": {"number": 80}}},
+        }
+        for path in WISHLIST_BACKEND_PATHS
+    ] + [
+        {
+            "path": "/",
+            "pathType": "Exact",
+            "backend": {"service": {"name": name, "port": {"number": 80}}},
+        }
+    ]
+    if (
+        view(ing["metadata"]) != {
+            "name": name,
+            "namespace": ns,
+            "labels": {"homelab.alchemmist.xyz/public-web": "true"},
+            "annotations": {"cert-manager.io/cluster-issuer": "letsencrypt-http01"},
+        }
+        or view(front_ing["metadata"]) != {
+            "name": frontend,
+            "namespace": ns,
+            "annotations": {"traefik.ingress.kubernetes.io/router.priority": "1"},
+        }
+        or view(ing["spec"])
+        != {
+            "ingressClassName": "traefik",
+            "tls": [{"hosts": [host], "secretName": pin}],
+            "rules": [{"host": host, "http": {"paths": backend_paths}}],
+        }
+        or view(front_ing["spec"])
+        != {
+            "ingressClassName": "traefik",
+            "tls": [{"hosts": [host], "secretName": pin}],
+            "rules": [
+                {
+                    "host": host,
+                    "http": {
+                        "paths": [
+                            {
+                                "path": "/",
+                                "pathType": "Prefix",
+                                "backend": {"service": {"name": frontend, "port": {"number": 80}}},
+                            }
+                        ]
+                    },
+                }
+            ],
+        }
+    ):
+        return False
+    svc = by_key[("Service", name)]
+    front_svc = by_key[("Service", frontend)]
+    if (
+        view(svc["metadata"]).get("annotations") is not None
+        or view(svc["spec"])
+        != {
+            "selector": selector,
+            "ports": [
+                {"name": "http", "port": 80, "targetPort": "http"},
+                {"name": "metrics", "port": 8001, "targetPort": "metrics"},
+            ],
+        }
+        or view(front_svc["spec"])
+        != {
+            "selector": {"app.kubernetes.io/instance": name, "app.kubernetes.io/name": frontend},
+            "ports": [{"name": "http", "port": 80, "targetPort": "http"}],
+        }
+    ):
+        return False
+    if not _named_runtime(items, ns, name, selector, host, wiki=False):
+        return False
+    front = by_key[("Deployment", frontend)]
+    template = view(view(front["spec"])["template"])
+    spec = view(template["metadata"])
+    pod = view(view(template)["spec"])
+    containers = [view(c) for c in entries(pod["containers"])]
+    backend_template = view(view(by_key[("Deployment", name)]["spec"])["template"])
+    backend_pod = view(view(backend_template)["spec"])
+    backend_image = view(entries(view(backend_pod)["containers"])[0])["image"]
+    return (
+        spec["labels"]
+        == {"app.kubernetes.io/instance": name, "app.kubernetes.io/name": frontend}
+        and view(view(front["spec"])).get("replicas", 1) >= WISHLIST_FRONTEND_MIN_REPLICAS
+        and pod.get("automountServiceAccountToken") is False
+        and not pod.get("hostNetwork")
+        and len(containers) == 1
+        and containers[0]["name"] == "frontend"
+        and containers[0].get("ports") == [{"name": "http", "containerPort": 8000}]
+        and containers[0].get("image") == backend_image
+        and containers[0].get("securityContext")
+        == {
+            "runAsNonRoot": True,
+            "runAsUser": 65532,
+            "allowPrivilegeEscalation": False,
+            "readOnlyRootFilesystem": True,
+            "capabilities": {"drop": ["ALL"]},
+        }
+        and view(containers[0].get("readinessProbe", {})).get("httpGet")
+        == {"path": "/static/app.js", "port": "http"}
+        and all(
+            "persistentVolumeClaim" not in view(v) and "hostPath" not in view(v)
+            for v in entries(pod.get("volumes", []))
+        )
     )
 
 
