@@ -482,6 +482,8 @@ def distribute_source_pools(
             if reference not in cast("list[object]", contract["requiredSecretKeys"]):
                 cast("list[object]", contract["requiredSecretKeys"]).append(reference)
         translated.update(scrape_interval="5s", scrape_timeout="4s")
+        if jobs and jobs <= {"apiserver", "kubelet"}:
+            translated.update(scrape_interval="30s", scrape_timeout="25s")
         references: set[str] = assets(translated)
         mounts.update(references)
         record = {
