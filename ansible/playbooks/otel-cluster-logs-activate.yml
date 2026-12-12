@@ -1,6 +1,6 @@
 ---
 - name: Activate only the exact owned Collector container without replacing its pod
-  hosts: "{{ otel_cluster_node }}"
+  hosts: "{{ otel_cluster_node | default('localhost') }}"
   gather_facts: false
   become: true
   any_errors_fatal: true
@@ -8,6 +8,7 @@
     - name: Require exact reviewed pod container image and projected candidate
       ansible.builtin.assert:
         that:
+          - otel_cluster_node is defined
           - otel_cluster_node in ['socrat-0', 'socrat-5']
           - ansible_play_hosts_all == [otel_cluster_node]
           - inventory_hostname == otel_cluster_node

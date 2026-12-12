@@ -1,10 +1,10 @@
 ---
 - name: Read the Prometheus node requested by the monitoring values
   ansible.builtin.set_fact:
-    monitoring_prometheus_claim_template: >-
-      {{ (lookup('file', playbook_dir + '/../../charts/prometheus/values.yaml') |
-      from_yaml)['kube-prometheus-stack'].prometheus.prometheusSpec.storageSpec
-      .volumeClaimTemplate.metadata.name }}
+    monitoring_prometheus_claim_template:
+      "{{ (lookup('file', playbook_dir + '/../../charts/prometheus/values.yaml') |
+      from_yaml)['kube-prometheus-stack'].prometheus.prometheusSpec.storageSpec.\
+      volumeClaimTemplate.metadata.name }}"
     monitoring_prometheus_desired_node:
       "{{ (lookup('file', playbook_dir + '/../../charts/prometheus/values.yaml') |
       from_yaml)['kube-prometheus-stack'].prometheus.prometheusSpec.nodeSelector['kubernetes.io/\
