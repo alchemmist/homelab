@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Watchdog service that detects VPN failures and triggers homelab failover."""
 
+from __future__ import annotations
+
 import argparse
 import base64
 import contextlib
