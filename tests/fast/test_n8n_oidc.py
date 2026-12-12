@@ -1,9 +1,12 @@
 """Offline n8n OIDC identity: catalog, ordinary issuer DNS, provisioning rails."""
 
+import hashlib
 import importlib.util
 import json
+import runpy
 import subprocess
 import unittest
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -171,3 +174,33 @@ def test_password_handler_guard_does_not_depend_on_edge_crd_discovery() -> None:
         "Host(`n8n.socrat.alchemmist.xyz`) && Method(`POST`) && PathRegexp(`(?i)^/rest/login/?$`)"
     )
     assert deny["services"] == [{"kind": "TraefikService", "name": "noop@internal"}]
+
+
+@pytest.mark.parametrize("fault", ["none", "stale", "future", "digest", "mode"])
+def test_private_backup_receipt_is_verified_offline(tmp_path: Path, fault: str) -> None:
+    """Require private files, matching bytes and a recent nonfuture observation."""
+    provision = runpy.run_path(str(ROOT / "scripts/provision-n8n-oidc.py"))
+    backup = tmp_path / "synthetic-backup"
+    backup.write_bytes(b"offline fixture")
+    backup.chmod(0o644 if fault == "mode" else 0o600)
+    age = {"stale": provision["BACKUP_MAX_AGE_SECONDS"] + 1, "future": -60}.get(fault, 1)
+    observed = datetime.now(UTC) - timedelta(seconds=age)
+    receipt = tmp_path / "receipt.json"
+    receipt.write_text(
+        json.dumps(
+            {
+                "encryptedBackup": str(backup),
+                "observedAt": observed.isoformat(),
+                "sha256": "wrong"
+                if fault == "digest"
+                else hashlib.sha256(backup.read_bytes()).hexdigest(),
+            }
+        )
+    )
+    receipt.chmod(0o600)
+    if fault == "none":
+        provision["verify_backup"](receipt)
+    else:
+        reason = "Private regular" if fault == "mode" else "Fresh valid encrypted backup"
+        with pytest.raises(RuntimeError, match=reason):
+            provision["verify_backup"](receipt)

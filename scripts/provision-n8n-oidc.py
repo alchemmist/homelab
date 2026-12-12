@@ -205,6 +205,29 @@ def validate(
     return actual == expected
 
 
+def ensure_credentials(credentials: Path) -> None:
+    """Seed an absent operator credential from the established shared private input."""
+    if not credentials.exists():
+        shared = Path.home() / ".config/homelab/openhands/authentik-api-token.json"
+        credentials.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        data = json.loads(shared.read_text())
+        write_private(credentials, data)
+
+
+def verify_backup(receipt_path: Path) -> None:
+    """Require the fresh private receipt to match the private encrypted backup on disk."""
+    iam.private(receipt_path)
+    receipt = json.loads(receipt_path.read_text())
+    age = (datetime.now(UTC) - datetime.fromisoformat(receipt["observedAt"])).total_seconds()
+    backup = Path(receipt["encryptedBackup"])
+    iam.private(backup)
+    iam.require(
+        "Fresh valid encrypted backup required",
+        ok=0 <= age <= BACKUP_MAX_AGE_SECONDS
+        and hashlib.sha256(backup.read_bytes()).hexdigest() == receipt["sha256"],
+    )
+
+
 def main() -> None:
     """Plan and apply the n8n-only Authentik OIDC client registration.
 
@@ -222,11 +245,7 @@ def main() -> None:
     p.add_argument("--approve-plan-hash")
     a = p.parse_args()
     os.umask(0o077)
-    if not a.credentials.exists():
-        shared = Path.home() / ".config/homelab/openhands/authentik-api-token.json"
-        a.credentials.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        data = json.loads(shared.read_text())
-        write_private(a.credentials, data)
+    ensure_credentials(a.credentials)
     a.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     iam.require(
         "Unsafe state directory",
@@ -284,16 +303,7 @@ def main() -> None:
         ok=a.approve_plan_hash == digest,
     )
     if not admitted:
-        iam.private(a.backup_receipt)
-        receipt = json.loads(a.backup_receipt.read_text())
-        age = (datetime.now(UTC) - datetime.fromisoformat(receipt["observedAt"])).total_seconds()
-        backup = Path(receipt["encryptedBackup"])
-        iam.private(backup)
-        iam.require(
-            "Fresh valid encrypted backup required",
-            ok=0 <= age <= BACKUP_MAX_AGE_SECONDS
-            and hashlib.sha256(backup.read_bytes()).hexdigest() == receipt["sha256"],
-        )
+        verify_backup(a.backup_receipt)
         write_private(marker, {"plan_hash": digest})
         api = iam.API(a.credentials, write=True)
     if not provider:
