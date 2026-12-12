@@ -1,4 +1,4 @@
-"""Check isolated Wishlist deployment and password helper boundaries."""
+"""Check Wishlist group mapping and password helper boundaries."""
 
 import json
 import subprocess
@@ -36,42 +36,52 @@ def test_wishlist_stages() -> None:
     key = ("Cluster", "pg-common")
     for identity, resource in original.items():
         if identity != key:
-            assert staged[identity] == active[identity] == resource
+            assert staged[identity] == resource
+            if identity[0] not in {"ConfigMap", "Deployment"}:
+                assert active[identity] == resource
     assert ("Deployment", "pgadmin-wishlist") not in staged
     assert not staged[key]["spec"]["managed"]["roles"][-1]["login"]
     assert active[key]["spec"]["managed"]["roles"][-1]["login"]
     assert active[key]["spec"]["postgresql"]["pg_hba"] == [
-        "hostssl wishlist pgadmin_antropophag all scram-sha-256",
-        "host all pgadmin_antropophag all reject",
+        "hostssl wishlist pgadmin_wishlist_reader all scram-sha-256",
+        "host all pgadmin_wishlist_reader all reject",
     ]
-    deployment = active["Deployment", "pgadmin-wishlist"]
-    assert "pgadmin-browser-" not in str(deployment)
-    assert "pgadmin-wishlist-oidc" in str(deployment)
-    config = active["ConfigMap", "pgadmin-wishlist-config-browser-v4"]["data"]
-    assert "pgadmin-wishlist-reader" in config["config_local.py"]
-    assert "homelab-owner" not in config["config_local.py"]
-    (server,) = json.loads(config["servers.json"])["Servers"].values()
+    assert [
+        name
+        for kind, name in active
+        if kind == "Deployment" and name.startswith("pgadmin")
+    ] == ["pgadmin"]
+    deployment = active["Deployment", "pgadmin"]
+    assert "pgadmin-reader-access" in str(deployment)
+    assert "pgadmin-oidc" in str(deployment)
+    config = active["ConfigMap", "pgadmin-config-browser-v5"]["data"]
+    compile(config["config_local.py"], "config_local.py", "exec")
+    assert "'OAUTH2_SERVER_GROUP_CLAIM': 'groups'" in config["config_local.py"]
+    assert "'pgadmin-reader-wishlist': ['Wishlist']" in config["config_local.py"]
+    servers = json.loads(config["servers.json"])["Servers"]
+    assert [row["Group"] for row in servers.values()] == ["Socrat"] * 3 + ["Wishlist"]
+    server = servers["4"]
     assert server["MaintenanceDB"] == "wishlist"
-    assert server["SharedUsername"] == "pgadmin_antropophag"
+    assert server["SharedUsername"] == "pgadmin_wishlist_reader"
     assert server["ConnectionParameters"]["sslmode"] == "verify-full"
 
 
 def test_wishlist_helper(tmp_path: Path) -> None:
     active = render("wishlistReader=true", "wishlistReaderLogin=true")
-    code = active["ConfigMap", "pgadmin-wishlist-config-browser-v4"]["data"][
-        "password.py"
-    ]
+    code = active["ConfigMap", "pgadmin-config-browser-v5"]["data"]["password.py"]
     helper = tmp_path / "helper.py"
     helper.write_text(code.replace("/browser-auth", str(tmp_path)))
-    (tmp_path / "identity").write_text("reader@example.invalid")
-    (tmp_path / "common").write_text("fixture")
+    (tmp_path / "wishlist-users").write_text("reader@example.invalid")
+    (tmp_path / "global-users").write_text("owner@example.invalid")
+    (tmp_path / "wishlist").write_text("fixture")
+    (tmp_path / "common").write_text("global")
     expected = dict(
         PGADMIN_USER="reader@example.invalid",
         DATABASE="wishlist",
         HOST="pg-common-rw.postgres.svc.cluster.local",
         PORT="5432",
         AUTH_SOURCE="oauth2",
-        USERNAME="pgadmin_antropophag",
+        USERNAME="pgadmin_wishlist_reader",
     )
     for invalid in [None, *expected]:
         env = {
@@ -87,3 +97,20 @@ def test_wishlist_helper(tmp_path: Path) -> None:
         )
         assert result.returncode == int(invalid is not None)
         assert result.stdout == (b"fixture" if invalid is None else b"")
+
+    for user, output in [("reader", b""), ("owner", b"global"), ("unknown", b"")]:
+        params = dict(
+            expected,
+            PGADMIN_USER=user + "@example.invalid",
+            USERNAME="pgadmin_browser",
+            DATABASE="postgres",
+        )
+        result = subprocess.run(
+            [sys.executable, str(helper)],
+            env={"PGADMIN_PASSEXEC_" + k: v for k, v in params.items()},
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+        assert result.stdout == output
+        assert result.returncode == int(not output)

@@ -33,11 +33,11 @@ spec:
       - name: wishlist_reader
         ensure: present
         login: false
-      - name: pgadmin_antropophag
+      - name: pgadmin_wishlist_reader
         ensure: present
         login: {{ $.Values.wishlistReaderLogin }}
         inherit: true
-        passwordSecret: {name: pgadmin-antropophag}
+        passwordSecret: {name: pgadmin-wishlist-reader}
         inRoles: [wishlist_reader]
       {{- end }}
   enableSuperuserAccess: false
@@ -60,8 +60,8 @@ spec:
   {{- if and (eq $tier "common") $.Values.wishlistReader }}
   postgresql:
     pg_hba:
-      - hostssl wishlist pgadmin_antropophag all scram-sha-256
-      - host all pgadmin_antropophag all reject
+      - hostssl wishlist pgadmin_wishlist_reader all scram-sha-256
+      - host all pgadmin_wishlist_reader all reject
   {{- else if eq $tier "critical" }}
   postgresql:
     parameters:

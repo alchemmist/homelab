@@ -12,7 +12,6 @@ import subprocess
 import time
 import urllib.request
 
-
 NATIVE_ENDPOINTS = {
     "dns": "otel-native-agent-ingress.cattle-monitoring-system.svc.cluster.local",
     "legacy": "10.250.0.1",
