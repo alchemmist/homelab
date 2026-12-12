@@ -88,3 +88,34 @@ must deny connections to every other database even when PUBLIC has CONNECT.
    Secret updates and separately invalidate active sessions. Before reverting
    to v4 remove the scoped admission binding and invalidate scoped sessions:
    v4 has no per-user helper check. Preserve HBA while the login exists.
+
+## Database access catalog
+
+`deploy/platform/postgres-platform/database-access.yaml` is the shared GitOps
+input to the PostgreSQL and Authentik Applications. Add a new project database
+under its cluster in the same change that provisions it. Argo renders two CNPG
+NOLOGIN roles (`<db>_reader`, `<db>_writer`) and two create-only Authentik groups
+(`pgadmin-reader-<db>`, `pgadmin-writer-<db>`). Database names are preserved,
+including underscores. Shared `app` and `postgres` names use the cluster prefix
+in Authentik, for example `pgadmin-reader-pg-critical-postgres`. Templates are
+excluded. Other duplicate names require an explicit naming decision. Check
+that names are unused in both systems before adding an entry; never adopt local
+roles implicitly. Removing an entry is not revocation. Databases created outside
+Git are not automatically discovered.
+
+Group creation is not authorization. The blueprint does not add members, change
+existing groups or grant admission. The existing Wishlist reader is retained.
+No writer is automatically connected, especially for identity or network data.
+After project migrations, snapshot the ACLs and run `scripts/pgadmin-prepare-access.sql`
+with psql on the reviewed application primary and database. It requires unused
+NOLOGIN roles, skips the active Wishlist reader, excludes maintenance databases,
+and handles database-owner objects only. Reader gets SELECT; writer adds row DML
+and sequence USAGE. No TRUNCATE, DDL, superuser or RLS bypass is granted. Default
+privileges are limited to that owner in discovered schemas. Audit additional
+owners, existing PUBLIC permissions, RLS, functions, views and new schemas before
+activation. Keep `app` and `postgres` roles reserved without explicit grants.
+
+For activation, separately review the database-specific login and HBA isolation,
+server mapping, password helper allowlists, and SSO binding before assigning any
+person. Test cross-database denial and DML permissions with a disposable fixture.
+Never attach the global reader or writer to a scoped role.

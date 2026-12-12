@@ -1,0 +1,32 @@
+{{- if has "authentik-pgadmin-groups" .Values.blueprints.configMaps }}
+{{- $seen := dict }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: authentik-pgadmin-groups
+data:
+  pgadmin-groups.yaml: |
+    version: 1
+    metadata:
+      name: Socrat pgAdmin database groups
+    entries:{{ if not .Values.pgadminDatabases }} []{{ end }}
+    {{- range $cluster, $databases := .Values.pgadminDatabases }}
+    {{- if not (has $cluster (list "pg-common" "pg-critical" "pg-internal")) }}
+    {{- fail (printf "Unknown pgAdmin cluster: %s" $cluster) }}
+    {{- end }}
+    {{- range $db := $databases }}
+    {{- if or (not (regexMatch "^[a-z][a-z0-9_]{0,55}$" $db)) (hasPrefix "pg_" $db) (has $db (list "pgadmin" "pgadmin_wishlist" "template0" "template1")) }}
+    {{- fail (printf "Invalid pgAdmin database: %s" $db) }}
+    {{- end }}
+    {{- $key := ternary (printf "%s-%s" $cluster $db) $db (has $db (list "postgres" "app")) }}
+    {{- if hasKey $seen $key }}{{ fail (printf "Ambiguous pgAdmin database: %s" $key) }}{{ end }}
+    {{- $_ := set $seen $key true }}
+    {{- range $mode := list "reader" "writer" }}
+      - model: authentik_core.group
+        state: created
+        identifiers: {name: {{ printf "pgadmin-%s-%s" $mode $key | quote }}}
+        attrs: {is_superuser: false}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+{{- end }}

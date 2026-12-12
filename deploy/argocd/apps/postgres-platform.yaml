@@ -11,6 +11,8 @@ spec:
     targetRevision: main
     path: charts/postgres-platform
     helm:
+      valueFiles:
+        - ../../deploy/platform/postgres-platform/database-access.yaml
       valuesObject:
         enabled: true
         wishlistReader: true
