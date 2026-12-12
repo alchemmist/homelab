@@ -23,6 +23,11 @@ def main():
         action="store_true",
         help="Only the post-restart child has ERROR status",
     )
+    parser.add_argument(
+        "--uninterrupted",
+        action="store_true",
+        help="Control: send both spans to one sampler process",
+    )
     args = parser.parse_args()
     template = yaml.safe_load(args.template.read_text())
     seen = []
@@ -82,7 +87,10 @@ def main():
         }
         file = pathlib.Path(tmp) / "config.yaml"
         file.write_text(json.dumps(cfg))
-        for phase in ("before", "after"):
+        groups = (
+            [("before", "after")] if args.uninterrupted else [("before",), ("after",)]
+        )
+        for phases in groups:
             proc = subprocess.Popen(
                 [args.binary, "--config=" + str(file)],
                 stdout=subprocess.DEVNULL,
@@ -99,47 +107,54 @@ def main():
                         break
                     except OSError:
                         time.sleep(0.1)
-                now = time.time_ns()
-                span = {
-                    "traceId": "0123456789abcdef" * 2,
-                    "spanId": ("01" if phase == "before" else "02") * 8,
-                    "name": phase,
-                    "startTimeUnixNano": str(now - 1000000),
-                    "endTimeUnixNano": str(now),
-                    "status": {
-                        "code": 1 if args.late_error and phase == "before" else 2
-                    },
-                }
-                if phase == "after":
-                    span["parentSpanId"] = "01" * 8
-                body = json.dumps(
-                    {"resourceSpans": [{"scopeSpans": [{"spans": [span]}]}]}
-                ).encode()
-                with urllib.request.urlopen(
-                    urllib.request.Request(
-                        f"http://127.0.0.1:{port}/v1/traces",
-                        body,
-                        {"Content-Type": "application/json"},
-                    ),
-                    timeout=4,
-                ) as resp:
-                    assert resp.status == 200
-                if phase == "before":
-                    time.sleep(1)
-                else:
-                    for _ in range(90):
-                        if "after" in seen:
-                            break
-                        time.sleep(0.5)
-                    assert "after" in seen, (
-                        "control did not reach sink within decision window"
-                    )
-                print(phase, "before SIGTERM:", list(seen), flush=True)
+                for phase in phases:
+                    now = time.time_ns()
+                    span = {
+                        "traceId": "0123456789abcdef" * 2,
+                        "spanId": ("01" if phase == "before" else "02") * 8,
+                        "name": phase,
+                        "startTimeUnixNano": str(now - 1000000),
+                        "endTimeUnixNano": str(now),
+                        "status": {
+                            "code": 1 if args.late_error and phase == "before" else 2
+                        },
+                    }
+                    if phase == "after":
+                        span["parentSpanId"] = "01" * 8
+                    body = json.dumps(
+                        {"resourceSpans": [{"scopeSpans": [{"spans": [span]}]}]}
+                    ).encode()
+                    with urllib.request.urlopen(
+                        urllib.request.Request(
+                            f"http://127.0.0.1:{port}/v1/traces",
+                            body,
+                            {"Content-Type": "application/json"},
+                        ),
+                        timeout=4,
+                    ) as resp:
+                        assert resp.status == 200
+                    if phase == "before":
+                        time.sleep(1)
+                    else:
+                        for _ in range(90):
+                            if "after" in seen:
+                                break
+                            time.sleep(0.5)
+                        assert "after" in seen, (
+                            "control did not reach sink within decision window"
+                        )
+                print(phases, "before SIGTERM:", list(seen), flush=True)
             finally:
                 proc.terminate()
                 proc.wait(timeout=15)
             assert proc.returncode == 0
-            print(phase, "after clean exit:", list(seen), flush=True)
+            print(phases, "after clean exit:", list(seen), flush=True)
+        expected = (
+            ["after"]
+            if args.late_error and not args.uninterrupted
+            else ["after", "before"]
+        )
+        assert sorted(seen) == expected, "unexpected delivery set or duplicate"
         sink.shutdown()
 
 
