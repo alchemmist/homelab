@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const states = {queued:'Queued', retry:'Waiting to retry', processing:'Processing', dead:'Stopped (dead)', complete:'Completed', cancelled:'Cancelled', dry_run:'Dry run'};
 const stages = ['Match', 'Collect', 'Analyze', 'Publish', 'Done'];
-const limit = 50;
+const limit = 10;
 let loadFailed = false, retryReset = true;
 let busy = false, loading = false, generation = 0, controller, loadTimer, cursor = null;
 let lastData = null;
@@ -117,7 +117,10 @@ function stopLoading() {
 }
 function scheduleLoad() {
   clearTimeout(loadTimer);
-  if (cursor && !loadFailed && !loading && !busy && !document.hidden) loadTimer = setTimeout(() => loadMore(), 350);
+  if (!cursor || loadFailed || loading || busy || document.hidden) return;
+  if (selectAll || $('loaded').getBoundingClientRect().top <= innerHeight + 160) {
+    loadTimer = setTimeout(() => loadMore(), selectAll ? 350 : 50);
+  }
 }
 async function loadPage(reset, keepMessage = false) {
   if (busy || (!reset && (loading || !cursor))) return;
@@ -142,6 +145,12 @@ async function loadPage(reset, keepMessage = false) {
   } catch (error) {
     if (version !== generation) return;
     loadFailed = true;
+    if (reset) {
+      $('items').replaceChildren();
+      node('td', 'Could not load jobs. Retry loading below.', node('tr', null, $('items'))).colSpan = 5;
+      $('counts').textContent = 'Queue summary unavailable.';
+      $('limits').textContent = '';
+    }
     $('status').textContent = (keepMessage ? $('status').textContent + ' ' : '') + errorMessage(error);
     $('retry-load').hidden = false;
     return; // No automatic retry loop, particularly after an expired SSO session.
@@ -303,15 +312,17 @@ for (const key of ['created', 'alert', 'state', 'progress']) $('sort-' + key).on
   endGesture(true); selectAll = false;
   direction = sort === key && direction === 'asc' ? 'desc' : 'asc'; sort = key; controls(); refresh();
 };
-$('retry-load').onclick = () => retryReset ? refresh(true) : loadMore(true);
+$('retry-load').onclick = () => retryReset ? refresh() : loadMore(true);
 if (typeof IntersectionObserver !== 'undefined') new IntersectionObserver(entries => {
   if (entries.some(entry => entry.isIntersecting)) loadMore();
 }, {rootMargin:'600px'}).observe($('sentinel'));
 document.addEventListener('keydown', event => { if (event.key === 'Escape' && !busy) { endGesture(true); clearSelection(); } });
+window.addEventListener('scroll', scheduleLoad, {passive:true});
+window.addEventListener('resize', scheduleLoad);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleLoad(); });
 setInterval(() => {
   // No jumps under the pointer or while reading/selecting lower rows.
-  if ($('auto').checked && !document.hidden && !busy && !loading && !cursor && !loadFailed && !gesture && !selected.size && !selectAll && window.scrollY < 100) refresh();
+  if ($('auto').checked && !document.hidden && !busy && !loading && (!cursor || items.length === limit) && !loadFailed && !gesture && !selected.size && !selectAll && window.scrollY < 100) refresh();
 }, 15000);
 refresh();
 $('logout').onclick = async () => {

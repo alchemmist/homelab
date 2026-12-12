@@ -12,8 +12,10 @@ import pytest
 
 if TYPE_CHECKING:
     from services.spi.backend.core import Store
+    from services.spi.backend.queue_admin import QueueAdmin
 else:
     from core import Store
+    from queue_admin import QueueAdmin
 
 DUPLICATE_RECEIPTS = 2
 
@@ -27,10 +29,13 @@ class PostgresQueueReads(unittest.TestCase):
         event: dict[str, object] = {"event_key": "lock-test", "episode": "lock-test"}
         with patch.dict(os.environ, SPI_POSTGRES_URL=url):
             store = Store(":memory:")
+            admin = QueueAdmin(store)
             with store.db():
                 receipts = store.enqueue_many([event, event])
                 assert [receipt["duplicate"] for receipt in receipts] == [False, True]
             with store.db() as writer:
+                assert admin.list({"limit": 10})["total"] == 1
+                assert admin.list({"sort": "alert"})["total"] == 1
                 assert (
                     writer.execute(
                         "SELECT deliveries FROM jobs WHERE id=?", ("lock-test",)
