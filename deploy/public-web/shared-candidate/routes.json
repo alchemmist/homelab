@@ -681,12 +681,21 @@
         "service": "wiki-native",
         "tls": {}
       },
-      "wishlist-native": {
+      "wishlist-frontend": {
         "entryPoints": [
           "websecure"
         ],
         "priority": 50,
         "rule": "Host(`wishlist.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "wishlist-frontend",
+        "tls": {}
+      },
+      "wishlist-native": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 121,
+        "rule": "Host(`wishlist.alchemmist.xyz`) && (Path(`/`) || PathRegexp(`^/(api|login|logout|media|docs|redoc|openapi[.]json)(/|$)`))",
         "service": "wishlist-native",
         "tls": {}
       }
@@ -1114,6 +1123,16 @@
           "servers": [
             {
               "url": "http://wiki-runtime-wiki.wiki.svc.cluster.local:8080"
+            }
+          ]
+        }
+      },
+      "wishlist-frontend": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://wishlist-frontend.wishlist.svc.cluster.local:80"
             }
           ]
         }

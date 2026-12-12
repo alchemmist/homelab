@@ -445,3 +445,14 @@ spec:
       ports:
         - protocol: TCP
           port: http
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: wishlist
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: wishlist
+              app.kubernetes.io/name: wishlist-frontend
+      ports:
+        - protocol: TCP
+          port: http

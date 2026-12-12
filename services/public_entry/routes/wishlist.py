@@ -14,24 +14,38 @@ def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
     if not admitted:
         message = "unsupported Wishlist owner objects"
         raise ValueError(message)
+    host = "Host(`wishlist.alchemmist.xyz`)"
+    backend = (
+        host
+        + " && (Path(`/`) || PathRegexp(`^/(api|login|logout|media|docs|redoc|openapi[.]json)(/|$)`))"
+    )
+    frontend = host + " && PathPrefix(`/`)"
+    routes = {
+        "wishlist-native": (backend, "wishlist"),
+        "wishlist-frontend": (frontend, "wishlist-frontend"),
+    }
     return {
         "http": {
             "routers": {
-                "wishlist-native": {
+                name: {
                     "entryPoints": ["websecure"],
                     "tls": {},
-                    "rule": "Host(`wishlist.alchemmist.xyz`) && PathPrefix(`/`)",
-                    "priority": len(b"Host(`wishlist.alchemmist.xyz`) && PathPrefix(`/`)"),
-                    "service": "wishlist-native",
+                    "rule": rule,
+                    "priority": len(rule.encode()),
+                    "service": name,
                 }
+                for name, (rule, _) in routes.items()
             },
             "services": {
-                "wishlist-native": {
+                name: {
                     "loadBalancer": {
                         "passHostHeader": True,
-                        "servers": [{"url": "http://wishlist.wishlist.svc.cluster.local:80"}],
+                        "servers": [
+                            {"url": f"http://{service}.wishlist.svc.cluster.local:80"}
+                        ],
                     }
                 }
+                for name, (_, service) in routes.items()
             },
         }
     }

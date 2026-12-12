@@ -20,7 +20,13 @@ def test_owner_render_and_drift() -> None:
     router = router_of(result, "wishlist-native")
     assert router["entryPoints"] == ["websecure"]
     assert router["tls"] == {}
-    assert "PathPrefix(`/`)" in cast("str", router["rule"])
+    assert "Path(`/`)" in cast("str", router["rule"])
+    front = router_of(result, "wishlist-frontend")
+    assert "PathPrefix(`/`)" in cast("str", front["rule"])
+    assert front["service"] == "wishlist-frontend"
+    assert load_balancer_of(result, "wishlist-frontend")["servers"] == [
+        {"url": "http://wishlist-frontend.wishlist.svc.cluster.local:80"}
+    ]
     assert router["service"] == "wishlist-native"
     load_balancer = load_balancer_of(result, "wishlist-native")
     assert load_balancer["servers"] == [{"url": "http://wishlist.wishlist.svc.cluster.local:80"}]
