@@ -1,4 +1,4 @@
-"""Exactly the same 77 resources, split between five single-service Applications."""
+"""Exactly the same 78 resources, split between five single-service Applications."""
 
 import copy
 import hashlib
@@ -12,10 +12,10 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from tests.support.portable_placement import home_affinity
+from tests.support.portable_placement import collector_affinity, home_affinity
 
 ROOT = Path(__file__).resolve().parents[2]
-EXPECTED_RESOURCE_COUNT = 77
+EXPECTED_RESOURCE_COUNT = 78
 OTEL_COLLECTOR_IMAGE = (
     "docker.io/otel/opentelemetry-collector-contrib"
     "@sha256:ac0bb9cdc844b55d2fd2655d03e596243787d6a8c52dd408b1dc96dd1bd372ee"
@@ -332,7 +332,9 @@ def _placement_patch(spec: _Spec, kind: str, name: str) -> None:
     )
     selectors = cast("dict[str, str]", pod["nodeSelector"])
     assert selectors == {"kubernetes.io/os": "linux"}
-    if kind == "Deployment":
+    if name == "kube-prometheus-stack-kube-state-metrics":
+        assert pod.pop("affinity") == collector_affinity()
+    elif kind == "Deployment":
         assert pod.pop("affinity") == home_affinity()
     if name == "kube-prometheus-stack-kube-state-metrics":
         selectors.clear()
