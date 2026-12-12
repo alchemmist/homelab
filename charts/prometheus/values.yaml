@@ -8,7 +8,7 @@ kube-prometheus-stack:
       enableOTLPReceiver: true
       evaluationInterval: 30s
       nodeSelector:
-        kubernetes.io/hostname: socrat-0
+        kubernetes.io/hostname: socrat-5
       podMonitorNamespaceSelector:
         matchExpressions:
           - key: kubernetes.io/metadata.name
@@ -55,6 +55,8 @@ kube-prometheus-stack:
           homelab.alchemmist.xyz/scrape-owner: retired-legacy-prometheus
       storageSpec:
         volumeClaimTemplate:
+          metadata:
+            name: metrics-s5-tsdb
           spec:
             accessModes:
               - ReadWriteOnce
@@ -201,7 +203,7 @@ kube-prometheus-stack:
               name: otel-source-tls
               readOnly: true
             - mountPath: /var/lib/otel-data
-              name: prometheus-kube-prometheus-stack-prometheus-db
+              name: metrics-s5-tsdb
               subPath: prometheus-db
             - name: software-update-otel
               mountPath: /etc/otel/software-updates
