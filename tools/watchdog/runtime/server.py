@@ -274,32 +274,24 @@ class Watchdog:
             msg = "Native startup requires verified Kubernetes fencing"
             raise RuntimeError(msg)
 
-    def verify_database_idle(self, proc: Path = Path("/proc")) -> None:
-        """Additional native-writer veto, never a substitute for admission fencing.
+    @staticmethod
+    def _database_identities(databases: list[str]) -> set[tuple[int, int]]:
+        """Stat the database and any currently present SQLite sidecars."""
+        result = set()
+        for db in databases:
+            for suffix in ("", "-wal", "-shm", "-journal"):
+                try:
+                    metadata = Path(db + suffix).stat()
+                except FileNotFoundError:
+                    if not suffix:
+                        raise
+                    continue
+                result.add((metadata.st_dev, metadata.st_ino))
+        return result
 
-        Descriptors that close during enumeration are skipped because the
-        process may be exiting; the identity set is re-checked afterwards to
-        catch a database swapped in while we looked.
-        """
-        databases = self.config.get("databases", [])
-        if not databases:
-            msg = "No database identity configured"
-            raise RuntimeError(msg)
-
-        def identities() -> set[tuple[int, int]]:
-            result = set()
-            for db in databases:
-                for suffix in ("", "-wal", "-shm", "-journal"):
-                    try:
-                        metadata = Path(db + suffix).stat()
-                    except FileNotFoundError:
-                        if not suffix:
-                            raise
-                        continue
-                    result.add((metadata.st_dev, metadata.st_ino))
-            return result
-
-        expected = identities()
+    @staticmethod
+    def _reject_open_handles(proc: Path, expected: set[tuple[int, int]]) -> None:
+        """Refuse a writer with any open descriptor referencing the observed inodes."""
         for process in proc.iterdir():
             if not process.name.isdecimal():
                 continue
@@ -315,7 +307,22 @@ class Watchdog:
             except FileNotFoundError:
                 if process.exists():
                     raise
-        if identities() != expected:
+
+    def verify_database_idle(self, proc: Path = Path("/proc")) -> None:
+        """Additional native-writer veto, never a substitute for admission fencing.
+
+        Descriptors that close during enumeration are skipped because the
+        process may be exiting; the identity set is re-checked afterwards to
+        catch a database swapped in while we looked.
+        """
+        databases = self.config.get("databases", [])
+        if not databases:
+            msg = "No database identity configured"
+            raise RuntimeError(msg)
+
+        expected = self._database_identities(databases)
+        self._reject_open_handles(proc, expected)
+        if self._database_identities(databases) != expected:
             msg = "VPN database identity changed during inspection"
             raise RuntimeError(msg)
 
