@@ -15,6 +15,7 @@ from decimal import Decimal
 
 DNS = "otel-tempo.cattle-monitoring-system.svc.cluster.local"
 UNIT = "homelab-otel-traces.service"
+MINIMUM_READS = 2
 PREFIX = "otelcol_processor_tail_sampling_"
 SERIES = {
     "accepted": 'otelcol_receiver_accepted_spans{receiver="otlp",transport="grpc"}',
@@ -80,7 +81,7 @@ def parse(lines, address):
 
 def summarize(rows):
     """Keep decision, input, and exporter evidence separate."""
-    if len(rows) < 2:
+    if len(rows) < MINIMUM_READS:
         raise ValueError("short window")
     counters = [*SERIES, "sent"]
     counters.remove("queue")
