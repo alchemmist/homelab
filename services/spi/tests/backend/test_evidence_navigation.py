@@ -101,6 +101,15 @@ class NavigationTests(unittest.TestCase):
                 {"links": [{"title": "bad", "url": url}]}
             )
 
+    def test_malformed_url_does_not_hide_valid_navigation(self) -> None:
+        """Report a malformed URL as omitted and still publish the valid link after it."""
+        good = "https://grafana.socrat.alchemmist.xyz/explore?x=1"
+        text = navigation_markdown(
+            {"links": [{"url": 42}, {"url": None}, {"title": "Good", "url": good}]}
+        )
+        assert "[Good](" + good + "&forceLogin=true)" in text
+        assert "2 navigation links omitted" in text
+
     def test_panel_url_keeps_absolute_png_range_and_variables(self) -> None:
         """Panel URLs keep the absolute PNG range and rendered variables."""
         source = {
