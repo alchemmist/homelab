@@ -30,7 +30,7 @@ def _trusted_bot(actor: _Json, app: _Json) -> bool:
 def _collect_parts(
     comments: list[_Json], event_key: str
 ) -> "dict[tuple[str, str, str, int], dict[int, str]]":
-    """Gather verified artifact parts per (artifact id, name, checksum, total)."""
+    """Group unverified artifact parts per (artifact id, name, checksum, total)."""
     grouped: dict[tuple[str, str, str, int], dict[int, str]] = {}
     for comment in comments:
         actor = cast("_Json", comment.get("user", {}))
