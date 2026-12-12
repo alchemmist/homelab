@@ -74,14 +74,10 @@ def test_domain_expansion_requires_exact_home_and_postimage():
     domains = result["routing"]["rules"][-2]["domain"]
     assert len(set(domains)) == 41
     assert not {"full:vpn.alchemmist.xyz", "full:inform.sch1357.ru"} & set(domains)
-    result["routing"]["rules"][-2]["domain"] = accepted["routing"]["rules"][-2][
-        "domain"
-    ]
+    result["routing"]["rules"][-2]["domain"] = accepted["routing"]["rules"][-2]["domain"]
     assert result == accepted
     with pytest.raises(ValueError, match="DNS_MISMATCH"):
-        plan["expand_domains"](
-            accepted, current, {**answers, next(iter(answers)): ["::1"]}
-        )
+        plan["expand_domains"](accepted, current, {**answers, next(iter(answers)): ["::1"]})
     current["routing"]["rules"].reverse()
     with pytest.raises(ValueError, match="POSTIMAGE_MISMATCH"):
         plan["expand_domains"](accepted, current, answers)

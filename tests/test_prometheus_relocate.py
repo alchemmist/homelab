@@ -84,15 +84,11 @@ class RelocateTests(unittest.TestCase):
         payload["relocate"] = True
         decision = RELOCATE.evaluate(payload)
         assert decision["action"] == "refuse"
-        assert decision["claim"].startswith(
-            "prometheus-kube-prometheus-stack-prometheus-db"
-        )
+        assert decision["claim"].startswith("prometheus-kube-prometheus-stack-prometheus-db")
 
     def test_renamed_claim_requires_review(self) -> None:
         """The historical claim cannot authorize an ambiguous recovery."""
-        new = volume(
-            "socrat-5", "metrics-s5-tsdb-prometheus-kube-prometheus-stack-prometheus-0"
-        )
+        new = volume("socrat-5", "metrics-s5-tsdb-prometheus-kube-prometheus-stack-prometheus-0")
         old = volume("socrat-0")
         for claims in ([new], [old, new], [new, old]):
             decision = RELOCATE.evaluate(

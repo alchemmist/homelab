@@ -21,16 +21,13 @@ def prepare(template, runtime):
     if template.get("routing") != routing or runtime.get("routing") != routing:
         raise ValueError("ROUTING_PREIMAGE_MISMATCH")
     outs = template.get("outbounds", [])
-    if runtime.get("outbounds") != outs or [
-        (o["tag"], o["protocol"]) for o in outs
-    ] != [("direct", "freedom"), ("blocked", "blackhole")]:
+    if runtime.get("outbounds") != outs or [(o["tag"], o["protocol"]) for o in outs] != [
+        ("direct", "freedom"),
+        ("blocked", "blackhole"),
+    ]:
         raise ValueError("OUTBOUND_PREIMAGE_MISMATCH")
     for port, (tag, protocol) in INBOUNDS.items():
-        found = [
-            i
-            for i in runtime["inbounds"]
-            if i.get("port") == port or i.get("tag") == tag
-        ]
+        found = [i for i in runtime["inbounds"] if i.get("port") == port or i.get("tag") == tag]
         if len(found) != 1 or (
             found[0]["port"],
             found[0]["tag"],
@@ -137,9 +134,7 @@ def _expanded_template(template, runtime):
         before,
         {**runtime, "routing": before["routing"], "outbounds": before["outbounds"]},
     )
-    if template != expected or any(
-        runtime.get(k) != expected[k] for k in ("outbounds", "routing")
-    ):
+    if template != expected or any(runtime.get(k) != expected[k] for k in ("outbounds", "routing")):
         raise ValueError("POSTIMAGE_MISMATCH")
     expected["routing"]["rules"][-2]["domain"] = ["full:" + h for h in HOME_AUTHORITIES]
     return expected
@@ -151,14 +146,10 @@ def withdraw_domains(preimage, current, runtime):
         preimage,
         {**runtime, "routing": preimage["routing"], "outbounds": preimage["outbounds"]},
     )
-    if current != expected or any(
-        runtime.get(k) != expected[k] for k in ("outbounds", "routing")
-    ):
+    if current != expected or any(runtime.get(k) != expected[k] for k in ("outbounds", "routing")):
         raise ValueError("WITHDRAWAL_POSTIMAGE_MISMATCH")
     result = copy.deepcopy(current)
-    result["routing"]["rules"][-2]["domain"] = list(
-        preimage["routing"]["rules"][-2]["domain"]
-    )
+    result["routing"]["rules"][-2]["domain"] = list(preimage["routing"]["rules"][-2]["domain"])
     return result
 
 
@@ -178,11 +169,7 @@ def expand_profiles(template, runtime, answers):
     if template != expected or runtime.get("routing") != expected["routing"]:
         raise ValueError("PROFILE_POSTIMAGE_MISMATCH")
     for port, tag, protocol, network in PROFILE_INPUTS:
-        matches = [
-            i
-            for i in runtime["inbounds"]
-            if i.get("port") == port or i.get("tag") == tag
-        ]
+        matches = [i for i in runtime["inbounds"] if i.get("port") == port or i.get("tag") == tag]
         if len(matches) != 1:
             raise ValueError("PROFILE_INPUT_MISMATCH")
         i = matches[0]
