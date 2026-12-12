@@ -36,7 +36,7 @@ def test_no_public_or_host_fallback(value: str) -> None:
         (200, b"default backend", False),
     ],
 )
-def test_probe_contract(status: int, body: bytes, expected: bool) -> None:
+def test_probe_contract(status: int, body: bytes, *, expected: bool) -> None:
     """Preserve the requested hostname for SNI and HTTP while dialing the private IP."""
     host = "www.alchemmist.xyz"
     with (
