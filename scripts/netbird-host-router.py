@@ -146,11 +146,11 @@ def parse_mib(value: str | None) -> int:
 
 
 def client_image() -> str:
-    """Return the verified, digest-pinned NetBird 0.82.0 client image reference."""
+    """Return the verified, digest-pinned NetBird 0.83.2 client image reference."""
     item: dict[str, str] = json.loads(LOCK.read_text())["images"]["client"]
     require(
-        ok=item["repository"] == "netbirdio/netbird" and item["tag"] == "0.82.0",
-        message="client lock is not the pinned 0.82.0 image",
+        ok=item["repository"] == "netbirdio/netbird" and item["tag"] == "0.83.2",
+        message="client lock is not the pinned 0.83.2 image",
     )
     require(
         ok=re.fullmatch(r"sha256:[0-9a-f]{64}", item["digest"]) is not None,
