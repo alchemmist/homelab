@@ -531,9 +531,9 @@ def _wishlist_split(
     frontend Ingress is an internal stateless split on the same host and TLS
     that must never carry a label value the public-web replica selects on
     (``true`` or ``reviewed``), so it cannot acquire the closed route.  The
-    exact 12-document set, the backend Service, both Ingresses and the backend
+    exact 12-document set, both Services, both Ingresses and the backend
     Deployment are validated completely, so any mutation (including one to the
-    frontend Ingress) is rejected.
+    frontend split) is rejected.
     """
     if sorted((plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items) != [
         ("ConfigMap", "wishlist-performance"),
@@ -567,6 +567,24 @@ def _wishlist_split(
         svc["apiVersion"] != "v1"
         or svc["spec"] != backend_service
         or view(svc["metadata"]).get("annotations")
+    ):
+        return False
+    frontend_services = [
+        d
+        for d in items
+        if d["kind"] == "Service" and plain(view(d["metadata"])["name"]) == "wishlist-frontend"
+    ]
+    frontend_service = {
+        "selector": {
+            "app.kubernetes.io/name": "wishlist-frontend",
+            "app.kubernetes.io/instance": name,
+        },
+        "ports": [{"name": "http", "port": 80, "targetPort": "http"}],
+    }
+    if len(frontend_services) != 1 or (
+        frontend_services[0]["apiVersion"] != "v1"
+        or frontend_services[0]["spec"] != frontend_service
+        or view(frontend_services[0]["metadata"]).get("annotations")
     ):
         return False
     if len(owners) != 2:
