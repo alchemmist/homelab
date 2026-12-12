@@ -7,15 +7,22 @@ import socket
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import TYPE_CHECKING, override
 from unittest.mock import Mock
 
-from service import Worker
+if TYPE_CHECKING:
+    from multiprocessing.connection import Connection
+
+    from services.spi.backend.service import Worker
+else:
+    from service import Worker
 
 
-def _serve(pipe) -> None:
+def _serve(pipe: "Connection") -> None:
     """Run the actual worker loop with a request held open by the client."""
 
     class Handler(BaseHTTPRequestHandler):
+        @override
         def handle(self) -> None:
             self.connection.sendall(b"accepted")
             if self.rfile.read(1) == b"x":
@@ -33,6 +40,7 @@ class WorkerDrainTests(unittest.TestCase):
     """A terminating worker must finish an already accepted request."""
 
     def test_sigterm_drains_active_request(self) -> None:
+        """Keep the accepted socket alive through SIGTERM until the request finishes."""
         ctx = multiprocessing.get_context("spawn")
         parent, child = ctx.Pipe()
         worker = ctx.Process(target=_serve, args=(child,))
@@ -40,17 +48,19 @@ class WorkerDrainTests(unittest.TestCase):
         child.close()
         try:
             assert parent.poll(10)
-            with socket.create_connection(
-                ("127.0.0.1", parent.recv()), timeout=5
-            ) as client:
-                with client.makefile("rb") as response:
-                    assert response.read(8) == b"accepted"
-                    os.kill(worker.pid, signal.SIGTERM)
-                    assert parent.poll(5) and parent.recv() is True
-                    worker.join(1)
-                    assert worker.is_alive()
-                    client.sendall(b"x")
-                    assert response.read(8) == b"finished"
+            with (
+                socket.create_connection(("127.0.0.1", parent.recv()), timeout=5) as client,
+                client.makefile("rb") as response,
+            ):
+                assert response.read(8) == b"accepted"
+                assert worker.pid is not None
+                os.kill(worker.pid, signal.SIGTERM)
+                assert parent.poll(5)
+                assert parent.recv() is True
+                worker.join(1)
+                assert worker.is_alive()
+                client.sendall(b"x")
+                assert response.read(8) == b"finished"
             worker.join(5)
             assert worker.exitcode == 0
         finally:
