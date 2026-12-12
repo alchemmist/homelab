@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from tests.portable_placement import home_affinity
+from tests.portable_placement import collector_affinity, home_affinity
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPECTED_RESOURCE_COUNT = 78
@@ -332,12 +332,12 @@ def _placement_patch(spec: _Spec, kind: str, name: str) -> None:
     )
     selectors = cast("dict[str, str]", pod["nodeSelector"])
     assert selectors == {"kubernetes.io/os": "linux"}
-    # kube-state-metrics now pins its large scrape to socrat-5 (the collector), so
-    # it carries the socrat-5-preferred affinity rather than the two-home-node
+    # kube-state-metrics pins its large scrape to socrat-5 (the collector), so it
+    # carries the socrat-5-preferred affinity rather than the two-home-node
     # affinity.  The handoff still collapses it to the socrat-1 nodeSelector
-    # below, so the affinity itself is only removed here, not compared.
+    # below, so the affinity is compared here before it is removed.
     if name == "kube-prometheus-stack-kube-state-metrics":
-        pod.pop("affinity")
+        assert pod.pop("affinity") == collector_affinity()
     elif kind == "Deployment":
         assert pod.pop("affinity") == home_affinity()
     if name == "kube-prometheus-stack-kube-state-metrics":

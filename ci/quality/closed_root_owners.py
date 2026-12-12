@@ -29,6 +29,8 @@ OUTPUT = ROOT / "deploy/public-web/closed-root-owners.yaml"
 FORMAT_QUORUM_DOCUMENT_COUNT = 6
 VENICE_DOCUMENT_COUNT = 8
 _FRONTEND_ROUTE = {"traefik.ingress.kubernetes.io/router.priority": "1"}
+PUBLIC_WEB_LABEL = "homelab.alchemmist.xyz/public-web"
+PUBLIC_WEB_VALUES = frozenset({"true", "reviewed"})
 
 
 ROOTS = {
@@ -282,15 +284,17 @@ def eligible(
         d for d in items if d["kind"] == "Service" and plain(view(d["metadata"])["name"]) == name
     ]
     if (
-        len(owners) > 2
+        len(owners) != (2 if owner == "wishlist" else 1)
         or len(services) != 1
         or any(
             d["kind"] in {"IngressRoute", "HTTPRoute", "IngressRouteTCP", "TLSRoute"} for d in items
         )
     ):
         return False
-    ing = next(d for d in owners if plain(view(d["metadata"])["name"]) == name)
-    svc = services[0]
+    named = [d for d in owners if plain(view(d["metadata"])["name"]) == name]
+    if len(named) != 1:
+        return False
+    ing, svc = named[0], services[0]
     if any(
         plain(view(d["metadata"])["name"]) != name
         or view(d["metadata"]).get("namespace", ns if wiki else None) != ns
@@ -308,8 +312,7 @@ def eligible(
     return (
         ing["apiVersion"] == "networking.k8s.io/v1"
         and svc["apiVersion"] == "v1"
-        and view(view(ing["metadata"]).get("labels", {})).get("homelab.alchemmist.xyz/public-web")
-        == "true"
+        and view(view(ing["metadata"]).get("labels", {})).get(PUBLIC_WEB_LABEL) == "true"
         and view(ing["metadata"]).get("annotations")
         == {"cert-manager.io/cluster-issuer": "letsencrypt-http01"}
         and ing["spec"]
@@ -526,10 +529,11 @@ def _wishlist_split(
 
     The closed egress selector binds the backend ``wishlist`` Service.  The
     frontend Ingress is an internal stateless split on the same host and TLS
-    that never carries the public-web label, so it cannot acquire the closed
-    route.  The exact 12-document set, the backend Service, both Ingresses and
-    the backend Deployment are validated completely, so any mutation (including
-    one to the frontend Ingress) is rejected.
+    that must never carry a label value the public-web replica selects on
+    (``true`` or ``reviewed``), so it cannot acquire the closed route.  The
+    exact 12-document set, the backend Service, both Ingresses and the backend
+    Deployment are validated completely, so any mutation (including one to the
+    frontend Ingress) is rejected.
     """
     if sorted((plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items) != [
         ("ConfigMap", "wishlist-performance"),
@@ -559,7 +563,11 @@ def _wishlist_split(
     if len(backend_services) != 1:
         return False
     svc = backend_services[0]
-    if svc["spec"] != backend_service or view(svc["metadata"]).get("annotations"):
+    if (
+        svc["apiVersion"] != "v1"
+        or svc["spec"] != backend_service
+        or view(svc["metadata"]).get("annotations")
+    ):
         return False
     if len(owners) != 2:
         return False
@@ -572,12 +580,11 @@ def _wishlist_split(
         "cert-manager.io/cluster-issuer": "letsencrypt-http01"
     }:
         return False
-    if (
-        view(backend["metadata"]).get("labels", {}).get("homelab.alchemmist.xyz/public-web")
-        != "true"
-    ):
+    if view(backend["metadata"]).get("labels", {}).get(PUBLIC_WEB_LABEL) != "true":
         return False
     if view(frontend["metadata"]).get("annotations") != _FRONTEND_ROUTE:
+        return False
+    if view(frontend["metadata"]).get("labels", {}).get(PUBLIC_WEB_LABEL) in PUBLIC_WEB_VALUES:
         return False
     backend_paths = [
         {
