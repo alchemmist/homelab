@@ -18,7 +18,7 @@ else:
     from service import Worker
 
 
-def _serve(pipe: "Connection") -> None:
+def _serve(pipe: "Connection[object, object]") -> None:
     """Run the actual worker loop with a request held open by the client."""
 
     class Handler(BaseHTTPRequestHandler):
