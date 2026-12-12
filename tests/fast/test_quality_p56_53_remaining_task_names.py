@@ -35,6 +35,14 @@ def _sequence(value: object) -> list[object]:
     return list(value)
 
 
+def _text(value: object) -> str:
+    """Return a str leaf or reject a non-string."""
+    if not isinstance(value, str):
+        message = "expected a string scalar"
+        raise TypeError(message)
+    return value
+
+
 def _task_names(tasks: object) -> list[str]:
     """Collect task names, including tasks nested in blocks."""
     names: list[str] = []
@@ -81,13 +89,14 @@ def test_tv_url_names_keep_the_single_preference_contract() -> None:
     assert names[-1] == "Clear the uncertain import marker after success"
     assert len(names) == TV_TASKS
     assert len(names) == len(set(names))
-    candidate = next(
-        task["ansible.builtin.copy"]["content"]
-        for parent in play["tasks"]
-        for task in parent.get("block", [])
-        if task["name"] == "Write the single startURL candidate"
-    )
-    env = Environment(undefined=StrictUndefined)
+    candidate = ""
+    for parent in _sequence(play["tasks"]):
+        for raw_task in _sequence(_mapping(parent).get("block", [])):
+            task = _mapping(raw_task)
+            if task.get("name") == "Write the single startURL candidate":
+                candidate = _text(_mapping(task["ansible.builtin.copy"])["content"])
+    assert candidate
+    env = Environment(undefined=StrictUndefined, autoescape=False)
     env.filters["to_json"] = json.dumps
     url = "https://fixture.invalid/dashboard"
     assert json.loads(env.from_string(candidate).render(tv_start_url=url)) == {"startURL": url}

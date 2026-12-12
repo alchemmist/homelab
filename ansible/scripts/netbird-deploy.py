@@ -60,7 +60,7 @@ def audited_sources(audit: _JSON) -> list[str]:
     except TypeError as exc:
         msg = "port-forward sources required: expected an array of strings"
         raise ValueError(msg) from exc
-    return nb.port_forward_sources(sources)
+    return cast("list[str]", nb.port_forward_sources(sources))
 
 
 def rows(value: object) -> list[_JSON]:
@@ -83,9 +83,7 @@ def assert_candidates(candidates: _JSON) -> None:
         child(candidates, "management_fqdn")["value"] == "netbird.socrat.alchemmist.xyz",
         "approved FQDN missing",
     )
-    nb.require(
-        child(candidates, "management_fqdn")["approved"] is True, "FQDN approval missing"
-    )
+    nb.require(child(candidates, "management_fqdn")["approved"] is True, "FQDN approval missing")
     nb.require(
         child(candidates, "management_fqdn")["dns_tls_verified"] is False,
         "DNS/TLS was not verified",
@@ -159,9 +157,7 @@ def scope_matches_chart(chart: _JSON, delta: _JSON) -> _JSON:
     }
 
 
-def report(
-    inputs: _JSON, candidates: _JSON, audit: _JSON, chart: _JSON, delta: _JSON
-) -> _JSON:
+def report(inputs: _JSON, candidates: _JSON, audit: _JSON, chart: _JSON, delta: _JSON) -> _JSON:
     """Keep internal bootstrap and edge publication as separate gates.
 
     UDP 3478 not listening is the preexisting state. Requiring it before apply is
@@ -325,9 +321,7 @@ def plan_document(manifest: Path) -> _JSON:
 def render_publication(inputs: _JSON, out: Path, stage: str, audit: _JSON) -> None:
     """Render and validate the control plane into the requested publication stage."""
     if stage == "internal":
-        nb.render_control_plane(
-            inputs, out, audited_sources(audit)
-        )
+        nb.render_control_plane(inputs, out, audited_sources(audit))
         return
     nb.validate_control_plane(inputs)
     out.mkdir(mode=0o700, parents=True, exist_ok=False)

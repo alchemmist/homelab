@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from typing import cast
 
 import yaml
 
@@ -27,7 +28,7 @@ class WishlistMove(unittest.TestCase):
         assert pvc["metadata"]["name"] != "wishlist-data"
 
     @staticmethod
-    def render(*options: str):
+    def render(*options: str) -> list[dict[str, object]]:
         raw = subprocess.check_output(
             [
                 "helm",
@@ -58,24 +59,34 @@ class WishlistMove(unittest.TestCase):
         """
         docs = self.render()
         d = next(
-            d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "wishlist"
+            d
+            for d in docs
+            if d["kind"] == "Deployment"
+            and cast("dict[str, object]", d["metadata"])["name"] == "wishlist"
         )
-        s = d["spec"]["template"]["spec"]
-        assert d["spec"]["replicas"] == 1
-        assert d["spec"]["strategy"] == {"type": "Recreate"}
+        spec = cast("dict[str, object]", d["spec"])
+        template = cast("dict[str, object]", spec["template"])
+        s = cast("dict[str, object]", template["spec"])
+        assert spec["replicas"] == 1
+        assert spec["strategy"] == {"type": "Recreate"}
         assert s["nodeSelector"] == {"kubernetes.io/hostname": "socrat-5"}
-        assert (
-            next(v for v in s["volumes"] if v["name"] == "data")["persistentVolumeClaim"][
-                "claimName"
-            ]
-            == "wishlist-socrat5"
+        volumes = cast("list[object]", s["volumes"])
+        volume = cast(
+            "dict[str, object]",
+            next(v for v in volumes if cast("dict[str, object]", v)["name"] == "data"),
         )
-        assert s["containers"][0]["image"] == s["initContainers"][0]["image"]
+        pvc_ref = cast("dict[str, object]", volume["persistentVolumeClaim"])
+        assert pvc_ref["claimName"] == "wishlist-socrat5"
+        containers = cast("list[object]", s["containers"])
+        container_image = cast("dict[str, object]", containers[0])["image"]
+        init_containers = cast("list[object]", s["initContainers"])
+        init_image = cast("dict[str, object]", init_containers[0])["image"]
+        assert container_image == init_image
         assert "hostAliases" not in s
-        (init,) = s["initContainers"]
-        assert init["name"] == "require-imported-wishlist"
-        assert init["command"] == ["python", "-c"]
-        assert init["env"] == [
+        init_dict = cast("dict[str, object]", init_containers[0])
+        assert init_dict["name"] == "require-imported-wishlist"
+        assert init_dict["command"] == ["python", "-c"]
+        assert init_dict["env"] == [
             {
                 "name": "WISHLIST_DATABASE_URL",
                 "valueFrom": {
@@ -117,7 +128,7 @@ class Cursor:
             for rows in ("empty", "populated", "unavailable"):
                 trace.unlink(missing_ok=True)
                 result = subprocess.run(
-                    [sys.executable, "-c", init["args"][0]],
+                    [sys.executable, "-c", cast("str", cast("list[object]", init_dict["args"])[0])],
                     cwd=root,
                     env={"WISHLIST_DATABASE_URL": "fixture", "ROWS": rows},
                     capture_output=True,
@@ -132,29 +143,35 @@ class Cursor:
                 assert calls == expected
                 assert (result.returncode == 0) == (rows == "populated"), result.stderr
         old = next(d for d in docs if d["kind"] == "PersistentVolumeClaim")
-        assert old["metadata"]["name"] == "wishlist-data"
+        assert cast("dict[str, object]", old["metadata"])["name"] == "wishlist-data"
 
     def test_retained_sqlite_mode_refuses_missing_empty_or_invalid_database(
         self,
     ) -> None:
         docs = self.render("--set", "postgresEnabled=false")
         d = next(
-            d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "wishlist"
+            d
+            for d in docs
+            if d["kind"] == "Deployment"
+            and cast("dict[str, object]", d["metadata"])["name"] == "wishlist"
         )
-        (init,) = d["spec"]["template"]["spec"]["initContainers"]
-        assert init["name"] == "require-existing-wishlist"
-        guard = init["args"][0]
+        spec = cast("dict[str, object]", d["spec"])
+        template = cast("dict[str, object]", spec["template"])
+        pod_spec = cast("dict[str, object]", template["spec"])
+        (init,) = cast("list[object]", pod_spec["initContainers"])
+        init_dict = cast("dict[str, object]", init)
+        assert init_dict["name"] == "require-existing-wishlist"
+        guard = cast("str", cast("list[object]", init_dict["args"])[0])
         with tempfile.TemporaryDirectory() as t:
             p = pathlib.Path(t) / "db"
             g = guard.replace("/data/wishlist.sqlite", str(p))
             for payload in [None, b"", b"not a sqlite database file"]:
                 if payload is not None:
                     p.write_bytes(payload)
-                result = subprocess.run(["python3", "-c", g], capture_output=True)
+                result = subprocess.run(["python3", "-c", g], capture_output=True, check=False)
                 assert result.returncode != 0
             p.write_bytes(b"SQLite format 3\x00" + b"verified-header")
-            result = subprocess.run(["python3", "-c", g], capture_output=True)
-            assert result.returncode == 0, result.stderr
+            result = subprocess.run(["python3", "-c", g], capture_output=True, check=True)
 
     def test_shared_defaults_do_not_repoint_existing_data(self) -> None:
         v = yaml.safe_load((R / "charts/wishlist/values.yaml").read_text())

@@ -6,37 +6,52 @@ import hashlib
 import json
 import os
 import secrets
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 
+from tools.private_api_dns.probe_csr import REGIONS
 from tools.private_api_dns.probe_journal import persist, private_dir, resume
-
+from tools.private_api_dns.probe_slot import inspect
 
 SLOTS = ("socrat-0", "socrat-1", "socrat-5")
+SECOND_MARGIN = timedelta(seconds=60)
 
 
-def reconcile(root, region, get, active_der, observe, now=lambda: datetime.now(UTC)):
-    """observe is a trusted generation-specific wire witness, NOT generic HAProxy stats.
+def reconcile(
+    root: Path,
+    region: str,
+    get: "Callable[[str], Mapping[str, object]]",
+    active_der: "Callable[[], str]",
+    observe: "Callable[[str, str, str], Mapping[str, object] | None]",
+    now: "Callable[[], datetime]" = lambda: datetime.now(UTC),
+) -> str:
+    """Observe is a trusted generation-specific wire witness, NOT generic HAProxy stats.
 
     This readback transaction does not launch or replay a reload. observe must bind a
     fresh challenge to the live proxy generation, perform fingerprint-attested checks
     on all slots and return their verified DER digests. Never infer them from the PEM.
     """
     private_dir(root)
-    from tools.private_api_dns.probe_csr import REGIONS
 
     if region not in REGIONS:
-        raise ValueError("INVALID_REGION")
+        msg = "INVALID_REGION"
+        raise ValueError(msg)
     slot = root / region
     private_dir(slot)
     fd = os.open(slot, os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        captured = {}
+        captured: dict[str, object] = {}
 
-        def read(name):
+        def read(name: str) -> "Mapping[str, object]":
             value = get(name)
             captured.update(value)
             return value
@@ -44,35 +59,34 @@ def reconcile(root, region, get, active_der, observe, now=lambda: datetime.now(U
         state = resume(root, region, read)
         if state != "issued-needs-chain-expiry-and-wire-verification":
             if (slot / "accepted.json").exists():
-                raise ValueError("ISSUANCE_STATE_DRIFT")
+                msg = "ISSUANCE_STATE_DRIFT"
+                raise ValueError(msg)
             return state
+        status = cast("Mapping[str, object]", captured["status"])
         cert = x509.load_pem_x509_certificate(
-            base64.b64decode(captured["status"]["certificate"], validate=True)
+            base64.b64decode(cast("str", status["certificate"]), validate=True)
         )
         leaf = cert.fingerprint(hashes.SHA256()).hex()
         identity = {
             "region": region,
-            "uid": captured["metadata"]["uid"],
-            "request_sha256": hashlib.sha256(
-                (slot / "request.pem").read_bytes()
-            ).hexdigest(),
+            "uid": cast("Mapping[str, object]", captured["metadata"])["uid"],
+            "request_sha256": hashlib.sha256((slot / "request.pem").read_bytes()).hexdigest(),
             "der_sha256": leaf,
         }
 
-        def check_time():
-            if (
-                not cert.not_valid_before_utc
-                <= now()
-                < cert.not_valid_after_utc - timedelta(seconds=60)
-            ):
-                raise ValueError("LEAF_OUTSIDE_ACTIVATION_WINDOW")
+        def check_time() -> None:
+            """Refuse any leaf outside the activation window."""
+            if not cert.not_valid_before_utc <= now() < cert.not_valid_after_utc - SECOND_MARGIN:
+                msg = "LEAF_OUTSIDE_ACTIVATION_WINDOW"
+                raise ValueError(msg)
 
         check_time()
         receipt = slot / "accepted.json"
         if receipt.exists():
             saved = json.loads(receipt.read_bytes())
             if saved["identity"] != identity:
-                raise ValueError("RECEIPT_IDENTITY_DRIFT")
+                msg = "RECEIPT_IDENTITY_DRIFT"
+                raise ValueError(msg)
             return "previously-accepted-not-current-health"
         if active_der() != leaf:
             return "issued-not-staged"
@@ -84,22 +98,24 @@ def reconcile(root, region, get, active_der, observe, now=lambda: datetime.now(U
             proof.get("challenge") != nonce
             or not isinstance(proof.get("generation"), str)
             or not proof["generation"]
-            or proof.get("slots") != {s: leaf for s in SLOTS}
+            or proof.get("slots") != dict.fromkeys(SLOTS, leaf)
         ):
-            raise ValueError("WIRE_PROOF_MISMATCH")
+            msg = "WIRE_PROOF_MISMATCH"
+            raise ValueError(msg)
         if active_der() != leaf:
-            raise ValueError("STAGED_LEAF_CHANGED")
-        current = get(captured["metadata"]["name"])
-        from tools.private_api_dns.probe_slot import inspect
-
+            msg = "STAGED_LEAF_CHANGED"
+            raise ValueError(msg)
+        current = get(cast("str", cast("Mapping[str, object]", captured["metadata"])["name"]))
         if (
             inspect(
-                region, (slot / "request.pem").read_bytes(), current, identity["uid"]
+                region, (slot / "request.pem").read_bytes(), current, cast("str", identity["uid"])
             )
             != state
-            or current["status"]["certificate"] != captured["status"]["certificate"]
+            or cast("Mapping[str, object]", current["status"])["certificate"]
+            != status["certificate"]
         ):
-            raise ValueError("ISSUANCE_STATE_DRIFT")
+            msg = "ISSUANCE_STATE_DRIFT"
+            raise ValueError(msg)
         check_time()
         persist(
             receipt,

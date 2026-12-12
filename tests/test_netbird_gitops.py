@@ -1,21 +1,28 @@
 """Tests for the NetBird gitops node sync script."""
 
 import copy
+import importlib.machinery
 import importlib.util
 import subprocess
 import unittest
 from pathlib import Path
+from typing import cast
 from unittest.mock import patch
 
 import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location(
-    "gitops_nodes", ROOT / "ansible/scripts/netbird-gitops-nodes.py"
+spec = cast(
+    "importlib.machinery.ModuleSpec",
+    importlib.util.spec_from_file_location(
+        "gitops_nodes", ROOT / "ansible/scripts/netbird-gitops-nodes.py"
+    ),
 )
 gitops = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(gitops)
+cast("importlib.abc.Loader", spec.loader).exec_module(gitops)
+
+RELAY_READY_PROBE_PORT = 9000
 
 
 def _mapping(value: object) -> dict[str, object]:
@@ -157,7 +164,10 @@ class GitOpsTests(unittest.TestCase):
             _text(_mapping(_mapping(_mapping(container)["readinessProbe"])["httpGet"])["path"])
             == "/health"
         )
-        assert _mapping(_mapping(_mapping(container)["readinessProbe"])["httpGet"])["port"] == 9000
+        assert (
+            _mapping(_mapping(_mapping(container)["readinessProbe"])["httpGet"])["port"]
+            == RELAY_READY_PROBE_PORT
+        )
         env = {_text(_mapping(e)["name"]): e for e in _documents(_mapping(container)["env"])}
         assert "secretKeyRef" in _mapping(_mapping(env["NB_AUTH_SECRET"])["valueFrom"])
         assert (
@@ -165,7 +175,7 @@ class GitOpsTests(unittest.TestCase):
             == "rels://netbird.socrat.alchemmist.xyz:443"
         )
 
-    def inventory(self, address="10.250.0.9") -> dict[str, object]:
+    def inventory(self, address: str = "10.250.0.9") -> dict[str, object]:
         """Build the inventory payload used by the offline gitops node tests."""
         return {
             "Socrat": {"hosts": ["socrat-4"]},
@@ -200,10 +210,10 @@ class GitOpsTests(unittest.TestCase):
             )
             == []
         )
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="explicit retirement"):
             gitops.desired(values, self.inventory("10.250.0.10"), image)
         _documents(values["resources"]).pop()
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="partial Git identity resources"):
             gitops.desired(values, self.inventory(), image)
 
     def test_controller_has_no_imperative_deployment_escape(self) -> None:
@@ -212,11 +222,14 @@ class GitOpsTests(unittest.TestCase):
         runtime.k = []
         with patch.object(gitops.node.subprocess, "run") as run:
             for operation in ["create", "apply", "replace", "patch", "scale", "run"]:
-                with self.subTest(operation=operation), pytest.raises(ValueError):
+                with (
+                    self.subTest(operation=operation),
+                    pytest.raises(ValueError, match="exclusive to Argo CD"),
+                ):
                     runtime.kub([operation, "-f", "-"], {"kind": "Deployment"})
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="read-only rollout status"):
                 runtime.kub(["-n", gitops.node.NS, "rollout", "restart", "deployment/a"])
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="UID-bound"):
                 runtime.kub(["delete", "pvc", "anything"])
             run.assert_not_called()
 
@@ -226,6 +239,7 @@ class GitOpsTests(unittest.TestCase):
             ["python3", str(ROOT / "ansible/scripts/netbird-deploy.py"), "apply"],
             capture_output=True,
             text=True,
+            check=False,
         )
         assert p.returncode != 0
         assert "exclusively managed by root -> netbird" in p.stderr

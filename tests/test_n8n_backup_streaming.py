@@ -25,13 +25,14 @@ sha256File(process.argv[2]).then(digest => {
 """
 
 
-def run_hash(path) -> subprocess.CompletedProcess[str]:
+def run_hash(path: Path) -> subprocess.CompletedProcess[str]:
     """Run the offline streaming hash helper against a snapshot file."""
     return subprocess.run(
         ["node", "--max-old-space-size=32", "-e", RUNNER, str(SCRIPT), str(path)],
         capture_output=True,
         text=True,
         timeout=40,
+        check=False,
     )
 
 
@@ -42,7 +43,7 @@ def _text(value: str | None) -> str:
 
 
 @pytest.mark.parametrize("content", [b"", b"abc", bytes(range(256)) * 1024])
-def test_stream_digest_matches_sha256(tmp_path: Path, content) -> None:
+def test_stream_digest_matches_sha256(tmp_path: Path, content: bytes) -> None:
     file = tmp_path / "snapshot"
     file.write_bytes(content)
     result = run_hash(file)

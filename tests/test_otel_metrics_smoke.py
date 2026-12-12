@@ -10,12 +10,14 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
     "metrics_smoke", ROOT / "ansible/scripts/otel-metrics-smoke.py"
 )
+assert SPEC is not None
+assert SPEC.loader is not None
 SMOKE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SMOKE)
 
 
-def series(bound, value="3") -> dict[tuple[tuple[str, object], ...], str]:
-    """Test behavior for series."""
+def series(bound: str, value: str = "3") -> dict[tuple[tuple[str, object], ...], str]:
+    """Build one histogram-bucket series row keyed by its label pair."""
     return {
         tuple(sorted({"__name__": "smoke_duration_seconds_bucket", "le": bound}.items())): value
     }
@@ -34,7 +36,7 @@ class MetricsSmokeTests(unittest.TestCase):
     def test_semantic_view_never_merges_duplicate_series(self) -> None:
         """Reject a semantic view that would collapse two distinct series."""
         data = {**series("1.0"), **series("1")}
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="would merge distinct series"):
             SMOKE.equivalent_series(data, data)
 
     def test_ordinary_string_labels_are_not_normalized(self) -> None:
@@ -65,8 +67,8 @@ class MetricsSmokeTests(unittest.TestCase):
 
     def test_fixture_can_remove_a_series_without_stopping_the_target(self) -> None:
         """Drop the gauge series while the counter and summary lines remain."""
-        assert "smoke_value" in SMOKE.metrics(17, True)
-        removed = SMOKE.metrics(2, False)
+        assert "smoke_value" in SMOKE.metrics(17, gauge=True)
+        removed = SMOKE.metrics(2, gauge=False)
         assert "smoke_value" not in removed
         assert "smoke_requests_total 2" in removed
         assert "smoke_summary_count 3" in removed

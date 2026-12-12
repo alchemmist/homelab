@@ -51,10 +51,12 @@ LOCK_FILE = str(Path(FOLDER) / ".repository-sync.lock")
 
 
 def _log_stream() -> typing.IO[str]:
-    """Return the writable stream the sync log is printed to."""
-    # k8s-sidecar captures the script output and only prints it with LOG_LEVEL=DEBUG.
-    # Write to the stdout of the sidecar process instead, so the sync shows up in the
-    # container logs.
+    """Return the writable stream the sync log is printed to.
+
+    k8s-sidecar captures the script output and only prints it with
+    LOG_LEVEL=DEBUG, so write to the stdout of the sidecar process instead,
+    making the sync show up in the container logs.
+    """
     try:
         return Path("/proc/1/fd/1").open("a", buffering=1)
     except OSError:
@@ -83,7 +85,11 @@ class ApiError(Exception):
 
 
 def api(method: str, url: str, body: object | None = None) -> dict[str, object]:
-    """Call the Grafana API and return the decoded JSON answer."""
+    """Call the Grafana API and return the decoded JSON answer.
+
+    The skip-TLS branch below spells out ssl._create_unverified_context()'s
+    defaults so the linters see exactly what the skip switch does.
+    """
     headers = {"Accept": "application/json"}
     if USERNAME or PASSWORD:
         credentials = base64.b64encode(f"{USERNAME}:{PASSWORD}".encode()).decode()
@@ -95,8 +101,6 @@ def api(method: str, url: str, body: object | None = None) -> dict[str, object]:
     request = urllib.request.Request(url, data=data, method=method, headers=headers)
     context: ssl.SSLContext | None = None
     if SKIP_TLS_VERIFY:
-        # ssl._create_unverified_context() with its defaults is exactly this context;
-        # spelled out so the linters see what the skip switch does.
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE
@@ -109,9 +113,12 @@ def api(method: str, url: str, body: object | None = None) -> dict[str, object]:
 
 
 def sidecar_ready() -> bool:
-    """Report whether k8s-sidecar finished its initial list of all resources."""
-    # k8s-sidecar answers 503 "NOT READY" on /healthz until its initial list of all
-    # resources is done.
+    """Report whether k8s-sidecar finished its initial list of all resources.
+
+    k8s-sidecar answers 503 "NOT READY" on /healthz until its initial list
+    of all resources is done; with no health server to ask, do not wait
+    for it.
+    """
     try:
         with urllib.request.urlopen(
             f"http://localhost:{HEALTH_PORT}/healthz",
@@ -121,7 +128,6 @@ def sidecar_ready() -> bool:
     except urllib.error.HTTPError as e:
         return "NOT READY" not in e.read().decode(errors="replace")
     except OSError:
-        # No health server to ask, do not wait for it.
         return True
 
 
@@ -205,7 +211,12 @@ def desired_object(
     manifest: collections.abc.Mapping[str, object],
     existing: collections.abc.Mapping[str, object] | None = None,
 ) -> dict[str, object]:
-    """Build the Repository object the manifest maps to."""
+    """Build the Repository object the manifest maps to.
+
+    Grafana stores a new secure value every time secure.*.create is sent
+    and keeps the stored values if secure is omitted, so secure is only
+    sent when it changed.
+    """
     metadata = typing.cast("dict[str, object]", manifest.get("metadata") or {})
     labels = dict(typing.cast("dict[str, object]", metadata.get("labels") or {}))
     labels[MANAGED_LABEL] = MANAGED_VALUE
@@ -241,8 +252,6 @@ def desired_object(
         ).get("annotations", {}),
     ).get(SECURE_CHECKSUM)
     if manifest.get("secure") and stored_secure_checksum != annotations[SECURE_CHECKSUM]:
-        # Grafana stores a new secure value every time secure.*.create is sent and keeps
-        # the stored values if secure is omitted, so only send it when it changed.
         obj["secure"] = manifest["secure"]
     return obj
 
@@ -342,7 +351,7 @@ def locked_sync(timeout: int | None = API_TIMEOUT) -> int:
         with Path(LOCK_FILE).open("w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             errors = sync(timeout)
-    except Exception as e:  # pylint: disable=broad-except
+    except Exception as e:
         log("ERROR", f"sync failed: {e}")
         return 1
     log(
@@ -353,7 +362,11 @@ def locked_sync(timeout: int | None = API_TIMEOUT) -> int:
 
 
 def deferred_sync() -> int:
-    """Run the deferred sync after the initial sidecar list; return the exit code."""
+    """Run the deferred sync after the initial sidecar list; return the exit code.
+
+    Nothing triggers another run after the initial sync, so wait as long
+    as Grafana needs to start.
+    """
     try:
         wait_for(sidecar_ready, "initial sidecar sync")
     except TimeoutError as e:
@@ -361,21 +374,22 @@ def deferred_sync() -> int:
         return 1
     finally:
         Path(DEFERRED_MARKER).unlink()
-    # Nothing triggers another run after the initial sync, so wait as long as Grafana
-    # needs to start.
     return locked_sync(timeout=None)
 
 
 def main() -> int:
-    """Run one sync; return the process exit code."""
+    """Run one sync; return the process exit code.
+
+    The sidecar runs the script after each resource type and namespace of
+    its initial list, so an early sync could delete repositories whose
+    manifests just are not written yet: in that case sync once in the
+    background when the initial list is done, which also keeps the sidecar
+    from blocking while Grafana is still starting.
+    """
     if sys.argv[1:] == ["--deferred"]:
         return deferred_sync()
 
     if not sidecar_ready():
-        # The sidecar runs the script after each resource type and namespace of its initial list.
-        # Syncing now could delete repositories whose manifests just are not written yet, so sync
-        # once in the background when the initial list is done. This also keeps the sidecar from
-        # blocking while Grafana is still starting.
         log("INFO", "initial sidecar sync in progress, syncing repositories once it is done")
         subprocess.Popen(
             [sys.executable, str(Path(__file__).resolve()), "--deferred"],

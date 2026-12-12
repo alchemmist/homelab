@@ -13,7 +13,12 @@ import pytest
 
 
 @pytest.mark.parametrize("case", ["busy", "accepted", "uncertain"])
-def test_first_writer_cli(monkeypatch, tmp_path, case, capsys):
+def test_first_writer_cli(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    case: str,
+    capsys: "pytest.CaptureFixture[str]",
+) -> None:
     runtime = Path(__file__).resolve().parents[1] / "tools/watchdog/runtime"
     monkeypatch.syspath_prepend(str(runtime))
     s = importlib.import_module("server")
@@ -39,17 +44,15 @@ def test_first_writer_cli(monkeypatch, tmp_path, case, capsys):
             }
         )
     )
-    monkeypatch.setattr(
-        sys, "argv", ["watchdog", "first-writer-once", "--config", str(conf)]
-    )
+    monkeypatch.setattr(sys, "argv", ["watchdog", "first-writer-once", "--config", str(conf)])
     monkeypatch.setattr(w.socket, "gethostname", lambda: "socrat-2")
     monkeypatch.setattr(w.os, "geteuid", lambda: 0)
     monkeypatch.setattr(s, "STATE_DIR", str(state))
-    # Model root file ownership only; inode, mode, link count and flock stay real.
     orig_lstat = Path.lstat
     orig_fstat = os.fstat
 
-    def root(st):
+    def root(st: "os.stat_result") -> "os.stat_result":
+        """Model root file ownership only; inode, mode, link count and flock stay real."""
         fields = list(st)
         fields[4] = 0
         return os.stat_result(fields)
@@ -68,38 +71,50 @@ def test_first_writer_cli(monkeypatch, tmp_path, case, capsys):
     monkeypatch.setattr(
         subprocess,
         "check_output",
-        lambda cmd, **kw: (
-            "ActiveState=inactive\nJob=\n" if cmd[0] == "systemctl" else b"{}"
-        ),
+        lambda cmd, **_kw: "ActiveState=inactive\nJob=\n" if cmd[0] == "systemctl" else b"{}",
     )
     popen = subprocess.Popen
 
-    def spawn(cmd, **kw):
-        assert (
-            cmd[0] == "ssh"
-            and cmd[-1] == "vpn-transition"
-            and "-oStrictHostKeyChecking=yes" in cmd
+    def spawn(
+        cmd: "list[str]",
+        *,
+        stdin: "int | None" = subprocess.PIPE,
+        stdout: "int | None" = subprocess.PIPE,
+        stderr: "int | None" = subprocess.DEVNULL,
+    ) -> "subprocess.Popen[bytes]":
+        assert cmd[0] == "ssh"
+        assert cmd[-1] == "vpn-transition"
+        assert "-oStrictHostKeyChecking=yes" in cmd
+        script = (
+            f"import sys,pathlib;sys.path.insert(0,{str(runtime)!r});"
+            "from coordinator import serve;sys.exit(serve(pathlib.Path("
+            f"{str(coord)!r}),'socrat-2',sys.stdin.buffer,sys.stdout.buffer))"
         )
         return popen(
-            [
-                sys.executable,
-                "-I",
-                "-c",
-                f'import sys,pathlib;sys.path.insert(0,{str(runtime)!r});from coordinator import serve;sys.exit(serve(pathlib.Path({str(coord)!r}),"socrat-2",sys.stdin.buffer,sys.stdout.buffer))',
-            ],
-            **kw,
+            [sys.executable, "-I", "-c", script], stdin=stdin, stdout=stdout, stderr=stderr
         )
 
     monkeypatch.setattr(subprocess, "Popen", spawn)
 
-    def transfer(session, k, old, lp, pp, journal, check_source, gate):
-        assert (coord / "transition.claim").is_file() and session.poll() is None
+    def transfer(
+        session: "subprocess.Popen[bytes]",
+        _k: object,
+        old: "dict[str, object]",
+        _lp: object,
+        _pp: object,
+        journal: Path,
+        _check_source: object,
+        gate: "Mock",
+    ) -> "dict[str, object]":
+        assert (coord / "transition.claim").is_file()
+        assert session.poll() is None
         with lock.open("rb") as contender, pytest.raises(BlockingIOError):
             fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
         gate()
         journal.mkdir()
         if case == "uncertain":
-            raise TimeoutError("uncertain fixture result")
+            msg = "uncertain fixture result"
+            raise TimeoutError(msg)
         (journal / "native-recovery-accepted").write_text(
             json.dumps({**old, "phase": "native-recovery-accepted"})
         )
@@ -118,6 +133,7 @@ def test_first_writer_cli(monkeypatch, tmp_path, case, capsys):
         source.assert_not_called()
         assert not list(coord.iterdir())
     if case == "uncertain":
-        assert s.main() == 1 and "Prior commissioning" in capsys.readouterr().out
+        assert s.main() == 1
+        assert "Prior commissioning" in capsys.readouterr().out
 
     assert (base / "journal/coordinator-released").is_file() == (case == "accepted")

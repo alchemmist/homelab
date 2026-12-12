@@ -196,6 +196,7 @@ def test_held_replacement_starts_only_inside_recovery_barrier(
         "leave",
     ]
     (proof,) = [entry for entry in trace.mock_calls if entry[0] == "controller._held_replacement"]
-    assert proof.args == ("held",) and not proof.kwargs
+    assert proof.args == ("held",)
+    assert not proof.kwargs
     trace.run.assert_called_once_with(["systemctl", "start", voter.r.NATIVE])
     trace.authenticate.assert_not_called()

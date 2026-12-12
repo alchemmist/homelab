@@ -2,6 +2,7 @@
 
 import subprocess
 from pathlib import Path
+from typing import cast
 
 import yaml
 
@@ -9,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CANDIDATE = ROOT / "deploy/public-web/monori-issuer-check/native-candidate"
 
 
-def rendered(*extra):
+def rendered(*extra: str | Path) -> dict[tuple[object, ...], dict[str, object]]:
+    """Render the Authentik chart once per candidate overlay, keyed by identity."""
     out = subprocess.check_output(
         [
             "helm",
@@ -24,23 +26,22 @@ def rendered(*extra):
         ],
         cwd=ROOT,
     )
-    rows = [r for r in yaml.safe_load_all(out) if r]
-    result = {
-        (
-            r["apiVersion"],
-            r["kind"],
-            r["metadata"].get("namespace"),
-            r["metadata"]["name"],
-        ): r
-        for r in rows
-    }
+    rows = [cast("dict[str, object]", r) for r in yaml.safe_load_all(out) if r]
+    result: dict[tuple[object, ...], dict[str, object]] = {}
+    for row in rows:
+        meta = cast("dict[str, object]", row["metadata"])
+        result[(row["apiVersion"], row["kind"], meta.get("namespace"), meta["name"])] = row
     assert len(result) == len(rows)
     return result
 
 
-def test_extra_mount_changes_only_worker_and_preserves_every_other_object():
-    app = yaml.safe_load((ROOT / "deploy/argocd/apps/authentik.yaml").read_text())
-    assert app["spec"]["source"]["helm"] == {
+def test_extra_mount_changes_only_worker_and_preserves_every_other_object() -> None:
+    app = cast(
+        "dict[str, object]",
+        yaml.safe_load((ROOT / "deploy/argocd/apps/authentik.yaml").read_text()),
+    )
+    source = cast("dict[str, object]", cast("dict[str, object]", app["spec"])["source"])
+    assert source["helm"] == {
         "releaseName": "authentik",
         "valueFiles": ["../../deploy/platform/authentik/values.yaml"],
     }
@@ -50,15 +51,20 @@ def test_extra_mount_changes_only_worker_and_preserves_every_other_object():
     (worker,) = [
         r
         for r in modified.values()
-        if r["kind"] == "Deployment" and r["metadata"]["name"] == "authentik-worker"
+        if r["kind"] == "Deployment"
+        and cast("dict[str, object]", r["metadata"])["name"] == "authentik-worker"
     ]
-    spec = worker["spec"]["template"]["spec"]
-    (container,) = [c for c in spec["containers"] if c["name"] == "worker"]
-    assert spec["securityContext"]["fsGroup"] == 1000
-    (volume,) = [v for v in spec["volumes"] if v["name"] == "native-serving-pair"]
-    (mount,) = [
-        v for v in container["volumeMounts"] if v["name"] == "native-serving-pair"
-    ]
+    template = cast("dict[str, object]", cast("dict[str, object]", worker["spec"])["template"])
+    spec = cast("dict[str, object]", template["spec"])
+    containers = cast("list[dict[str, object]]", spec["containers"])
+    (container,) = [c for c in containers if c["name"] == "worker"]
+    fs_group = 1000
+    security = cast("dict[str, object]", spec["securityContext"])
+    assert security["fsGroup"] == fs_group
+    volumes = cast("list[dict[str, object]]", spec["volumes"])
+    (volume,) = [v for v in volumes if v["name"] == "native-serving-pair"]
+    mounts = cast("list[dict[str, object]]", container["volumeMounts"])
+    (mount,) = [v for v in mounts if v["name"] == "native-serving-pair"]
     assert mount == {
         "name": "native-serving-pair",
         "mountPath": "/certs/authentik-native-serving",
@@ -72,12 +78,12 @@ def test_extra_mount_changes_only_worker_and_preserves_every_other_object():
             "items": [{"key": k, "path": k} for k in ("tls.crt", "tls.key")],
         },
     }
-    spec["volumes"].remove(volume)
-    container["volumeMounts"].remove(mount)
+    volumes.remove(volume)
+    mounts.remove(mount)
     assert original == modified
 
 
-def test_candidate_requests_a_separate_rotating_serving_key_only():
+def test_candidate_requests_a_separate_rotating_serving_key_only() -> None:
     cert = yaml.safe_load((CANDIDATE / "certificate.yaml").read_text())
     assert cert == {
         "apiVersion": "cert-manager.io/v1",

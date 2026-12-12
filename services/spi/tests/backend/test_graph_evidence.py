@@ -121,13 +121,38 @@ class GraphEvidenceTests(unittest.TestCase):
         with pytest.raises(GraphError, match="GRAPH_CHECKPOINT_CONFLICT"):
             graphs.collect(self.event, self.client)
 
+    def test_malformed_checkpoint_is_preserved_and_refused_without_render(self) -> None:
+        """A missing key cannot escape the graph gap contract or cause another render."""
+        graphs.collect(self.event, self.client)
+        capture = next(graphs.ARTIFACT_ROOT.glob("*/capture.json"))
+        original = json.loads(capture.read_text())
+        for state, reason in (
+            ({}, "GRAPH_CHECKPOINT_CONFLICT"),
+            ([], "GRAPH_CHECKPOINT_CONFLICT"),
+            ({"specs": original["specs"]}, "GRAPH_CHECKPOINT_INVALID"),
+        ):
+            raw = json.dumps(state)
+            capture.write_text(raw)
+            with self.subTest(state=state), pytest.raises(GraphError, match=reason):
+                graphs.collect(self.event, self.client)
+            assert capture.read_text() == raw
+        self.client.render.assert_called_once()
+
+    def test_non_object_annotations_are_invalid_not_absent(self) -> None:
+        """Reject malformed annotations before I/O, but accept absent graph specs."""
+        with pytest.raises(GraphError, match="INVALID_SPEC"):
+            graphs.collect({**self.event, "annotations": []}, self.client)
+        assert graphs.collect({**self.event, "annotations": {}}, self.client) == ([], [])
+        self.client.render.assert_not_called()
+        assert not graphs.ARTIFACT_ROOT.exists()
+
     def test_collection_budget_defers_without_losing_captured_png(self) -> None:
         """A deferred capture keeps its PNG and completes on a wider deadline."""
         annotations = cast("dict[str, object]", self.event["annotations"])
         annotations["spi_graphs"] = annotation([graph(), graph(id="context", panel_id=13)])
         now = [0]
 
-        def render(*_args: object, **_kwargs: object) -> tuple[bytes, str]:
+        def render(*_args: object, **_kwargs: object) -> tuple[bytes, dict[str, object]]:
             """Advance the fake clock once per paid render call."""
             now[0] += 10
             return self.raw, validate_png(self.raw)
@@ -150,7 +175,7 @@ class GraphEvidenceTests(unittest.TestCase):
             with pytest.raises(GraphError):
                 graphs.read_artifact(ref)
         captured, _ = graphs.collect(self.event, self.client)
-        ref = captured[0]["reference"]
+        ref = cast("dict[str, str]", captured[0]["reference"])
         path = graphs.ARTIFACT_ROOT / ref["event_key"] / (ref["render_digest"] + ".png")
         path.unlink()
         path.symlink_to("/etc/passwd")
@@ -161,7 +186,7 @@ class GraphEvidenceTests(unittest.TestCase):
         """A tampered PNG fails the integrity check before any upload."""
         captured, missing = graphs.collect(self.event, self.client)
         bundle = graphs.attach(prepare_bundle(self.event, {}, []), captured, missing)
-        ref = captured[0]["reference"]
+        ref = cast("dict[str, str]", captured[0]["reference"])
         path = graphs.ARTIFACT_ROOT / ref["event_key"] / (ref["render_digest"] + ".png")
         path.write_bytes(b"not a png")
         with pytest.raises(Failure, match="STORAGE_INTEGRITY"):

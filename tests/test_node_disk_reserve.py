@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import override
 from unittest.mock import patch
 
 import pytest
@@ -16,6 +17,8 @@ SOURCE = (
     / "ansible/roles/node_disk_reserve/files/configure_node_disk_reserve.py"
 )
 SPEC = importlib.util.spec_from_file_location("node_disk_reserve", SOURCE)
+assert SPEC is not None
+assert SPEC.loader is not None
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
@@ -23,13 +26,17 @@ SPEC.loader.exec_module(MODULE)
 class PauseFolderTests(unittest.TestCase):
     """Check that only the backup folder is paused in a local config."""
 
+    @override
     def setUp(self) -> None:
         """Create a local Syncthing config fixture."""
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.config = Path(self.directory.name) / "config.xml"
         self.config.write_text(
-            '<configuration><gui><apikey>test-key</apikey></gui><folder id="pg-mdb-backups"><paused>false</paused></folder><folder id="notes"><paused>false</paused></folder></configuration>'
+            "<configuration><gui><apikey>test-key</apikey></gui>"
+            '<folder id="pg-mdb-backups"><paused>false</paused></folder>'
+            '<folder id="notes"><paused>false</paused></folder>'
+            "</configuration>"
         )
         self.config.chmod(0o600)
 

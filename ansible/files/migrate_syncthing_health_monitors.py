@@ -6,10 +6,13 @@ import os
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 
-def migrate(database, plan, check=False):
-    """Migrate."""
+def migrate(
+    database: Path, plan: list[dict[str, str]], *, check: bool = False
+) -> dict[str, object]:
+    """Migrate reviewed Kuma monitor rows, backing the database up first."""
     if not database.is_file():
         raise FileNotFoundError(database)
     connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
@@ -35,7 +38,8 @@ def migrate(database, plan, check=False):
     backup_dir = database.parent / "backups"
     backup_dir.mkdir(mode=0o700, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
-    backup_path = backup_dir / f"kuma-before-syncthing-private-ui-{stamp}.db"
+    backup_path = backup_dir / f"kuma-before-syncthing-private-ui-{stamp}"
+    backup_path = backup_path.with_name(backup_path.name + ".db")
     descriptor = os.open(backup_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     os.close(descriptor)
     connection = sqlite3.connect(database)
@@ -44,7 +48,8 @@ def migrate(database, plan, check=False):
     backup.close()
     with connection:
         connection.executemany(
-            "UPDATE monitor SET url=?,method=?,accepted_statuscodes_json=?,description=? WHERE id=?",
+            "UPDATE monitor SET url=?,method=?,accepted_statuscodes_json=?,"
+            "description=? WHERE id=?",
             updates,
         )
     connection.close()
@@ -52,14 +57,14 @@ def migrate(database, plan, check=False):
 
 
 def main() -> None:
-    """Main."""
+    """Plan (or apply) the reviewed monitor migrations and report the result."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--database", type=Path, required=True)
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--check", action="store_true")
     arguments = parser.parse_args()
-    plan = json.loads(arguments.plan.read_text())
-    print(json.dumps(migrate(arguments.database, plan, arguments.check)))
+    plan = cast("list[dict[str, str]]", json.loads(arguments.plan.read_text()))
+    print(json.dumps(migrate(arguments.database, plan, check=arguments.check)))
 
 
 if __name__ == "__main__":

@@ -146,8 +146,7 @@ def main() -> None:
             )
             after = get("secret", NAME)
             require(
-                child(after, "metadata")["uid"] == meta["uid"]
-                and child(after, "data") == data,
+                child(after, "metadata")["uid"] == meta["uid"] and child(after, "data") == data,
                 "Credential data changed; stop",
             )
             after_ann = child(child(after, "metadata"), "annotations")

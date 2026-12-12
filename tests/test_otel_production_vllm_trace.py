@@ -44,6 +44,8 @@ def module() -> ModuleType:
     spec = importlib.util.spec_from_file_location(
         "trace_verify", ROOT / "scripts/otel-application-trace-verify.py"
     )
+    assert spec is not None
+    assert spec.loader is not None
     result = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(result)
     return result
@@ -52,7 +54,7 @@ def module() -> ModuleType:
 def document() -> _Document:
     """Test behavior for document."""
 
-    def resource(service, span) -> _ResourceSpan:
+    def resource(service: str, span: _Span) -> _ResourceSpan:
         """Build a resource span for the requested service."""
         return {
             "resource": {

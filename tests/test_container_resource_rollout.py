@@ -19,8 +19,17 @@ PATH = (
     / "ansible/roles/container_resource_policy/files/reconcile_pods.py"
 )
 SPEC = importlib.util.spec_from_file_location("reconcile_pods", PATH)
+assert SPEC is not None
+assert SPEC.loader is not None
 ROLLOUT = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ROLLOUT)
+
+DEFICIENT_POD_COUNT = 2
+INIT_CONTAINER_DEFICITS = 5
+RESCUE_STEP_COUNT = 3
+CPU_ZERO_REMOVALS = 2
+SLEEP_CALLS = 2
+EVICT_ATTEMPTS = 2
 
 
 class OwnerRef(TypedDict, total=False):
@@ -169,6 +178,14 @@ def profiled_pod() -> Pod:
 class RolloutTests(unittest.TestCase):
     """Check container resource rollout reconciliation decisions."""
 
+    def test_missing_profile_container_requires_reconciliation(self) -> None:
+        """A healthy main container cannot satisfy a policy requiring a sidecar."""
+        expected = profile()
+        expected["containers"]["sidecar"] = copy.deepcopy(expected["containers"]["main"])
+        value = profiled_pod()
+        assert ROLLOUT.profile_mismatches(value, expected) == ["sidecar/missing-container"]
+        assert ROLLOUT.needs_reconcile(value, [expected])
+
     def test_profile_node_selector_requires_reconciliation_when_missing_or_different(
         self,
     ) -> None:
@@ -246,9 +263,8 @@ class RolloutTests(unittest.TestCase):
                 {"node": "socrat 1"},
             ),
         ):
-            with self.subTest(selector=selector):
-                with pytest.raises(ValueError, match="nodeSelector"):
-                    ROLLOUT.validate_node_selector(selector)
+            with self.subTest(selector=selector), pytest.raises(ValueError, match="nodeSelector"):
+                ROLLOUT.validate_node_selector(selector)
 
     def test_excluded_nodes_remain_visible_but_not_actionable(self) -> None:
         """Excluded nodes remain visible but not actionable."""
@@ -258,7 +274,7 @@ class RolloutTests(unittest.TestCase):
             actionable = ROLLOUT.audit(values, {"socrat-3"})
         assert [value["metadata"]["uid"] for value in actionable] == ["old"]
         summary = json.loads(output.getvalue().splitlines()[-1])["summary"]
-        assert summary["deficient"] == 2
+        assert summary["deficient"] == DEFICIENT_POD_COUNT
         assert summary["actionable_deficient"] == 1
         assert summary["excluded_deficient"] == 1
 
@@ -385,24 +401,25 @@ class RolloutTests(unittest.TestCase):
         self,
     ) -> None:
         """Profile schema rejects ambiguous limit intent and unanchored regex."""
-        cases = []
         conflict = profile()
         conflict["containers"]["main"]["removeCpuLimit"] = True
-        cases.append(conflict)
         absent = profile()
         del absent["containers"]["main"]["limits"]["cpu"]
-        cases.append(absent)
         unanchored = profile()
         unanchored["ownerPattern"] = "app-.*"
-        cases.append(unanchored)
         excessive = profile()
         excessive["containers"]["main"]["requests"]["memory"] = "2Gi"
-        cases.append(excessive)
-        for expected in cases:
+        cases = (
+            (conflict, "Cannot remove and set CPU limit together"),
+            (absent, "Profile must set CPU limit or explicitly remove it"),
+            (unanchored, "ownerPattern must be anchored"),
+            (excessive, "Profile request exceeds limit: memory"),
+        )
+        for expected, message in cases:
             with tempfile.NamedTemporaryFile(mode="w+", suffix=".json") as source:
                 json.dump([expected], source)
                 source.flush()
-                with pytest.raises(ValueError):
+                with pytest.raises(ValueError, match=message):
                     ROLLOUT.load_profiles(source.name)
 
     def test_profile_template_casts_mixed_resource_values_individually(self) -> None:
@@ -434,7 +451,8 @@ class RolloutTests(unittest.TestCase):
         assert "!has(object.spec.nodeSelector)" in removal
         assert "jsonpatch.escapeKey(key)" in removal
         assert (
-            removal.count('quantity(c.resources.limits["cpu"]).compareTo(quantity("0")) == 0') == 2
+            removal.count('quantity(c.resources.limits["cpu"]).compareTo(quantity("0")) == 0')
+            == CPU_ZERO_REMOVALS
         )
         assert [mutation["patchType"] for mutation in policy["spec"]["mutations"]] == [
             "JSONPatch",
@@ -449,7 +467,7 @@ class RolloutTests(unittest.TestCase):
             self.skipTest("PyYAML is required for role validation")
         tasks = yaml.safe_load((PATH.parent.parent / "tasks/main.yml").read_text())
         activation = next(task for task in tasks if "block" in task)
-        assert len(activation["rescue"]) == 3
+        assert len(activation["rescue"]) == RESCUE_STEP_COUNT
         assert (
             activation["rescue"][-1]["ansible.builtin.fail"]["msg"].split(";")[0]
             == "Admission validation failed"
@@ -475,7 +493,7 @@ class RolloutTests(unittest.TestCase):
         """Limits check includes init containers."""
         value = pod(compliant=True)
         value["spec"]["initContainers"] = [{"name": "init"}]
-        assert len(ROLLOUT.deficits(value)) == 5
+        assert len(ROLLOUT.deficits(value)) == INIT_CONTAINER_DEFICITS
 
     def test_does_not_change_existing_resources(self) -> None:
         """Does not change existing resources."""
@@ -524,7 +542,7 @@ class RolloutTests(unittest.TestCase):
         client.evict.return_value = SimpleNamespace(returncode=0)
         with patch.object(ROLLOUT.time, "sleep") as sleep:
             ROLLOUT.reconcile_one(client, old, 10, 0.01)
-        assert sleep.call_count == 2
+        assert sleep.call_count == SLEEP_CALLS
         client.evict.assert_called_once_with(old)
 
     def test_retries_disruption_budget(self) -> None:
@@ -538,7 +556,7 @@ class RolloutTests(unittest.TestCase):
         ]
         with patch.object(ROLLOUT.time, "sleep"):
             ROLLOUT.reconcile_one(client, old, 10, 0.01)
-        assert client.evict.call_count == 2
+        assert client.evict.call_count == EVICT_ATTEMPTS
 
     def test_stops_on_eviction_error(self) -> None:
         """Stops on eviction error."""

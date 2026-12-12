@@ -2,16 +2,29 @@
 
 import argparse
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 from home_activation_trial import generation
 from recovery_exit import promote
 
 
-def trial(root, pin, bundle, wrong_leaf):
-    def observe(region, path, leaf, challenge):
+def trial(root: Path, pin: str, bundle: str, wrong_leaf: bool) -> str:
+    """Run one attested Home recovery-exit rehearsal through the shadow trial."""
+
+    def observe(
+        region: str, path: Path, leaf: str, challenge: str
+    ) -> "Mapping[str, object] | None":
+        """Bind the shadow generation to the exact candidate path.
+
+        Negative control: serve the still-valid previous identity, require
+        the new one.
+        """
         if region != "home" or path != root / "exit-candidate.pem":
-            raise ValueError("UNEXPECTED_TRIAL_CONTEXT")
-        # Negative control: serve the still-valid previous identity, require the new one.
+            msg = "UNEXPECTED_TRIAL_CONTEXT"
+            raise ValueError(msg)
         try:
             with generation(
                 root,
@@ -21,7 +34,8 @@ def trial(root, pin, bundle, wrong_leaf):
                 shadow=True,
             ) as (_, proof):
                 if wrong_leaf:
-                    raise RuntimeError("WRONG_SHADOW_ACCEPTED")
+                    msg = "WRONG_SHADOW_ACCEPTED"
+                    raise RuntimeError(msg)
                 return proof
         except ValueError as exc:
             if wrong_leaf and str(exc) == "SHADOW_RESPONSE_REJECTED":

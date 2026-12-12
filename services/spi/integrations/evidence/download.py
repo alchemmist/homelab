@@ -13,21 +13,36 @@ from typing import cast
 
 type _Json = Mapping[str, object]
 
+SPI_GITHUB_APP_ID = 5569869
+SPI_ACTOR_ID = 351189559
+MAX_PARTS = 100
 
-def reconstruct(comments: list[_Json], event_key: str) -> dict[str, bytes]:
+
+def _trusted_bot(actor: _Json, app: _Json) -> bool:
+    """Confirm the comment came from the pinned socrat app or its identity."""
+    if actor.get("type") != "Bot":
+        return False
+    if app.get("id") is not None:
+        return app.get("id") == SPI_GITHUB_APP_ID
+    return actor.get("id") == SPI_ACTOR_ID
+
+
+def _collect_parts(
+    comments: list[_Json], event_key: str
+) -> "dict[tuple[str, str, str, int], dict[int, str]]":
+    """Group unverified artifact parts per (artifact id, name, checksum, total)."""
     grouped: dict[tuple[str, str, str, int], dict[int, str]] = {}
     for comment in comments:
         actor = cast("_Json", comment.get("user", {}))
         app = cast("_Json", comment.get("performed_via_github_app") or {})
-        if actor.get("type") != "Bot" or (
-            app.get("id") != 5569869 if app.get("id") is not None else actor.get("id") != 351189559
-        ):
+        if not _trusted_bot(actor, app):
             continue
         body = cast("str", comment.get("body") or "")
         if "<!-- socrat-spi-artifact:" + event_key + ":" not in body:
             continue
         header = re.match(
-            r"## Evidence ([A-Z0-9]+) — ([A-Za-z0-9_.-]+) \(part ([0-9]+)/([0-9]+)\)\n\nSHA-256: `([a-f0-9]{64})`",
+            r"## Evidence ([A-Z0-9]+) — ([A-Za-z0-9_.-]+) "
+            r"\(part ([0-9]+)/([0-9]+)\)\n\nSHA-256: `([a-f0-9]{64})`",
             body,
         )
         block = re.search(r"\n\n(?P<fence>`{4,})text\n(?P<data>.*?)\n(?P=fence)\n", body, re.DOTALL)
@@ -37,7 +52,7 @@ def reconstruct(comments: list[_Json], event_key: str) -> dict[str, bytes]:
         aid, name, part, total, checksum = header.groups()
         key = (aid, name, checksum, int(total))
         number = int(part)
-        if not 1 <= number <= int(total) <= 100 or name in (".", ".."):
+        if not 1 <= number <= int(total) <= MAX_PARTS or name in (".", ".."):
             msg = "INVALID_PART"
             raise ValueError(msg)
         pieces = grouped.setdefault(key, {})
@@ -45,6 +60,12 @@ def reconstruct(comments: list[_Json], event_key: str) -> dict[str, bytes]:
             msg = "CONFLICTING_ARTIFACT_PART"
             raise ValueError(msg)
         pieces[number] = block["data"]
+    return grouped
+
+
+def reconstruct(comments: list[_Json], event_key: str) -> dict[str, bytes]:
+    """Reassemble and verify one event's evidence artifacts from issue comments."""
+    grouped = _collect_parts(comments, event_key)
     output: dict[str, bytes] = {}
     for (aid, name, checksum, total), pieces in grouped.items():
         if set(pieces) != set(range(1, total + 1)):
@@ -58,23 +79,35 @@ def reconstruct(comments: list[_Json], event_key: str) -> dict[str, bytes]:
     if not output:
         msg = "NO_EVIDENCE_FOR_EVENT"
         raise ValueError(msg)
-    manifest = next((json.loads(v) for k, v in output.items() if k.startswith("MANIFEST-")), None)
-    if not manifest or manifest.get("event_key") != event_key:
-        msg = "MISSING_OR_WRONG_MANIFEST"
-        raise ValueError(msg)
-    manifest_rows = cast("list[dict[str, object]]", manifest["artifacts"])
-    for artifact in manifest_rows:
-        artifact_key = cast("str", artifact["id"]) + "-" + cast("str", artifact["name"])
-        if artifact["stored_chars"] and artifact_key not in output:
-            msg = "MISSING_MANIFEST_ARTIFACT"
-            raise ValueError(msg)
-        if artifact_key in output and hashlib.sha256(output[artifact_key]).hexdigest() != artifact["sha256"]:
-            msg = "MANIFEST_CHECKSUM_MISMATCH"
-            raise ValueError(msg)
+    _verify_manifest(output, event_key)
     return output
 
 
+def _verify_manifest(output: dict[str, bytes], event_key: str) -> None:
+    """Fail unless the event manifest is present, matching and checksum-consistent."""
+    candidates = (json.loads(value) for key, value in output.items() if key.startswith("MANIFEST-"))
+    matches = [
+        item for item in candidates if isinstance(item, dict) and item.get("event_key") == event_key
+    ]
+    if len(matches) != 1:
+        msg = "MISSING_OR_WRONG_MANIFEST"
+        raise ValueError(msg)
+    manifest_rows = cast("list[dict[str, object]]", matches[0]["artifacts"])
+    for artifact in manifest_rows:
+        artifact_key = cast("str", artifact["id"]) + "-" + cast("str", artifact["name"])
+        data = output.get(artifact_key)
+        if data is None:
+            if artifact["stored_chars"]:
+                msg = "MISSING_MANIFEST_ARTIFACT"
+                raise ValueError(msg)
+            continue
+        if hashlib.sha256(data).hexdigest() != artifact["sha256"]:
+            msg = "MANIFEST_CHECKSUM_MISMATCH"
+            raise ValueError(msg)
+
+
 def main() -> int:
+    """Fetch one event's comments and write verified evidence to disk."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--issue", type=int, required=True)
     p.add_argument("--event", required=True)

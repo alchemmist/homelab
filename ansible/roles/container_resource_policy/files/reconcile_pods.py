@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
@@ -88,6 +89,9 @@ RESOURCE_MODES: tuple[Literal["requests"], Literal["limits"]] = ("requests", "li
 
 RESOURCE_NAMES = ("cpu", "memory", "ephemeral-storage")
 LIMIT_RESOURCE_NAMES = ("memory", "ephemeral-storage")
+LABEL_KEY_MAX_PARTS = 2
+LABEL_NAME_MAX_CHARS = 63
+DNS_PREFIX_MAX_CHARS = 253
 LABEL_NAME = re.compile(r"^[A-Za-z0-9](?:[-_.A-Za-z0-9]*[A-Za-z0-9])?$")
 DNS_LABEL = re.compile(r"^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$")
 SUPPORTED_OWNERS = {"ReplicaSet", "DaemonSet", "StatefulSet"}
@@ -144,20 +148,24 @@ def validate_node_selector(selector: object) -> None:
             raise ValueError(message)
         parts = key.split("/")
         name = parts[-1]
-        if len(parts) > 2 or not 1 <= len(name) <= 63 or not LABEL_NAME.fullmatch(name):
+        if (
+            len(parts) > LABEL_KEY_MAX_PARTS
+            or not 1 <= len(name) <= LABEL_NAME_MAX_CHARS
+            or not LABEL_NAME.fullmatch(name)
+        ):
             raise ValueError("Invalid nodeSelector label key: " + key)
-        if len(parts) == 2:
+        if len(parts) == LABEL_KEY_MAX_PARTS:
             prefix = parts[0]
             if (
                 not prefix
-                or len(prefix) > 253
+                or len(prefix) > DNS_PREFIX_MAX_CHARS
                 or any(
-                    not 1 <= len(part) <= 63 or not DNS_LABEL.fullmatch(part)
+                    not 1 <= len(part) <= LABEL_NAME_MAX_CHARS or not DNS_LABEL.fullmatch(part)
                     for part in prefix.split(".")
                 )
             ):
                 raise ValueError("Invalid nodeSelector label prefix: " + key)
-        if len(value) > 63 or (value and not LABEL_NAME.fullmatch(value)):
+        if len(value) > LABEL_NAME_MAX_CHARS or (value and not LABEL_NAME.fullmatch(value)):
             raise ValueError("Invalid nodeSelector label value: " + value)
 
 
@@ -215,7 +223,7 @@ def _validate_profile(profile: dict[str, object]) -> None:
 
 def load_profiles(path: str | os.PathLike[str]) -> list[Profile]:
     """Document the load profiles operation."""
-    with open(path) as source:
+    with Path(path).open() as source:
         profiles = json.load(source)
     if not isinstance(profiles, list):
         message = "Profiles must be a JSON list"
@@ -280,8 +288,9 @@ def profile_mismatches(pod: Pod, profile: Profile | None) -> list[str]:
             mismatches.extend(
                 _container_mismatches(kind, name, container, profile["containers"][name])
             )
-    for name in profile["containers"].keys() - present:
-        mismatches.append(name + "/missing-container")
+    mismatches.extend(
+        name + "/missing-container" for name in profile["containers"].keys() - present
+    )
     return mismatches
 
 
@@ -292,14 +301,16 @@ def needs_reconcile(pod: Pod, profiles: Sequence[Profile] = ()) -> bool:
 
 def deficits(pod: Pod) -> list[str]:
     """Document the deficits operation."""
-    missing = []
+    missing: list[str] = []
     for kind in CONTAINER_KINDS:
         for container in pod.get("spec", {}).get(kind, []):
             resources = container.get("resources", {})
             for mode, required in (("requests", RESOURCE_NAMES), ("limits", LIMIT_RESOURCE_NAMES)):
-                for resource in required:
-                    if not positive(resources.get(mode, {}).get(resource)):
-                        missing.append(kind + "/" + container["name"] + "/" + mode + "/" + resource)
+                missing.extend(
+                    kind + "/" + container["name"] + "/" + mode + "/" + resource
+                    for resource in required
+                    if not positive(resources.get(mode, {}).get(resource))
+                )
     return missing
 
 

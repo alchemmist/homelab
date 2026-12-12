@@ -23,6 +23,8 @@ class PublicationOrigin(unittest.TestCase):
             spec = importlib.util.spec_from_file_location(
                 "unified_evidence_bundle", code / "evidence_bundle.py"
             )
+            assert spec is not None
+            assert spec.loader is not None
             bundle = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(bundle)
             objects = [
@@ -48,12 +50,16 @@ class PublicationOrigin(unittest.TestCase):
                 "https://rustfs.socrat.alchemmist.xyz/",
                 "http://rustfs.socrat.alchemmist.xyz",
             ):
-                with patch.dict(os.environ, SPI_EVIDENCE_PUBLIC_ORIGIN=origin):
-                    with pytest.raises(bundle.Failure):
-                        bundle.storage_markdown(objects)
-            with patch.dict(os.environ, SPI_EVIDENCE_PUBLIC_ORIGIN="https://evil.invalid"):
-                with pytest.raises(bundle.Failure):
+                with (
+                    patch.dict(os.environ, SPI_EVIDENCE_PUBLIC_ORIGIN=origin),
+                    pytest.raises(bundle.Failure),
+                ):
                     bundle.storage_markdown(objects)
+            with (
+                patch.dict(os.environ, SPI_EVIDENCE_PUBLIC_ORIGIN="https://evil.invalid"),
+                pytest.raises(bundle.Failure),
+            ):
+                bundle.storage_markdown(objects)
         finally:
             sys.path.pop(0)
 
@@ -101,5 +107,6 @@ class PublicationOrigin(unittest.TestCase):
                 "s3Evidence.publicOrigin=https://evil.invalid",
             ],
             capture_output=True,
+            check=False,
         )
         assert failed.returncode != 0

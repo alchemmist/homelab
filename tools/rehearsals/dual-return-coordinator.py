@@ -54,9 +54,7 @@ def stage_witness(
     stack: contextlib.ExitStack,
 ) -> tuple[Path, relay.Controller, server.Watchdog]:
     """Prepare the relay state, watchdog and cleanup for both clients."""
-    d = Path(
-        stack.enter_context(tempfile.TemporaryDirectory(prefix="dual-ssh-", dir="/run"))
-    )
+    d = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="dual-ssh-", dir="/run")))
     for path in (
         Path("/etc/homelab-vpn-failover"),
         Path("/etc/homelab-vpn-transit"),
@@ -155,9 +153,7 @@ def nl_scenario(w: server.Watchdog, c: relay.Controller, claim: Path) -> None:
     )
 
 
-def abort_and_release_scenario(
-    w: server.Watchdog, c: relay.Controller, claim: Path
-) -> None:
+def abort_and_release_scenario(w: server.Watchdog, c: relay.Controller, claim: Path) -> None:
     """Prove the unknown NL outcome aborts while pinning the old claim."""
 
     def forbidden(*_args: object) -> dict[str, object]:

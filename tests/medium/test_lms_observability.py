@@ -74,7 +74,10 @@ def test_live_values_enable_mtls_without_secret_contents() -> None:
     env = {e["name"]: e.get("value") for e in _documents(_documents(pod["containers"])[0]["env"])}
     assert env["LMS_TRACING_ENABLED"] == "1"
     assert env["LMS_TRACE_SAMPLE_RATIO"] == "1"
-    assert env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] == "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces"
+    assert (
+        env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"]
+        == "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces"
+    )
     assert env["OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY"] == "/etc/otel-client/tls.key"
     volume = next(x for x in _documents(pod["volumes"]) if x["name"] == "otel-client")
     assert volume["secret"] == {"secretName": "otel-app-tls-lms", "defaultMode": 0o440}

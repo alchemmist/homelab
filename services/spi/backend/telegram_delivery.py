@@ -18,9 +18,12 @@ import urllib.request
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from email.message import Message
-from typing import IO, Protocol, cast
+from typing import IO, TYPE_CHECKING, Protocol, cast, override
 
-from telegram_links import Links
+if TYPE_CHECKING:
+    from services.spi.backend.telegram_links import Links
+else:
+    from telegram_links import Links
 
 BASE = "http://socrat-bot.socrat-bot.svc:8080"
 CARDS_PATH_PREFIX = "/v1/cards"
@@ -116,6 +119,7 @@ class Delivery:
         body = codec.dumps(json).encode() if json is not None else None
 
         class NoRedirect(urllib.request.HTTPRedirectHandler):
+            @override
             def redirect_request(
                 self,
                 _req: urllib.request.Request,
@@ -196,8 +200,9 @@ class Delivery:
                 card = cards[0]
                 copies = [
                     {"chat_id": x["chat_id"], "message_id": x["message_id"]}
-                    for x in cast("list[dict[str, object]]", card.get("copies", []))
+                    for x in cast("list[object]", card.get("copies", []))
                     if isinstance(x, dict)
+                    and "chat_id" in x
                     and type(x.get("message_id")) is int
                     and cast("int", x.get("message_id")) > 0
                 ]

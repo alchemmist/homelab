@@ -3,7 +3,7 @@
 import pathlib
 import shutil
 import unittest
-from typing import Any
+from typing import cast
 
 import yaml
 
@@ -12,25 +12,42 @@ from ci.quality.common import command
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-def selector_matches(selector: dict[str, Any], labels: dict[str, str]) -> bool:
+def _mapping(doc: dict[str, object], key: str) -> dict[str, object]:
+    """Narrow one nested mapping out of the render without loosening types."""
+    value = doc[key]
+    assert isinstance(value, dict)
+    return value
+
+
+def _sequence(doc: dict[str, object], key: str) -> list[dict[str, object]]:
+    """Narrow one nested list of mappings out of the render."""
+    value = doc[key]
+    assert isinstance(value, list)
+    return [item for item in value if isinstance(item, dict)]
+
+
+def selector_matches(selector: dict[str, object], labels: dict[str, str]) -> bool:
     """Apply Kubernetes label-selector semantics; unsupported operators fail closed."""
-    if not all(labels.get(key) == value for key, value in selector.get("matchLabels", {}).items()):
+    match_labels = cast("dict[str, str]", selector.get("matchLabels", {}))
+    if not all(labels.get(key) == value for key, value in match_labels.items()):
         return False
-    for expression in selector.get("matchExpressions", []):
-        key, operator = expression["key"], expression["operator"]
-        values = expression.get("values", [])
-        present = key in labels
-        if operator == "In" and (not present or labels[key] not in values):
-            return False
-        if operator == "NotIn" and present and labels[key] in values:
-            return False
-        if operator == "Exists" and not present:
-            return False
-        if operator == "DoesNotExist" and present:
-            return False
-        if operator not in {"In", "NotIn", "Exists", "DoesNotExist"}:
-            return False
-    return True
+    expressions = cast("list[dict[str, object]]", selector.get("matchExpressions", []))
+    return all(_expression_matches(expression, labels) for expression in expressions)
+
+
+def _expression_matches(expression: dict[str, object], labels: dict[str, str]) -> bool:
+    """Evaluate one matchExpression; unknown operators fail closed."""
+    key = cast("str", expression["key"])
+    operator = cast("str", expression["operator"])
+    values = cast("list[str]", expression.get("values", []))
+    present = key in labels
+    if operator == "In":
+        return present and labels[key] in values
+    if operator == "NotIn":
+        return not present or labels[key] not in values
+    if operator == "Exists":
+        return present
+    return operator == "DoesNotExist" and not present
 
 
 @unittest.skipUnless(shutil.which("helm"), "helm unavailable")
@@ -39,7 +56,7 @@ class MonitoringLlmNetworkPolicyTests(unittest.TestCase):
 
     def render(
         self, release: str, chart: str, namespace: str, *values: str
-    ) -> list[dict[str, Any]]:
+    ) -> list[dict[str, object]]:
         """Render one Git-owned chart without contacting a cluster."""
         helm = shutil.which("helm")
         assert helm is not None
@@ -61,19 +78,28 @@ class MonitoringLlmNetworkPolicyTests(unittest.TestCase):
         policy = next(
             doc
             for doc in policy_docs
-            if doc.get("kind") == "NetworkPolicy" and doc["metadata"]["name"] == "vllm-monitoring"
+            if doc.get("kind") == "NetworkPolicy"
+            and _mapping(doc, "metadata")["name"] == "vllm-monitoring"
         )
         workload = next(doc for doc in vllm_docs if doc.get("kind") == "Deployment")
-        selector = policy["spec"]["podSelector"]
-        workload_labels = workload["spec"]["template"]["metadata"]["labels"]
+        selector = _mapping(_mapping(policy, "spec"), "podSelector")
+        workload_labels = cast(
+            "dict[str, str]",
+            _mapping(
+                _mapping(_mapping(_mapping(workload, "spec"), "template"), "metadata"), "labels"
+            ),
+        )
         assert selector == {"matchLabels": {"app": "vllm"}}
         assert selector_matches(selector, workload_labels)
-        assert workload["metadata"].get("namespace", "llm") == policy["metadata"].get(
-            "namespace", "llm"
-        )
-        assert policy["spec"]["policyTypes"] == ["Ingress"]
-        assert policy["spec"]["ingress"][0]["ports"] == [{"protocol": "TCP", "port": 8000}]
-        peers = policy["spec"]["ingress"][0]["from"]
+        assert _mapping(workload, "metadata").get("namespace", "llm") == _mapping(
+            policy, "metadata"
+        ).get("namespace", "llm")
+        spec = _mapping(policy, "spec")
+        assert spec["policyTypes"] == ["Ingress"]
+        assert _sequence(_sequence(spec, "ingress")[0], "ports") == [
+            {"protocol": "TCP", "port": 8000}
+        ]
+        peers = _sequence(_sequence(spec, "ingress")[0], "from")
         assert peers == [
             {
                 "namespaceSelector": {
@@ -97,9 +123,11 @@ class MonitoringLlmNetworkPolicyTests(unittest.TestCase):
             obj
             for obj in prometheus_docs
             if obj.get("kind") == "Service"
-            and obj["metadata"]["name"] == "kube-prometheus-stack-prometheus"
+            and _mapping(obj, "metadata")["name"] == "kube-prometheus-stack-prometheus"
         )
-        assert prometheus_service["spec"]["selector"] == peers[0]["podSelector"]["matchLabels"]
+        assert _mapping(prometheus_service, "spec")["selector"] == _mapping(
+            _mapping(peers[0], "podSelector"), "matchLabels"
+        )
 
     def test_target_selector_fails_closed_without_the_separately_rendered_owner(self) -> None:
         """Removing or changing the real owner must not manufacture a selector match."""
@@ -108,20 +136,32 @@ class MonitoringLlmNetworkPolicyTests(unittest.TestCase):
         policy = next(
             doc
             for doc in policies
-            if doc.get("kind") == "NetworkPolicy" and doc["metadata"]["name"] == "vllm-monitoring"
+            if doc.get("kind") == "NetworkPolicy"
+            and _mapping(doc, "metadata")["name"] == "vllm-monitoring"
         )
         workload = next(doc for doc in owners if doc.get("kind") == "Deployment")
-        selector = policy["spec"]["podSelector"]
-        labels = workload["spec"]["template"]["metadata"]["labels"]
+        selector = _mapping(_mapping(policy, "spec"), "podSelector")
+        labels = cast(
+            "dict[str, str]",
+            _mapping(
+                _mapping(_mapping(_mapping(workload, "spec"), "template"), "metadata"), "labels"
+            ),
+        )
         assert selector_matches(selector, labels)
         assert not selector_matches(selector, {**labels, "app": "not-vllm"})
         assert not any(
             selector_matches(
                 selector,
-                obj.get("spec", {}).get("template", {}).get("metadata", {}).get("labels", {}),
+                cast(
+                    "dict[str, str]",
+                    _mapping(
+                        _mapping(_mapping(_mapping(doc, "spec"), "template"), "metadata"),
+                        "labels",
+                    ),
+                ),
             )
-            for obj in policies
-            if obj.get("kind") in {"Deployment", "DaemonSet", "StatefulSet", "Job"}
+            for doc in policies
+            if doc.get("kind") in {"Deployment", "DaemonSet", "StatefulSet", "Job"}
         )
 
     def test_status_policy_remains_narrow_pending_its_external_owner(self) -> None:
@@ -131,13 +171,16 @@ class MonitoringLlmNetworkPolicyTests(unittest.TestCase):
             doc
             for doc in docs
             if doc.get("kind") == "NetworkPolicy"
-            and doc["metadata"]["name"] == "monitoring-llm-status"
+            and _mapping(doc, "metadata")["name"] == "monitoring-llm-status"
         )
-        assert policy["spec"]["podSelector"]["matchLabels"] == {"app": "monitoring-llm-status"}
-        assert policy["spec"]["policyTypes"] == ["Ingress"]
-        assert policy["spec"]["ingress"][0]["ports"] == [{"protocol": "TCP", "port": 9108}]
-        peers = policy["spec"]["ingress"][0]["from"]
-        assert peers[0]["podSelector"]["matchLabels"] == {
+        spec = _mapping(policy, "spec")
+        assert _mapping(spec, "podSelector")["matchLabels"] == {"app": "monitoring-llm-status"}
+        assert spec["policyTypes"] == ["Ingress"]
+        assert _sequence(_sequence(spec, "ingress")[0], "ports") == [
+            {"protocol": "TCP", "port": 9108}
+        ]
+        peers = _mapping(_sequence(_sequence(spec, "ingress")[0], "from")[0], "podSelector")
+        assert _mapping(peers, "matchLabels") == {
             "app.kubernetes.io/name": "prometheus",
             "operator.prometheus.io/name": "kube-prometheus-stack-prometheus",
         }

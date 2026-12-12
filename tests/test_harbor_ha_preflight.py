@@ -46,8 +46,13 @@ class Observation(TypedDict):
 spec = importlib.util.spec_from_file_location(
     "harbor_ha_preflight", ROOT / "scripts/harbor-ha-preflight.py"
 )
+assert spec is not None
+assert spec.loader is not None
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
+
+
+OWNER_ONLY_MODE = 0o600
 
 
 class HarborHAPreflightTests(unittest.TestCase):
@@ -120,7 +125,7 @@ class HarborHAPreflightTests(unittest.TestCase):
         """Reject observations that are too old or dated after the check instant."""
         for seconds in [-901, 10]:
             self.observation["collectedAt"] = (self.now + timedelta(seconds=seconds)).isoformat()
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="stale or future-dated"):
                 self.check()
 
     def test_missing_node_is_not_ignored(self) -> None:
@@ -161,7 +166,7 @@ class HarborHAPreflightTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "report.json"
             module.save_exclusive(path, {"safe": True})
-            assert path.stat().st_mode & 511 == 384
+            assert path.stat().st_mode & 511 == OWNER_ONLY_MODE
             with pytest.raises(FileExistsError):
                 module.save_exclusive(path, {"overwrite": True})
             assert json.loads(path.read_text()) == {"safe": True}

@@ -1,23 +1,40 @@
+"""Pinned recovery selections stay pinned until the reviewed restore completes."""
+
 import hashlib
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from tools.private_api_dns import recovery_selection as recovery
 from tools.private_api_dns.stage_leaf import stage
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
-def test_restart_after_pin_before_restore(tmp_path, monkeypatch):
+
+EXPIRED = "expired"
+
+
+def digest(data: bytes) -> str:
+    """SHA-256 hex digest of one reviewed preimage."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def test_restart_after_pin_before_restore(
+    tmp_path: Path, monkeypatch: "pytest.MonkeyPatch"
+) -> None:
+    """A pinned selection refuses restarts until the restore replays exactly."""
     root = tmp_path
     active = root / "readyz-client.pem"
-    digest = lambda b: hashlib.sha256(b).hexdigest()
-    rejected, selected = map(digest, (b"new", b"old"))
+    rejected, selected = (digest(b"new"), digest(b"old"))
     prior = root / f"previous-{selected}.pem"
     for p, data in [(active, b"new"), (prior, b"old")]:
         p.write_bytes(data)
         p.chmod(0o600)
 
-    def fail(*_):
-        raise ValueError("expired")
+    def fail(*_args: "Iterable[object]") -> None:
+        raise ValueError(EXPIRED)
 
     monkeypatch.setattr(recovery, "check", fail)
     with pytest.raises(ValueError, match="expired"):
@@ -31,4 +48,5 @@ def test_restart_after_pin_before_restore(tmp_path, monkeypatch):
         recovery.recover(root, "home")
     prior.write_bytes(b"old")
     assert recovery.recover(root, "home") == selected
-    assert recovery.recover(root, "home") == selected and active.read_bytes() == b"old"
+    assert recovery.recover(root, "home") == selected
+    assert active.read_bytes() == b"old"

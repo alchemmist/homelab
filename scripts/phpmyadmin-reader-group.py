@@ -12,12 +12,17 @@ from pathlib import Path
 spec = importlib.util.spec_from_file_location(
     "ri", Path(__file__).with_name("provision-phpmyadmin-oidc.py")
 )
+if spec is None or spec.loader is None:
+    msg = "phpmyadmin provision module missing or unloadable"
+    raise RuntimeError(msg)
+FRESH_BACKUP_SECONDS = 3600
 ri = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ri)
 o = ri.oidc
 
 
 def main() -> None:
+    """Plan, and on approval apply, the shared-reader group and application binding."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--credentials", required=True, type=Path)
     parser.add_argument("--approve-plan-hash")
@@ -58,7 +63,8 @@ def main() -> None:
         o.iam.private(backup)
         age = (datetime.now(UTC) - datetime.fromisoformat(data["observedAt"])).total_seconds()
         o.check(
-            0 <= age <= 3600 and hashlib.sha256(backup.read_bytes()).hexdigest() == data["sha256"],
+            0 <= age <= FRESH_BACKUP_SECONDS
+            and hashlib.sha256(backup.read_bytes()).hexdigest() == data["sha256"],
             "Fresh encrypted backup required",
         )
         o.write_private(marker, plan)

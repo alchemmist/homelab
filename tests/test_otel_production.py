@@ -8,11 +8,13 @@ from types import ModuleType
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def module(name) -> ModuleType:
-    """Test behavior for module."""
+def module(name: str) -> ModuleType:
+    """Load one production OTel script module by its file stem."""
     spec = importlib.util.spec_from_file_location(
         name.replace("-", "_"), ROOT / "scripts" / (name + ".py")
     )
+    assert spec is not None
+    assert spec.loader is not None
     result = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(result)
     return result

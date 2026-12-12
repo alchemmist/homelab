@@ -104,7 +104,7 @@ class ManagementMove(unittest.TestCase):
         """Keep the placement role on annotation, not a Helm upgrade or pod patch."""
         tasks = (ROOT / "ansible/roles/rancher_placement/tasks/main.yml").read_text()
         assert "--reuse-values" not in "\n".join(
-            l for l in tasks.splitlines() if not l.lstrip().startswith("#")
+            stripped for stripped in tasks.splitlines() if not stripped.lstrip().startswith("#")
         )
         assert "helm upgrade" not in tasks
         assert "get application rancher" in tasks

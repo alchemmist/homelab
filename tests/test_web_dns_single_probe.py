@@ -14,12 +14,10 @@ from tools.public_web_dns import round as probe
         (set(), None),
     ],
 )
-def test_select(monkeypatch, healthy, expected):
+def test_select(monkeypatch: pytest.MonkeyPatch, healthy: set[str], expected: str | None) -> None:
     monkeypatch.setattr(
         probe,
         "check",
-        lambda host, ip: (
-            "matched" if ip in {probe.SITES[s] for s in healthy} else "timeout"
-        ),
+        lambda _host, ip: "matched" if ip in {probe.SITES[s] for s in healthy} else "timeout",
     )
     assert probe.choose("wishlist") == ("wishlist", expected)

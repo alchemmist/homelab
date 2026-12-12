@@ -2,7 +2,7 @@
 otel:
   enabled: true
   # Offline candidate only: the rollout still requires exact source and renewal evidence.
-  sourceConfigMap: open-webui-otel-source-501834ec462b7419
+  sourceConfigMap: open-webui-otel-source-e3e2ca398bcd64eb
   environment:
     PYTHONPATH: /etc/otel-source:/app/backend
     PYTHONDONTWRITEBYTECODE: "1"

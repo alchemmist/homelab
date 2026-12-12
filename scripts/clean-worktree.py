@@ -28,14 +28,14 @@ def candidates() -> list[str]:
             dirs.clear()
             continue
         for name in dirs.copy():
-            path = os.path.relpath(os.path.join(directory, name))
+            path = os.path.relpath(Path(directory) / name)
             if name in CACHES:
                 paths.append(path)
             elif name not in SKIP and path not in (*OUTPUT, ".agents/local"):
                 continue
             dirs.remove(name)
         paths.extend(
-            os.path.join(directory, f)
+            os.fspath(Path(directory) / f)
             for f in files
             if f == ".DS_Store" or f.endswith((".pyc", ".pyo"))
         )

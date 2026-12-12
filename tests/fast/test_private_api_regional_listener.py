@@ -11,15 +11,15 @@ TEMPLATE = (
 )
 
 
-def render(**variables):
+def render(**variables: str) -> str:
     """Use strict undefined handling to exercise the exact inventory allowlists."""
-    env = Environment(undefined=StrictUndefined)
+    env = Environment(autoescape=False, undefined=StrictUndefined)
     env.filters["mandatory"] = str
     return env.from_string(TEMPLATE.read_text()).render(**variables)
 
 
 @pytest.mark.parametrize(
-    "host,address",
+    ("host", "address"),
     [
         ("socrat-0", "10.250.0.1"),
         ("socrat-4", "10.250.0.40"),
@@ -27,24 +27,17 @@ def render(**variables):
     ],
 )
 @pytest.mark.parametrize(
-    "peer,source", [("socrat-3", "10.250.0.5/32"), ("socrat-5", "10.250.0.41/32")]
+    ("peer", "source"), [("socrat-3", "10.250.0.5/32"), ("socrat-5", "10.250.0.41/32")]
 )
-def test_source_restricted_passthrough(host, address, peer, source):
+def test_source_restricted_passthrough(host: str, address: str, peer: str, source: str) -> None:
     """Require one WG bind, one approved source and three verified health targets."""
     lines = [
         line.strip()
-        for line in render(
-            inventory_hostname=host, private_api_canary_peer=peer
-        ).splitlines()
+        for line in render(inventory_hostname=host, private_api_canary_peer=peer).splitlines()
     ]
     assert "lua-load /etc/private-api/first-ready.lua" in lines
-    assert (
-        "tcp-request content reject unless { lua.regional_first_ready -m int 1 }"
-        in lines
-    )
-    assert [line for line in lines if line.startswith("bind ")] == [
-        f"bind {address}:16443"
-    ]
+    assert "tcp-request content reject unless { lua.regional_first_ready -m int 1 }" in lines
+    assert [line for line in lines if line.startswith("bind ")] == [f"bind {address}:16443"]
     assert f"tcp-request connection reject unless {{ src {source} }}" in lines
     assert {line for line in lines if line.startswith("server ")} == {
         "server socrat-0 10.250.0.1:6443",
@@ -57,10 +50,7 @@ def test_source_restricted_passthrough(host, address, peer, source):
         "check-sni api.socrat.alchemmist.xyz verify required verifyhost api.socrat.alchemmist.xyz"
         in check
     )
-    assert (
-        "ca-file /etc/private-api/cluster-ca.pem crt /etc/private-api/readyz-client.pem"
-        in check
-    )
+    assert "ca-file /etc/private-api/cluster-ca.pem crt /etc/private-api/readyz-client.pem" in check
 
 
 @pytest.mark.parametrize(
@@ -71,7 +61,7 @@ def test_source_restricted_passthrough(host, address, peer, source):
         {"inventory_hostname": "socrat-1", "private_api_canary_peer": "socrat-3"},
     ],
 )
-def test_reject_unknown_inventory(variables):
+def test_reject_unknown_inventory(variables: "dict[str, str]") -> None:
     """Never substitute an empty bind or a free-form source CIDR."""
     with pytest.raises(UndefinedError):
         render(**variables)

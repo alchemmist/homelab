@@ -1,6 +1,7 @@
 """Crash boundaries for the operator-owned regional renewal journal."""
 
 from copy import deepcopy
+from typing import TYPE_CHECKING
 
 import pytest
 from cryptography import x509
@@ -9,8 +10,12 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from tools.private_api_dns.probe_journal import resume, submit
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from pathlib import Path
 
-def request():
+
+def request() -> bytes:
     cn = x509.NameAttribute(x509.NameOID.COMMON_NAME, "socrat-api-readyz-home")
     return (
         x509.CertificateSigningRequestBuilder()
@@ -21,12 +26,15 @@ def request():
 
 
 @pytest.mark.parametrize("lost", [True, False])
-def test_restart_does_not_create_twice(tmp_path, lost):
-    slot = {}
+def test_restart_does_not_create_twice(tmp_path: "Path", *, lost: bool) -> None:
+    """Losing the create outcome requires review before any adopts or repeats."""
+    slot: dict[str, object] = {}
 
-    def create(req):
+    def create(req: "Mapping[str, object]") -> "Mapping[str, object]":
         slot.update(deepcopy(req))
-        slot["metadata"]["uid"] = "original"
+        metadata = slot["metadata"]
+        assert isinstance(metadata, dict)
+        metadata["uid"] = "original"
         if lost:
             raise TimeoutError
         return slot
@@ -40,7 +48,9 @@ def test_restart_does_not_create_twice(tmp_path, lost):
     else:
         assert submit(tmp_path, "home", pem, create) == "pending-review"
         assert resume(tmp_path, "home", lambda _: slot) == "pending-review"
-        slot["metadata"]["uid"] = "replacement"
+        replacement_metadata = slot["metadata"]
+        assert isinstance(replacement_metadata, dict)
+        replacement_metadata["uid"] = "replacement"
         with pytest.raises(ValueError, match="IDENTITY_DRIFT"):
             resume(tmp_path, "home", lambda _: slot)
     with pytest.raises(FileExistsError):

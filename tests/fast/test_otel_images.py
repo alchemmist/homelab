@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 def module(name: str, filename: str) -> types.ModuleType:
     """Test behavior for module."""
     spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / filename)
+    assert spec is not None
+    assert spec.loader is not None
     result = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(result)
     return result
@@ -33,9 +35,18 @@ def digest(body: bytes) -> str:
     return "sha256:" + hashlib.sha256(body).hexdigest()
 
 
-def response(body: bytes, headers: dict[str, str] | None = None) -> io.BytesIO:
-    """Test behavior for response."""
-    result = io.BytesIO(body)
+class _RegistryResponse(io.BytesIO):
+    """Fixture HTTP body carrying the registry's response headers."""
+
+    headers: dict[str, str]
+
+
+OWNERS_RWX_MODE = 0o700
+
+
+def response(body: bytes, headers: dict[str, str] | None = None) -> _RegistryResponse:
+    """Build a fixture HTTP body with the given registry response headers."""
+    result = _RegistryResponse(body)
     result.headers = headers or {}
     return result
 
@@ -142,7 +153,7 @@ class ValidationBinaryTests(unittest.TestCase):
             assert (output / "loki").read_bytes() == b"ELF"
             assert not (output / "etc").exists()
             assert receipt["sha256"] == hashlib.sha256(b"ELF").hexdigest()
-            assert (output / "loki").stat().st_mode & 511 == 448
+            assert (output / "loki").stat().st_mode & 511 == OWNERS_RWX_MODE
 
     def test_binary_symlink_is_rejected(self) -> None:
         """Reject a symlink planted at the expected binary path."""

@@ -30,7 +30,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from subprocess import Popen
-from typing import IO, Final, cast
+from typing import IO, Final, NoReturn, cast
 
 NAMESPACE: Final = "cattle-monitoring-system"
 PROMETHEUS: Final = "kube-prometheus-stack-prometheus"
@@ -64,6 +64,7 @@ def kube(*arguments: str, document: object = None) -> str:
         capture_output=True,
         text=True,
         timeout=KUBECTL_TIMEOUT_SECONDS,
+        check=False,
     )
     if result.returncode:
         msg = "Canary Kubernetes operation failed; response bodies are not logged"
@@ -254,9 +255,7 @@ def teardown_canary(
     return cleanup_succeeded
 
 
-def materialize_source_credentials(
-    contract: Document, credentials: Path, kubeconfig: Path
-) -> PathMap:
+def materialize_source_credentials(contract: Document, credentials: Path) -> PathMap:
     """Write every reviewed secret and TLS asset into the private canary workspace."""
     paths: PathMap = {}
     secret_keys = cast("list[Document]", contract["requiredSecretKeys"])
@@ -486,7 +485,7 @@ def run(args: argparse.Namespace) -> Document:
                 }
             )
         )
-        paths = materialize_source_credentials(contract, credentials, kubeconfig)
+        paths = materialize_source_credentials(contract, credentials)
         for path in credentials.iterdir():
             path.chmod(0o600)
         translated = rewrite_assets(scrape, paths, kubeconfig)
@@ -667,13 +666,18 @@ def main() -> None:
     parser.add_argument("--cleanup-workspace", type=Path)
     args = parser.parse_args()
     os.umask(0o077)
+
+    def refuse_missing_artifacts() -> NoReturn:
+        """Refuse a canary run without the explicitly reviewed source assets."""
+        msg = "Explicit canary artifacts are required"
+        raise ValueError(msg)
+
     try:
         if args.cleanup_workspace:
             cleanup_workspace(args.cleanup_workspace)
             return
         if any(getattr(args, name) is None for name in names):
-            msg = "Explicit canary artifacts are required"
-            raise ValueError(msg)
+            refuse_missing_artifacts()
         print(json.dumps(run(args), indent=2))
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
         msg_0 = (

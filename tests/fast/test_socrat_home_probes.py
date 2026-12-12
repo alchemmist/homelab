@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
-from typing import Any
+from typing import cast
 
 import yaml
 
@@ -15,7 +15,7 @@ CHART = ROOT / "charts" / "socrat-home"
 VALUES = ROOT / "deploy" / "socrat-home" / "values.yaml"
 
 
-def render_app() -> dict[str, Any]:
+def render_app() -> dict[str, object]:
     """Render with deployed values and return the nginx container."""
     assert shutil.which("helm"), "helm unavailable"
     output = command(
@@ -33,27 +33,38 @@ def render_app() -> dict[str, Any]:
         ],
         timeout=180,
     )
-    pod = yaml.safe_load(output.stdout)["spec"]["template"]["spec"]
-    return next(
-        container for container in pod["containers"] if container["name"] == "nginx"
+    document = cast("dict[str, object]", yaml.safe_load(output.stdout))
+    pod_template = cast("dict[str, object]", document["spec"])
+    pod_spec = cast(
+        "dict[str, object]", cast("dict[str, object]", pod_template["template"])["spec"]
     )
+    containers = cast("list[dict[str, object]]", pod_spec["containers"])
+    return next(container for container in containers if container["name"] == "nginx")
 
 
-def test_port_is_named_http():
+def test_port_is_named_http() -> None:
     container = render_app()
-    assert {"name": "http", "containerPort": 80} in container["ports"]
+    ports = cast("list[dict[str, object]]", container["ports"])
+    assert {"name": "http", "containerPort": 80} in ports
 
 
-def test_readiness_probe_serves_index():
+def test_readiness_probe_serves_index() -> None:
     """Nginx with a ConfigMap-backed index is ready as soon as it serves /."""
     container = render_app()
-    assert container["readinessProbe"]["httpGet"]["path"] == "/"
-    assert container["readinessProbe"]["httpGet"]["port"] == "http"
+    readiness = cast(
+        "dict[str, object]", cast("dict[str, object]", container["readinessProbe"])["httpGet"]
+    )
+    assert readiness["path"] == "/"
+    assert readiness["port"] == "http"
 
 
-def test_liveness_probe_prevents_zombie_nginx():
+def test_liveness_probe_prevents_zombie_nginx() -> None:
     """If the worker dies nginx stops serving; liveness restarts the pod."""
     container = render_app()
-    assert container["livenessProbe"]["httpGet"]["path"] == "/"
-    assert container["livenessProbe"]["httpGet"]["port"] == "http"
-    assert container["livenessProbe"]["initialDelaySeconds"] >= 15
+    liveness = cast("dict[str, object]", container["livenessProbe"])
+    http = cast("dict[str, object]", liveness["httpGet"])
+    assert http["path"] == "/"
+    assert http["port"] == "http"
+    startup_grace_seconds = 15
+    delay = cast("int", liveness["initialDelaySeconds"])
+    assert delay >= startup_grace_seconds

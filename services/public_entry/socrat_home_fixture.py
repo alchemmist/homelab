@@ -22,9 +22,7 @@ def render() -> "dict[str, object]":
         "tlsSourceName": "socrat-home-tls",
     } or hosts["identity"].get(HOST) != {"dns": "managed"}:
         raise ValueError(DRIFT)
-    spec = yaml.safe_load((ROOT / "deploy/argocd/apps/socrat-home.yaml").read_text())[
-        "spec"
-    ]
+    spec = yaml.safe_load((ROOT / "deploy/argocd/apps/socrat-home.yaml").read_text())["spec"]
     if (
         "sources" in spec
         or spec["destination"]
@@ -59,9 +57,7 @@ def render() -> "dict[str, object]":
         )
     )
     if (
-        hashlib.sha256(
-            json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()
-        ).hexdigest()
+        hashlib.sha256(json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         != "69a25fbba50dd96a2c18bbff6018e514ec36dbb8062bd6ff13f729abda7a2f07"
     ):
         raise ValueError(DRIFT)
@@ -84,7 +80,5 @@ def render() -> "dict[str, object]":
             "rule": rule,
             "service": key,
         }
-        services[key] = {
-            "loadBalancer": {"passHostHeader": True, "servers": [{"url": url}]}
-        }
+        services[key] = {"loadBalancer": {"passHostHeader": True, "servers": [{"url": url}]}}
     return {"http": {"routers": routers, "services": services}}

@@ -11,6 +11,7 @@ import os
 import socket
 import time
 from datetime import UTC, datetime
+from typing import cast
 
 import jwt
 
@@ -25,19 +26,21 @@ INTERESTING = {
 MAX_ATTEMPTS = 3
 MIN_AGE_SECONDS = 60
 LOOKBACK = 300
+HTTP_OK = 200
+HTTP_REDIRECT = 300
 
 
 def token() -> str:
+    """Mint one short-lived GitHub App JSON Web Token bound to the app id."""
     now = int(time.time())
-    encoded = jwt.encode(
+    return jwt.encode(
         {"iat": now - 60, "exp": now + 540, "iss": os.environ["GITHUB__APP_ID"].strip()},
         os.environ["GITHUB__PRIVATE_KEY"],
         algorithm="RS256",
     )
-    return encoded.decode() if isinstance(encoded, bytes) else encoded
 
 
-def request(method: str, path: str, bearer: str):
+def request(method: str, path: str, bearer: str) -> dict[str, object]:
     """Deliver one GitHub App request, TLS-verified, never redirecting with the bearer."""
     if not path.startswith("/app/hook/deliveries") or "\r" in path or "\n" in path:
         message = "Only GitHub App delivery paths are allowed"
@@ -55,11 +58,11 @@ def request(method: str, path: str, bearer: str):
             },
         )
         response = connection.getresponse()
-        if not 200 <= response.status < 300:
+        if not HTTP_OK <= response.status < HTTP_REDIRECT:
             message = f"GitHub delivery request failed: HTTP {response.status}"
             raise RuntimeError(message)
         raw = response.read()
-        return json.loads(raw) if raw else {}
+        return cast("dict[str, object]", json.loads(raw)) if raw else {}
     finally:
         connection.close()
 
@@ -71,6 +74,7 @@ def main() -> None:
     failures; a POST is never replayed.
     """
     bearer = token()
+    deliveries: dict[str, object] = {}
     for delay in (1, 3, 7, None):
         try:
             deliveries = request("GET", f"/app/hook/deliveries?per_page={LOOKBACK}", bearer)
@@ -78,10 +82,10 @@ def main() -> None:
         except socket.gaierror as exc:
             if exc.errno != socket.EAI_AGAIN or delay is None:
                 raise
-            time.sleep(delay)
-    grouped: dict[str, list[dict]] = {}
-    for delivery in deliveries:
-        guid = delivery.get("guid") or str(delivery.get("id"))
+            time.sleep(cast("float", delay))
+    grouped: dict[str, list[dict[str, object]]] = {}
+    for delivery in cast("list[dict[str, object]]", deliveries["data"]):
+        guid = cast("str", delivery["guid"]) or str(delivery["id"])
         grouped.setdefault(guid, []).append(delivery)
 
     now = datetime.now(UTC)
@@ -89,11 +93,11 @@ def main() -> None:
     for guid, attempts in grouped.items():
         if any(item.get("status") == "OK" for item in attempts):
             continue
-        latest = max(attempts, key=lambda item: item.get("delivered_at") or "")
+        latest = max(attempts, key=lambda item: cast("str", item.get("delivered_at") or ""))
         kind = (latest.get("event"), latest.get("action"))
         if kind not in INTERESTING or len(attempts) >= MAX_ATTEMPTS:
             continue
-        delivered = datetime.fromisoformat(latest["delivered_at"])
+        delivered = datetime.fromisoformat(cast("str", latest["delivered_at"]))
         if (now - delivered).total_seconds() < MIN_AGE_SECONDS:
             continue
         request("POST", f"/app/hook/deliveries/{latest['id']}/attempts", bearer)

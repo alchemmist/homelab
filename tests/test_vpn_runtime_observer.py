@@ -20,9 +20,7 @@ def test_relay_latch_is_not_sufficient_and_split_brain_unknown() -> None:
     """Test behavior for test_relay_latch_is_not_sufficient_and_split_brain_unknown."""
     p = m.PROFILES["socrat-4"]
 
-    def state(
-        mode: str, *, agent: bool, native: bool, marker: bool
-    ) -> dict[str, object]:
+    def state(mode: str, *, agent: bool, native: bool, marker: bool) -> dict[str, object]:
         return {
             "mode": mode,
             "agent_active": agent,
@@ -96,29 +94,11 @@ def test_backend_requires_native_both_units_and_server_ownership() -> None:
     """Test behavior for test_backend_requires_native_both_units_and_server_ownership."""
     p = m.PROFILES["socrat-2"]
     assert (
-        m.classify(
-            p, {"mode": "kubernetes"}, agent=True, native=[False, False], marker=False
-        )
-        == 0
+        m.classify(p, {"mode": "kubernetes"}, agent=True, native=[False, False], marker=False) == 0
     )
-    assert (
-        m.classify(
-            p, {"mode": "fallback"}, agent=False, native=[True, True], marker=True
-        )
-        == 1
-    )
-    assert (
-        m.classify(
-            p, {"mode": "fallback"}, agent=False, native=[True, False], marker=True
-        )
-        == -1
-    )
-    assert (
-        m.classify(
-            p, {"mode": "fallback"}, agent=True, native=[True, True], marker=True
-        )
-        == -1
-    )
+    assert m.classify(p, {"mode": "fallback"}, agent=False, native=[True, True], marker=True) == 1
+    assert m.classify(p, {"mode": "fallback"}, agent=False, native=[True, False], marker=True) == -1
+    assert m.classify(p, {"mode": "fallback"}, agent=True, native=[True, True], marker=True) == -1
 
 
 def test_socket_observation_does_not_call_established_sessions_off(
@@ -181,9 +161,7 @@ def test_moscow_reuses_actual_watchdog_observation_without_more_tls_or_lock(
     from types import SimpleNamespace
 
     profile = dict(m.PROFILES["socrat-4"], marker=str(tmp_path / "fallback.active"))
-    (tmp_path / "state.json").write_text(
-        json.dumps({"mode": "kubernetes", "healthy": True})
-    )
+    (tmp_path / "state.json").write_text(json.dumps({"mode": "kubernetes", "healthy": True}))
     net = tmp_path / "net"
     net.mkdir()
     for name in ["tcp", "tcp6", "udp", "udp6"]:
@@ -206,9 +184,7 @@ def test_moscow_reuses_actual_watchdog_observation_without_more_tls_or_lock(
     assert out["runtime"] == 0
     assert out["check_success"] == 1
     assert out["off"] == 0
-    assert (
-        out["observed_timestamp_seconds"] == (tmp_path / "state.json").stat().st_mtime
-    )
+    assert out["observed_timestamp_seconds"] == (tmp_path / "state.json").stat().st_mtime
 
 
 def test_paused_watchdog_uses_live_observation_for_stale_cache(tmp_path: Path) -> None:

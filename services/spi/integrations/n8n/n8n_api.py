@@ -1,4 +1,5 @@
 """Explicit operator transport to the existing native localhost n8n API.
+
 Run on its host or establish an authorized private SSH tunnel yourself.
 No automatic activation, credential creation, retries or public auth fallback.
 """
@@ -15,6 +16,8 @@ CONFIG = Path.home() / ".config/n8n"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """RedirectHandler that refuses every hop; the localhost VIP must answer."""
+
     @override
     def redirect_request(
         self,
@@ -29,6 +32,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def api(method: str, path: str, body: object = None) -> dict[str, object]:
+    """Call one reviewed localhost n8n API path with the operator API key.
+
+    Only relative reviewed paths reach the transport, and responses beyond
+    the reviewed bound fail closed; no retries or auth fallback ever run.
+    """
     if path.startswith("/") or "://" in path or ".." in path:
         msg = "INVALID_N8N_API_PATH"
         raise ValueError(msg)

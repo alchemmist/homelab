@@ -33,8 +33,11 @@ from typing import TYPE_CHECKING, TypedDict, cast
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-from core import SECRET_KEY, Failure
-from integrations import HTTP, REQUEST_DEADLINE
+    from services.spi.backend.core import SECRET_KEY, Failure
+    from services.spi.backend.integrations import HTTP, REQUEST_DEADLINE
+else:
+    from core import SECRET_KEY, Failure
+    from integrations import HTTP, REQUEST_DEADLINE
 
 PUBLIC_GRAFANA_URL = "https://grafana.socrat.alchemmist.xyz"
 DATASOURCE_UIDS = ("loki", "prometheus", "tempo")
@@ -245,7 +248,7 @@ def _rfc3339(epoch: object) -> str | None:
 
 
 def _deadline_remaining() -> float | None:
-    deadline = getattr(REQUEST_DEADLINE, "at", None)
+    deadline = cast("float | None", getattr(REQUEST_DEADLINE, "at", None))
     if deadline is None:
         return None
     return deadline - time.monotonic()
@@ -680,7 +683,7 @@ def _gap(source: str, reason: str, limitation: str, **fields: object) -> dict[st
 def _detail(payload: object) -> str | None:
     if not isinstance(payload, dict) or not isinstance(payload.get("error"), str):
         return None
-    text = payload["error"].replace("\n", " ").strip()
+    text = cast("str", payload["error"]).replace("\n", " ").strip()
     if not text:
         return None
     if SECRET_KEY.search(text):
@@ -900,7 +903,7 @@ class TelemetryCollector:
                     if kind == "error":
                         center = _line_epoch(line.get("timestamp"))
                         if center is not None:
-                            anchors.append((cast("_Plan", plan), center))
+                            anchors.append((plan, center))
         self._search_traces(
             trace_service, window, discovered, artifacts, links, seen, public, missing
         )
@@ -957,7 +960,7 @@ class TelemetryCollector:
             service = cast("str | None", evidence.get("verified_workload_service"))
             if pod and not POD_RE.fullmatch(pod):
                 pod = None
-            if service and not SERVICE_RE.fullmatch(cast("str", service)):
+            if service and not SERVICE_RE.fullmatch(service):
                 service = None
             if not pod:
                 namespace = None
@@ -1260,7 +1263,7 @@ class TelemetryCollector:
     ) -> list[dict[str, object]]:
         if self._stopped(missing, "loki_" + kind + "_logs"):
             return []
-        query = cast("str", plan["selector"]) + " " + line_filter
+        query = plan["selector"] + " " + line_filter
         params: list[tuple[str, str]] = [
             ("query", query),
             ("start", str(start)),
@@ -1304,8 +1307,8 @@ class TelemetryCollector:
             }
             artifacts.append(
                 self._artifact(
-                    "loki-" + kind + "-" + cast("str", plan["kind"]),
-                    "loki-" + kind + "-receipt-" + cast("str", plan["kind"]) + ".json",
+                    "loki-" + kind + "-" + plan["kind"],
+                    "loki-" + kind + "-receipt-" + plan["kind"] + ".json",
                     query,
                     {"start": start, "end": end},
                     receipt,
@@ -1361,7 +1364,7 @@ class TelemetryCollector:
                 break
         stored: list[dict[str, object]] = []
         line_truncated = False
-        for item in cast("list[dict[str, object]]", returned)[:limit]:
+        for item in returned[:limit]:
             text = cast("str", item["line"])
             clipped = len(text) > LINE_CHAR_LIMIT
             line_truncated = line_truncated or clipped
@@ -1429,15 +1432,12 @@ class TelemetryCollector:
         }
         name = (
             "loki-"
-            + cast(
-                "str",
-                (
-                    "error-logs"
-                    if kind == "error"
-                    else "stack-lines"
-                    if kind == "stack"
-                    else "baseline-logs"
-                ),
+            + (
+                "error-logs"
+                if kind == "error"
+                else "stack-lines"
+                if kind == "stack"
+                else "baseline-logs"
             )
             + "-"
             + plan["kind"]

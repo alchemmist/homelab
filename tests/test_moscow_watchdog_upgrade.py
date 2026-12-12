@@ -17,6 +17,8 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[ModuleType, Pa
     spec = importlib.util.spec_from_file_location(
         "upgrade", ROOT / "ansible/scripts/moscow-watchdog-upgrade.py"
     )
+    assert spec is not None
+    assert spec.loader is not None
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     state = tmp_path / "state"
@@ -38,7 +40,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[ModuleType, Pa
     return m, candidate, dest
 
 
-def test_exact_atomic_upgrade_keeps_fence_and_state(env) -> None:
+def test_exact_atomic_upgrade_keeps_fence_and_state(env: tuple[ModuleType, Path, Path]) -> None:
     """Install the reviewed bytes without clearing the fence or state file."""
     m, candidate, dest = env
     before = (m.STATE / "state.json").read_bytes()
@@ -53,7 +55,7 @@ def test_exact_atomic_upgrade_keeps_fence_and_state(env) -> None:
 
 
 def test_conflicting_active_agent_refuses_without_mutation(
-    env, monkeypatch: pytest.MonkeyPatch
+    env: tuple[ModuleType, Path, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Refuse when the agent unit is active and leave the controller untouched."""
     m, candidate, dest = env
@@ -64,7 +66,7 @@ def test_conflicting_active_agent_refuses_without_mutation(
     assert not m.ROOT.exists()
 
 
-def test_unknown_candidate_refused(env) -> None:
+def test_unknown_candidate_refused(env: tuple[ModuleType, Path, Path]) -> None:
     """Refuse an unreviewed digest before creating a receipt or replacing the controller."""
     m, candidate, _dest = env
     with pytest.raises(RuntimeError, match="SHA"):

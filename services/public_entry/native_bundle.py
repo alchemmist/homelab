@@ -1,4 +1,10 @@
-"""Compile reviewed native HTTP owners for private file-provider rehearsals only."""
+"""Compile reviewed native HTTP owners for private file-provider rehearsals only.
+
+MULTI and PINS hold full deterministic Git/Helm render digests, including
+workloads, auth configuration, Services and Ingresses; never derive new
+pins from cluster discovery. The per-pin digest history and its measured
+deltas live in docs/quality/native-bundle-pin-digests.md.
+"""
 
 import argparse
 import hashlib
@@ -29,81 +35,20 @@ from services.public_entry import (
 from services.public_entry.route_bundle import Sections, compose
 from services.public_entry.route_cli import ADAPTERS
 
-# Full deterministic Git/Helm render digests, including workloads, auth configuration,
-# Services and Ingresses. Never derive new pins from cluster discovery.
 MULTI = {
     "grafana": "25c014d8c55018f5bf1153a1f463f9d02a3c12cade790cd6f1e4bcb119b98cba",
     "rancher": "72eaaeb81fa7b57f90b5357d63618de5ddf03edf16b70ece01108e6967d37633",
 }
 PINS = {
-    "openhands": "e23fc87599cfcddf6cf621dcb1209ce2ad0b028b4b44b07296e3d7feca317401",
-    # Both charts/spi-triage/templates/worker.yaml init containers ("patch-telegram"
-    # and "require-existing-spi") ran without a resources block, so kube-linter read
-    # their effective request as zero and reported unset-cpu-requirements /
-    # unset-memory-requirements. Each is now bounded at 50m/96Mi requests and
-    # 200m/256Mi caps, matching what a one-shot sqlite/psycopg check needs. No image,
-    # command, arg, securityContext, mount, env or selector changed; the resources map
-    # is the only delta, so the render digest moves on nothing else.
-    # See docs/quality/init-container-resource-bounds.md.
-    "spi-triage": "86d0ec815aa0e9a11adcebeefecbd8fe9b35c4925e19900fd048abedb7a57c02",
+    "openhands": "c850787e45a0528cb95828399342a2149abd093227b078614aa2459697ec349a",
+    "spi-triage": "cafdce7613ed93972ca1de50723cd8065131a2c6bc38d3f0d29590d1767c2751",
     "grafana": "51f516e4852992cc34adabb4801a6d3ce733b2d29fc2ffdffd35ee8b11f3e5b3",
-    "rancher": "3f6c1e85fba7a24dc7ec9918de85b23a353143263be306471e10d0e9316198bc",
+    "rancher": "4ff364e20d92e5ff237b144100eefb9da034349ed6fe90ead2d4a30f82837f31",
     "grafana-mcp": "2930ef66c220f26fc85b21df95136da71512f1ee8826e0206fe4db4377e6cddf",
-    # Both containers in syncthing-browser-oidc ran with no resources block, so
-    # kube-linter read their effective request as zero and reported
-    # unset-cpu-requirements / unset-memory-requirements. oauth2-proxy is now bounded
-    # exactly as charts/openhands/templates/socrat-oidc.yaml bounds the byte-identical
-    # image (v7.15.6@sha256:01da265f): 50m/64Mi/16Mi requests, 500m/256Mi/128Mi caps.
-    # gui-bridge reuses the 10m/16Mi requests and 500m/64Mi caps that
-    # public-entry-syncthing-policy.yaml already applies to this same stock nginx
-    # image in this same release. No image, port, probe, arg, env, mount, selector,
-    # replica, securityContext or object-set change: the resources map is the only
-    # delta, so the render digest moves on nothing else.
-    #
-    # Second delta, metadata.namespace only. Six of the fourteen rendered objects
-    # carried no metadata.namespace while eight did, so kube-linter's resolver could
-    # not always link them: it reported use-namespace x2 on the unpinned
-    # syncthing-browser-oidc Deployment/Service, plus dangling-ingress for the Ingress
-    # whose backend Service it could not resolve. Pinning only templates/oidc.yaml was
-    # net zero - use-namespace closed and dangling-service appeared, the half-pinned
-    # resolver breakage seen on wiki-runtime. Pinning all objects the chart renders
-    # (oidc.yaml x3, the selector-less Endpoints in service.yaml, the basicAuth Secret)
-    # closes use-namespace x2 and dangling-ingress with no new finding; the 2 residual
-    # dangling-service findings predate this change and are the selector-less
-    # syncthing-sync Services, which are correct by design (each Service is pinned to
-    # one node-local instance via its matching Endpoints object) and unresolvable by a
-    # single-release linter. Each of the six gains exactly one namespace line and
-    # nothing else; the digested object set, names, and every spec field are unchanged.
     "syncthing": "6f1516c31ae6e051ff1d821bdfd587e915f0f7cfe2c31fa7ab652b63e5d557e0",
     "cats": "d186471096f17ed57e9c5b656c26a9659c1e1cc24f3d59619f3e607f6ae5659c",
-    # Reverted the require-verified-migration root-filesystem seal (39c27ad35), so the
-    # render loses exactly one field -- the init container's
-    # securityContext.readOnlyRootFilesystem: true -- and nothing else. Measured: the
-    # 11-object render differs from the previous pin at that single path only; image,
-    # replicas, ports, probes, resources, mounts, the main/nginx/prepare-tool-guard
-    # containers and every selector are unchanged.
-    # The seal was removed because docs/quality/open-webui-manifest-findings.md defers
-    # read-only-root-fs until there is "writable-path evidence for the app, both
-    # init-container roles, and nginx, plus disposable startup/restart/rollback tests
-    # preserving the data volume". That gate covers this init container by name, and the
-    # seal shipped on static analysis of its python -c alone, with no disposable test.
-    # It is the same category as the three reverted unset-*-requirements fixes.
-    # See docs/quality/open-webui-manifest-findings.md.
-    # Both init containers ("require-migration-marker" and "prepare-tool-guard") ran
-    # without a resources block, so kube-linter read their effective request as zero.
-    # Each is now bounded at 25m/64Mi requests and 200m/256Mi caps -- a trivial
-    # single-query or single-file-check workload. No image, command, arg,
-    # securityContext, mount or volume changed; the resources map is the only delta,
-    # so the render digest moves on nothing else. See
-    # docs/quality/init-container-resource-bounds.md.
-    "open-webui": "abd5f657ff8f53c4350b609cc3ede70e8e807190b4bc75cc5226484950339fac",
+    "open-webui": "222727d4d0fa051a19af81d6a1c416be3b44cfb2e0167939922e64c29c9993b1",
     "searxng": "61ace82b9edb1d80bef64255fc46b9178df04b6ab03e6dfd6241b0de0f9a6ef6",
-    # Moved onto a dedicated zero-RBAC ServiceAccount: the render gains the bare
-    # "schoolbot" ServiceAccount (automountServiceAccountToken: false), the Pod's
-    # serviceAccountName/automount pair, and explicit metadata.namespace on the
-    # Deployment, Service, Ingress and PVC. No image, replica, port, probe, resource,
-    # credential reference, mount or selector changed. See
-    # docs/quality/schoolbot-manifest-residuals.md.
     "schoolbot": "65f54105f2a2c9af5d8d6fa160ad4fbd053593fa38074cafb639b56b8a52c1f3",
 }
 TARGETS = {
@@ -240,7 +185,12 @@ def fragment(
 
 
 def render() -> "dict[str, Sections]":
-    """Build the complete supported set before writing anything."""
+    """Build the complete supported set before writing anything.
+
+    The www adapter validates both exact source Ingress paths; only this
+    combined private graph opts into apex, so the standalone adapter stays
+    narrow.
+    """
     catalog = cast("dict[str, object]", yaml.safe_load(CATALOG.read_text()))
     pieces = [fragment(owner, manifests(owner), catalog) for owner in PINS]
     pieces.append(evidence_alias.render(catalog))
@@ -249,8 +199,6 @@ def render() -> "dict[str, Sections]":
         docs = owner_objects() if owner == "status" else owner_render(owner=owner)
         compiled = module.compile_route(docs, catalog)
         if owner == "blog":
-            # The www adapter validates both exact source Ingress paths. Only this
-            # combined private graph opts into apex; leave the standalone adapter narrow.
             blog_hosts = cast(
                 "dict[str, object]", cast("dict[str, object]", catalog["hosts"])["blog"]
             )
@@ -275,7 +223,7 @@ def bot_routes() -> "dict[str, object]":
     digest = hashlib.sha256(
         json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
-    if digest != "7a1007976d2708032d8cb0367180ae2b927538fa8c38adb5e1b6268c2235bf45":
+    if digest != "f13134a55602e42c9a1e2bcb513afc7233bc84fdfe50781c19cca07ff7955463":
         raise ValueError(DRIFT)
     graph = bot_owner.fixture(docs, yaml.safe_load(CATALOG.read_text()), strict=False)
     http = cast("dict[str, object]", graph["http"])

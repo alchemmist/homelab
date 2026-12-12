@@ -99,11 +99,12 @@ def _verify_applications(
         if any(n not in groups for n in allowed):
             message = "Missing legacy admission group"
             raise RuntimeError(message)
+        expected_pks = cast("set[str]", {groups[n]["pk"] for n in allowed})
         actual = validate_bindings(
             rows(api, "policies/bindings/?target=" + str(app["pk"])),
-            {groups[n]["pk"] for n in allowed},
+            expected_pks,
         )
-        if actual != {groups[n]["pk"] for n in allowed}:
+        if actual != expected_pks:
             raise RuntimeError("Missing admission binding: " + slug)
 
 
@@ -255,7 +256,7 @@ def build_plan(
     if set(manifest) != {"version", "users"} or manifest["version"] != 1:
         message = "Unsupported lifecycle schema"
         raise RuntimeError(message)
-    declared = app_groups(services)
+    declared = app_groups(cast("dict[str, dict[str, object]]", services))
     groups = unique(rows(api, "core/groups/"), "name")
     _require_declared(set(declared), groups)
     applications = unique(rows(api, "core/applications/?superuser_full_list=true"), "slug")
@@ -273,7 +274,7 @@ def build_plan(
             name,
             user,
             desired,
-            cast("dict[str, dict[str, object]]", declared),
+            declared,
             (groups, pk_to_group),
         )
         snapshot.append(entry)

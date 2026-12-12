@@ -149,7 +149,13 @@ class PublicEntryTests(unittest.TestCase):
             owner.subject("6015c85b-82e9-49ce-a4e3-0270c676e26d"),
             owner.subject(connector="local"),
         ]:
-            with self.subTest(candidate=candidate), pytest.raises(ValueError):
+            with (
+                self.subTest(candidate=candidate),
+                pytest.raises(
+                    ValueError,
+                    match="refusing subject: requires encoded raw owner UUID",
+                ),
+            ):
                 owner.target_user([self.fixture()], candidate)
         for key, value in [
             ("email", "other@example.invalid"),
@@ -159,9 +165,19 @@ class PublicEntryTests(unittest.TestCase):
         ]:
             user = self.fixture()
             user[key] = value
-            with self.subTest(key=key), pytest.raises(ValueError):
+            with (
+                self.subTest(key=key),
+                pytest.raises(
+                    ValueError,
+                    match=r"owner identity fields mismatch"
+                    r"|no recent genuine owner OIDC login evidence",
+                ),
+            ):
                 owner.target_user([user], owner.subject())
-        with pytest.raises(ValueError):
+        with pytest.raises(
+            ValueError,
+            match="exact owner identity absent/ambiguous",
+        ):
             owner.target_user([], owner.subject())
 
 

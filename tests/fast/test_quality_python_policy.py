@@ -37,9 +37,7 @@ DOC_RULES = {"D100", "D101", "D102", "D103", "S101"}
         ("ansible/roles/vpn_failover/files/smoke_test.py", DOC_RULES),
     ],
 )
-def test_ruff_missing_docstrings_follow_module_scope(
-    filename: str, expected: set[str]
-) -> None:
+def test_ruff_missing_docstrings_follow_module_scope(filename: str, expected: set[str]) -> None:
     result = common.command(
         [
             common.ROOT / ".venv/bin/ruff",
@@ -57,9 +55,7 @@ def test_ruff_missing_docstrings_follow_module_scope(
     assert {item["code"] for item in json.loads(result.stdout)} & DOC_RULES == expected
 
 
-def test_script_docstring_needs_triple_quotes_even_with_double_quote_character() -> (
-    None
-):
+def test_script_docstring_needs_triple_quotes_even_with_double_quote_character() -> None:
     result = common.command(
         [
             common.ROOT / ".venv/bin/ruff",
@@ -97,13 +93,10 @@ def test_ruff_policy_rejects_broad_or_indirect_configuration(
 ) -> None:
     config = (common.ROOT / "ci/quality/ruff.toml").read_text()
     (tmp_path / "ci/quality").mkdir(parents=True)
-    (tmp_path / "ci/quality/ruff.toml").write_text(
-        config.replace(original, replacement)
-    )
+    (tmp_path / "ci/quality/ruff.toml").write_text(config.replace(original, replacement))
     monkeypatch.setattr(strict_guard, "ROOT", tmp_path)
     with pytest.raises(ValueError, match="Ruff"):
         strict_guard.verify_ruff_policy()
-
 
 
 @pytest.mark.parametrize(
@@ -169,9 +162,7 @@ def test_python_inputs_use_owned_paths(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(python_inputs, "owned", owned)
     assert python_inputs.python_inputs(["scripts/", "tests/"]) == scripts + tests
-    assert (
-        python_inputs.python_inputs(["tests/", "scripts/", "tests/"]) == tests + scripts
-    )
+    assert python_inputs.python_inputs(["tests/", "scripts/", "tests/"]) == tests + scripts
 
 
 @pytest.mark.parametrize(
@@ -205,29 +196,29 @@ def test_python_inputs_reject_incomplete_inventory(
 ) -> None:
     monkeypatch.setattr(python_inputs, "tracked", lambda: names)
     monkeypatch.setattr(python_inputs, "owned", list)
-    with pytest.raises(
-        ValueError, match=rf"^No tracked owned Python inputs in {missing}$"
-    ):
+    with pytest.raises(ValueError, match=rf"^No tracked owned Python inputs in {missing}$"):
         python_inputs.python_inputs(roots)
 
 
 def test_scoped_ruff_preserves_paths_and_nonzero_status_across_batches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    import subprocess
     from subprocess import CompletedProcess
 
     from ci.quality import ruff_scope
 
     paths = [f"ci/file {i}.py" for i in range(130)]
     calls = []
-    monkeypatch.setattr(ruff_scope, "python_inputs", lambda roots: paths)
+    monkeypatch.setattr(ruff_scope, "python_inputs", lambda _roots: paths)
 
-    def invoke(argv, *, check):
+    def invoke(argv: list[str], *, check: bool) -> CompletedProcess[int]:
+        """Capture the path batch carried after the -- sentinel."""
         assert check is False
         calls.append(argv[argv.index("--") + 1 :])
         return CompletedProcess(argv, int(len(calls) == 1))
 
-    monkeypatch.setattr(ruff_scope.subprocess, "run", invoke)
+    monkeypatch.setattr(subprocess, "run", invoke)
     assert ruff_scope.run("I001", ["ci/"]) == 1
     assert [path for batch in calls for path in batch] == paths
 
@@ -240,7 +231,11 @@ def test_comment_check_distinguishes_tokens(
     monkeypatch.setattr(check_python, "ROOT", tmp_path)
     source = tmp_path / "sample.py"
     source.write_text(
-        '#!/usr/bin/env python3\n# coding: utf-8\n"""# documentation"""\ns = "# value"  # inline\n# standalone\n'
+        "#!/usr/bin/env python3\n"
+        "# coding: utf-8\n"
+        '"""# documentation"""\n'
+        's = "# value"  # inline\n'
+        "# standalone\n"
     )
     findings = check_python.comment_findings([source.name])
     assert [item["location"]["startLine"] for item in findings] == [4, 5]

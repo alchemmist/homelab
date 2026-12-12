@@ -2,6 +2,7 @@
 
 import importlib.util
 import os
+import platform
 import pwd
 import sqlite3
 import sys
@@ -17,6 +18,8 @@ from ci.quality.common import command
 spec = importlib.util.spec_from_file_location(
     "retry", Path(__file__).resolve().parents[2] / "scripts/n8n/spi_operator_retry.py"
 )
+assert spec is not None
+assert spec.loader is not None
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 
@@ -57,7 +60,7 @@ def _linux_sort_reproduction() -> None:
     runuser drops privileges before Python, and env -i does
     not pass through credentials or fixture selectors.
     """
-    if not sys.platform.startswith("linux") or os.getuid() == 0:
+    if platform.system() != "Linux" or os.getuid() == 0:
         message = "The synthetic sort fixture requires an unprivileged Linux test runner"
         raise RuntimeError(message)
     with tempfile.TemporaryDirectory(prefix="spi-sort-") as directory:

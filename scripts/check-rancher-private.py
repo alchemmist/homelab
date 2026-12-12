@@ -38,8 +38,9 @@ def require(condition, message):
 
 def request(address, path, token=None):
     connection = http.client.HTTPSConnection(HOST, timeout=20, context=ssl.create_default_context())
-    connection._create_connection = lambda target, timeout, source_address=None: socket.create_connection(
-        (address, 443), timeout, source_address=('10.250.0.1', 0))
+    def bind(target, timeout, source_address=None):
+        return socket.create_connection((address, 443), timeout, source_address=('10.250.0.1', 0))
+    connection._create_connection = bind
     try:
         headers = {'Authorization': 'Bearer ' + token} if token else {}
         connection.request('GET', path, headers=headers)
@@ -66,19 +67,25 @@ try:
     for server in ('10.250.0.1', '10.250.0.3', '10.250.0.2'):
         answers = run(['dig', '+short', '+time=3', '+tries=1', '@' + server, HOST, 'A']).split()
         require(set(answers) == set(ADDRESSES), 'Private DNS ' + server + ' returns both gateways')
-    expected_nodes = {node['metadata']['name'] for node in kube('get', 'nodes', '-o', 'json')['items']}
+    node_items = kube('get', 'nodes', '-o', 'json')['items']
+    expected_nodes = {node['metadata']['name'] for node in node_items}
     tokens = kube('get', 'tokens.management.cattle.io', '-o', 'json')['items']
     tokens = [token for token in tokens if token.get('token') and not token.get('expired')
               and token.get('enabled') is not False]
     require(bool(tokens), 'An existing Rancher token is available for authenticated checks')
     for address in ADDRESSES:
         status, body = request(address, '/ping')
-        require(status == 200 and body.strip() == b'pong', 'Trusted private HTTPS ping through ' + address)
+        require(status == 200 and body.strip() == b'pong',
+                'Trusted private HTTPS ping through ' + address)
         status, body = request(address, '/dashboard/')
-        require(status == 200 and b'id="socrat-layout-fix"' in body and b'overflow-wrap: anywhere' in body, 'Scoped Rancher layout stylesheet through ' + address)
-        require(b'/_socrat/rancher-layout.js' in body, 'Grafana frame sizing helper included through ' + address)
+        require(status == 200 and b'id="socrat-layout-fix"' in body
+                and b'overflow-wrap: anywhere' in body,
+                'Scoped Rancher layout stylesheet through ' + address)
+        require(b'/_socrat/rancher-layout.js' in body,
+                'Grafana frame sizing helper included through ' + address)
         status, body = request(address, '/_socrat/rancher-layout.js')
-        require(status == 200 and b'ResizeObserver' in body and b'grid.style.height' in body, 'Grafana frame sizing helper served through ' + address)
+        require(status == 200 and b'ResizeObserver' in body and b'grid.style.height' in body,
+                'Grafana frame sizing helper served through ' + address)
         authenticated = False
         for token in tokens:
             credential = token['metadata']['name'] + ':' + token['token']
@@ -91,16 +98,18 @@ try:
         require(authenticated, 'Authenticated Rancher node listing through ' + address)
     for pod in pods:
         body = run(KUBECTL + ['-n', 'cattle-system', 'exec', pod['metadata']['name'], '--',
-                   'curl', '--cacert', '/etc/ssl/ca-bundle.pem', '--silent', '--show-error', '--fail', '--noproxy', '*',
+                   'curl', '--cacert', '/etc/ssl/ca-bundle.pem', '--silent', '--show-error',
+                   '--fail', '--noproxy', '*',
                    '--connect-timeout', '10', '--max-time', '20', 'https://' + HOST + '/ping'])
-        require(body.strip() == 'pong', 'Pod on ' + pod['spec']['nodeName'] + ' resolves and reaches its HTTPS hostname')
+        require(body.strip() == 'pong', 'Pod on ' + pod['spec']['nodeName']
+                + ' resolves and reaches its HTTPS hostname')
 except Exception as error:
     print('FAIL:', str(error), file=sys.stderr)
     sys.exit(1)
 """
 
 
-def main():
+def main() -> int:
     """Run the command-line entry point."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--ssh-host", default="socrat-0")
@@ -153,7 +162,8 @@ def main():
             body, _, status = result.stdout.rpartition("\n")
             if result.returncode or status != "404" or body.strip() != "404 page not found":
                 print(
-                    f"FAIL: Public {scheme} did not return only the default 404 (forwarded={forwarded})",
+                    f"FAIL: Public {scheme} did not return only the default 404 "
+                    f"(forwarded={forwarded})",
                     file=sys.stderr,
                 )
                 return 1

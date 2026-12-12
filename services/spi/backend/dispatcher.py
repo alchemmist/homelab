@@ -1,4 +1,9 @@
-"""Single durable wake reservation; never hold database locks during HTTP."""
+"""Single durable wake reservation; never hold database locks during HTTP.
+
+Fixed internal dispatch endpoints and reviewed bounds only; no redirects
+or proxy credential forwarding is ever attempted, and reviewed one-line
+exception messages are kept as named constants.
+"""
 
 import contextlib
 import http.client
@@ -10,9 +15,6 @@ from collections.abc import Callable
 from typing import Protocol, cast
 
 DISPATCH_URL = "http://n8n.automation.svc.cluster.local/webhook/spi-incident-triage-dispatch"
-
-# Fixed internal dispatch endpoints and reviewed bounds; no redirects or
-# proxy credential forwarding is ever attempted.
 _DISPATCH_HOST = "n8n.automation.svc.cluster.local"
 _DISPATCH_PORT = 80
 _DISPATCH_PATH = "/webhook/spi-incident-triage-dispatch"
@@ -23,7 +25,6 @@ _BACKOFF_SECONDS = 30
 _MIN_WAIT_SECONDS = 0.05
 _JOIN_TIMEOUT_SECONDS = 12
 
-# Reviewed one-line exception messages kept as named constants.
 _DISPATCH_DEADLINE_MESSAGE = "Dispatch deadline"
 _DISPATCH_REJECTED_MESSAGE = "Dispatch rejected"
 
@@ -85,11 +86,14 @@ class Dispatcher:
             sock = cast("socket.socket", connection.sock)
 
             def expire() -> None:
-                """Shut both socket directions; trickling reads then fail fast."""
+                """Shut both socket directions so trickling reads fail fast.
+
+                The socket-inactivity timeout alone cannot stop trickling
+                headers, so the timer enforces the remaining budget.
+                """
                 with contextlib.suppress(OSError):
                     sock.shutdown(socket.SHUT_RDWR)
 
-            # Socket inactivity timeout alone does not stop trickling headers.
             timer = threading.Timer(remaining, expire)
             timer.daemon = True
             timer.start()
@@ -108,7 +112,7 @@ class Dispatcher:
             if not _DISPATCH_OK_MIN <= response.status < _DISPATCH_OK_EXCLUSIVE_MAX:
                 raise OSError(_DISPATCH_REJECTED_MESSAGE)
         finally:
-            if timer:
+            if timer is not None:
                 timer.cancel()
             connection.close()
 
@@ -123,14 +127,17 @@ class Dispatcher:
         reservation, deadline = cast("_StoreContract", self.store).reserve_dispatch()
         if reservation:
             self._dispatch_reserved()
-            # Claim can acknowledge while POST is in flight. Never recreate it.
             return 0
         return deadline
 
     def _dispatch_reserved(self) -> None:
-        """Post one reserved wake; any failure still counts as unconfirmed."""
-        # A failed response does not prove that n8n did not start, so every
-        # non-fatal post failure is deliberately treated as unconfirmed.
+        """Post one reserved wake; any failure still counts as unconfirmed.
+
+        A failed response does not prove that n8n did not start, so every
+        non-fatal post failure is deliberately treated as unconfirmed; the
+        claim can acknowledge while the POST is in flight and is never
+        recreated.
+        """
         try:
             self.post()
             event = "dispatch_sent"

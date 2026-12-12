@@ -12,6 +12,8 @@ from ci.quality.public_advertised_routes import PATHS, check
 from ci.quality.public_dns_snapshot import EXPECTED_SITES, questions
 from ci.quality.public_web_catalog import CATALOG
 
+DISTINCT_SITES = 3
+
 __all__ = ["check", "sample", "socket"]
 
 
@@ -43,8 +45,13 @@ def main() -> int:
     catalog = yaml.safe_load(CATALOG.read_text())
     ips = {k: str(ipaddress.IPv4Address(v["publicIP"])) for k, v in catalog["replicas"].items()}
     names = questions(catalog)
-    if set(ips) != EXPECTED_SITES or len(set(ips.values())) != 3 or set(names) != set(PATHS):
-        raise ValueError("unreviewed or incomplete client inventory")
+    if (
+        set(ips) != EXPECTED_SITES
+        or len(set(ips.values())) != DISTINCT_SITES
+        or set(names) != set(PATHS)
+    ):
+        msg = "unreviewed or incomplete client inventory"
+        raise ValueError(msg)
     with ThreadPoolExecutor(3) as pool:
         rows = dict(zip(names, pool.map(lambda host: sample(host, ips[site]), names), strict=True))
     print(json.dumps({"site": site, "clientOnly": rows, "outageVerified": False}, sort_keys=True))

@@ -50,6 +50,13 @@ class CatsImageTest(unittest.TestCase):
         assert pod_spec["automountServiceAccountToken"] is False
 
     def test_readiness_uses_the_actual_service_target_port(self) -> None:
+        """Probe wiring mirrors the Service target port.
+
+        Readiness uses a tight 5-second period so a broken serving
+        port drops the endpoint quickly; liveness restarts the pod when
+        the same httpGet target stops serving, with a looser period to
+        avoid restart storms on transient stalls.
+        """
         for args, expected in (
             ((), 5173),
             (("-f", str(ROOT / "deploy/cats/values.yaml")), 5173),
@@ -77,8 +84,6 @@ class CatsImageTest(unittest.TestCase):
                 "timeoutSeconds": 2,
                 "failureThreshold": 2,
             }
-            # Liveness restarts the pod when / stops serving; same httpGet
-            # target, looser period to avoid restart storms on transient stalls.
             assert c["livenessProbe"] == {
                 "httpGet": {"path": "/", "port": port},
                 "initialDelaySeconds": 15,

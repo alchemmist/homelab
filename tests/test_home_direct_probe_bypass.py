@@ -8,6 +8,8 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
     "egress", ROOT / "ansible/scripts/vpn-home-transit-egress.py"
 )
+assert spec is not None
+assert spec.loader is not None
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 

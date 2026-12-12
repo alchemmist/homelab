@@ -185,7 +185,7 @@ def verified_response(route: Route, wire: bytes) -> bool:
             hdr.startswith(b"HTTP/1.1 200 ")
             and b"<title>Personal blog of Anton Grishin</title>" in body
         )
-    if route is not Route.MONORI or not hdr.startswith(b"HTTP/1.1 401 "):
+    if not hdr.startswith(b"HTTP/1.1 401 "):
         return False
     headers = [line.partition(b":") for line in hdr.split(b"\r\n")[1:]]
     if any(not marker or not re.fullmatch(rb"[A-Za-z0-9-]+", key) for key, marker, _ in headers):

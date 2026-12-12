@@ -67,6 +67,8 @@ class _Container(TypedDict, total=False):
 
 
 class _Spec(TypedDict, total=False):
+    storage: dict[str, dict[str, object]]
+    nodeSelector: dict[str, str]
     containers: list[_Container]
     type: str
     podMetadata: dict[str, dict[str, str]]
@@ -341,6 +343,10 @@ def _shipper_patch(document: _RenderedDoc) -> "dict[str, object]":
     """Reverse only the verified warm-S3 shipper delta (2948f0e2)."""
     result = copy.deepcopy(document)
     reviewed = result["spec"]
+    assert reviewed["nodeSelector"]["kubernetes.io/hostname"] == "socrat-5"
+    reviewed["nodeSelector"]["kubernetes.io/hostname"] = "socrat-0"
+    claim = reviewed["storage"]["volumeClaimTemplate"]
+    assert claim.pop("metadata") == {"name": "metrics-s5-tsdb"}
     shipper = reviewed["thanos"]
     assert shipper["objectStorageConfig"] == {"name": "thanos-warm-shipper", "key": "objstore.yml"}
     storage = cast("dict[str, object]", shipper["objectStorageConfig"])
@@ -396,7 +402,7 @@ def _shipper_patch(document: _RenderedDoc) -> "dict[str, object]":
         {"mountPath": "/etc/prometheus/certs", "name": "otel-source-tls", "readOnly": True},
         {
             "mountPath": "/var/lib/otel-data",
-            "name": "prometheus-kube-prometheus-stack-prometheus-db",
+            "name": "metrics-s5-tsdb",
             "subPath": "prometheus-db",
         },
         {

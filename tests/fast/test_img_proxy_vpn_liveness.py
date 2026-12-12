@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
-from typing import Any
+from typing import cast
 
 import yaml
 
@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts" / "img-proxy"
 
 
-def render_vpn() -> dict[str, Any]:
+def render_vpn() -> dict[str, object]:
     """Render with ArgoCD inline values and return the service-vpn container."""
     assert shutil.which("helm"), "helm unavailable"
     output = command(
@@ -32,21 +32,30 @@ def render_vpn() -> dict[str, Any]:
         ],
         timeout=180,
     )
-    pod = yaml.safe_load(output.stdout)["spec"]["template"]["spec"]
-    return next(c for c in pod["containers"] if c["name"] == "service-vpn")
+    deployment = cast("dict[str, object]", yaml.safe_load(output.stdout))
+    spec = cast("dict[str, object]", deployment["spec"])
+    template = cast("dict[str, object]", spec["template"])
+    pod = cast("dict[str, object]", template["spec"])
+    containers = cast("list[dict[str, object]]", pod["containers"])
+    return next(c for c in containers if c["name"] == "service-vpn")
 
 
-def test_service_vpn_has_tcp_liveness():
+def test_service_vpn_has_tcp_liveness() -> None:
+    """Liveness reuses the readiness socket check; no fabricated endpoint."""
     container = render_vpn()
-    liveness = container["livenessProbe"]
+    liveness = cast("dict[str, object]", container["livenessProbe"])
+    readiness = cast("dict[str, object]", container["readinessProbe"])
     assert "exec" in liveness
-    # Same socket check as readiness — no fabricated health endpoint.
-    assert liveness["exec"] == container["readinessProbe"]["exec"]
+    assert liveness["exec"] == readiness["exec"]
 
 
-def test_liveness_has_graceful_threshold():
-    """Xray may briefly drop the socket during config reload; liveness must not
-    restart the pod on a single transient failure."""
-    liveness = render_vpn()["livenessProbe"]
-    assert liveness["failureThreshold"] >= 5
-    assert liveness["initialDelaySeconds"] >= 30
+def test_liveness_has_graceful_threshold() -> None:
+    """Xray may briefly drop the socket during config reload.
+
+    Liveness must not restart the pod on a single transient failure.
+    """
+    probe = cast("dict[str, object]", render_vpn()["livenessProbe"])
+    failure_grace = 5
+    initial_delay = 30
+    assert cast("int", probe["failureThreshold"]) >= failure_grace
+    assert cast("int", probe["initialDelaySeconds"]) >= initial_delay

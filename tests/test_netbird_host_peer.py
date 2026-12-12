@@ -1,24 +1,34 @@
 """Tests for the NetBird host peer provisioning scripts."""
 
+import importlib.machinery
 import importlib.util
+import ipaddress
 import struct
 import types
 import unittest
 from pathlib import Path
+from typing import cast
 
 import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+WILDCARD_V4 = str(ipaddress.IPv4Address(0))
+PEER_FRONTEND_MEMORY_KIB = 600 * 1024
+SETUP_KEY_TTL_SECONDS = 600
+LOW_MEMORY_KIB = 400 * 1024
 
 
-def load(name) -> types.ModuleType:
+def load(name: str) -> types.ModuleType:
     """Load an offline netbird runtime module from the scripts directory."""
-    spec = importlib.util.spec_from_file_location(
-        name.replace("-", "_"), ROOT / "scripts" / (name + ".py")
+    spec = cast(
+        "importlib.machinery.ModuleSpec",
+        importlib.util.spec_from_file_location(
+            name.replace("-", "_"), ROOT / "scripts" / (name + ".py")
+        ),
     )
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    cast("importlib.abc.Loader", spec.loader).exec_module(module)
     return module
 
 
@@ -40,16 +50,28 @@ class HostPeerTest(unittest.TestCase):
 
     def test_live_gate_no_default_and_real_jwt_only(self) -> None:
         """The live gate requires JWT groups, known peers and memory headroom."""
-        assert peer.preflight([], self.groups(), [], 600 * 1024) == ["0", "1"]
-        for policies, groups, peers, mem in [
-            ([{"name": "Default"}], self.groups(), [], 600 * 1024),
-            ([], [], [], 600 * 1024),
-            ([], [dict(g, issued="api") for g in self.groups()], [], 600 * 1024),
-            ([], self.groups(), [{"id": "unplanned"}], 600 * 1024),
-            ([], self.groups(), [], 400 * 1024),
-            ([], [dict(g, peers=["unplanned"]) for g in self.groups()], [], 600 * 1024),
+        assert peer.preflight([], self.groups(), [], PEER_FRONTEND_MEMORY_KIB) == ["0", "1"]
+        for policies, groups, peers, mem, refusal in [
+            ([{"name": "Default"}], self.groups(), [], PEER_FRONTEND_MEMORY_KIB, "empty"),
+            ([], [], [], PEER_FRONTEND_MEMORY_KIB, "source group"),
+            (
+                [],
+                [dict(g, issued="api") for g in self.groups()],
+                [],
+                PEER_FRONTEND_MEMORY_KIB,
+                "source group",
+            ),
+            ([], self.groups(), [{"id": "unplanned"}], PEER_FRONTEND_MEMORY_KIB, "peers"),
+            ([], self.groups(), [], LOW_MEMORY_KIB, "reserve"),
+            (
+                [],
+                [dict(g, peers=["unplanned"]) for g in self.groups()],
+                [],
+                PEER_FRONTEND_MEMORY_KIB,
+                "members",
+            ),
         ]:
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match=refusal):
                 peer.preflight(policies, groups, peers, mem)
 
     def test_machine_not_router_no_credentials_or_host_root(self) -> None:
@@ -101,8 +123,8 @@ class HostPeerTest(unittest.TestCase):
             assert key["type"] == "one-off"
             assert key["auto_groups"] == []
             assert key["usage_limit"] == 1
-            assert key["expires_in"] <= 600
-        with pytest.raises(ValueError):
+            assert key["expires_in"] <= SETUP_KEY_TTL_SECONDS
+        with pytest.raises(ValueError, match="unapproved host"):
             peer.setup_key_body("new-vm")
 
     def test_only_directed_tcp_ports_dedicated_groups(self) -> None:
@@ -114,7 +136,7 @@ class HostPeerTest(unittest.TestCase):
             assert rule["ports"] == [port]
             assert not rule["bidirectional"]
             assert "All" not in str(rule)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="dedicated group IDs"):
             peer.policies(["same", "same"], ["d1", "d2"])
 
     def test_overlay_only_tls_host_sni_verified_upstream(self) -> None:
@@ -136,8 +158,8 @@ class HostPeerTest(unittest.TestCase):
         assert http["services"]["grafana"]["loadBalancer"]["servers"] == [
             {"url": "https://10.250.0.3:443"}
         ]
-        for address in ["0.0.0.0", "109.120.141.60", "10.250.0.2", "100.96.1.2;evil"]:
-            with pytest.raises(ValueError):
+        for address in [WILDCARD_V4, "109.120.141.60", "10.250.0.2", "100.96.1.2;evil"]:
+            with pytest.raises(ValueError, match="IPv4"):
                 peer.frontend_config(address)
         deployment = peer.frontend("socrat-0", "100.96.1.2")[1]
         assert deployment["spec"]["replicas"] == 0
@@ -194,13 +216,13 @@ class StunTest(unittest.TestCase):
             "address": "109.173.40.247",
             "port": 12345,
         }
-        for bad in [
-            response[:-1],
-            response[:8] + b"x" * 12 + response[20:],
-            b"\x01\x03" + response[2:],
-            response + b"bad",
+        for bad, refusal in [
+            (response[:-1], "invalid Binding"),
+            (response[:8] + b"x" * 12 + response[20:], "invalid Binding"),
+            (b"\x01\x03" + response[2:], "invalid Binding"),
+            (response + b"bad", "invalid Binding"),
         ]:
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match=refusal):
                 probe.parse_binding(packet, bad)
 
 

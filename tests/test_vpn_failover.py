@@ -812,7 +812,9 @@ def test_writer_prestart_does_not_replace_kubernetes_fence(
     scan.assert_not_called()
 
 
-@pytest.mark.parametrize("variant", ["matching", "legacy", "other-inode", "writable"])
+@pytest.mark.parametrize(
+    "variant", ["matching", "legacy", "other-inode", "writable", "missing-writer-permit"]
+)
 def test_opt_in_watchdog_validates_rendered_writer_admission(tmp_path: Path, variant: str) -> None:
     import subprocess
 
@@ -840,6 +842,9 @@ def test_opt_in_watchdog_validates_rendered_writer_admission(tmp_path: Path, var
     )
     edge = deployment("traefik-edge", "--set", "warmReturnGate=true")
     spec = field_map(field_map(field_map(xui, "spec"), "template"), "spec")
+    if variant == "missing-writer-permit":
+        command = cast("list[str]", field_rows(spec, "containers")[0]["command"])
+        command[2] = command[2].replace(" && test -f /run/vpn-owner/writer-cluster", "")
     if variant == "other-inode":
         volume = find_named(field_rows(spec, "volumes"), "writer-lock")
         host_path = field_map(volume, "hostPath")

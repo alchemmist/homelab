@@ -13,11 +13,13 @@ NAME = "api.socrat.alchemmist.xyz"
 BACKENDS = ("10.250.0.1", "10.250.0.3", "10.250.0.41")
 
 
-def run(args):
+def run(args: "list[str | Path]") -> bytes:
+    """Run one reviewed openssl/curl command with its output kept on stdout."""
     return subprocess.check_output(args, stderr=subprocess.DEVNULL, timeout=8)
 
 
-def check(bundle, ca, client_ca, region):
+def check(bundle: Path, ca: Path, client_ca: Path, region: str) -> None:
+    """Refuse any candidate that fails subject, chain, key or readiness."""
     if (
         run(
             [
@@ -35,13 +37,15 @@ def check(bundle, ca, client_ca, region):
         .strip()
         != f"subject=CN=socrat-api-readyz-{region}"
     ):
-        raise ValueError("WRONG_SUBJECT")
+        msg = "WRONG_SUBJECT"
+        raise ValueError(msg)
     run(["openssl", "verify", "-purpose", "sslclient", "-CAfile", client_ca, bundle])
     run(["openssl", "x509", "-in", bundle, "-noout", "-checkend", "60"])
     if run(["openssl", "x509", "-in", bundle, "-noout", "-pubkey"]) != run(
         ["openssl", "pkey", "-in", bundle, "-passin", "pass:", "-pubout"]
     ):
-        raise ValueError("KEY_MISMATCH")
+        msg = "KEY_MISMATCH"
+        raise ValueError(msg)
     for ip in BACKENDS:
         response = run(
             [
@@ -66,50 +70,46 @@ def check(bundle, ca, client_ca, region):
             ]
         )
         if response != b"ok\n200":
-            raise ValueError("READINESS_FAILED")
+            msg = "READINESS_FAILED"
+            raise ValueError(msg)
 
 
-def stage(root, region, expected, approved_sha256):
+def stage(root: Path, region: str, expected: str, approved_sha256: str) -> str:
+    """Stage the approved leaf only through the full verified readback chain."""
     info = root.lstat()
-    if (
-        not stat.S_ISDIR(info.st_mode)
-        or info.st_uid != os.getuid()
-        or info.st_mode & 0o077
-    ):
-        raise ValueError("PRIVATE_DIRECTORY_REQUIRED")
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        msg = "PRIVATE_DIRECTORY_REQUIRED"
+        raise ValueError(msg)
     rootfd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(rootfd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if os.path.lexists(root / "recovery-selection.json"):
-            raise ValueError("RECOVERY_SELECTION_PINNED")
+            msg = "RECOVERY_SELECTION_PINNED"
+            raise ValueError(msg)
         active = root / "readyz-client.pem"
-        old = None
+        old: str | None = None
         if os.path.lexists(active):
             info = active.lstat()
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or info.st_mode & 0o077
-                or info.st_uid != os.getuid()
-            ):
-                raise ValueError("UNSAFE_ACTIVE_PEM")
+            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.getuid():
+                msg = "UNSAFE_ACTIVE_PEM"
+                raise ValueError(msg)
             old = hashlib.sha256(active.read_bytes()).hexdigest()
         if expected != (old or "absent"):
-            raise ValueError("ACTIVE_GENERATION_CHANGED")
+            msg = "ACTIVE_GENERATION_CHANGED"
+            raise ValueError(msg)
         key = root / "candidate.key"
         info = key.lstat()
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_mode & 0o077
-            or info.st_uid != os.getuid()
-        ):
-            raise ValueError("UNSAFE_CANDIDATE_KEY")
+        if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.getuid():
+            msg = "UNSAFE_CANDIDATE_KEY"
+            raise ValueError(msg)
         with tempfile.NamedTemporaryFile(dir=root, delete=False) as tmp:
             candidate = Path(tmp.name)
         try:
             with candidate.open("wb") as out:
                 cert = (root / "candidate.crt").read_bytes()
                 if hashlib.sha256(cert).hexdigest() != approved_sha256:
-                    raise ValueError("APPROVED_LEAF_CHANGED")
+                    msg = "APPROVED_LEAF_CHANGED"
+                    raise ValueError(msg)
                 out.write(cert.rstrip() + b"\n" + key.read_bytes())
                 out.flush()
                 os.fsync(out.fileno())
@@ -119,9 +119,10 @@ def stage(root, region, expected, approved_sha256):
                 if not backup.exists():
                     os.link(active, backup)
                 if not os.path.samefile(active, backup):
-                    raise ValueError("BACKUP_CONFLICT")
+                    msg = "BACKUP_CONFLICT"
+                    raise ValueError(msg)
                 os.fsync(rootfd)
-            os.replace(candidate, active)
+            candidate.replace(active)
             os.fsync(rootfd)
             return hashlib.sha256(active.read_bytes()).hexdigest()
         finally:
@@ -134,11 +135,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("region", choices=("home", "moscow", "nl"))
-    parser.add_argument(
-        "expected", help="Previous bundle SHA256, or absent on first install"
-    )
-    parser.add_argument(
-        "approved_sha256", help="SHA256 of PEM from the reviewed CSR readback"
-    )
+    parser.add_argument("expected", help="Previous bundle SHA256, or absent on first install")
+    parser.add_argument("approved_sha256", help="SHA256 of PEM from the reviewed CSR readback")
     args = parser.parse_args()
     print(stage(args.root, args.region, args.expected, args.approved_sha256))

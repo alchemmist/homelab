@@ -10,6 +10,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Iterable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import NotRequired, TypedDict, override
 
 type Counts = dict[tuple[str, int], int]
@@ -41,13 +42,16 @@ class Snapshot(TypedDict):
 BASE = os.environ.get("N8N_URL", "http://n8n.automation.svc.cluster.local")
 LOCK = threading.Lock()
 STATE: Snapshot = {"ok": 0, "at": 0, "counts": {}}
+STALE_AFTER_SECONDS = 90
 
 
 def timestamp(value: str) -> float:
+    """Convert one ISO-8601 start stamp into a POSIX timestamp."""
     return dt.datetime.fromisoformat(value).timestamp()
 
 
 def summarize(rows: Iterable[Execution], now: float) -> Counts:
+    """Tally execution starts per outcome across the rolling 300s/3600s windows."""
     counts = {
         (status, window): 0
         for status in ("success", "error", "running", "waiting", "other")
@@ -73,12 +77,14 @@ def summarize(rows: Iterable[Execution], now: float) -> Counts:
 
 
 def get_page(cursor: str | None = None, status: str | None = None) -> Page:
+    """Fetch one executions page from the n8n API with the mounted API key."""
     params: dict[str, str | int] = {"limit": 100, "includeData": "false"}
     if cursor:
         params["cursor"] = cursor
     if status:
         params["status"] = status
-    key = open("/secrets/api-key", encoding="utf-8").read().strip()
+    with Path("/secrets/api-key").open(encoding="utf-8") as key_file:
+        key = key_file.read().strip()
     request = urllib.request.Request(
         BASE + "/api/v1/executions?" + urllib.parse.urlencode(params),
         headers={"X-N8N-API-KEY": key},
@@ -151,7 +157,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         with LOCK:
             state = STATE.copy()
-        fresh = int(state["ok"] and time.time() - state["at"] < 90)
+        fresh = int(state["ok"] and time.time() - state["at"] < STALE_AFTER_SECONDS)
         lines = [
             "# TYPE socrat_n8n_collection_success gauge",
             f"socrat_n8n_collection_success {fresh}",

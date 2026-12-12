@@ -16,7 +16,7 @@ import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from typing import cast
+from typing import NamedTuple, cast
 from urllib.parse import parse_qsl, urlsplit
 
 import yaml
@@ -122,12 +122,20 @@ KOSM_PILOT = {
 }
 KOSM_RESPONSES = {
     ("kosm.apps.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
-    ("canary.apps.socrat.alchemmist.xyz", "/healthz"): (
-        b"204", b"", b""
-    ),
+    ("canary.apps.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
     ("hello.apps.socrat.alchemmist.xyz", "/"): (b"200", b"text/html", b"Hello world"),
 }
 
+KOSM_PILOT = {
+    "kosm.apps.socrat.alchemmist.xyz": "/healthz",
+    "canary.apps.socrat.alchemmist.xyz": "/healthz",
+    "hello.apps.socrat.alchemmist.xyz": "/",
+}
+KOSM_RESPONSES = {
+    ("kosm.apps.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
+    ("canary.apps.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
+    ("hello.apps.socrat.alchemmist.xyz", "/"): (b"200", b"text/html", b"Hello world"),
+}
 PATHS = {
     syncthing_browser_wire.HOST: "/",
     SPI: "/",
@@ -268,14 +276,16 @@ def timeout_phase(frame: object) -> str:
     The wire-phase frame arrives on a separate stream: application bodies and
     redirect headers stay in their original frame.
     """
-    if not isinstance(frame, bytes):
-        return "timeout"
-    m = re.fullmatch(
-        rb"wire-phase ([0-9]{1,3}\.[0-9]{6}) ([0-9]{1,3}\.[0-9]{6}) "
-        rb"([0-9]{1,3}\.[0-9]{6}) ([0-9]{1,12})",
-        frame,
+    m = (
+        re.fullmatch(
+            rb"wire-phase ([0-9]{1,3}\.[0-9]{6}) ([0-9]{1,3}\.[0-9]{6}) "
+            rb"([0-9]{1,3}\.[0-9]{6}) ([0-9]{1,12})",
+            frame,
+        )
+        if isinstance(frame, bytes)
+        else None
     )
-    if not m:
+    if m is None:
         return "timeout"
     tcp, tls, first = map(float, m.groups()[:3])
     count = int(m[4])
@@ -290,34 +300,72 @@ def timeout_phase(frame: object) -> str:
     return "timeout-after-body-start" if count else "timeout-after-first-byte"
 
 
-def probe_path(host: str, ip: str, path: str) -> Verdict:
-    """Read one HTTPS path through fixed entrance ``ip`` and classify the answer.
+CURL_TIMEOUT_EXIT = 28
+CURL_FAILURES = {
+    7: "connect-failed",
+    35: "tls-handshake-failed",
+    60: "tls-verification-failed",
+    63: "oversize",
+}
+
+
+class WireMode(NamedTuple):
+    """Wire-failure correlation mode read from the runner environment.
+
+    ``full`` pins the catalog-wide diagnostic, ``correlate`` also covers the
+    reviewed nl/moscow sweeps, and both only run on a github-hosted runner.
+    """
+
+    full: bool
+    correlate: bool
+    site: str | None
+
+
+def _wire_correlation() -> WireMode:
+    """Read the wire-failure correlation mode from the runner environment."""
+    site = os.environ.get("SITE")
+    runner = os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    full = os.environ.get("FULL_WIRE_CORRELATE") == "1" and runner
+    correlate = bool(full or (site in {"nl", "moscow"} and runner))
+    return WireMode(full, correlate, site)
+
+
+def _wire_failure(mode: WireMode, host: str, ip: str, code: int, frame: bytes) -> Verdict:
+    """Classify a curl failure, emitting the reviewed source-port correlation.
+
+    The correlation line names only the reviewed sweep, the pinned local source
+    port and the curl exit code; remote text is never echoed.
+    """
+    phase = frame
+    if mode.correlate:
+        phase, _, port = frame.partition(b" local-port=")
+        if re.fullmatch(rb"[0-9]{1,5}", port):
+            if mode.full:
+                print(
+                    f"catalog-wire-failure host={host} peer={ip} source={int(port)} curl={code}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            else:
+                print(
+                    f"{mode.site}-wire-failure host={host} source={int(port)} curl={code}",
+                    flush=True,
+                )
+    if code == CURL_TIMEOUT_EXIT:
+        return timeout_phase(phase)
+    return CURL_FAILURES.get(code, "transfer-failed")
+
+
+def _probe_argv(host: str, ip: str, path: str, *, correlate: bool) -> list[str]:
+    """Assemble the reviewed curl sweep for one host path through one entrance.
 
     Connects only to the reviewed address (``--resolve``, never DNS), follows no
-    redirect, and never sends a cookie, credential, or request body. The verdict
-    names the closest matching review so a reader can tell "not published here"
-    from "answered something we did not review". The pinned answers are only
-    public reads and anonymous denials: no webhook, OAuth callback or model
-    invocation. An HTTP failure and an invalid OIDC response require different
-    follow-ups, and Location, cookies, state, nonce, client data and response
-    bytes are never emitted. The reviewed asset digests and the wishlist
-    stylesheet size are baselines: version drift needs a fresh baseline. Curl
-    exit code 28 means ``--max-time`` elapsed, which the LMS login probe is
-    expected to.
+    redirect, and never sends a cookie, credential, or request body.
     """
-    site = os.environ.get("SITE")
-    full = (
-        os.environ.get("FULL_WIRE_CORRELATE") == "1"
-        and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
-    )
-    correlate = (
-        full or site in {"nl", "moscow"} and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
-    )
-    url = f"https://{host}{path}"
     registry = host == HARBOR and path == "/v2/"
     login = host == LMS and path == "/"
     status_policy = host in (STATUS, KUMA)
-    args = [
+    return [
         "curl",
         "--disable",
         "--noproxy",
@@ -354,130 +402,155 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
         )
         + CURL_PHASES
         + (" local-port=%{local_port}" if correlate else ""),
-        url,
+        f"https://{host}{path}",
     ]
-    try:
-        r = subprocess.run(args, capture_output=True, timeout=9, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        return "client-failed"
-    if r.returncode:
-        phase = r.stderr
-        if correlate:
-            phase, _, port = phase.partition(b" local-port=")
-            if re.fullmatch(rb"[0-9]{1,5}", port):
-                if full:
-                    print(
-                        f"catalog-wire-failure host={host} peer={ip} source={int(port)} "
-                        f"curl={r.returncode}",
-                        file=sys.stderr,
-                        flush=True,
-                    )
-                else:
-                    print(
-                        f"{site}-wire-failure host={host} source={int(port)} curl={r.returncode}",
-                        flush=True,
-                    )
-        return {
-            7: "connect-failed",
-            28: timeout_phase(phase),
-            35: "tls-handshake-failed",
-            60: "tls-verification-failed",
-            63: "oversize",
-        }.get(r.returncode, "transfer-failed")
-    output = r.stdout
-    if host == syncthing_browser_wire.HOST:
-        frame, sep, location = output.rpartition(b"\n")
-        body, meta_sep, meta = frame.rpartition(b"\n")
-        if not (sep and meta_sep):
-            return "invalid-response"
-        if path in syncthing_browser_wire.GUI_PATHS:
-            try:
-                ok = meta.startswith(b"302 ") and syncthing_browser_wire.valid_login(
-                    location.decode("ascii")
-                )
-            except ValueError:
-                ok = False
-        else:
-            ok = (meta, body, location) == (b"401 application/json", b"{}", b"")
-        return "matched" if ok else "unexpected-application-response"
-    if host in (SPI, BOT, EVIDENCE, MCP):
-        output, sep, header = output.rpartition(b"\n")
-        body, frame, meta = output.rpartition(b"\n")
-        if not sep or not frame:
-            return "invalid-response"
-        if host == MCP:
-            ok = (meta, header, body) == (
-                b"401 text/plain; charset=utf-8",
-                b"Bearer",
-                b"unauthorized: missing bearer token\n",
-            )
-        elif host == EVIDENCE:
-            ok = (
-                meta.startswith(b"308 ")
-                and header == ("https://rustfs.socrat.alchemmist.xyz" + EVIDENCE_PATH).encode()
-            )
-        elif host == SPI and path == "/":
-            ok = meta.startswith(b"302 ") and header == b"/login"
-        else:
-            status, space, _mime = meta.partition(b" ")
-            if not space or not re.fullmatch(rb"[1-5][0-9]{2}", status):
-                return "invalid-response"
-            if status != b"302":
-                return "unexpected-login-http-" + status.decode("ascii")
-            return "matched" if native_login(host, header) else "unexpected-login-contract"
-        return "matched" if ok else "unexpected-application-response"
-    if host in PUBLIC_READERS:
-        output, sep, span = output.rpartition(b"\n")
-        if sep and output.rpartition(b"\n")[2].startswith(b"404 "):
-            return "public-object-not-found"
-        if not sep or span != b"bytes 0-31/121274":
-            return "unexpected-public-range"
-    if login:
-        output, sep, location = output.rpartition(b"\n")
-        if not sep or location != b"/auth/login?next=%2F":
-            return "unexpected-login-target"
-    if registry:
-        output, sep, challenge = output.rpartition(b"\n")
-        if not sep or challenge != CHALLENGE:
-            return "unexpected-registry-challenge"
-    if status_policy:
-        output, sep, location = output.rpartition(b"\n")
-        if not sep or location != STATUS_REDIRECTS.get((host, path), b""):
-            return "unexpected-status-location"
-    body, marker, metadata = output.rpartition(b"\n")
-    code, _, ct = metadata.partition(b" ")
-    mime = ct.partition(b";")[0].lower().strip()
-    if not marker or len(body) > LIMIT:
+
+
+def _syncthing_verdict(path: str, output: bytes) -> Verdict:
+    """Grade the Syncthing GUI frame: login redirect or anonymous denial only."""
+    frame, sep, location = output.rpartition(b"\n")
+    body, meta_sep, meta = frame.rpartition(b"\n")
+    if not (sep and meta_sep):
         return "invalid-response"
-    if host in KOSM_PILOT:
-        expected = KOSM_RESPONSES.get((host, path))
-        return "matched" if (code, mime, body) == expected else "unexpected-application-response"
+    if path in syncthing_browser_wire.GUI_PATHS:
+        try:
+            ok = meta.startswith(b"302 ") and syncthing_browser_wire.valid_login(
+                location.decode("ascii")
+            )
+        except ValueError:
+            ok = False
+    else:
+        ok = (meta, body, location) == (b"401 application/json", b"{}", b"")
+    return "matched" if ok else "unexpected-application-response"
+
+
+def _gateway_verdict(host: str, path: str, output: bytes) -> Verdict:
+    """Grade the SPI, bot, evidence and MCP anonymous gateway responses.
+
+    A login redirect is accepted only when it is the reviewed native OIDC
+    handshake, so an HTTP failure and an invalid OIDC response stay distinct
+    follow-ups and Location and state are never emitted.
+    """
+    trimmed, sep, header = output.rpartition(b"\n")
+    body, frame, meta = trimmed.rpartition(b"\n")
+    if not sep or not frame:
+        return "invalid-response"
+    if host == MCP:
+        ok = (meta, header, body) == (
+            b"401 text/plain; charset=utf-8",
+            b"Bearer",
+            b"unauthorized: missing bearer token\n",
+        )
+    elif host == EVIDENCE:
+        ok = (
+            meta.startswith(b"308 ")
+            and header == ("https://rustfs.socrat.alchemmist.xyz" + EVIDENCE_PATH).encode()
+        )
+    elif host == SPI and path == "/":
+        ok = meta.startswith(b"302 ") and header == b"/login"
+    else:
+        status, space, _mime = meta.partition(b" ")
+        if not space or not re.fullmatch(rb"[1-5][0-9]{2}", status):
+            return "invalid-response"
+        if status != b"302":
+            return "unexpected-login-http-" + status.decode("ascii")
+        return "matched" if native_login(host, header) else "unexpected-login-contract"
+    return "matched" if ok else "unexpected-application-response"
+
+
+def _policy_headers(host: str, path: str, data: bytes) -> tuple[bytes, Verdict | None]:
+    """Peel the trailing policy headers the sweep asked curl to write out."""
+    registry = host == HARBOR and path == "/v2/"
+    login = host == LMS and path == "/"
+    status_policy = host in (STATUS, KUMA)
     if host in PUBLIC_READERS:
-        if (code, mime, len(body), hashlib.sha256(body).hexdigest()) == (
-            b"206",
-            b"image/png",
-            32,
-            PREFIX_SHA,
-        ):
-            return "matched"
-        return "unexpected-public-range"
-    if host == IMG or (host == RANCHER and path == "/ping"):
-        expected = (b"204", b"", b"") if host == IMG else (b"200", b"text/plain", b"pong")
-        return "matched" if (code, mime, body) == expected else "unexpected-application-response"
-    if (host, path) in JSON_FIELDS:
-        expected_code, fields = JSON_FIELDS[host, path]
-        if code == expected_code and mime == b"application/json":
-            try:
-                data = json.loads(body, object_pairs_hook=unique_fields)
-                if isinstance(data, dict) and all(
-                    type(data.get(key)) is type(value) and data[key] == value
-                    for key, value in cast("Mapping[str, object]", fields).items()
-                ):
-                    return "matched"
-            except (ValueError, RecursionError):
-                pass
-        return "unexpected-application-response"
+        data, sep, span = data.rpartition(b"\n")
+        if sep and data.rpartition(b"\n")[2].startswith(b"404 "):
+            return data, "public-object-not-found"
+        if not sep or span != b"bytes 0-31/121274":
+            return data, "unexpected-public-range"
     if login:
+        data, sep, location = data.rpartition(b"\n")
+        if not sep or location != b"/auth/login?next=%2F":
+            return data, "unexpected-login-target"
+    if registry:
+        data, sep, challenge = data.rpartition(b"\n")
+        if not sep or challenge != CHALLENGE:
+            return data, "unexpected-registry-challenge"
+    if status_policy:
+        data, sep, location = data.rpartition(b"\n")
+        if not sep or location != STATUS_REDIRECTS.get((host, path), b""):
+            return data, "unexpected-status-location"
+    return data, None
+
+
+def _json_fields_verdict(host: str, path: str, code: bytes, mime: bytes, body: bytes) -> Verdict:
+    """Compare one pinned JSON document, refusing repeated field names."""
+    expected_code, fields = JSON_FIELDS[host, path]
+    if code != expected_code or mime != b"application/json":
+        return "unexpected-application-response"
+    try:
+        data = json.loads(body, object_pairs_hook=unique_fields)
+    except (ValueError, RecursionError):
+        return "unexpected-application-response"
+    matched = isinstance(data, dict) and all(
+        type(data.get(key)) is type(value) and data[key] == value
+        for key, value in cast("Mapping[str, object]", fields).items()
+    )
+    return "matched" if matched else "unexpected-application-response"
+
+
+def _wishlist_verdict(path: str, code: bytes, mime: bytes, body: bytes) -> Verdict:
+    """Grade the wishlist stylesheet bytes and the pinned missing-file denial."""
+    if path == PATHS[WISHLIST] and (
+        code,
+        mime,
+        len(body),
+        hashlib.sha256(body).hexdigest(),
+    ) == (b"200", b"text/css", WISHLIST_CSS_LENGTH, WISHLIST_CSS_SHA256):
+        return "matched"
+    if path == WISHLIST_MISSING and (code, mime, body) == (
+        b"404",
+        b"application/json",
+        b'{"detail":"Not Found"}',
+    ):
+        return "matched"
+    return "unexpected-static-response"
+
+
+def _remark_verdict(path: str, code: bytes, mime: bytes, body: bytes) -> Verdict | None:
+    """Grade the Remark42 public endpoints against the pinned embed digest."""
+    if (path, code, mime, body) in (
+        ("/ping", b"200", b"text/plain", b"pong"),
+        ("/api/v1/user", b"401", b"text/plain", b"Unauthorized\n"),
+    ):
+        return "matched"
+    if (
+        path == "/web/embed.js"
+        and code == b"200"
+        and mime == b"text/javascript"
+        and hashlib.sha256(body).hexdigest() == REMARK_EMBED_SHA256
+    ):
+        return "matched"
+    return "unexpected-application-response"
+
+
+def _harbor_verdict(path: str, mime: bytes, body: bytes) -> Verdict | None:
+    """Grade the reviewed Harbor console and registry ping reads."""
+    if path == "/v2" and mime == b"text/html" and b"<title>Harbor</title>" in body:
+        return "matched"
+    if path == "/api/v2.0/ping" and mime == b"text/plain" and body == b"Pong":
+        return "matched"
+    return "unexpected-application-response"
+
+
+def _first_families_verdict(
+    host: str, path: str, code: bytes, mime: bytes, body: bytes
+) -> Verdict | None:
+    """Classify the login, search and wishlist contract families, if any."""
+    if (host, path) in JSON_FIELDS:
+        return _json_fields_verdict(host, path, code, mime, body)
+    if host == LMS and path == "/":
         return "matched" if code == b"303" else "unexpected-login-status"
     if host == SEARCH:
         return (
@@ -486,38 +559,52 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
             else "unexpected-application-response"
         )
     if host == WISHLIST:
-        if path == PATHS[WISHLIST] and (
-            code,
-            mime,
-            len(body),
-            hashlib.sha256(body).hexdigest(),
-        ) == (b"200", b"text/css", WISHLIST_CSS_LENGTH, WISHLIST_CSS_SHA256):
-            return "matched"
-        if path == WISHLIST_MISSING and (code, mime, body) == (
-            b"404",
-            b"application/json",
-            b'{"detail":"Not Found"}',
-        ):
-            return "matched"
-        return "unexpected-static-response"
+        return _wishlist_verdict(path, code, mime, body)
+    return None
+
+
+def _umami_script_verdict(path: str, code: bytes, mime: bytes, body: bytes) -> Verdict | None:
+    """Match the pinned umami script.js digest."""
+    if not (
+        path == "/script.js"
+        and code == b"200"
+        and mime == b"application/javascript"
+        and hashlib.sha256(body).hexdigest() == UMAMI_SCRIPT
+    ):
+        return None
+    return "matched"
+
+
+def _status_static_verdict(host: str, path: str, code: bytes, mime: bytes) -> Verdict | None:
+    """Match the reviewed status-page redirect and anonymous-denial stages."""
     if (host, path) in STATUS_REDIRECTS:
         return "matched" if (code, mime) == (b"302", b"text/html") else "unexpected-status-redirect"
     if host == STATUS and path == STATUS_DENIED and code == b"404" and mime == b"text/html":
         return "matched"
+    return None
+
+
+def _kosm_pilot_verdict(
+    host: str, path: str, code: bytes, mime: bytes, body: bytes
+) -> Verdict | None:
+    """Grade the reviewed Kosm pilot health and hello responses."""
+    if host not in KOSM_PILOT:
+        return None
+    expected = KOSM_RESPONSES.get((host, path))
+    return "matched" if (code, mime, body) == expected else "unexpected-application-response"
+
+
+def _second_families_verdict(
+    host: str, path: str, code: bytes, mime: bytes, body: bytes
+) -> Verdict | None:
+    """Classify the Kosm, status, remark, root, umami and Harbor families."""
+    family_verdict = _kosm_pilot_verdict(host, path, code, mime, body) or _status_static_verdict(
+        host, path, code, mime
+    )
+    if family_verdict is not None:
+        return family_verdict
     if host == REMARK:
-        if (path, code, mime, body) in (
-            ("/ping", b"200", b"text/plain", b"pong"),
-            ("/api/v1/user", b"401", b"text/plain", b"Unauthorized\n"),
-        ):
-            return "matched"
-        if (
-            path == "/web/embed.js"
-            and code == b"200"
-            and mime == b"text/javascript"
-            and hashlib.sha256(body).hexdigest() == REMARK_EMBED_SHA256
-        ):
-            return "matched"
-        return "unexpected-application-response"
+        return _remark_verdict(path, code, mime, body)
     if (
         host in ROOT_TITLES
         and code == b"200"
@@ -525,119 +612,250 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
         and ROOT_TITLES[host] in body
     ):
         return "matched"
-    if (
-        host == UMAMI
-        and path == "/script.js"
+    if host == UMAMI:
+        return _umami_script_verdict(path, code, mime, body)
+    if host == HARBOR and code == b"200":
+        return _harbor_verdict(path, mime, body)
+    return None
+
+
+def _status_json_verdict(host: str, path: str, code: bytes, data: object) -> Verdict | None:
+    """Match the anonymous status page announcements document."""
+    if not (
+        host == STATUS
+        and path == PATHS[STATUS]
         and code == b"200"
-        and mime == b"application/javascript"
-        and hashlib.sha256(body).hexdigest() == UMAMI_SCRIPT
+        and isinstance(data, dict)
+        and set(data) == {"announcements", "authenticated", "oidc"}
+        and isinstance(data["announcements"], list)
+        and data["authenticated"] is True
+        and data["oidc"] is False
+    ):
+        return None
+    return "matched"
+
+
+def _umami_json_verdict(host: str, path: str, code: bytes, data: object) -> Verdict | None:
+    """Match the umami heartbeat and the reviewed unauthorized denial."""
+    if host != UMAMI or not isinstance(data, dict):
+        return None
+    if path == "/api/heartbeat" and code == b"200" and set(data) == {"ok"} and data["ok"] is True:
+        return "matched"
+    if (
+        path == "/api/websites"
+        and code == b"401"
+        and data == {"error": {"message": "Unauthorized", "code": "unauthorized", "status": 401}}
+        and type(data["error"]["status"]) is int
     ):
         return "matched"
-    if host == HARBOR and code == b"200":
-        if path == "/v2" and mime == b"text/html" and b"<title>Harbor</title>" in body:
-            return "matched"
-        if path == "/api/v2.0/ping" and mime == b"text/plain" and body == b"Pong":
-            return "matched"
+    return None
+
+
+def _pr_agent_json_verdict(host: str, path: str, code: bytes, data: object) -> Verdict | None:
+    """Match the PR agent health read and the pinned absent-path denial."""
+    if host == PR_AGENT and (path, code, data) in (
+        ("/", b"200", {"status": "ok"}),
+        (PR_AGENT_ABSENT, b"404", {"detail": "Not Found"}),
+    ):
+        return "matched"
+    return None
+
+
+def _argo_json_verdict(host: str, path: str, code: bytes, data: object) -> Verdict | None:
+    """Match the Argo version read and the reviewed unauthenticated denial."""
+    if host != ARGO or not isinstance(data, dict):
+        return None
+    if (
+        path == "/api/version"
+        and code == b"200"
+        and isinstance(data.get("Version"), str)
+        and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][\w.+-]+)?", data["Version"])
+    ):
+        return "matched"
+    if (
+        path == PATHS[ARGO]
+        and code == b"401"
+        and data
+        == {
+            "error": "no session information",
+            "message": "no session information",
+            "code": 16,
+        }
+        and type(data["code"]) is int
+    ):
+        return "matched"
+    return None
+
+
+def _registry_json_verdict(code: bytes, data: object, *, registry: bool) -> Verdict | None:
+    """Match the pinned registry unauthorized challenge document."""
+    if not (
+        registry
+        and code == b"401"
+        and isinstance(data, dict)
+        and set(data) == {"errors"}
+        and isinstance(data["errors"], list)
+        and len(data["errors"]) == 1
+        and isinstance(data["errors"][0], dict)
+        and data["errors"][0].get("code") == "UNAUTHORIZED"
+        and set(data["errors"][0]) <= {"code", "message", "detail"}
+        and isinstance(data["errors"][0].get("message", ""), str)
+        and data["errors"][0].get("detail") is None
+    ):
+        return None
+    return "matched"
+
+
+def _monori_json_verdict(host: str, path: str, code: bytes, data: object) -> Verdict | None:
+    """Match the reviewed Monori native-SSO mode document."""
+    if not (
+        host == MONORI
+        and path == MONORI_MODE
+        and code == b"200"
+        and isinstance(data, dict)
+        and set(data) == {"enabled", "ssoOnly"}
+        and all(value is True for value in data.values())
+    ):
+        return None
+    return "matched"
+
+
+def _denials_json_verdict(host: str, path: str, code: bytes, data: object) -> Verdict | None:
+    """Match one of the pinned anonymous denial documents."""
+    if (
+        host in DENIALS
+        and path == PATHS[host]
+        and code == b"401"
+        and data == {"detail": DENIALS[host]}
+    ):
+        return "matched"
+    return None
+
+
+def _wiki_json_verdict(host: str, code: bytes, data: object) -> Verdict | None:
+    """Match the wiki anonymous session state document."""
+    if not (
+        host == WIKI
+        and code == b"200"
+        and isinstance(data, dict)
+        and all(
+            data.get(key, True) is value
+            for key, value in (("user", None), ("writable", False), ("bootstrap_required", False))
+        )
+    ):
+        return None
+    return "matched"
+
+
+def _json_contracts_verdict(
+    host: str, path: str, code: bytes, data: object, *, registry: bool
+) -> Verdict:
+    """Walk the reviewed JSON contract families in their audit order."""
+    families = (
+        _status_json_verdict(host, path, code, data),
+        _umami_json_verdict(host, path, code, data),
+        _pr_agent_json_verdict(host, path, code, data),
+        _argo_json_verdict(host, path, code, data),
+        _registry_json_verdict(code, data, registry=registry),
+        _monori_json_verdict(host, path, code, data),
+        _denials_json_verdict(host, path, code, data),
+        _wiki_json_verdict(host, code, data),
+    )
+    if "matched" in families:
+        return "matched"
+    return "unexpected-application-response"
+
+
+def _classify_frame(host: str, path: str, data: bytes, *, registry: bool) -> Verdict:
+    """Split the frame into body and metadata and grade the pinned contracts.
+
+    The verdict names the closest matching review so a reader can tell "not
+    published here" from "answered something we did not review". The pinned
+    answers are only public reads and anonymous denials: no webhook, OAuth
+    callback or model invocation. The reviewed asset digests and the wishlist
+    stylesheet size are baselines: version drift needs a fresh baseline.
+    """
+    body, marker, metadata = data.rpartition(b"\n")
+    code, _, ct = metadata.partition(b" ")
+    mime = ct.partition(b";")[0].lower().strip()
+    if not marker or len(body) > LIMIT:
+        return "invalid-response"
+    if host in PUBLIC_READERS:
+        matched = (code, mime, len(body), hashlib.sha256(body).hexdigest()) == (
+            b"206",
+            b"image/png",
+            32,
+            PREFIX_SHA,
+        )
+        return "matched" if matched else "unexpected-public-range"
+    if host == IMG or (host == RANCHER and path == "/ping"):
+        expected = (b"204", b"", b"") if host == IMG else (b"200", b"text/plain", b"pong")
+        return "matched" if (code, mime, body) == expected else "unexpected-application-response"
+    for family in (
+        _first_families_verdict,
+        _second_families_verdict,
+    ):
+        family_verdict = family(host, path, code, mime, body)
+        if family_verdict is not None:
+            return family_verdict
     if mime == b"application/json" and (
         host in DENIALS or host in (WIKI, ARGO, HARBOR, UMAMI, PR_AGENT, STATUS)
     ):
-        try:
-            data = json.loads(body, object_pairs_hook=unique_fields)
-            if (
-                host == STATUS
-                and path == PATHS[STATUS]
-                and code == b"200"
-                and isinstance(data, dict)
-                and set(data) == {"announcements", "authenticated", "oidc"}
-                and isinstance(data["announcements"], list)
-                and data["authenticated"] is True
-                and data["oidc"] is False
-            ):
-                return "matched"
-            if host == UMAMI and isinstance(data, dict):
-                if (
-                    path == "/api/heartbeat"
-                    and code == b"200"
-                    and set(data) == {"ok"}
-                    and data["ok"] is True
-                ):
-                    return "matched"
-                if (
-                    path == "/api/websites"
-                    and code == b"401"
-                    and data
-                    == {"error": {"message": "Unauthorized", "code": "unauthorized", "status": 401}}
-                    and type(data["error"]["status"]) is int
-                ):
-                    return "matched"
-            if host == PR_AGENT and (path, code, data) in (
-                ("/", b"200", {"status": "ok"}),
-                (PR_AGENT_ABSENT, b"404", {"detail": "Not Found"}),
-            ):
-                return "matched"
-            if host == ARGO and isinstance(data, dict):
-                if (
-                    path == "/api/version"
-                    and code == b"200"
-                    and isinstance(data.get("Version"), str)
-                    and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][\w.+-]+)?", data["Version"])
-                ):
-                    return "matched"
-                if (
-                    path == PATHS[ARGO]
-                    and code == b"401"
-                    and data
-                    == {
-                        "error": "no session information",
-                        "message": "no session information",
-                        "code": 16,
-                    }
-                    and type(data["code"]) is int
-                ):
-                    return "matched"
-            if (
-                registry
-                and code == b"401"
-                and isinstance(data, dict)
-                and set(data) == {"errors"}
-                and isinstance(data["errors"], list)
-                and len(data["errors"]) == 1
-                and isinstance(data["errors"][0], dict)
-                and data["errors"][0].get("code") == "UNAUTHORIZED"
-                and set(data["errors"][0]) <= {"code", "message", "detail"}
-                and isinstance(data["errors"][0].get("message", ""), str)
-                and data["errors"][0].get("detail") is None
-            ):
-                return "matched"
-            if (
-                host == MONORI
-                and path == MONORI_MODE
-                and code == b"200"
-                and isinstance(data, dict)
-                and set(data) == {"enabled", "ssoOnly"}
-                and all(v is True for v in data.values())
-            ):
-                return "matched"
-            if (
-                host in DENIALS
-                and path == PATHS[host]
-                and code == b"401"
-                and data == {"detail": DENIALS[host]}
-            ):
-                return "matched"
-            if (
-                host == WIKI
-                and code == b"200"
-                and isinstance(data, dict)
-                and all(
-                    data.get(k, True) is v
-                    for k, v in (("user", None), ("writable", False), ("bootstrap_required", False))
-                )
-            ):
-                return "matched"
-        except (ValueError, RecursionError):
-            pass
+        return _json_gate_verdict(host, path, code, body, registry=registry)
     return "unexpected-application-response"
+
+
+def _json_gate_verdict(
+    host: str,
+    path: str,
+    code: bytes,
+    body: bytes,
+    *,
+    registry: bool,
+) -> Verdict:
+    """Parse the framed JSON body and walk the pinned contract families.
+
+    A repeated field name would let a peer put a matching value last and
+    hide a different one, so an ambiguous or oversized body is refused
+    without further inspection.
+    """
+    try:
+        payload = json.loads(body, object_pairs_hook=unique_fields)
+    except (ValueError, RecursionError):
+        return "unexpected-application-response"
+    return _json_contracts_verdict(host, path, code, payload, registry=registry)
+
+
+def probe_path(host: str, ip: str, path: str) -> Verdict:
+    """Read one HTTPS path through fixed entrance ``ip`` and classify the answer.
+
+    Connects only to the reviewed address (``--resolve``, never DNS), follows no
+    redirect, and never sends a cookie, credential, or request body. The verdict
+    names the closest matching review so a reader can tell "not published here"
+    from "answered something we did not review". The pinned answers are only
+    public reads and anonymous denials: no webhook, OAuth callback or model
+    invocation. An HTTP failure and an invalid OIDC response require different
+    follow-ups, and Location, cookies, state, nonce, client data and response
+    bytes are never emitted. Curl exit code 28 means ``--max-time`` elapsed,
+    which the LMS login probe is expected to.
+    """
+    mode = _wire_correlation()
+    args = _probe_argv(host, ip, path, correlate=mode.correlate)
+    try:
+        r = subprocess.run(args, capture_output=True, timeout=9, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return "client-failed"
+    if r.returncode:
+        return _wire_failure(mode, host, ip, r.returncode, r.stderr)
+    output = r.stdout
+    if host == syncthing_browser_wire.HOST:
+        return _syncthing_verdict(path, output)
+    if host in (SPI, BOT, EVIDENCE, MCP):
+        return _gateway_verdict(host, path, output)
+    stripped, policy_verdict = _policy_headers(host, path, output)
+    if policy_verdict is not None:
+        return policy_verdict
+    return _classify_frame(host, path, stripped, registry=host == HARBOR and path == "/v2/")
 
 
 def verdict(before: object, after: object, routes: RouteVerdicts) -> Verdict:
@@ -712,7 +930,9 @@ def main() -> int:
     priority_dns = {
         site: {
             key: before[site][key] == after[site][key]
-            and agreed_answer(after[site][key], after["home"][key.rsplit("/", 1)[0] + "/udp"], ips.values())
+            and agreed_answer(
+                after[site][key], after["home"][key.rsplit("/", 1)[0] + "/udp"], ips.values()
+            )
             for key in cases[site]
         }
         for site in ips

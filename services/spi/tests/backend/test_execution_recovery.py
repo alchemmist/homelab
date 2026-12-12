@@ -60,7 +60,7 @@ class ReadWaitTests(IntegrationTests):
         self.now = cast("int", response["due_at"])
         result = self.engine.run_v1("match", response)
         assert result["stage"] == "collect"
-        assert self.store.get(cast("str", self.key))["attempts"] == 1
+        assert self.store.get(self.key)["attempts"] == 1
         with self.store.db() as c:
             assert c.execute("SELECT count(*) FROM job_failure_budget").fetchone()[0] == 0
 
@@ -93,7 +93,7 @@ class ReadWaitTests(IntegrationTests):
         result = self.engine.run_v1("match", response)
         assert result["stage"] == "collect"
         self.model.match.assert_called_once()
-        assert self.store.get(cast("str", self.key))["attempts"] == 1
+        assert self.store.get(self.key)["attempts"] == 1
         with self.store.db() as c:
             assert c.execute("SELECT count(*) FROM job_failure_budget").fetchone()[0] == 0
             assert c.execute("SELECT count(*) FROM llm_admission").fetchone()[0] == 0
@@ -200,7 +200,7 @@ class MatchSliceTests(IntegrationTests):
         assert len(batches) == (NOMINEE_CATALOG_BATCHES if nominees else FRESH_CATALOG_BATCHES)
         assert waits == len(batches) - 1
         self.github.snapshot.assert_called_once()
-        assert self.store.get(cast("str", self.key))["attempts"] == 1
+        assert self.store.get(self.key)["attempts"] == 1
         with self.store.db() as c:
             assert c.execute("SELECT count(*) FROM job_failure_budget").fetchone()[0] == 0
 
@@ -219,7 +219,7 @@ class MatchSliceTests(IntegrationTests):
         with contextlib.redirect_stdout(output):
             result = self.engine.run_v1("match", self.data)
         assert result == {"contract": 1, "status": "empty", "job_id": ""}
-        assert self.store.get(cast("str", self.key))["state"] == "retry"
+        assert self.store.get(self.key)["state"] == "retry"
         records = [json.loads(x) for x in output.getvalue().splitlines()]
         assert "stage_failed" not in [x["event"] for x in records]
         deferred = next(x for x in records if x["event"] == "stage_deferred")

@@ -42,14 +42,17 @@ class N8nS3BinaryData(unittest.TestCase):
         import importlib.util
 
         spec = importlib.util.spec_from_file_location("n8n_objectstore", SCRIPT)
+        assert spec is not None
+        assert spec.loader is not None
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         policy = module.IDENTITY_POLICY
+        policy_statements = 2
         assert policy["Statement"][0]["Action"] == ["s3:GetObject", "s3:PutObject"]
         assert policy["Statement"][0]["Resource"] == ["arn:aws:s3:::n8n-binary/*"]
         assert policy["Statement"][1]["Action"] == ["s3:ListBucket"]
         assert policy["Statement"][1]["Resource"] == ["arn:aws:s3:::n8n-binary"]
-        assert len(policy["Statement"]) == 2
+        assert len(policy["Statement"]) == policy_statements
         assert module.BUCKET == "n8n-binary"
 
     def test_render_secret_shape(self) -> None:
@@ -57,6 +60,8 @@ class N8nS3BinaryData(unittest.TestCase):
         import importlib.util
 
         spec = importlib.util.spec_from_file_location("n8n_objectstore", SCRIPT)
+        assert spec is not None
+        assert spec.loader is not None
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         import base64
@@ -69,11 +74,8 @@ class N8nS3BinaryData(unittest.TestCase):
         assert set(doc["data"]) == {"accessKey", "accessSecret"}
         for key, value in doc["data"].items():
             decoded = base64.b64decode(value).decode()
-            assert (
-                key == "accessKey"
-                and decoded == "a" * 20
-                or key == "accessSecret"
-                and decoded == "b" * 20
+            assert (key == "accessKey" and decoded == "a" * 20) or (
+                key == "accessSecret" and decoded == "b" * 20
             )
 
     def test_chart_wires_s3_envs_only_when_enabled(self) -> None:

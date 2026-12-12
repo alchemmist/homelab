@@ -112,8 +112,7 @@ def resources(
         "socrat-1": [f"otel-application-ingress.{NS}.svc.cluster.local"],
     }
     names: list[tuple[str, list[str], list[str]]] = [
-        (node, [ip], receiver_dns.get(node, []))
-        for node, ip in NODES.items()
+        (node, [ip], receiver_dns.get(node, [])) for node, ip in NODES.items()
     ]
     names.append(
         ("cluster", [api_server, "127.0.0.1"], ["kube-prometheus-stack-prometheus." + NS + ".svc"])

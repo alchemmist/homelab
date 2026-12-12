@@ -6,6 +6,7 @@ import socket
 import stat
 import subprocess
 from pathlib import Path
+from typing import cast
 
 from server import CONFIG_PATH, Watchdog
 from writer_permit import require_closed
@@ -14,10 +15,12 @@ from writer_retirement import local_inventory, verify_window
 KUBECONFIG = "/etc/rancher/k3s/k3s.yaml"
 CRI = "/var/lib/rancher/k3s/agent/etc/crictl.yaml"
 LOCK = Path("/var/lib/homelab-vpn-owner/writer.lock")
-IMAGE = "ghcr.io/mhsanaei/3x-ui@sha256:1628adbd9bed680d25d6f714bef4a20f132105f4612ea294952f6665dad32e5b"
+IMAGE = (
+    "ghcr.io/mhsanaei/3x-ui@sha256:1628adbd9bed680d25d6f714bef4a20f132105f4612ea294952f6665dad32e5b"
+)
 
 
-def require_denial():
+def require_denial() -> None:
     """Only a denial naming our policy and binding counts, never API unavailability."""
     pod = {
         "apiVersion": "v1",
@@ -55,6 +58,7 @@ def require_denial():
         text=True,
         capture_output=True,
         timeout=8,
+        check=False,
     )
     if result.returncode != 1 or not all(
         fragment in result.stderr
@@ -64,15 +68,17 @@ def require_denial():
             "nl-writer-mount-requires-reviewed-gate",
         )
     ):
-        raise RuntimeError("Cannot confirm enforced stale writer denial")
+        refusal = "Cannot confirm enforced stale writer denial"
+        raise RuntimeError(refusal)
 
 
-def verify(uid: str, device: int, inode: int):
+def verify(uid: str, device: int, inode: int) -> None:
     """Sample both inventories around the live configured database handle scan."""
     if socket.gethostname().split(".")[0] != "socrat-2":
-        raise RuntimeError("Requires NL writer node")
+        refusal = "Requires NL writer node"
+        raise RuntimeError(refusal)
 
-    def pinned():
+    def pinned() -> None:
         require_closed()
         info = LOCK.lstat()
         if (info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_nlink) != (
@@ -82,12 +88,14 @@ def verify(uid: str, device: int, inode: int):
             0,
             1,
         ):
-            raise RuntimeError("Changed NL writer lock")
+            refusal = "Changed NL writer lock"
+            raise RuntimeError(refusal)
 
-    config = json.loads(Path(CONFIG_PATH).read_text())
+    config = cast("dict[str, object]", json.loads(Path(CONFIG_PATH).read_text()))
     w = Watchdog(config)
     if config.get("databases") != ["/srv/x-ui-lab/db/x-ui.db"]:
-        raise RuntimeError("Unexpected primary database scope")
+        refusal = "Unexpected primary database scope"
+        raise RuntimeError(refusal)
     verify_window(
         uid,
         lambda: local_inventory(KUBECONFIG, CRI),

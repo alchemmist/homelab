@@ -9,8 +9,14 @@ import pytest
 spec = importlib.util.spec_from_file_location(
     "observer_dns", Path(__file__).parents[1] / "scripts/observer-internal-dns.py"
 )
+assert spec is not None
+assert spec.loader is not None
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
+
+
+EXPECTED_DATA_KEYS = 2
+EXPECTED_REFUSAL_PATTERN = "Expected private IPv4|does not appear"
 
 
 class ZoneConfigMap(TypedDict):
@@ -39,7 +45,7 @@ def test_exact_scoped_key_and_preservation() -> None:
     assert "auth.socrat.alchemmist.xyz:53" in result[m.KEY]
     assert "fallthrough" in result[m.KEY]
     assert "forward . /etc/resolv.conf" in result[m.KEY]
-    assert len(result) == 2
+    assert len(result) == EXPECTED_DATA_KEYS
 
 
 def test_collision_stops() -> None:
@@ -74,7 +80,10 @@ def test_cas_guards_and_no_wholesale_replacement() -> None:
 @pytest.mark.parametrize("address", ["109.120.141.97", "109.173.40.247", "::1", "bad"])
 def test_refuse_public_or_invalid(address: str) -> None:
     """Require public, IPv6, and invalid addresses to be refused."""
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError,
+        match=EXPECTED_REFUSAL_PATTERN,
+    ):
         m.zone(address)
 
 

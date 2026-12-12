@@ -16,7 +16,7 @@ import os
 import runpy
 import urllib.request
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, cast, override
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -28,7 +28,21 @@ BASE = "https://netbird.socrat.alchemmist.xyz/api/"
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """Refuse redirects when calling the private NetBird API."""
 
-    def redirect_request(self, *args: object, **kwargs: object) -> None:
+    @override
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: object,
+        code: object,
+        msg: object,
+        headers: object,
+        newurl: object,
+    ) -> urllib.request.Request | None:
+        """Refuse every redirect; the override keeps the reviewed urllib signature.
+
+        None of the inherited arguments is consulted.
+        """
+        del req, fp, code, msg, headers, newurl
         return None
 
 
@@ -126,8 +140,9 @@ def _reviewed_admin_members(token: str, identity: object, group: object) -> set[
 def _require_network_alignment(token: str, state: dict[str, object]) -> None:
     """Live networks must exactly match the reviewed journal networks."""
     state_networks = cast("dict[str, dict[str, object]]", state["networks"])
-    if {cast("dict[str, object]", n)["id"] for n in _api(token, "GET", "networks")} != {
-        cast("dict[str, object]", n)["id"] for n in state_networks.values()
+    live_networks = cast("list[object]", _api(token, "GET", "networks"))
+    if {cast("dict[str, object]", n)["id"] for n in live_networks} != {
+        n["id"] for n in state_networks.values()
     }:
         msg = "network drift"
         raise ValueError(msg)
@@ -261,14 +276,14 @@ def main() -> None:
     admin_id, group = _reviewed_admin_group(token, compiler)
     members = _reviewed_admin_members(token, identity, group)
     plan = _build_activation_plan(token, compiler, state, admin_id)
-    plan.sort(key=lambda p: cast("dict[str, object]", p)["address"])
+    plan.sort(key=lambda p: cast("str", p["address"]))
     digest = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
     print(
         json.dumps(
             {
                 "plan_hash": digest,
                 "admin_devices": len(members),
-                "destinations": [cast("dict[str, object]", p)["address"] for p in plan],
+                "destinations": [p["address"] for p in plan],
                 "writes": len(plan),
             }
         ),
@@ -307,12 +322,13 @@ def main() -> None:
                 "policy_ids": created,
                 "plan_hash": digest,
                 "genuine_jwt_source": True,
-                "exact_node_prefixes": [cast("dict[str, object]", p)["address"] for p in plan],
+                "exact_node_prefixes": [p["address"] for p in plan],
             },
             f,
         )
     print(
-        "Native admin-only WG node policies created and read back. Real Mac routing/access acceptance still required."
+        "Native admin-only WG node policies created and read back. "
+        "Real Mac routing/access acceptance still required."
     )
 
 
@@ -321,4 +337,4 @@ if __name__ == "__main__":
         main()
     except Exception as exc:
         print("BLOCKED: " + (str(exc) if isinstance(exc, ValueError) else type(exc).__name__))
-        raise SystemExit(2)
+        raise SystemExit(2) from None

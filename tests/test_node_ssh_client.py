@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 
 from jinja2 import Environment, StrictUndefined
 
@@ -14,12 +15,13 @@ ROOT = Path(__file__).resolve().parents[1]
 class NodeSshClientTests(unittest.TestCase):
     """Exercise the node SSH client helper against temporary state."""
 
+    @override
     def setUp(self) -> None:
         """Render the node SSH snippet into a disposable config."""
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
-        template = Environment(undefined=StrictUndefined).from_string(
+        template = Environment(undefined=StrictUndefined, autoescape=True).from_string(
             (ROOT / "ansible/roles/node_ssh_client/templates/nodes.conf.j2").read_text()
         )
         self.snippet = self.root / "nodes.conf"

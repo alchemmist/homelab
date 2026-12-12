@@ -14,12 +14,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def kube(*args: str, document: dict[str, object] | None = None) -> str:
+    """Run one kubectl step over the pinned SSH host and return its stdout."""
     r = subprocess.run(
         ["ssh", "-o", "BatchMode=yes", "socrat-0", shlex.join(["kubectl", *args])],
         input=json.dumps(document) if document else None,
         capture_output=True,
         text=True,
         timeout=180,
+        check=False,
     )
     if r.returncode:
         raise RuntimeError("Kubernetes operation failed: " + r.stderr[-1500:])
@@ -66,7 +68,10 @@ def _copy_job_document(name: str, *, rehearsal: bool) -> dict[str, object]:
                     "containers": [
                         {
                             "name": "copy",
-                            "image": "docker.io/library/postgres@sha256:839fbb5a4942a7758dd93e18b42ea5649807491a0545b5eeeb8f0b8bb11857a5",
+                            "image": (
+                                "docker.io/library/postgres"
+                                "@sha256:839fbb5a4942a7758dd93e18b42ea5649807491a0545b5eeeb8f0b8bb11857a5"
+                            ),
                             "command": ["sh", "-c", script],
                             "env": [
                                 {
@@ -186,6 +191,7 @@ def _await_job_completion(name: str) -> None:
 
 
 def run(args: argparse.Namespace) -> None:
+    """Execute the guarded copy flow for the requested run mode."""
     _verified_database_host()
     if not args.rehearsal and not args.confirm_web_stopped:
         msg = "Final copy requires --confirm-web-stopped"

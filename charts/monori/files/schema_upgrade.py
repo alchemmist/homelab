@@ -5,12 +5,20 @@ from pathlib import Path
 
 import psycopg
 
+REVISION_LEN = 4
+FLOOR_REVISION = "0022"
+
 
 def upgrade(db: psycopg.Connection[tuple[object, ...]], root: Path) -> None:
     """Upgrade in the caller's transaction; never infer earlier state or downgrade."""
     marker = root / "revision"
     target = marker.read_text().strip() if marker.exists() else "0022"
-    if len(target) != 4 or not target.isascii() or not target.isdigit() or target < "0022":
+    if (
+        len(target) != REVISION_LEN
+        or not target.isascii()
+        or not target.isdigit()
+        or target < FLOOR_REVISION
+    ):
         msg = "Invalid Monori image schema target"
         raise ValueError(msg)
     db.execute("SET LOCAL ROLE monori_owner")

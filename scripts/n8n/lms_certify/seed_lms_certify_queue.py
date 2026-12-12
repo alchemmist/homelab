@@ -102,16 +102,19 @@ for task, (contract, faults, fixtures) in contracts.items():
         "cases": [],
     }
 
-    def sql(s) -> str:
+    def sql(s: str) -> str:
         """Quote a string as a single SQL literal."""
         escaped: str = s.replace("'", "''")
         return "'" + escaped + "'"
 
-    print(
+    statement = (
         "INSERT INTO lms_certification.pilot(id,phase,data) VALUES ("
         + sql("basics/builtin-functions/" + task)
         + ",'solve',"
         + sql(json.dumps(data, ensure_ascii=False))
-        + "::jsonb) ON CONFLICT (id) DO UPDATE SET data=EXCLUDED.data WHERE pilot.phase='solve' AND pilot.data->>'contract'='draft_stdin' AND coalesce((pilot.data->>'calls')::int,0)=0;"
+        + "::jsonb) ON CONFLICT (id) DO UPDATE SET data=EXCLUDED.data"
+        " WHERE pilot.phase='solve' AND pilot.data->>'contract'='draft_stdin'"
+        " AND coalesce((pilot.data->>'calls')::int,0)=0;"
     )
+    print(statement)
 print("COMMIT;")

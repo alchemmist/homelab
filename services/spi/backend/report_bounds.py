@@ -13,12 +13,14 @@ import copy
 import json
 import logging
 import re
-from typing import TYPE_CHECKING
-
-from core import REPORT_SCHEMA, Failure, validate
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from collections.abc import Collection
+
+    from services.spi.backend.core import REPORT_SCHEMA, Failure, validate
+else:
+    from core import REPORT_SCHEMA, Failure, validate
 
 ASCII = r"[\x20-\x21\x23-\x5b\x5d-\x7e]"
 TEXT_LIMITS = {
@@ -53,20 +55,25 @@ def guided_report_schema(
     fact items entirely.
     """
     result = copy.deepcopy(REPORT_SCHEMA)
-    props = result["properties"]
+    props = cast("dict[str, object]", result["properties"])
     for key, limit in TEXT_LIMITS.items():
-        props[key].update(minLength=1, maxLength=limit)
+        cast("dict[str, object]", props[key]).update(minLength=1, maxLength=limit)
+    facts = cast("dict[str, object]", props["facts"])
+    facts["maxItems"] = ARRAY_LIMITS["facts"][0]
+    facts_items = cast("dict[str, object]", facts["items"])
+    facts_items.update(minLength=1, maxLength=ARRAY_LIMITS["facts"][1])
+    facts_items["pattern"] = "^" + ASCII + "{1,120}$"
     for key, (count, length) in ARRAY_LIMITS.items():
-        props[key].update(maxItems=count)
-        props[key]["items"].update(minLength=1, maxLength=length)
-        props["facts"]["items"]["pattern"] = "^" + ASCII + "{1,120}$"
-    props["issue_number"].update(maximum=2147483647, enum=sorted(set([0, *issue_numbers])))
+        field = cast("dict[str, object]", props[key])
+        field.update(maxItems=count)
+        cast("dict[str, object]", field["items"]).update(minLength=1, maxLength=length)
+    cast("dict[str, object]", props["issue_number"]).update(
+        maximum=2147483647, enum=sorted({0, *issue_numbers})
+    )
     if ids is not None:
         if ids:
-            import re
-
             prefix = ARRAY_LIMITS["facts"][1] - max(len(x) + 2 for x in ids) - 1
-            props["facts"]["items"]["pattern"] = (
+            facts_items["pattern"] = (
                 "^"
                 + ASCII
                 + "{0,"
@@ -77,7 +84,7 @@ def guided_report_schema(
                 + r")\]\.$"
             )
         else:
-            props["facts"]["maxItems"] = 0
+            facts["maxItems"] = 0
     return result
 
 
@@ -89,7 +96,7 @@ def validate_generated_report(
     value: object,
     schema: dict[str, object],
     reference_ids: Collection[str] | None = None,
-) -> list[Failure]:
+) -> dict[str, object]:
     """Reject field-cap fragments, never silently publish them as full findings.
 
     A complete sentence may precede one or more trailing [Exxx] citations;
@@ -98,11 +105,14 @@ def validate_generated_report(
     punctuation and is never salvaged or shortened.
     """
     validate(value, schema)
+    document = cast("dict[str, object]", value)
     allowed = set(reference_ids) if reference_ids is not None else set()
     for key in (set(TEXT_LIMITS) - {"title"}) | set(ARRAY_LIMITS):
-        texts = value[key] if isinstance(value[key], list) else [value[key]]
+        field = document[key]
+        texts: list[object] = field if isinstance(field, list) else [field]
         for text in texts:
-            prose = text.rstrip()
+            raw = cast("str", text)
+            prose = raw.rstrip()
             trailing = re.search(r"(?:\s*\[E[0-9]{3}\])+$", prose)
             if trailing:
                 refs = set(re.findall(r"E[0-9]{3}", trailing.group()))
@@ -112,10 +122,10 @@ def validate_generated_report(
                 logging.getLogger(__name__).warning(
                     "generated_report_rejected %s",
                     json.dumps(
-                        {"field": key, "reason": "INCOMPLETE_SENTENCE", "chars": len(text)},
+                        {"field": key, "reason": "INCOMPLETE_SENTENCE", "chars": len(raw)},
                         sort_keys=True,
                     ),
                 )
                 msg = "INVALID_MODEL_SCHEMA"
                 raise IncompleteSentence(msg)
-    return value
+    return document

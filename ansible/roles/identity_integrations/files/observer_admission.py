@@ -1,21 +1,39 @@
 """Pure retention guard; only the reviewed bootstrap may open group admission."""
 
+from typing import cast
+
 PRINCIPAL = "genericoidc_group://homelab-observer"
 
 
-def retain_observer(original, allowed, roles, ttl):
-    """Document the retain observer operation."""
+def retain_observer(
+    original: dict[str, object],
+    allowed: list[str],
+    roles: list[dict[str, object]],
+    ttl: dict[str, object],
+) -> list[str]:
+    """Retain the observer principal only while the reviewed defaults hold."""
     result = list(allowed)
-    if PRINCIPAL not in original.get("allowedPrincipalIds", []):
+    if PRINCIPAL not in cast("list[str]", original.get("allowedPrincipalIds", [])):
         return result
-    safe = next((r for r in roles if r["metadata"]["name"] == "homelab-observer-login"), None)
+    safe = next(
+        (
+            r
+            for r in roles
+            if cast("dict[str, object]", r["metadata"])["name"] == "homelab-observer-login"
+        ),
+        None,
+    )
     ready = bool(
         safe
         and safe.get("newUserDefault") is True
-        and safe["metadata"].get("labels", {}).get("homelab.alchemmist.xyz/identity-profile")
+        and cast(
+            "dict[str, object]",
+            cast("dict[str, object]", safe["metadata"]).get("labels", {}),
+        )["homelab.alchemmist.xyz/identity-profile"]
         == "observer-v1"
         and all(
-            not r.get("newUserDefault") or r["metadata"]["name"] == "homelab-observer-login"
+            not r.get("newUserDefault")
+            or cast("dict[str, object]", r["metadata"])["name"] == "homelab-observer-login"
             for r in roles
         )
         and (ttl.get("value") or ttl.get("default")) == "60"
@@ -28,14 +46,20 @@ def retain_observer(original, allowed, roles, ttl):
     return result
 
 
-def authconfig_patch(original, settings):
+def authconfig_patch(
+    original: dict[str, object], settings: dict[str, object]
+) -> list[dict[str, object]]:
     """Do not overwrite another writer's admission/configuration changes."""
     return [
-        {"op": "test", "path": "/metadata/uid", "value": original["metadata"]["uid"]},
+        {
+            "op": "test",
+            "path": "/metadata/uid",
+            "value": cast("dict[str, object]", original["metadata"])["uid"],
+        },
         {
             "op": "test",
             "path": "/metadata/resourceVersion",
-            "value": original["metadata"]["resourceVersion"],
+            "value": cast("dict[str, object]", original["metadata"])["resourceVersion"],
         },
     ] + [
         {"op": "add", "path": "/" + key.replace("~", "~0").replace("/", "~1"), "value": value}

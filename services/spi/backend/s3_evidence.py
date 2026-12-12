@@ -24,7 +24,7 @@ import time
 import urllib.parse
 from collections.abc import Callable
 from email.utils import parsedate_to_datetime
-from typing import Any, cast
+from typing import cast, override
 
 ORIGIN = "http://rustfs.rustfs.svc.cluster.local:9000"
 BUCKET = "spi-evidence"
@@ -53,8 +53,8 @@ type _Transport = Callable[
     [str, str, dict[str, str], bytes, float], tuple[int, dict[str, str], bytes]
 ]
 
-type _AddressList = list[tuple[int, int, int, str | None, tuple[Any, ...]]]
-type _CreateConnection = Callable[..., socket.socket]
+type _AddressList = list[tuple[int, int, int, str | None, tuple[object, ...]]]
+type _CreateConnection = Callable[[object, float, tuple[str, int]], socket.socket]
 
 
 class StoragePermanent(Exception):
@@ -118,6 +118,7 @@ class DeadlineResponse(http.client.HTTPResponse):
 
     deadline_timer: threading.Timer | None = None
 
+    @override
     def close(self) -> None:
         """Release the body and the deadline timer it owns."""
         try:
@@ -131,7 +132,7 @@ class DeadlineResponse(http.client.HTTPResponse):
 class DeadlineConnection(http.client.HTTPConnection):
     """Connection whose whole lifetime is bounded by one owner-set budget."""
 
-    response_class = DeadlineResponse
+    response_class: type[http.client.HTTPResponse] = DeadlineResponse
     budget: float
     deadline_timer: threading.Timer
     deadline_expired: bool
@@ -139,8 +140,14 @@ class DeadlineConnection(http.client.HTTPConnection):
     transferring_response: bool
     _create_connection: _CreateConnection
 
+    @override
     def connect(self) -> None:
-        """Connect within the budget and expire the socket past the deadline."""
+        """Connect within the budget and expire the socket past the deadline.
+
+        The response_class attribute keeps the base class's declared type so
+        the covariant response subclass stays assignable without weakening the
+        HTTPConnection contract.
+        """
         start = time.monotonic()
         self.deadline_expired = False
         self.response_owns_deadline = False
@@ -173,6 +180,7 @@ class DeadlineConnection(http.client.HTTPConnection):
             expire(cast("socket.socket", self.sock))
             raise TimeoutError(_UPSTREAM_DEADLINE_MESSAGE)
 
+    @override
     def getresponse(self) -> DeadlineResponse:
         """Return the bounded response and hand its deadline to the body.
 
@@ -193,6 +201,7 @@ class DeadlineConnection(http.client.HTTPConnection):
         finally:
             self.transferring_response = False
 
+    @override
     def close(self) -> None:
         """Close the connection unless a response still owns the deadline."""
         timer = getattr(self, "deadline_timer", None)
@@ -207,6 +216,7 @@ class DeadlineConnection(http.client.HTTPConnection):
 class HTTPConnection(DeadlineConnection):
     """HTTPConnection with shared admission and DNS resolution deadline."""
 
+    @override
     def connect(self) -> None:
         """Admit through the shared resolver bound and connect locally.
 
@@ -361,10 +371,7 @@ class S3Evidence:
             and 0 < operation_seconds <= _OPERATION_SECONDS_MAX
         ):
             raise StoragePermanent
-        if any(
-            not isinstance(x, str) or not re.fullmatch(r"[A-Za-z0-9/+=_.-]{1,256}", x)
-            for x in (access, secret)
-        ):
+        if any(not re.fullmatch(r"[A-Za-z0-9/+=_.-]{1,256}", x) for x in (access, secret)):
             raise StoragePermanent
         self._access, self._secret = access, secret
         self._seconds, self._transport = operation_seconds, transport
@@ -428,7 +435,7 @@ class S3Evidence:
         if time.monotonic() >= deadline:
             raise StorageTransient(reason="OPERATION_DEADLINE")
         status, response_headers, body = result
-        if not isinstance(body, bytes) or len(body) > MAX_BYTES:
+        if len(body) > MAX_BYTES:
             raise StoragePermanent
         if status in (408, 429) or _HTTP_SERVER_ERROR_MIN <= status <= _HTTP_SERVER_ERROR_MAX:
             raise StorageTransient(

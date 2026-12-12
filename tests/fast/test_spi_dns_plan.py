@@ -3,12 +3,14 @@
 import json
 import runpy
 from copy import deepcopy
+from http import HTTPStatus
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 
-def test_plan_is_atomic_and_idempotent(monkeypatch):
+def test_plan_is_atomic_and_idempotent(monkeypatch: "pytest.MonkeyPatch") -> None:
     """Check both states and fail closed between them or on a newer draft."""
     folder = Path(__file__).resolve().parents[2] / "services/spi/integrations/n8n"
     monkeypatch.syspath_prepend(str(folder))
@@ -20,9 +22,7 @@ def test_plan_is_atomic_and_idempotent(monkeypatch):
             "clusterIP": contract["cluster_ip"],
             "type": "ClusterIP",
             "selector": contract["selector"],
-            "ports": [
-                {"name": "http", "port": 8080, "protocol": "TCP", "targetPort": "http"}
-            ],
+            "ports": [{"name": "http", "port": 8080, "protocol": "TCP", "targetPort": "http"}],
         },
     }
     w = json.loads(mod["TEMPLATE"].read_text())
@@ -59,8 +59,11 @@ def test_plan_is_atomic_and_idempotent(monkeypatch):
     after["activeVersion"].update(versionId="new", nodes=deepcopy(after["nodes"]))
     requests = runpy.run_path(str(folder / "dns_save_request.py"))
     publish = runpy.run_path(str(folder / "publish_dns.py"))["save"]
-    writes = []
-    gate = lambda: None
+    writes: list[object] = []
+
+    def gate() -> None:
+        return None
+
     assert not publish(w, svc, lambda: w, writes.append, gate, apply=False)["applied"]
     assert not writes
     reads = iter([w, after])
@@ -88,11 +91,36 @@ def test_plan_is_atomic_and_idempotent(monkeypatch):
     with pytest.raises(ValueError, match="STATE_DRIFT"):
         requests["reverse"](w, changed, svc, published_version="new")
     assert verify_mod["verify"](w, after, svc)["verifiedChanges"] == len(mod["PATHS"])
-    after["activeVersion"]["nodes"][0]["credentials"] = {
-        "unexpected": {"id": "fixture"}
-    }
+    after["activeVersion"]["nodes"][0]["credentials"] = {"unexpected": {"id": "fixture"}}
     with pytest.raises(ValueError, match="PUBLISHED_GRAPH_MISMATCH"):
         verify_mod["verify"](w, after, svc)
     w["activeVersionId"] = "older"
     with pytest.raises(ValueError, match="VERSION_DRIFT"):
         plan(w, svc)
+
+
+def test_native_patch_accepts_empty_success_body_and_never_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    folder = Path(__file__).resolve().parents[2] / "services/spi/integrations/n8n"
+    monkeypatch.syspath_prepend(str(folder))
+    publisher = runpy.run_path(str(folder / "publish_dns.py"))
+    client = Mock()
+    body = {"versionId": "approved"}
+    for status in (200, 409):
+        client.reset_mock()
+        client.fetch.return_value.status = status
+        if status == HTTPStatus.OK:
+            publisher["native_request"](client, "PATCH", body)
+        else:
+            with pytest.raises(RuntimeError, match="NATIVE_HTTP_409"):
+                publisher["native_request"](client, "PATCH", body)
+        client.fetch.assert_called_once_with(
+            publisher["URL"],
+            method="PATCH",
+            data=body,
+            max_redirects=0,
+            max_retries=0,
+            timeout=10000,
+        )
+        client.fetch.return_value.json.assert_not_called()

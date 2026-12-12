@@ -10,6 +10,8 @@ import tarfile
 import uuid
 from pathlib import Path
 
+MIN_ARCHIVE_BYTES = 32
+
 
 def main() -> None:
     """Receive one archive and publish it.
@@ -45,7 +47,7 @@ def main() -> None:
                 digest.update(chunk)
             out.flush()
             os.fsync(out.fileno())
-        if size < 32:
+        if size < MIN_ARCHIVE_BYTES:
             msg = "empty/truncated archive"
             raise ValueError(msg)
         with gzip.open(partial, "rb") as compressed:

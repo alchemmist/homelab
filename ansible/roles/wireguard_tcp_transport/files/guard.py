@@ -6,6 +6,8 @@ import shutil
 import subprocess
 import sys
 
+MAX_PORT = 65536
+
 
 def main() -> None:
     """Validate the transport peer and ensure the direct UDP DROP rule is installed."""
@@ -14,7 +16,7 @@ def main() -> None:
         message = "Invalid interface"
         raise ValueError(message)
     ipaddress.IPv4Address(address)
-    if not 0 < int(port) < 65536:
+    if not 0 < int(port) < MAX_PORT:
         message = "Invalid UDP port"
         raise ValueError(message)
     binary = shutil.which("iptables")

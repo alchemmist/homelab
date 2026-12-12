@@ -25,6 +25,7 @@ from typing import NamedTuple, cast, override
 ADMIN = "netbird-internal-admins"
 LEGACY_LOGIN = "netbird-pilot-login"
 APP = "netbird-pilot"
+MAX_VARINT_SHIFT = 21
 PROFILE_MAPPING = "homelab-netbird-profile-groups"
 PROFILE_MAPPING_DESCRIPTION = (
     "Genuine user groups for NetBird embedded IdP, which requests profile but not groups"
@@ -386,7 +387,7 @@ def reconcile_plan(s: object) -> list[dict[str, object]]:
 
 
 def membership_plan(
-    s: object, username: str, expected_uuid: str, revoke: bool = False
+    s: object, username: str, expected_uuid: str, *, revoke: bool = False
 ) -> list[dict[str, object]]:
     """Compute grant or revoke operations for one user against a reviewed UUID."""
     require(
@@ -439,7 +440,7 @@ def subject_identity(value: str) -> tuple[str, str]:
         size = 0
         shift = 0
         while True:
-            require(offset < len(raw) and shift < 21, "Invalid subject size")
+            require(offset < len(raw) and shift < MAX_VARINT_SHIFT, "Invalid subject size")
             byte = raw[offset]
             offset += 1
             size |= (byte & 127) << shift
@@ -456,7 +457,7 @@ def subject_identity(value: str) -> tuple[str, str]:
 
 def offboard_plan(s: object, username: str, expected_uuid: str) -> list[dict[str, object]]:
     """Compute revocation of every reviewed membership for the named user."""
-    membership = membership_plan(s, username, expected_uuid, True)
+    membership = membership_plan(s, username, expected_uuid, revoke=True)
     snapshot = cast("dict[str, object]", s)
     app = unique(cast("list[object]", snapshot["ak_apps"]), "slug", APP)
     provider = unique(rows_of(snapshot["ak_providers"]), "pk", app["provider"])
@@ -510,17 +511,17 @@ def offboard_plan(s: object, username: str, expected_uuid: str) -> list[dict[str
                 "purpose": "block-human-netbird-login",
             }
         )
-    for peer in rows_of(snapshot["nb_peers"]):
-        if peer.get("user_id") == user["id"]:
-            plan.append(
-                {
-                    "system": "nb",
-                    "method": "DELETE",
-                    "path": "peers/" + urllib.parse.quote(read(peer, "id"), safe=""),
-                    "body": None,
-                    "purpose": "retire-offboarded-human-device",
-                }
-            )
+    plan.extend(
+        {
+            "system": "nb",
+            "method": "DELETE",
+            "path": "peers/" + urllib.parse.quote(read(peer, "id"), safe=""),
+            "body": None,
+            "purpose": "retire-offboarded-human-device",
+        }
+        for peer in rows_of(snapshot["nb_peers"])
+        if peer.get("user_id") == user["id"]
+    )
     return plan + membership
 
 
@@ -655,7 +656,7 @@ def build_plan(
     return (
         offboard_plan(state, identity, reviewed_uuid)
         if action == "offboard"
-        else membership_plan(state, identity, reviewed_uuid, action == "revoke")
+        else membership_plan(state, identity, reviewed_uuid, revoke=action == "revoke")
     )
 
 

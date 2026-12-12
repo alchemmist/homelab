@@ -241,7 +241,10 @@ class DeliveryIntegrationTests(unittest.TestCase):
         )
         copies = [{"chat_id": 1, "message_id": 3}]
         cast("Mock", delivery).request = Mock(
-            return_value=(200, {"cards": [{**receipt, "copies": copies}]})
+            return_value=(
+                200,
+                {"cards": [{**receipt, "copies": [None, "invalid", {"message_id": 4}, *copies]}]},
+            )
         )
         assert delivery.discover()
         with self.store.db() as c:

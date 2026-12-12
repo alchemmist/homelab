@@ -6,6 +6,8 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2] / "deploy/monitoring/otel"
+SLOW_LATENCY_THRESHOLD_MS = 2000
+OTHER_SAMPLING_PERCENT = 10
 
 
 def config(name: str) -> dict[str, object]:
@@ -131,9 +133,12 @@ class ObservabilityConfigTests(unittest.TestCase):
             policies[_text(policy["name"])] = policy
         errors = _mapping(policies["errors"])
         assert _mapping(errors["status_code"])["status_codes"] == ["ERROR"]
-        assert _mapping(_mapping(policies["slow"])["latency"])["threshold_ms"] == 2000
+        assert (
+            _mapping(_mapping(policies["slow"])["latency"])["threshold_ms"]
+            == SLOW_LATENCY_THRESHOLD_MS
+        )
         probabilistic = _mapping(_mapping(policies["other"])["probabilistic"])
-        assert probabilistic["sampling_percentage"] == 10
+        assert probabilistic["sampling_percentage"] == OTHER_SAMPLING_PERCENT
         for name, key in [
             ("http-5xx", "http.response.status_code"),
             ("legacy-http-5xx", "http.status_code"),

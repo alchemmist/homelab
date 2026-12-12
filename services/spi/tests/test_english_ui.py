@@ -41,27 +41,37 @@ class EnglishUITests(unittest.TestCase):
         """Rendered English chrome never rewrites the incoming alert text."""
         script = r"""
 const assert=require('node:assert/strict'), path=require('node:path');
-const {createHarness,texts}=require(path.join(path.dirname(process.argv[1]),'../tests/ui_harness.js'));
+const {createHarness,texts}=require(
+  path.join(path.dirname(process.argv[1]),'../tests/ui_harness.js'));
 const {context:ctx,get,run}=createHarness(process.argv[1]);
 run('stopLoading()');
-ctx.fixture={id:'a'.repeat(64),alertname:'Example alert',summary:'Исходный текст',state:'retry',
-  stage:2,created:1,available:2,attempts:1,failures:0,review_catalog:2,review_batches:1,can_cancel:true};
-ctx.data={counts:{processing:1,queued:2},limits:{parallel_jobs:1,requests_per_minute:3,tokens_per_minute:30000},
+ctx.fixture={id:'a'.repeat(64),alertname:'Example alert',
+  summary:'Исходный текст',state:'retry',
+  stage:2,created:1,available:2,attempts:1,failures:0,
+  review_catalog:2,review_batches:1,can_cancel:true};
+ctx.data={counts:{processing:1,queued:2},
+  limits:{parallel_jobs:1,requests_per_minute:3,tokens_per_minute:30000},
   now:100,items:[ctx.fixture],total:1};
 run('items=[fixture]; draw(data)');
 const rendered=texts(get('items')).join('\n');
-for(const text of ['Waiting to retry','Analyze','Created:','Available at:','Failures:','Cancel','Исходный текст'])assert.ok(rendered.includes(text),text);
+for(const text of ['Waiting to retry','Analyze','Created:','Available at:',
+  'Failures:','Cancel','Исходный текст'])
+  assert.ok(rendered.includes(text),text);
 assert.ok(get('counts').textContent.includes('Active: 1'));
 assert.ok(rendered.includes('a'.repeat(64)));
 assert.equal(get('items').querySelectorAll('details').length,0);
 run('busy=false;cancel(fixture,{disabled:false})');
 assert.ok(ctx.confirmation.startsWith('Cancel pending job "Example alert"?'));
 assert.ok(ctx.confirmation.includes('Its history will be preserved.'));
-assert.ok(run("errorMessage(new TypeError('localized browser text'))").startsWith('Unable to reach'));
+assert.ok(run("errorMessage(new TypeError('localized browser text'))")
+  .startsWith('Unable to reach'));
 assert.ok(run("errorMessage({name:'TimeoutError'})").startsWith('The request timed out'));
-ctx.fetch=async()=>({ok:false,redirected:false,status:401,headers:{get:()=> 'application/json'},json:async()=>({code:'AUTH_REQUIRED'})});
+ctx.fetch=async()=>({ok:false,redirected:false,status:401,
+  headers:{get:()=> 'application/json'},
+  json:async()=>({code:'AUTH_REQUIRED'})});
 (async()=>{try{await run("api('list',{})");assert.fail('must reject');}
-catch(error){assert.ok(error.message.startsWith('Your session has expired.'));}})().catch(error=>{console.error(error);process.exitCode=1;});
+catch(error){assert.ok(error.message.startsWith('Your session has expired.'));}})()
+  .catch(error=>{console.error(error);process.exitCode=1;});
 """
         subprocess.run(
             ["node", "-e", script, str(ROOT / "frontend/app.js")],

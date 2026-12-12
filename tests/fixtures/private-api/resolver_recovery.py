@@ -8,6 +8,7 @@ import tempfile
 import time
 from contextlib import ExitStack
 from pathlib import Path
+from typing import IO, cast
 
 from address_selector_race import ENDS, select
 from kernel_expiry import PORT, nft, require_private_netns
@@ -17,23 +18,39 @@ from selector_cas import create_marker
 from tools.private_api_dns.leased_source import corefile
 from tools.private_api_dns.shadow import SITES
 
+RECOVERY_WINDOW_SECONDS = 40
+CLIENT_WAKEUP_SECONDS = 0.5
+ATTEMPTS_PER_WINDOW = 3
+STOP_WAIT_SECONDS = 3
+GO_CLIENT_PORT = 53
 
-def main(go=False):
+
+def main(*, go: bool) -> None:
+    """Rehearse resolver tuple reuse and retries across the isolated DNS handoff.
+
+    The Go client gets a private mount view for its resolv.conf only —
+    no host file writes.
+    """
     require_private_netns()
     sp.run(["ip", "link", "set", "lo", "up"], check=True)
     prev = secrets.token_hex(8)
-    nft(
-        f"add table {TABLE}\nadd chain {TABLE} route {{ type nat hook output priority dstnat; policy accept; }}\nadd chain {TABLE} out {{ type filter hook output priority filter; policy accept; }}\n"
+    seed_rules = (
+        f"add table {TABLE}\n"
+        f"add chain {TABLE} route {{ type nat hook output priority dstnat; policy accept; }}\n"
+        f"add chain {TABLE} out {{ type filter hook output priority filter; policy accept; }}\n"
         + create_marker(prev)
-        + f"\nadd rule {TABLE} out udp sport {PORT} drop\nadd rule {TABLE} out tcp sport {PORT} drop"
+        + f"\nadd rule {TABLE} out udp sport {PORT} drop\n"
+        + f"add rule {TABLE} out tcp sport {PORT} drop"
     )
+    nft(seed_rules)
     with tempfile.TemporaryDirectory() as work, ExitStack() as stack:
-        logs = {}
-        clients = {}
+        logs: dict[str, Path] = {}
+        clients: dict[str, sp.Popen[str]] = {}
 
-        def stop(p):
-            p.terminate()
-            p.wait(timeout=3)
+        def stop(process: "sp.Popen[bytes] | sp.Popen[str]") -> None:
+            """Take one rehearsal daemon down before the next generation."""
+            process.terminate()
+            process.wait(timeout=STOP_WAIT_SECONDS)
 
         for site, ip in ENDS.items():
             cfg = Path(work) / site
@@ -44,10 +61,9 @@ def main(go=False):
             )
             logs[site] = cfg.with_suffix(".log")
             out = stack.enter_context(logs[site].open("w"))
-            p = sp.Popen(["coredns", "-conf", cfg], stdout=out, stderr=out)
-            stack.callback(stop, p)
+            daemon = sp.Popen(["coredns", "-conf", cfg], stdout=out, stderr=out)
+            stack.callback(stop, daemon)
         if go:
-            # A private mount view for just the static Go clients; no host file writes.
             resolv = Path(work) / "resolv.conf"
             resolv.write_text("nameserver 127.0.0.1\noptions timeout:1 attempts:2\n")
             commands = {
@@ -69,22 +85,23 @@ def main(go=False):
                 for mode in ("ip4", "host")
             }
         else:
-            commands = {
-                mode: ["./glibc_lookup", mode] for mode in ("ordinary", "stayopen")
-            }
+            commands = {mode: ["./glibc_lookup", mode] for mode in ("ordinary", "stayopen")}
         for mode, command in commands.items():
-            p = sp.Popen(command, stdin=sp.PIPE, stdout=sp.PIPE, text=True)
-            stack.callback(stop, p)
-            clients[mode] = p
-        time.sleep(0.5)
+            client = sp.Popen(command, stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+            stack.callback(stop, client)
+            clients[mode] = client
+        time.sleep(CLIENT_WAKEUP_SECONDS)
 
-        def lookup(mode):
-            offsets = {s: p.stat().st_size for s, p in logs.items()}
-            p = clients[mode]
+        def lookup(mode: str) -> "tuple[str, list[tuple[str, int, str]]]":
+            """Run one client round and parse the fresh log tail for the resolved tuple."""
+            offsets = {s: log.stat().st_size for s, log in logs.items()}
+            client = clients[mode]
+            stdin = cast("IO[str]", client.stdin)
+            stdout = cast("IO[str]", client.stdout)
             start = time.monotonic()
-            p.stdin.write("query\n")
-            p.stdin.flush()
-            result = p.stdout.readline().strip()
+            stdin.write("query\n")
+            stdin.flush()
+            result = stdout.readline().strip()
             elapsed = time.monotonic() - start
             time.sleep(0.1)
             paths = [
@@ -101,27 +118,30 @@ def main(go=False):
         for epoch, site in enumerate(("home", "moscow", "home"), 1):
             tag = secrets.token_hex(8)
             nft(
-                window(tag, 40)
+                window(tag, RECOVERY_WINDOW_SECONDS)
                 + "\n"
-                + select(prev, tag, site, epoch, client_port=53 if go else PORT)
+                + select(prev, tag, site, epoch, client_port=GO_CLIENT_PORT if go else PORT)
             )
             prev = tag
             for mode in clients:
-                for attempt in range(3):
+                for attempt in range(ATTEMPTS_PER_WINDOW):
                     result, paths = lookup(mode)
                     if result == SITES[site]:
                         if go:
-                            assert attempt == 0 and {s for s, _, _ in paths} == {site}
+                            assert attempt == 0
+                            assert {s for s, _, _ in paths} == {site}
                             assert sorted(t for _, _, t in paths) == (
                                 ["A", "AAAA"] if mode == "host" else ["A"]
                             )
                         break
                     assert result == "no-answer"
                 else:
-                    raise RuntimeError("RESOLVER_DID_NOT_RECOVER_WITHIN_THREE_CALLS")
+                    unrecovered = "RESOLVER_DID_NOT_RECOVER_WITHIN_THREE_CALLS"
+                    raise RuntimeError(unrecovered)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--go", action="store_true")
-    main(parser.parse_args().go)
+    parsed = parser.parse_args()
+    main(go=parsed.go)

@@ -14,7 +14,8 @@ from ci.quality.public_advertised_routes import check
 from ci.quality.public_web_catalog import CATALOG
 
 
-def main():
+def main() -> int:
+    """Compare live digests and anonymous routes against the issued inventory."""
     catalog = yaml.safe_load(CATALOG.read_text())
     ip = catalog["replicas"][os.environ["SITE"]]["publicIP"]
     names = {
@@ -27,18 +28,19 @@ def main():
     if set(expected) != names or not all(
         re.fullmatch("[a-f0-9]{64}", value) for value in expected.values()
     ):
-        raise ValueError("Expected exactly the managed certificate fingerprint inventory")
+        failure = "Expected exactly the managed certificate fingerprint inventory"
+        raise ValueError(failure)
     ctx = ssl.create_default_context()
 
-    def observe(host):
+    def observe(host: str) -> tuple[str, bool, str]:
+        """Observe one host's certificate digest match and anonymous routes."""
         try:
             with (
                 socket.create_connection((ip, 443), 5) as raw,
                 ctx.wrap_socket(raw, server_hostname=host) as conn,
             ):
-                match = (
-                    hashlib.sha256(conn.getpeercert(binary_form=True)).hexdigest() == expected[host]
-                )
+                cert = conn.getpeercert(binary_form=True)
+                match = cert is not None and hashlib.sha256(cert).hexdigest() == expected[host]
             return host, match, check(host, ip)
         except OSError as err:
             return host, False, type(err).__name__

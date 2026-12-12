@@ -104,13 +104,14 @@ def test_chart_app_versions_stay_plain_strings() -> None:
     """
     for relative, name, version, app_version in CHARTS:
         text = (ROOT / relative).read_text()
+        expected_version = app_version
         if name == "syncthing":
             image = yaml.safe_load((ROOT / "charts/syncthing/values.yaml").read_text())["image"]
             release = image["tag"]
             assert isinstance(release, str)
-            app_version = release
-        plain = f"appVersion: {app_version}"
-        quoted = f'appVersion: "{app_version}"'
+            expected_version = release
+        plain = f"appVersion: {expected_version}"
+        quoted = f'appVersion: "{expected_version}"'
         assert plain in text.splitlines()
         assert quoted not in text
         restored = text.replace(plain, quoted, 1)
@@ -124,7 +125,7 @@ def test_chart_app_versions_stay_plain_strings() -> None:
             assert _scalar(document, "name").value == name
             assert _scalar(document, "version").value == version
             app = _scalar(document, "appVersion")
-            assert (app.tag, app.value, app.style) == (STRING_TAG, app_version, None)
+            assert (app.tag, app.value, app.style) == (STRING_TAG, expected_version, None)
 
 
 @pytest.mark.parametrize("violation", ["version", "quotes", "identity"])

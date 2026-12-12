@@ -1,6 +1,12 @@
+"""Fast contract checks for the Redis Insight deployment contracts."""
+
 from pathlib import Path
 
 import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+
+OAUTH_GATEWAY_PORT = 4180
 
 
 def test_only_group_gateway_is_routable() -> None:
@@ -21,7 +27,7 @@ def test_only_group_gateway_is_routable() -> None:
     assert docs["Service"]["ports"][0]["targetPort"] == proxy["ports"][0]["name"]
     (rule,) = docs["Ingress"]["rules"]
     assert rule["host"] == "redis.socrat.alchemmist.xyz"
-    assert rule["http"]["paths"][0]["backend"]["service"]["port"]["number"] == 4180
+    assert rule["http"]["paths"][0]["backend"]["service"]["port"]["number"] == OAUTH_GATEWAY_PORT
 
 
 def test_issuer_uses_dns_and_only_the_reviewed_public_tls_egress() -> None:

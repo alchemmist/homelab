@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import cast, override
 
 HOST = "harbor.socrat.alchemmist.xyz"
+MAX_TOKEN_RESPONSE_BYTES = 65536
 
 
 def configure(repository: str) -> None:
@@ -57,8 +58,8 @@ def configure(repository: str) -> None:
             return None
 
     with urllib.request.build_opener(NoRedirect()).open(request, timeout=15) as response:
-        body = response.read(65537)
-        if len(body) > 65536:
+        body = response.read(MAX_TOKEN_RESPONSE_BYTES + 1)
+        if len(body) > MAX_TOKEN_RESPONSE_BYTES:
             msg = "TOKEN_RESPONSE_TOO_LARGE"
             raise ValueError(msg)
         result = cast("dict[str, object]", json.loads(body))
@@ -85,7 +86,7 @@ def configure(repository: str) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as stream:
         json.dump({"auths": {HOST: {"auth": auth}}}, stream)
-    with open(os.environ["GITHUB_ENV"], "a") as stream:
+    with Path(os.environ["GITHUB_ENV"]).open("a") as stream:
         stream.write("DOCKER_CONFIG=" + str(directory) + "\n")
     print("Verified scoped robot pull/push grant; configured private ephemeral Docker credentials.")
 

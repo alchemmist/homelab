@@ -48,7 +48,7 @@ class Database:
         """Record the processing outcome (status, dimensions, or error) for a row."""
         raise NotImplementedError
 
-    def set_active(self, wallpaper_id: str, active: bool) -> None:
+    def set_active(self, wallpaper_id: str, *, active: bool) -> None:
         """Mark one wallpaper as the active (or inactive) selection."""
         raise NotImplementedError
 
@@ -128,7 +128,7 @@ class SQLiteDB(Database):
             )
 
     @override
-    def set_active(self, wallpaper_id: str, active: bool) -> None:
+    def set_active(self, wallpaper_id: str, *, active: bool) -> None:
         """Mark one wallpaper as the active (or inactive) selection."""
         with self._conn() as conn:
             conn.execute("UPDATE wallpaper SET active=? WHERE id=?", (int(active), wallpaper_id))
@@ -260,7 +260,7 @@ class PostgresDB(Database):
             )
 
     @override
-    def set_active(self, wallpaper_id: str, active: bool) -> None:
+    def set_active(self, wallpaper_id: str, *, active: bool) -> None:
         """Mark one wallpaper as the active (or inactive) selection."""
         with self._conn() as conn:
             conn.execute("UPDATE wallpaper SET active=%s WHERE id=%s", (active, wallpaper_id))
@@ -287,12 +287,15 @@ class PostgresDB(Database):
             return [str(row[0]) for row in cur.fetchall()]
 
 
+DEFAULT_SQLITE = "/tmp/authwall.sqlite"
+
+
 def open_db() -> Database:
     """Return the configured backend: Postgres when DATABASE_URL points there."""
     url = os.environ.get("DATABASE_URL", "")
     if url.startswith("postgres"):
         return PostgresDB(url)
-    return SQLiteDB(os.environ.get("WALLPAPER_SQLITE", "/tmp/authwall.sqlite"))
+    return SQLiteDB(os.environ.get("WALLPAPER_SQLITE", DEFAULT_SQLITE))
 
 
 def new_id() -> str:

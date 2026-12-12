@@ -79,7 +79,7 @@ def check_yaml(names: list[str]) -> tuple[list[Finding], int]:
     config_module = cast("_YamlLintConfigModule", import_module("yamllint.config"))
     config = config_module.YamlLintConfig(file=str(ROOT / "ci/quality/yamllint.yaml"))
     files = yaml_targets(names)
-    result = []
+    result: list[Finding] = []
     for path in files:
         source = (ROOT / path).read_text()
         result.extend(

@@ -11,11 +11,13 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def load(name) -> ModuleType:
-    """Test behavior for load."""
+def load(name: str) -> ModuleType:
+    """Load one owned script module by its file stem."""
     spec = importlib.util.spec_from_file_location(
         name.replace("-", "_"), ROOT / "scripts" / (name + ".py")
     )
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -29,7 +31,7 @@ class ReadBoundaryTests(unittest.TestCase):
         repair = load("otel-store-read-boundary")
         arguments = ["store", "--max-time=-12h", "--consistency-delay=30m"]
         assert repair.unclamped(arguments) == ["store", "--consistency-delay=30m"]
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Unexpected raw Store limit"):
             repair.unclamped(["store", "--max-time=-1d"])
 
     def test_application_reader_has_no_ca_host_or_write_permissions(self) -> None:
@@ -60,6 +62,6 @@ class ReadBoundaryTests(unittest.TestCase):
                 "kube",
                 return_value={"status": {"allowed": False, "evaluationError": "unavailable"}},
             ),
-            pytest.raises(ValueError),
+            pytest.raises(ValueError, match="RBAC evaluation failed"),
         ):
             pki.assess("secrets", "get", "otel-root-ca")

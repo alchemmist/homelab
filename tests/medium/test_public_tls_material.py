@@ -641,14 +641,17 @@ def test_malformed_approved_name_never_triggers_sensitive_io() -> None:
 
 
 @pytest.mark.parametrize("failure", [OSError, ValueError])
-def test_transient_issuance_failure_withdraws_without_reusing_previous_batch(failure) -> None:
+def test_transient_issuance_failure_withdraws_without_reusing_previous_batch(
+    failure: type[Exception],
+) -> None:
     case = _new_case()
     _grant_reviewed(case)
     assert ANOTHER_SOURCE in _refresh(case).material
 
     def unavailable(ref: Ref) -> IssuedLeaf | None:
         if ref == ANOTHER_SOURCE:
-            raise failure("fixture unavailable")
+            msg = "fixture unavailable"
+            raise failure(msg)
         return case.anchors[ref]
 
     _assert_only_neighbor(_refresh(case, unavailable), "no-current-issuance")
