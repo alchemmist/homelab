@@ -1,8 +1,8 @@
 ---
 image:
   repository: harbor.socrat.alchemmist.xyz/wishlist/wishlist
-  tag: a3141a4dfccdf41918de7a6b506c5846fbace98a
-  digest: sha256:cf89c27d4198958ffc763fae7111cbc4de53a389f931791f0b01933d79cbac8f
+  tag: 08e8df3286073182238f148e2048719f2b06e1f0
+  digest: sha256:cf2148a048ca6e989797c31cd3c6d215ed8366f2a8d944485abcec7218cee3d8
   pullPolicy: IfNotPresent
 
 # Accepted cold restore; old NFS claim remains retained and is no rollback after new writes.
