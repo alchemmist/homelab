@@ -18,6 +18,8 @@ from verify_service_dns import verify
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from playwright.sync_api import APIRequestContext, APIResponse
+
 ORIGIN = "https://n8n.socrat.alchemmist.xyz"
 URL = f"{ORIGIN}/rest/workflows/{WORKFLOW_ID}"
 FIELDS = (
@@ -125,6 +127,19 @@ def save(
     return verify(before, read(), service)
 
 
+def native_request(
+    client: APIRequestContext, method: str, body: object | None = None
+) -> APIResponse:
+    """Send a single same-origin request and require the expected status."""
+    response = client.fetch(
+        URL, method=method, data=body, max_redirects=0, max_retries=0, timeout=10000
+    )
+    if response.status != HTTP_OK:
+        msg = f"NATIVE_HTTP_{response.status}"
+        raise RuntimeError(msg)
+    return response
+
+
 def main() -> None:
     """Require interactive SSO; do not import, print or persist browser credentials."""
     from playwright.sync_api import sync_playwright
@@ -157,29 +172,15 @@ def main() -> None:
         page.goto(ORIGIN, wait_until="domcontentloaded")
         input("Complete normal n8n SSO in the temporary browser, then press Enter: ")
 
-        def request(method: str, body: object | None = None) -> dict[str, object]:
-            """Fetch the workflow through the operator's fresh native session."""
-            response = context.request.fetch(
-                URL,
-                method=method,
-                data=body,
-                max_redirects=0,
-                max_retries=0,
-                timeout=10000,
-            )
-            if response.status != HTTP_OK:
-                msg = f"NATIVE_HTTP_{response.status}"
-                raise RuntimeError(msg)
-            if method != "GET":
-                msg = "GET_RESPONSE_REQUIRED"
-                raise RuntimeError(msg)
-            return cast("dict[str, object]", cast("dict[str, object]", response.json())["data"])
+        def read() -> dict[str, object]:
+            """Only a GET body represents the workflow for verification."""
+            return cast("dict[str, object]", native_request(context.request, "GET").json()["data"])
 
         result = save(
             before,
             svc,
-            lambda: request("GET"),
-            lambda body: request("PATCH", body),
+            read,
+            lambda body: native_request(context.request, "PATCH", body),
             drain,
             apply=args.apply_revision is not None,
         )
