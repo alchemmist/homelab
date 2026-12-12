@@ -4,28 +4,22 @@ Edit `backend/` (worker, storage, broker) and `frontend/` (web UI and Python web
 
 `legacy/` holds the different, pinned pre-bundle implementation referenced by the Helm compatibility mode. Do not edit it to change the production site. `tokenizer/` preserves its standalone build recipe.
 
-## Release ownership during consolidation
+## Production release ownership
 
-Make service changes here, not in two repositories. The standalone
-`alchemmist/spi-triage` publisher still owns production releases until a
-homelab-built image has been verified. A green homelab Quality Graph or a
-merged source change alone does not publish this service.
+`services/spi` in homelab owns the application. Pushes to `main` run
+`.github/workflows/spi-release.yml`: native image tests and PostgreSQL queue
+contracts precede publication. A successful build alone does not promote an
+image. Update both SPI values files with the verified immutable digest and
+verify the worker and queue UI image IDs after Argo reconciliation.
 
-Before deleting the old repository:
-
-- Port the relevant native image, PostgreSQL and frontend tests. The test image
-  currently copies a workflow from the standalone layout; its release contract
-  must exercise the actual monorepo workflow, not a stale fixture.
-- Reconcile standalone PR #1 with the existing homelab Quality Graph rather
-  than installing a second graph. Preserve or explicitly disposition open work.
-- Provision a protected publisher for this service, with project-scoped Harbor
-  access, automatic publication from main after native verification. Do not copy secret
-  values from the old repository. Build and verify an immutable amd64 digest.
-- Keep the existing SPI idle gate. Promote the digest by GitOps and verify the
-  live worker, UI and rollback digest before disabling the standalone publisher.
-- Preserve Git refs and export issues, reviews, release assets and operational
-  records separately. A Git bundle does not contain GitHub metadata. Update
-  active documentation links and verify no deployment depends on the old URL.
+First verified production promotion: homelab build `3fe608fb9`, release run
+`48764996026`, GitOps promotion `fac45cf2f`, HTTPS adapter fix `30bdf4839`.
+Both roles were Ready on digest
+`sha256:88357b7a74bb5075f906029e37264e4d90bd35f3e790569a079febf28dc35281`.
+The previous image remains a rollback reference in Harbor; it does not require
+a standalone source checkout. The retired standalone publisher is disabled.
+The historical PR #1 graph proposal is preserved for reference, not adopted
+as a second CI graph. Historical source and CI links below are not deploy inputs.
 
 ## Historical upstream notes
 
@@ -179,5 +173,4 @@ provide scoped Harbor publisher credentials (`HARBOR_USERNAME`, `HARBOR_PASSWORD
 Do not reuse pull secrets.
 Use the digest in the successful publish job summary in a reviewed GitOps PR;
 never dispatch a stateful replacement directly from the image build. Verify the
-worker and UI image IDs after idle-gated promotion. The standalone publisher
-remains the fallback until this path succeeds end to end.
+worker and UI image IDs after idle-gated promotion. Roll back through the same GitOps values, not the standalone publisher.
