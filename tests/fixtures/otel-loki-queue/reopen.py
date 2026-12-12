@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+
 import yaml
 
 BINARY = "/usr/local/lib/homelab-otel/otelcol-contrib"

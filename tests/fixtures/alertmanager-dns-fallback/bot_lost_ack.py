@@ -7,13 +7,12 @@ import asyncio
 from datetime import timedelta
 
 import httpx
+from socrat_bot import escalation
+from socrat_bot.models import AlertOutbox, Base, CardDelivery, TelegramCard, utcnow
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from test_escalation import database, seed, transition
-
-from socrat_bot import escalation
-from socrat_bot.models import AlertOutbox, Base, CardDelivery, TelegramCard, utcnow
 
 
 def test_first_card_lost_ack(monkeypatch, request):

@@ -243,6 +243,10 @@
     "owner": "prometheus",
     "sha256": "65cdeec730ef71471029f3317071971141746e77c948864c9213a3f524f1e9f8"
   },
+  "Service/cattle-monitoring-system/otel-native-agent-ingress": {
+    "owner": "prometheus",
+    "sha256": "ffd62f95c5b88265a85afcc2cbb9a9b5e8d221a823f469de6e3137efb5738f6e"
+  },
   "Service/kube-system/kube-prometheus-stack-coredns": {
     "owner": "prometheus",
     "sha256": "e329f543134d0ff5efe1c1f833ec7b2a96f5083558f753ff79e81a8e65f48006"
