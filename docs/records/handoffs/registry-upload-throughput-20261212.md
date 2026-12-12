@@ -216,6 +216,11 @@ Each was checked and produced nothing:
   `traefik_entrypoint_request_duration_seconds` records only `GET`, `POST`, `HEAD`,
   `OPTIONS`, `DELETE` and `CONNECT`; it never records `PUT`, so the registry blob upload is
   invisible to it. Read that histogram as requests Traefik finished, not traffic it carried.
+  The missing `PUT` is not a Traefik gap. A cluster-wide query for the `le=60` bucket returns
+  only apiserver and etcd families, and a query for any family whose `+Inf` count exceeds its
+  300s count returns nothing at all. No HTTP histogram in this cluster spans 60 seconds, so a
+  62 s request is not recorded anywhere and its absence from the Traefik metrics is expected,
+  not exculpatory.
 
 Every server layer is now read rather than assumed, so there is nothing left to read on
 the home side. What would actually advance this is measuring the client: a push from inside
