@@ -400,7 +400,12 @@ def unavailable_journal(directory: Path) -> None:
             msg = "FIFO_ACCEPTED"
             raise AssertionError(msg)
         slot.unlink()
-        slot.write_bytes((directory / "withdrawal").read_bytes() + b" " * INTENT_MAX_BYTES)
+        valid = (directory / "withdrawal").read_bytes()
+        assert len(valid) <= INTENT_MAX_BYTES
+        boundary = valid.ljust(INTENT_MAX_BYTES, b" ")
+        slot.write_bytes(boundary)
+        assert read_intent(view, "withdrawal") == json.loads(valid)
+        slot.write_bytes(boundary + b" ")
         try:
             observe_commit(view, None, "withdrawal")
         except ValueError as exc:
