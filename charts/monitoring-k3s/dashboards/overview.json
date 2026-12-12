@@ -3889,7 +3889,7 @@
       "id": 333,
       "title": "",
       "type": "stat",
-      "description": "NFS storage: tcp_connect probe of 192.168.0.23:2049 every 30 seconds, with an 8-second timeout. Firing after 2 minutes of failed probes. Green means successful check, orange means a failed check awaiting the firing duration, red means Firing, and gray means no fresh probe or rule evaluation. Click to open this service alert. Checks run inside the cluster; TCP confirms a listening port only, and these checks do not verify public DNS, external ingress or an authenticated VPN tunnel.",
+      "description": "NFS storage: tcp_connect probe of nfs-server.storage.svc.cluster.local:2049 every 5 seconds, with a 3-second probe timeout. Firing after 2 minutes of failed probes. Green means successful check, orange means a failed check awaiting the firing duration, red means Firing, and gray means no fresh probe or rule evaluation. Click to open this service alert. Checks run inside the cluster; TCP confirms a listening port only, and these checks do not verify public DNS, external ingress or an authenticated VPN tunnel.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

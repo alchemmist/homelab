@@ -7,6 +7,7 @@ import hmac
 import json
 import os
 import re
+import signal
 import sqlite3
 import threading
 import time
@@ -99,6 +100,7 @@ else:
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from types import FrameType
     from email.message import Message
     from io import BufferedReader
     from socket import socket
@@ -1239,7 +1241,23 @@ class WorkerContext:
 class Worker(ThreadingHTTPServer):
     """Worker HTTP server carrying the reviewed context."""
 
+    daemon_threads = False
     context: WorkerContext
+
+    def run_until_terminated(self, dispatcher: Dispatcher) -> None:
+        """Stop dispatch and let accepted stage requests finish before exit."""
+
+        def terminate(_signum: int, _frame: FrameType | None) -> None:
+            dispatcher.stopped.set()
+            dispatcher.signal()
+            threading.Thread(target=self.shutdown, daemon=True).start()
+
+        previous = signal.signal(signal.SIGTERM, terminate)
+        try:
+            with self:
+                self.serve_forever()
+        finally:
+            signal.signal(signal.SIGTERM, previous)
 
     def __init__(self, context: WorkerContext) -> None:
         """Bind to the container-side address scoped by network policy."""
@@ -1527,7 +1545,10 @@ def serve() -> None:
     )
     delivery_factory = cast("DeliveryApi", delivery)
     token_file = os.environ.get("GITHUB_TOKEN_FILE", "/github/token")
-    from services.spi.backend.managed_catalog import ManagedCatalog
+    if TYPE_CHECKING:
+        from services.spi.backend.managed_catalog import ManagedCatalog
+    else:
+        from managed_catalog import ManagedCatalog
 
     engine = Engine(
         store,
@@ -1565,7 +1586,7 @@ def serve() -> None:
             queue_token,
             authorized_call,
         )
-    ).serve_forever()
+    ).run_until_terminated(dispatcher)
 
 
 if __name__ == "__main__":

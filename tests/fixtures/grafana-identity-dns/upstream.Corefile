@@ -1,0 +1,8 @@
+.:31553 {
+    bind 127.0.0.1
+    hosts {
+        192.0.2.10 auth.example.test
+        192.0.2.11 unrelated.example.test
+        192.0.2.20 ingress.example.test
+    }
+}

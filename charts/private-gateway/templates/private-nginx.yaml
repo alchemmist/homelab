@@ -98,6 +98,14 @@ data:
         location / {
           set $backend {{ .upstream | quote }};
           proxy_pass $backend;
+          {{- if .verifyUpstreamTLS }}
+          {{- if not (hasPrefix "https://" .upstream) }}{{ fail "verified upstream TLS requires HTTPS" }}{{ end }}
+          proxy_ssl_server_name on;
+          proxy_ssl_name {{ .host | quote }};
+          proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+          proxy_ssl_verify on;
+          proxy_ssl_verify_depth 4;
+          {{- end }}
           proxy_http_version 1.1;
           proxy_set_header Host $host;
           {{- if .clearAuthorization }}

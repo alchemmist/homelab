@@ -10,14 +10,15 @@ spec:
         operations: [CREATE, UPDATE]
         resources: [kosmservices]
   validations:
-    - expression: "request.namespace == 'wishlist-beta' \
-        ? object.metadata.name.matches('^wishlist-pr-[1-9][0-9]*$') \
-        : !object.metadata.name.startsWith('wishlist-pr-')"
+    - expression: >-
+        request.namespace == 'wishlist-beta' ?
+        object.metadata.name.matches('^wishlist-pr-[1-9][0-9]*$') :
+        !object.metadata.name.startsWith('wishlist-pr-')
       message: Wishlist preview routes are reserved for numbered services in wishlist-beta.
-    - expression: "request.namespace != 'wishlist-beta' \
-        || (object.spec.port == 8000 \
-        && object.spec.image.startsWith('harbor.socrat.alchemmist.xyz/wishlist-beta/' \
-        + object.metadata.name + '@sha256:'))"
+    - expression: >-
+        request.namespace != 'wishlist-beta' || (object.spec.port == 8000 &&
+        object.spec.image.startsWith('harbor.socrat.alchemmist.xyz/wishlist-beta/' +
+        object.metadata.name + '@sha256:'))
       message: A preview must use its own immutable image on port 8000.
 ---
 apiVersion: admissionregistration.k8s.io/v1

@@ -84,7 +84,47 @@ class RelocateTests(unittest.TestCase):
         payload["relocate"] = True
         decision = RELOCATE.evaluate(payload)
         assert decision["action"] == "refuse"
-        assert decision["claim"].startswith("prometheus-kube-prometheus-stack-prometheus-db")
+        assert decision["claim"].startswith(
+            "prometheus-kube-prometheus-stack-prometheus-db"
+        )
+
+    def test_renamed_claim_requires_review(self) -> None:
+        """The historical claim cannot authorize an ambiguous recovery."""
+        new = volume(
+            "socrat-5", "metrics-s5-tsdb-prometheus-kube-prometheus-stack-prometheus-0"
+        )
+        old = volume("socrat-0")
+        for claims in ([new], [old, new], [new, old]):
+            decision = RELOCATE.evaluate(
+                {"desired": "socrat-0", "pods": [], "volumes": claims, "relocate": True}
+            )
+            assert decision["action"] == "refuse"
+
+    def test_ready_consumer_on_reviewed_claim(self) -> None:
+        """Only a consistent live consumer can attest the relocated placement."""
+        ns = "cattle-monitoring-system"
+        name = "metrics-s5-tsdb-prometheus-kube-prometheus-stack-prometheus-0"
+        pv = volume("socrat-5", name)
+        pv["spec"]["claimRef"]["namespace"] = ns
+        pv["status"] = {"phase": "Bound"}
+        p = pod("socrat-5")
+        p["metadata"]["namespace"] = ns
+        p["spec"]["volumes"] = [{"persistentVolumeClaim": {"claimName": name}}]
+        p["status"] = {"conditions": [{"type": "Ready", "status": "True"}]}
+        payload = {
+            "desired": "socrat-5",
+            "template": "metrics-s5-tsdb",
+            "pods": [p],
+            "volumes": [pv],
+        }
+        assert RELOCATE.evaluate(payload)["action"] == "proceed"
+        for drift in (
+            {"desired": "socrat-0"},
+            {"pods": []},
+            {"volumes": []},
+            {"template": "other"},
+        ):
+            assert RELOCATE.evaluate(payload | drift)["action"] == "refuse"
 
     def test_monitoring_roles_do_not_delete_history(self) -> None:
         """Monitoring roles do not delete history."""

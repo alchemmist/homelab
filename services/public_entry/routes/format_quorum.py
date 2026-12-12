@@ -16,15 +16,9 @@ def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
     The embedded digest pins the complete Deployment returned by
     owner_render(owner="format-quorum"); recompute it only after reviewing the
     Git/Helm workload diff, using the sorted compact JSON UTF-8 bytes (no
-    live/defaulted API fields). The reviewed workload diff was reverted: the
-    handoff-gate init container's securityContext.readOnlyRootFilesystem=true
-    is removed, returning the render to the digest recorded before 925aef26a
-    (verified byte-identical, not assumed). That seal was taken on static
-    analysis of `test -s` alone, but
-    docs/quality/format-quorum-manifest-residuals.md requires establishing
-    every written path and proving "the handoff gate, a real analysis run,
-    and a restart all succeed" before sealing. No runtime evidence exists,
-    so the finding is open.
+    live/defaulted API fields). The Harbor project migration (08409e393) and release
+    86db2d96f changed only the two image references and their pull secret;
+    the init security context and the public routing contract did not change.
     """
     try:
         admitted = eligible(objects, catalog, owner="format-quorum")
