@@ -10,6 +10,7 @@ screenshot.
 
 from __future__ import annotations
 
+import copy
 import datetime
 import hashlib
 import json
@@ -22,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
+    from services.spi.backend.evidence_bundle import grafana_panel_url
     from services.spi.backend.graph_contract import (
         GraphError,
         canonical,
@@ -30,6 +32,7 @@ if TYPE_CHECKING:
         validate_png,
     )
 else:
+    from evidence_bundle import grafana_panel_url
     from graph_contract import GraphError, canonical, parse_annotation, resolve, validate_png
 
 if TYPE_CHECKING:
@@ -264,18 +267,11 @@ def attach(
     """
     if not artifacts and not missing:
         return bundle
-    import copy
-
     bundle = copy.deepcopy(bundle)
     bundle["model_context"] = copy.deepcopy(bundle["model_context"])
     manifest = cast("dict[str, object]", bundle["manifest"])
     manifest_missing = cast("list[object]", manifest["missing"])
     manifest_missing += list(missing)
-    if TYPE_CHECKING:
-        from services.spi.backend.evidence_bundle import grafana_panel_url
-    else:
-        from evidence_bundle import grafana_panel_url
-
     for gap in missing:
         if gap.get("panel"):
             panel = cast("dict[str, object]", gap["panel"])
