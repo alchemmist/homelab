@@ -191,8 +191,13 @@ Each was checked and produced nothing:
   window; no `tc` qdisc shaping on the uplink.
 - `svclb-traefik-*` restarts look alarming but are old: last ones 2026-11-30 and
   2026-12-01, reason `Unknown` exit 255, which is node restart rather than OOMKill.
-- `kube-system/traefik` logs at INFO with access logs off: 3.3k lines in 96h, zero
-  containing `harbor`. A proxy disconnect at that level is silent by design.
+- `kube-system/traefik` logs at INFO with access logs off, so its log contains the word
+  `harbor` zero times, and Harbor pushes produce no Traefik log line at all. Its `ERR`
+  lines look relevant and are not: `Error while handling TCP connection ... read:
+  connection reset by peer` appears at 18:15:50, 18:21:36 and 18:27:52, and two of those
+  sit about a second after two confirmed push failures. Wrong traffic. The upstream is
+  `10.43.25.232:443`, which is `public-entry-private/local-entrance`, on listener `:19443`
+  (`sharedweb`); Harbor core is `10.43.2.168` and arrives over `websecure`.
 - The Prometheus token used in this session (`monitoring/prometheus-access`, group
   `ci-reader`) is read-only and returns empty for every query including
   `up`, so no metric-backed throughput or memory series could be pulled. Nothing in this
