@@ -58,12 +58,30 @@ def decide(desired_node: "str | None", current_node: "str | None", *, _relocate:
     return "refuse"
 
 
+def _object(value: object) -> dict[str, object]:
+    """Reject malformed Kubernetes fields instead of interpreting them as empty."""
+    if not isinstance(value, dict):
+        message = "expected a Kubernetes object"
+        raise TypeError(message)
+    return value
+
+
+def _rows(value: object) -> list[dict[str, object]]:
+    """Validate array entries before using them as claim or readiness evidence."""
+    if not isinstance(value, list):
+        message = "expected a Kubernetes array"
+        raise TypeError(message)
+    return [_object(row) for row in value]
+
+
 def evaluate(payload: "dict[str, object]") -> "dict[str, object]":
-    """Evaluate the relocation verdict for one rendered payload."""
+    """Evaluate placement without inferring claim authority from list order or absence.
+
+    A retained legacy volume may coexist with a renamed claim. The reviewed
+    template, bound volume affinity and actual Ready consumer must agree.
+    """
     pods = cast("list[dict[str, object]]", payload.get("pods") or [])
     volumes = cast("list[dict[str, object]]", payload.get("volumes") or [])
-    # A renamed claim template can coexist with the original local PV. Never
-    # infer which contains authoritative history from pod absence or list order.
     namespace = payload.get("namespace", "cattle-monitoring-system")
     for volume in volumes:
         spec = cast("dict[str, object]", volume.get("spec", {}))
@@ -74,12 +92,11 @@ def evaluate(payload: "dict[str, object]") -> "dict[str, object]":
         if re.fullmatch(r".+-" + re.escape(POD_PREFIX) + r"[0-9]+", name) and not re.fullmatch(
             re.escape(CLAIM_PREFIX + "-" + POD_PREFIX) + r"[0-9]+", name
         ):
-            # Recognize the reviewed post-relocation state only when the chart,
-            # bound PV affinity and actual Ready consumer agree. A retained
-            # legacy PV must never be treated as the current data source.
             desired = payload.get("desired")
             expected = f"{payload.get('template')}-{POD_PREFIX}0"
-            terms = spec.get("nodeAffinity", {}).get("required", {}).get("nodeSelectorTerms", [])
+            terms = _object(_object(spec.get("nodeAffinity", {})).get("required", {})).get(
+                "nodeSelectorTerms", []
+            )
             pinned = [
                 {
                     "matchExpressions": [
@@ -94,33 +111,33 @@ def evaluate(payload: "dict[str, object]") -> "dict[str, object]":
             if (
                 name == expected
                 and claim.get("namespace") == namespace
-                and volume.get("status", {}).get("phase") == "Bound"
+                and _object(volume.get("status", {})).get("phase") == "Bound"
                 and terms == pinned
                 and len(pods) == 1
                 and desired
             ):
                 pod = pods[0]
-                meta = pod.get("metadata", {})
-                ps = pod.get("spec", {})
+                meta = _object(pod.get("metadata", {}))
+                ps = _object(pod.get("spec", {}))
                 if (
                     meta.get("name") == POD_PREFIX + "0"
                     and meta.get("namespace") == namespace
                     and not meta.get("deletionTimestamp")
                     and ps.get("nodeName") == desired
                     and any(
-                        v.get("persistentVolumeClaim", {}).get("claimName") == name
-                        for v in ps.get("volumes", [])
+                        _object(v.get("persistentVolumeClaim", {})).get("claimName") == name
+                        for v in _rows(ps.get("volumes", []))
                     )
                     and any(
                         c.get("type") == "Ready" and c.get("status") == "True"
-                        for c in pod.get("status", {}).get("conditions", [])
+                        for c in _rows(_object(pod.get("status", {})).get("conditions", []))
                     )
                     and not any(
                         v is not volume
                         and re.fullmatch(r".+-" + re.escape(POD_PREFIX) + r"[0-9]+", n)
                         and n != CLAIM_PREFIX + "-" + POD_PREFIX + "0"
                         for v in volumes
-                        for ref in [v.get("spec", {}).get("claimRef") or {}]
+                        for ref in [_object(_object(v.get("spec", {})).get("claimRef") or {})]
                         for n in [str(ref.get("name", ""))]
                         if ref.get("namespace") == namespace
                     )
