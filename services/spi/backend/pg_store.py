@@ -103,7 +103,7 @@ ALERTNAME_PREFIX = "coalesce(substr(json_extract(j.event,'$.labels.alertname'),1
 ASCII_UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 ASCII_LOWER = "abcdefghijklmnopqrstuvwxyz"
 ALERTNAME_FOLD = f"translate({ALERTNAME_PREFIX},'{ASCII_UPPER}','{ASCII_LOWER}') COLLATE \"C\""
-NOCASE_SUFFIX = " COLLATE NOCASE"
+ALERTNAME_NOCASE = re.compile(re.escape(ALERTNAME_PREFIX) + r"\s+COLLATE\s+NOCASE\b")
 
 ARRAY_LENGTH_PATH = re.compile(r"json_array_length\(([\w.]+),'\$\.([\w.]+)'\)")
 ARRAY_LENGTH_INNER = re.compile(r"json_array_length\(json_extract\(([\w.]+),'\$\.([\w.]+)'\)\)")
@@ -159,7 +159,7 @@ def statement(sql: str) -> str:
         text += f" ON CONFLICT ({key}) DO UPDATE SET {refresh}"
     for source, target in SCALAR_REWRITES:
         text = text.replace(source, target)
-    text = text.replace(f"{ALERTNAME_PREFIX}{NOCASE_SUFFIX}", ALERTNAME_FOLD)
+    text = ALERTNAME_NOCASE.sub(ALERTNAME_FOLD, text)
     text = ARRAY_LENGTH_PATH.sub(r"json_array_length(json_extract(\1,'$.\2'))", text)
     text = ARRAY_LENGTH_INNER.sub(_array_length, text)
     text = EXTRACT_PATH.sub(_extract_path, text)
