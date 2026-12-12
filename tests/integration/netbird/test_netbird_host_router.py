@@ -279,11 +279,10 @@ class HostRouterTests(unittest.TestCase):
         _plan, rendered = hr.build(hr.default_facts())
         home = rendered["socrat-0"]["netbird-host-router.service"]
         vps = rendered["socrat-2"]["netbird-host-router.service"]
+        _image = json.loads((ROOT / "deploy/netbird/images.lock.json").read_text())["images"]["client"]
+        _client_reference = _image["repository"] + ":" + _image["tag"] + "@" + _image["digest"]
         for unit in (home, vps):
-            assert (
-                "netbirdio/netbird:0.82.0@sha256:eca5b274c635bfbb04ec6724a0712d1146190dd450eea199eeb83916fdd94965"
-                in unit
-            )
+            assert _client_reference in unit
             assert "--cap-drop=ALL" in unit
             assert "--cap-add=NET_ADMIN" in unit
             assert "--memory=96m" in unit
