@@ -620,7 +620,8 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
         run.assert_called_once_with(codes, roots.split())
     assert (
         recipe("tests-medium")
-        == "uv run --locked python -m ci.quality.tests medium --isolate-network"
+        == "uv run --locked python -m ci.quality.install_collections "
+        "uv run --locked python -m ci.quality.tests medium --isolate-network"
     )
     assert graph["ansible"]["policy"]["blocking"] is True
     local = json.loads((ROOT / "ci/quality/local-checks.json").read_text())
