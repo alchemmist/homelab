@@ -19,8 +19,16 @@ spec:
     - host: {{ .Values.ingress.host }}
       http:
         paths:
-          - path: /
+          {{- if .Values.frontendEnabled }}
+          {{- range list "/api" "/login" "/logout" "/media" "/docs" "/redoc" "/openapi.json" }}
+          - path: {{ . }}
             pathType: Prefix
+            backend:
+              service: {name: {{ $.Release.Name }}, port: {number: {{ $.Values.service.port }}}}
+          {{- end }}
+          {{- end }}
+          - path: /
+            pathType: {{ if .Values.frontendEnabled }}Exact{{ else }}Prefix{{ end }}
             backend:
               service:
                 name: {{ .Release.Name }}
