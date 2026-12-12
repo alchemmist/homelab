@@ -134,9 +134,9 @@ def test_single_worker_recreate_and_bounded_node_eviction_are_preserved() -> Non
 def test_copy_tool_refuses_live_ha_overwrite_and_final_restore_without_freeze() -> None:
     s = (ROOT / "scripts/lms-ha-copy.py").read_text()
     assert "application no longer uses legacy DB" in s
-    assert "if dep['spec']['replicas']!=0 or pods['items']" in s
-    assert "'backoffLimit':0" in s
-    assert "shlex.join(['kubectl',*args])" in s
+    assert 'if dep["spec"]["replicas"] != 0 or pods["items"]' in s
+    assert '"backoffLimit": 0' in s
+    assert 'shlex.join(["kubectl", *args])' in s
     copy = (ROOT / "scripts/lms-ha/copy-database.sh").read_text()
     assert "cmp /tmp/source.dump /tmp/recovered.dump" in copy
     assert "cmp /tmp/source.fingerprint /tmp/target.fingerprint" in copy
@@ -169,43 +169,24 @@ def test_database_is_a_source_of_the_lms_application() -> None:
     values = yaml.safe_load((ROOT / "deploy/lms/values.yaml").read_text())
     assert (
         values["image"]["digest"]
-        == "sha256:9890519389652cdd8c8436a76f81be6bc81131174a728144ab268c4150a80167"
+        == "sha256:4f8dea9962f6e036be8503946770066fe38a6ce5c7f9d2e514bc428124ed56e2"
     )
-    assert values["database"]["ha"]["enabled"] is False
-    assert values["database"]["ha"]["resources"] is True
+    assert values["database"]["ha"]["enabled"] is True
+    assert values["database"]["ha"]["resources"] is False
     docs = rendered("lms", "-n", "lms", "-f", str(ROOT / "deploy/lms/values.yaml"))
     owned = {(d["kind"], _name(d), _mapping(d["metadata"]).get("namespace")) for d in docs}
-    assert ("Cluster", "lms-ha", None) in owned
-    assert ("CronJob", "lms-database-backup", None) in owned
-    assert ("PersistentVolumeClaim", "lms-database-backups", None) in owned
+    assert ("Cluster", "lms-ha", None) not in owned
+    assert ("CronJob", "lms-database-backup", None) not in owned
+    assert ("PersistentVolumeClaim", "lms-database-backups", None) not in owned
+    assert ("StorageClass", "lms-db-retain", None) not in owned
     assert ("PrometheusRule", "lms-availability", "cattle-monitoring-system") in owned
-    assert ("StorageClass", "lms-db-retain", None) in owned
-    cluster = next(d for d in docs if d["kind"] == "Cluster")
-    cluster_spec = _mapping(cluster["spec"])
-    cluster_meta = _mapping(_mapping(cluster["metadata"])["annotations"])
-    assert cluster_spec["instances"] == HA_INSTANCES
-    postgres_image = "ghcr.io/cloudnative-pg/postgresql:17.11-system-trixie@sha256:"
-    assert cluster_spec["imageName"] == (
-        postgres_image + "03a1c6a62b27e8ad31cae5c085131b5ac706b09403d6fcb6c58d16c8daa257cd"
-    )
-    assert cluster_meta["argocd.argoproj.io/compare-options"] == "ServerSideDiff=true"
-    assert cluster_meta["argocd.argoproj.io/sync-options"] == "ServerSideApply=true"
-    cron = next(d for d in docs if d["kind"] == "CronJob" and _name(d) == "lms-database-backup")
-    cron_spec = _mapping(cron["spec"])
-    assert cron_spec["schedule"] == "0 */6 * * *"
-    cron_pod = _mapping_path(cron, "spec", "jobTemplate", "spec", "template", "spec")
-    postgres_backup_image = "docker.io/library/postgres@sha256:"
-    assert (
-        _mapping(_documents(cron_pod["containers"])[0])["image"]
-        == postgres_backup_image
-        + "839fbb5a4942a7758dd93e18b42ea5649807491a0545b5eeeb8f0b8bb11857a5"
-    )
+    assert ("Secret", "lms-db", None) in owned
     web = next(d for d in docs if d["kind"] == "Deployment" and _name(d) == "lms")
     web_pod = _mapping_path(web, "spec", "template", "spec")
     lms_image = "ghcr.io/alchemmist/lms@sha256:"
     assert (
         _mapping(_documents(web_pod["containers"])[0])["image"]
-        == lms_image + "9890519389652cdd8c8436a76f81be6bc81131174a728144ab268c4150a80167"
+        == lms_image + "4f8dea9962f6e036be8503946770066fe38a6ce5c7f9d2e514bc428124ed56e2"
     )
     plain = rendered("lms", "-n", "lms")
     assert not any(d["kind"] == "Cluster" for d in plain)
@@ -226,13 +207,16 @@ def test_runtime_credentials_are_preserved_across_argo_sync() -> None:
 
 
 def test_production_web_does_not_depend_on_legacy_nfs_and_legacy_db_is_stopped() -> None:
+    """Keep the legacy lms-postgres controller fully decommissioned from the chart.
+
+    The working database is pg-common/lms, so nothing may render it again.
+    """
     docs = rendered("lms", "-f", str(ROOT / "deploy/lms/values.yaml"))
     web = next(d for d in docs if d["kind"] == "Deployment" and _name(d) == "lms")
     web_pod = _mapping_path(web, "spec", "template", "spec")
     assert not any("persistentVolumeClaim" in volume for volume in _documents(web_pod["volumes"]))
     assert any(d["kind"] == "PersistentVolumeClaim" and _name(d) == "lms-data" for d in docs)
-    old = next(d for d in docs if d["kind"] == "Deployment" and _name(d) == "lms-postgres")
-    assert _mapping(old["spec"])["replicas"] == 1
+    assert not any(d["kind"] == "Deployment" and _name(d) == "lms-postgres" for d in docs)
 
 
 def test_operator_canary_avoids_stale_ready_pod_on_unreachable_node() -> None:
@@ -286,22 +270,34 @@ def test_remote_canary_programs_are_valid_python_including_finally_cleanup() -> 
 
     for filename in ["lms-cpu-profile-verify.py", "lms-observability-verify.py"]:
         tree = ast.parse((ROOT / "scripts" / filename).read_text())
-        snippets = [
-            n
-            for n in ast.walk(tree)
-            if isinstance(n, ast.JoinedStr)
-            and any(
-                isinstance(v, ast.Constant) and "from app.config import Settings" in str(v.value)
-                for v in n.values
-            )
-        ]
-        assert snippets
-        for node in snippets:
-            pieces = [
-                str(v.value) if isinstance(v, ast.Constant) else repr("synthetic-canary")
-                for v in node.values
-            ]
-            program = "".join(pieces)
+        programs: list[str] = []
+        joined_parts: set[int] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.JoinedStr):
+                for part in node.values:
+                    joined_parts.add(id(part))
+                if not any(
+                    isinstance(part, ast.Constant)
+                    and "from app.config import Settings" in str(part.value)
+                    for part in node.values
+                ):
+                    continue
+                pieces = [
+                    str(part.value) if isinstance(part, ast.Constant) else repr("synthetic-canary")
+                    for part in node.values
+                ]
+                programs.append("".join(pieces))
+        synthetic = "synthetic-canary"
+        programs.extend(
+            node.value.replace("$issuer", synthetic).replace("$subject", synthetic)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in joined_parts
+            and "from app.config import Settings" in node.value
+        )
+        assert programs
+        for program in programs:
             ast.parse(program)
 
 

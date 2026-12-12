@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Watchdog service that detects VPN failures and triggers homelab failover."""
 
+from __future__ import annotations
+
 import argparse
 import base64
 import contextlib
@@ -15,9 +17,11 @@ import sqlite3
 import ssl
 import subprocess
 import time
-from collections.abc import Callable
 from pathlib import Path
-from typing import IO, Final, NoReturn, Protocol, TypedDict, cast
+from typing import IO, TYPE_CHECKING, Final, NoReturn, Protocol, TypedDict, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 CONFIG_PATH: Final = "/etc/homelab-vpn-failover/config.json"
 STATE_DIR: Final = "/var/lib/homelab-vpn-failover"
@@ -1115,7 +1119,7 @@ class Watchdog:
         }
 
 
-def main() -> "int | None":
+def main() -> int | None:
     """Execute one watchdog CLI action and print its JSON result on stdout."""
     parser = argparse.ArgumentParser()
     parser.add_argument(

@@ -101,20 +101,20 @@ console.log(JSON.stringify({css:styles['socrat-tv-inset']?.textContent||'',calls
 def test_only_one_dashboard_and_no_anonymous_org_fallback() -> None:
     """Publish exactly the traffic-light dashboard without anonymous auth."""
     s = (ROOT / "ansible/scripts/grafana-tv-public.py").read_text()
-    assert "UID='socrat-traffic-light'" in s
-    assert "'annotationsEnabled':False" in s
-    assert "'timeSelectionEnabled':False" in s
+    assert 'UID = "socrat-traffic-light"' in s
+    assert '"annotationsEnabled": False' in s
+    assert '"timeSelectionEnabled": False' in s
     assert "Dashboard content changed during publication" in s
     assert "Fresh exact plan approval required" in s
-    assert "api('POST',endpoint,desired)" in s
-    assert "api('POST','/api/dashboards/db'" not in s
+    assert 'api("POST", endpoint, desired)' in s
+    assert "'/api/dashboards/db'" not in s.replace("/api/dashboards/uid", "")
     assert "GF_AUTH_ANONYMOUS_ENABLED" not in s
 
 
 def test_live_update_is_url_only_and_does_not_reprovision_tv() -> None:
     """Update only the dashboard URL without reprovisioning the TV."""
     s = (ROOT / "ansible/playbooks/tv-public-dashboard.yml").read_text()
-    assert "{'startURL':tv_start_url}" in s
+    assert "{'startURL': tv_start_url}" in s
     assert "tv_public_hash == tv_plan_hash" in s
     assert "tv_network_after.stdout == tv_network_before.stdout" in s
     assert "tv-uncertain.json" in s
@@ -138,7 +138,9 @@ def test_no_dedicated_tv_alias_or_internal_vpn_in_helpers() -> None:
         for r in cast("ValuesCall", values)(owner)["routes"]
     )
     for app in ["tv-mode", "tv-grafana"]:
-        s = (ROOT / "android" / app / "smali/xyz/alchemmist/tvmode/SwitchVpn.smali").read_text()
+        s = (
+            ROOT / "deploy/tv/android" / app / "smali/xyz/alchemmist/tvmode/SwitchVpn.smali"
+        ).read_text()
         assert "xiaomi-tv" not in s
         assert "setWireguardAlwaysOn" not in s
         assert '"alchemmist-tv"' in s

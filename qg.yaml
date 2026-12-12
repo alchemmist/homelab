@@ -101,6 +101,7 @@ profiles:
         with:
           node-version: 24.11.1
       - run: uv run python -m ci.quality.install_tools --tools promtool
+      - run: uv run python -m ci.quality.install_collections
       - run: |
           set -euo pipefail
           read -r image < ci/quality/nginx-syntax-image.txt

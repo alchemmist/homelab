@@ -198,9 +198,16 @@ def test_grafana_native_sso_and_no_anonymous_access_are_declarative() -> None:
         _mapping(grafana_config["data"])["grafana.ini"]
     )
     assert v["deploymentStrategy"]["type"] == "Recreate"
-    assert v["nodeSelector"] == {"kubernetes.io/hostname": "socrat-5"}
+    assert v["nodeSelector"] == {}
     dependency = yaml.safe_load((ROOT / "charts/grafana/charts/grafana/Chart.yaml").read_text())
     assert dependency["version"] == "14.5.0"
+
+
+def test_grafana_scheduling_is_open_and_persistence_is_retired() -> None:
+    """Confirm the reviewed pg-common state migration removed the local pin."""
+    v = yaml.safe_load((ROOT / "charts/grafana/values.yaml").read_text())["grafana"]
+    persistence = _mapping(v["persistence"])
+    assert persistence == {"enabled": False}
 
 
 def test_each_backend_owns_its_config_without_changing_config_bytes() -> None:
