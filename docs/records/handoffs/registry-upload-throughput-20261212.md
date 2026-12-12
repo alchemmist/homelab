@@ -32,9 +32,45 @@ clock is stable and the depth is what varies, so the client dies on a timer at r
 wherever the byte stream happens to be. The build side is identical across these runs,
 which is why the same image pushes in 10 s at one hour and fails at 62 s in another.
 
-So the defect is a ~60 s deadline on the upload path. It is not on the server, and the
-hypothesis this record carried an hour ago that the home Traefik still had a 60 s body-read
-deadline was wrong and is retracted. All server layers are cleared below, by reading them.
+So the defect is a deadline on the upload path, and the registry log names it exactly. The
+`harbor-registry` structured line `client disconnected during blob PUT` carries
+`http.response.duration` and `copied`, so the deadline can be read without the CI job at all.
+Across all 15 disconnects in a 9 h window the duration is 59.918 s to 59.998 s, while the
+bytes copied at the cut ranges from 1.49 MB to 18.30 MB and the fraction copied from 0.08 to
+0.97. Same wall-clock cut every time, depth all over the place: a fixed 60 s cap, not
+contention and not a slow trickle.
+
+The line also carries `error="unexpected EOF"`, `http.request.remoteaddr` of a
+`kube-system/traefik` pod IP (both replicas appear), and `contentLength` of the whole blob.
+TLS is terminated at Traefik and Traefik multiplexes upstream, so "client" in that log means
+the Traefik-to-core connection, and `unexpected EOF` on the read side means the downstream
+(buildkit, through Traefik) went away. It is not the registry closing on its own. The 15
+disconnects in the window, read straight from the registry log:
+
+| cut (UTC) | contentLength | copied | fraction | duration |
+| --- | --- | --- | --- | --- |
+| 13:22:13 | 15.78 MB | 12.12 MB | 0.77 | 59.998 s |
+| 13:59:21 | 4.25 MB | 1.85 MB | 0.44 | 59.918 s |
+| 14:11:25 | 4.05 MB | 2.00 MB | 0.49 | 59.996 s |
+| 14:11:27 | 18.89 MB | 1.54 MB | 0.08 | 59.992 s |
+| 14:46:39 | 15.78 MB | 12.73 MB | 0.81 | 59.995 s |
+| 15:15:55 | 4.25 MB | 2.77 MB | 0.65 | 59.992 s |
+| 15:20:57 | 18.89 MB | 18.30 MB | 0.97 | 59.998 s |
+| 15:23:28 | 15.78 MB | 1.49 MB | 0.09 | 59.991 s |
+| 15:30:02 | 15.78 MB | 1.80 MB | 0.11 | 59.994 s |
+| 15:30:03 | 18.89 MB | 7.85 MB | 0.42 | 59.995 s |
+| 15:35:38 | 18.89 MB | 12.94 MB | 0.69 | 59.990 s |
+| 15:41:42 | 18.89 MB | 2.05 MB | 0.11 | 59.996 s |
+| 15:58:03 | 4.05 MB | 2.15 MB | 0.53 | 59.995 s |
+| 18:21:35 | 15.78 MB | 10.17 MB | 0.64 | 59.996 s |
+| 18:27:51 | 15.78 MB | 10.29 MB | 0.65 | 59.993 s |
+
+The duration column is the whole story: it does not move, and everything else does.
+
+So the 60 s cap sits between buildkit and Traefik, on the client/uplink side of the public
+edge, in a place no server config in this repo reaches. `readTimeout` is already 0 s on both
+websecure and web, and there is no other timeout knob on either Traefik, which is consistent
+with the deadline surviving every change on the server side.
 
 The Traefik HTTP router on `harbor.socrat` is also not the owner, which is worth stating
 because `forwardingTimeouts` defaults to 30 s and would look like a candidate. The Harbor
@@ -162,8 +198,11 @@ the VPN path exercised, not just a green render.
 
 ## Open items, all outside the CI task
 
-- Uplink capacity for large registry pushes is a network decision, not a code change.
-  Reducing layer size or pushing from inside the cluster are the available mitigations.
+- The 60 s cap is on the client/uplink side of the public edge, where no config in this repo
+  reaches. Mitigations that do not touch the ingress: push from inside the cluster (the CI
+  runner path is the one that hits the cap), split the build into smaller layers so each PUT
+  finishes inside 60 s, or find and raise the client-side timer on the runner. A server-side
+  fix is not available; do not spend a rollout looking for one.
 - `traefik-edge` is capped at 192 Mi in `charts/traefik-edge/values.yaml` and warns that
   `maxResponseBodySize` is unset. Real memory-exhaustion path, but on a controller that
   carries no registry traffic, so it is hygiene rather than incident work. Raising the

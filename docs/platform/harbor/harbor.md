@@ -473,10 +473,12 @@ GC dry-run execution 13 succeeded with delete_untagged=false, delete_tag=false, 
 
 Re-ran the failing `Publish verified SPI image` job on an unchanged commit and it
 published successfully, so the defect is the upload path rather than the build.
-Pairing each failed push with the registry's own disconnect log shows duration pinned at
-62-68 s while copied bytes span a 12x range, which points at a fixed client-side deadline
-rather than uplink throughput; scattered depth is not evidence against a deadline, because
-the depth is wherever the stream happens to be when the timer fires.
+The registry's own `client disconnected during blob PUT` log pins every failed upload at
+59.99 s while the bytes copied before the cut span 1.5 MB to 18.3 MB, which is a fixed
+60 s client-side deadline rather than uplink throughput. TLS terminates at Traefik and
+Traefik multiplexes upstream, so the `unexpected EOF` at `remoteaddr` of a Traefik pod means
+the downstream buildkit connection went away, not the registry closing. No server config in
+this repo sets a 60 s cap; both Traefik entrypoints already run `readTimeout=0s`.
 Full evidence, plus the claims from this investigation that turned out to be wrong,
 are in `docs/records/handoffs/registry-upload-throughput-20261212.md`. Nothing was
 changed in Traefik, ingress or network configuration.
