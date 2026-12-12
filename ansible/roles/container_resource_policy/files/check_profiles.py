@@ -69,6 +69,24 @@ def _verify_returned_pod(returned: Pod, container_type: str, profile: Profile) -
             raise ValueError(("gpu limit must survive admission", container["name"], actual))
 
 
+def _dry_run_pod(document: object, kind: str, submitted: list[Container]) -> Pod:
+    """Require a complete dry-run inventory before comparing resource quantities."""
+    spec = document.get("spec") if isinstance(document, dict) else None
+    listed = spec.get(kind) if isinstance(spec, dict) else None
+    if not isinstance(listed, list):
+        message = f"Dry-run Pod missing spec.{kind} list"
+        raise ValueError(message)
+    names = [row.get("name") for row in listed if isinstance(row, dict)]
+    if (
+        len(names) != len(listed)
+        or not all(isinstance(name, str) for name in names)
+        or sorted(names) != sorted(row["name"] for row in submitted)
+    ):
+        message = f"Dry-run Pod changed the submitted spec.{kind} inventory"
+        raise ValueError(message)
+    return cast("Pod", document)
+
+
 def check(namespace: str, kubectl: str, kubeconfig: str, profile: Profile, owner_name: str) -> None:
     """Document the check operation."""
     command = [kubectl, "--kubeconfig", kubeconfig, "--request-timeout=30s"]
@@ -129,7 +147,7 @@ def check(namespace: str, kubectl: str, kubeconfig: str, profile: Profile, owner
             check=True,
             timeout=40,
         )
-        returned = cast("Pod", json.loads(result.stdout))
+        returned = _dry_run_pod(json.loads(result.stdout), container_type, containers)
         expected_selector = dict(spec.get("nodeSelector", {}), **profile.get("nodeSelector", {}))
         if returned["spec"].get("nodeSelector", {}) != expected_selector:
             raise ValueError(
