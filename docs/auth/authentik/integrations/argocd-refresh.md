@@ -78,7 +78,7 @@ Sources:
 - `deploy/platform/argo-cd/values.yaml` — active self-managed multi-source values;
 - `deploy/argocd/{values.yaml,server-transport.yaml}` — matching bootstrap;
 - `ansible/playbooks/argocd.yml` and `roles/argocd_oidc/files/configure.py`;
-- `tests/test_traefik_edge_crd.py`, `tests/medium/test_argocd_refresh.py`;
+- `tests/medium/network/test_traefik_edge_crd.py`, `tests/medium/test_argocd_refresh.py`;
 - `scripts/identity-argocd-refresh-smoke.py`.
 
 The active `argo-cd` Application reads **deploy/platform/argo-cd/values.yaml**,

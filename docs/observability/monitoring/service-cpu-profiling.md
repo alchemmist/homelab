@@ -95,7 +95,7 @@ environment variable alone is not enough.
 helm lint charts/pyroscope
 helm lint charts/lms -f deploy/lms/values.yaml
 uv run --python 3.13 --with pytest --with pyyaml --with jinja2 --with cryptography \
-  python -m pytest -q tests/test_cpu_profiling.py tests/medium/test_lms_observability.py
+  python -m pytest -q tests/medium/monitoring/test_cpu_profiling.py tests/medium/test_lms_observability.py
 LMS_CHECKOUT=/path/to/lms node scripts/lms-grafana-cpu-canary.mjs
 ```
 

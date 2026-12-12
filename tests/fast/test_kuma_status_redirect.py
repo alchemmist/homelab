@@ -7,7 +7,7 @@ if TYPE_CHECKING:
 
 import pytest
 
-from tests.public_entry_contract import assert_read_only_status_policy, render
+from tests.support.public_entry_contract import assert_read_only_status_policy, render
 
 KUMA_PROXY = "public-web-kuma-proxy"
 SPREAD_REPLICAS = 2
@@ -57,7 +57,7 @@ def test_exact_status_owner_label_preserves_readonly_proxy_and_legacy_redirect()
 
     import yaml
 
-    from tests.public_entry_contract import ROOT
+    from tests.support.public_entry_contract import ROOT
 
     app = yaml.safe_load((ROOT / "deploy/argocd/apps/uptime-kuma.yaml").read_text())["spec"]
     src = app["source"]

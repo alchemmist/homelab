@@ -89,19 +89,19 @@ in `Socrat.yml`, five in `socrat-1.yml`, and three `" -> plain` across
 
 ```text
 uv run pytest -q tests/test_netbird_node_ansible.py tests/test_identity_ssh.py \
-  tests/test_socrat5_bootstrap.py tests/test_socrat5_worker.py tests/test_inventory.py \
-  tests/test_vpn_transit.py::test_private_authoritative_listener_and_tcp_certificate_identity_preserved \
-  tests/test_vpn_transit.py::test_public_key_inventory_has_no_private_material \
-  tests/test_vpn_transit.py::test_small_worker_keeps_admission_and_has_no_control_plane_role \
-  tests/test_vpn_transit_failover.py::test_machine_https_exception_is_exact_not_a_human_acl_relaxation
+  tests/test_socrat5_bootstrap.py tests/fast/hosts/test_socrat5_worker.py tests/test_inventory.py \
+  tests/fast/vpn/test_vpn_transit.py::test_private_authoritative_listener_and_tcp_certificate_identity_preserved \
+  tests/fast/vpn/test_vpn_transit.py::test_public_key_inventory_has_no_private_material \
+  tests/fast/vpn/test_vpn_transit.py::test_small_worker_keeps_admission_and_has_no_control_plane_role \
+  tests/medium/vpn/test_vpn_transit_failover.py::test_machine_https_exception_is_exact_not_a_human_acl_relaxation
 ```
 
 Exit 0. 52 passed, 39 subtests passed. These load the edited inventory or
 assert the parsed listener, passthrough, and public-key values. They are not
 an Ansible run and not a production check.
 
-A wider pytest of `tests/test_vpn_transit.py` and
-`tests/test_vpn_transit_failover.py` also reported four failures in unmodified
+A wider pytest of `tests/fast/vpn/test_vpn_transit.py` and
+`tests/medium/vpn/test_vpn_transit_failover.py` also reported four failures in unmodified
 playbook, script, and chart assertions. Those files are outside this diff.
 They were not edited and are not claimed as fixed.
 

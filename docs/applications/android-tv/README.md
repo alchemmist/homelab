@@ -626,7 +626,7 @@ permission to change the whole dashboard with CSS edits.
   and structure of the native DOM. No data / unsupported DOM — refuse to
   modify, do not paint green blocks. The application count is dynamic, not a
   fixed 49.
-- **Regressions:** `tests/test_grafana_tv_public.py` checks the scope, the
+- **Regressions:** `tests/integration/monitoring/test_grafana_tv_public.py` checks the scope, the
   guard conditions and the preservation of native data. When the asset changes,
   a scoped Helm diff is required; the policy ConfigMap and the checksum of its
   proxy Deployment are allowed. Check and update only the corresponding two
