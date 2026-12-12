@@ -100,10 +100,10 @@ else:
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from types import FrameType
     from email.message import Message
     from io import BufferedReader
     from socket import socket
+    from types import FrameType
 
     from services.spi.backend.managed_catalog import ManagedCatalog
 

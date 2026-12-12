@@ -932,7 +932,10 @@ class Model:
         regeneration, recorded before admission can defer or the process
         can restart.
         """
-        from report_bounds import IncompleteSentence
+        if TYPE_CHECKING:
+            from services.spi.backend.report_bounds import IncompleteSentence
+        else:
+            from report_bounds import IncompleteSentence
 
         body, tokens = self._prepared(task, data, schema)
         store = self.store
@@ -959,15 +962,10 @@ class Model:
                     " artifact IDs; use facts=[] when unsupported. Do not invent references."
                 )
                 body, tokens = self._prepared(repair_task, data, schema)
-            guidance = body["response_format"]["json_schema"]["schema"]
-            if fallback:
-                peer_body = {**body, "model": fallback, "messages": [dict(m) for m in body["messages"]]}
-                peer_body.pop("chat_template_kwargs", None)
-                peer_body.pop("response_format")
-                peer_body["messages"][0]["content"] += (
-                    " Return only JSON matching this schema: " + json.dumps(guidance)
-                )
-                peer_tokens = len(json.dumps(peer_body, ensure_ascii=False).encode()) + body["max_tokens"] + 128
+            response_format = cast(
+                "dict[str, dict[str, dict[str, object]]]", body["response_format"]
+            )
+            guidance = response_format["json_schema"]["schema"]
             remaining = deadline - time.monotonic()
             if remaining < _LLM_STAGE_MIN_SECONDS:
                 msg = "LLM_MODEL_STAGE_BUDGET_EXCEEDED"
@@ -981,6 +979,20 @@ class Model:
                 store = self.store
             request_body = body
             if fallback:
+                messages = [
+                    dict(message) for message in cast("list[dict[str, str]]", body["messages"])
+                ]
+                messages[0]["content"] += " Return only JSON matching this schema: " + json.dumps(
+                    guidance
+                )
+                peer_body = {**body, "model": fallback, "messages": messages}
+                peer_body.pop("chat_template_kwargs", None)
+                peer_body.pop("response_format")
+                peer_tokens = (
+                    len(json.dumps(peer_body, ensure_ascii=False).encode())
+                    + cast("int", body["max_tokens"])
+                    + 128
+                )
                 reservation, use_peer = store.reserve_routed_llm(tokens, peer_tokens, timeout)
                 if use_peer:
                     request_body = peer_body
