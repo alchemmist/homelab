@@ -47,14 +47,46 @@ def test_native_panel_and_vpn_transports_keep_exact_backends() -> None:
     rules = spec["rules"]
     assert isinstance(rules, list)
     paths = rules[0]["http"]["paths"]
-    assert len(paths) == len(values["routes"])
-    for p, v in zip(paths, values["routes"], strict=True):
+    # vpnTransit.enforce reroutes the trojan backend out of the shared VPN
+    # ingress and into the reviewed Moscow-transit ingress below; the shared
+    # ingress must carry exactly the remaining chart routes.
+    shared_routes = [
+        v for v in values["routes"] if v["name"] != "trojan"
+    ]
+    assert len(paths) == len(shared_routes)
+    for p, v in zip(paths, shared_routes, strict=True):
         assert p["path"] == v["path"]
         assert p["pathType"] == v["pathType"]
         assert p["backend"]["service"] == {
             "name": "traefik-edge-" + v["name"],
             "port": {"number": v["port"]},
         }
+    trojan = next(v for v in values["routes"] if v["name"] == "trojan")
+    transit = next(
+        o
+        for o in objects
+        if isinstance(m := o["metadata"], dict)
+        and o["kind"] == "Ingress"
+        and m["name"] == "traefik-edge-trojan-transit"
+    )
+    assert transit["metadata"]["annotations"]["traefik.ingress.kubernetes.io/router.middlewares"] == (
+        "argocd-traefik-edge-vpn-msk-only@kubernetescrd"
+    )
+    transit_paths = transit["spec"]["rules"][0]["http"]["paths"]
+    # With vpnTransit.enforce the trojan path stays on its own backend but is
+    # reachable only through the Moscow-only ipAllowList middleware above.
+    assert transit_paths == [
+        {
+            "path": trojan["path"],
+            "pathType": "Exact",
+            "backend": {
+                "service": {
+                    "name": "traefik-edge-trojan",
+                    "port": {"number": 32087},
+                }
+            },
+        }
+    ]
     assert not any(
         isinstance(o["metadata"], dict) and o["metadata"]["name"] == "traefik-edge-panel-auth"
         for o in objects
