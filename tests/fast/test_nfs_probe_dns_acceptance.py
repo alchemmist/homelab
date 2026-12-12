@@ -60,3 +60,14 @@ def test_acceptance(monkeypatch, samples, deleting, expected):
 
     monkeypatch.setattr(CHECK, "query", query)
     assert CHECK.main() == expected
+
+
+def test_observer_unavailable(monkeypatch, capsys):
+    """An upstream read error is not an observed probe failure."""
+
+    def unavailable(*_):
+        raise CHECK.subprocess.CalledProcessError(1, "kubectl")
+
+    monkeypatch.setattr(CHECK, "kube", unavailable)
+    assert CHECK.cli() == 2
+    assert "probe_status=unknown" in capsys.readouterr().err
