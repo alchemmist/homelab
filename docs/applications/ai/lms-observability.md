@@ -135,7 +135,7 @@ failure. The evidence explicitly records that Authentik login was not tested.
 ```sh
 helm lint charts/lms -f deploy/lms/values.yaml
 uv run --python 3.13 --with pytest --with pyyaml --with jinja2 --with cryptography \
-  python -m pytest -q tests/test_otel_*.py tests/medium/test_lms_observability.py
+  python -m pytest -q tests/fast/otel/test_otel_*.py tests/medium/otel/test_otel_*.py tests/medium/test_lms_observability.py
 ```
 
 Verified: 259 tests and 15 subtests passed. Argo `lms` was `Synced/Healthy`, LMS

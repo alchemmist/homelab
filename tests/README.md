@@ -8,8 +8,19 @@ There is no registration step. The Make targets retain the CI environment and JU
 | `fast/` | `make tests-fast` | Quick offline regressions |
 | `medium/` | `make tests-medium` | Heavier offline checks, including rendering and local tools |
 | `cluster/` | `make tests-cluster` | Integration with a disposable Kubernetes cluster |
+| `integration/<topic>/` | `python -m pytest tests/integration/<topic>/` | Explicit cross-component checks, outside the default suites |
 
-Do not collect the entire `tests/` tree: some legacy modules outside these directories
-have not been reviewed for dependencies or side effects. Review and move one into a suite before enabling it.
-Fixtures and helper modules need not move with their consumers. Live production probes
-are not a test tier.
+Do not collect the entire `tests/` tree. Check prerequisites before running a
+specific integration package. Some tests compare deployment manifests, pinned
+versions and application sources across components; a mismatch is a failing
+contract, not a reason to skip the assertion. Live production probes are not a
+test tier.
+
+## Layout
+
+Keep the root limited to this guide and the package initializer. Group related
+modules in topic packages inside their execution suite.
+
+- `support/` contains shared Python helpers and smoke runners, not collected tests.
+- `fixtures/` holds shared input data.
+- `prometheus/` holds Prometheus rule test cases (`*.test.yml`).
