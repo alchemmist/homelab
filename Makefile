@@ -113,6 +113,7 @@ tests-fast:
 	uv run --locked python -m ci.quality.tests fast --isolate-network
 
 tests-medium:
+	uv run --locked python -m ci.quality.install_collections
 	uv run --locked python -m ci.quality.tests medium --isolate-network
 
 python:

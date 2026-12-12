@@ -97,7 +97,6 @@ profiles:
   quality-integration:
     extends: quality-helm
     setup:
-      - run: uv run python -m ci.quality.install_collections
       - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
         with:
           node-version: 24.11.1

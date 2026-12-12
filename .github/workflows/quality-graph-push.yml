@@ -37,7 +37,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -86,7 +86,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -133,7 +133,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -184,7 +184,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -234,7 +234,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -286,7 +286,7 @@ jobs:
           adapter: junit
           report-path: reports/tests-cluster.xml
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -333,7 +333,7 @@ jobs:
           adapter: native
           report-path: reports/docs-language.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -380,7 +380,7 @@ jobs:
           adapter: native
           report-path: reports/yaml.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -427,7 +427,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -474,7 +474,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -521,7 +521,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -569,7 +569,7 @@ jobs:
           adapter: native
           report-path: reports/secrets.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -619,7 +619,7 @@ jobs:
           adapter: native
           report-path: reports/javascript.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -670,7 +670,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -720,7 +720,7 @@ jobs:
           adapter: native
           report-path: reports/docker.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -768,7 +768,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -818,7 +818,7 @@ jobs:
           adapter: native
           report-path: reports/workflow.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -870,7 +870,7 @@ jobs:
           adapter: native
           report-path: reports/shell.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -917,7 +917,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -968,7 +968,7 @@ jobs:
           adapter: native
           report-path: reports/dependencies.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -1005,7 +1005,6 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
         with:
           version: v3.19.0
-      - run: uv run python -m ci.quality.install_collections
       - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
         with:
           node-version: 24.11.1
@@ -1029,7 +1028,7 @@ jobs:
           adapter: junit
           report-path: reports/tests-medium.xml
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -1080,7 +1079,7 @@ jobs:
           adapter: native
           report-path: reports/ansible.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -1128,7 +1127,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -1175,7 +1174,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -1226,7 +1225,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -1277,7 +1276,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -1328,7 +1327,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -1377,7 +1376,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -1425,7 +1424,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -1473,7 +1472,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -1520,7 +1519,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2
+          graph-digest: 333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
