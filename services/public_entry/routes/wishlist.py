@@ -3,9 +3,18 @@
 from ci.quality.closed_root_backend import Obj
 from ci.quality.closed_root_owners import eligible
 
+HOST = "wishlist.alchemmist.xyz"
+BACKEND_RULE = f"Host(`{HOST}`) && PathPrefix(`/`)"
+
 
 def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
-    """Fail closed on owner drift; native root ingress has no method restriction."""
+    """Fail closed on owner drift; native root ingress has no method restriction.
+
+    The reviewed backend Ingress admits the host catch-all, so the closed router
+    keeps the identical catch-all rule.  The unlabelled frontend split serves
+    every other path from the static frontend, and admission pins its exact
+    shape, so the closed router and the reviewed matchers cannot drift apart.
+    """
     try:
         admitted = eligible(objects, catalog, owner="wishlist")
     except (KeyError, TypeError, ValueError, IndexError) as exc:
@@ -20,8 +29,8 @@ def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
                 "wishlist-native": {
                     "entryPoints": ["websecure"],
                     "tls": {},
-                    "rule": "Host(`wishlist.alchemmist.xyz`) && PathPrefix(`/`)",
-                    "priority": len(b"Host(`wishlist.alchemmist.xyz`) && PathPrefix(`/`)"),
+                    "rule": BACKEND_RULE,
+                    "priority": len(BACKEND_RULE.encode()),
                     "service": "wishlist-native",
                 }
             },
