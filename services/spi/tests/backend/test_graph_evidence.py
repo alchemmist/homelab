@@ -121,6 +121,23 @@ class GraphEvidenceTests(unittest.TestCase):
         with pytest.raises(GraphError, match="GRAPH_CHECKPOINT_CONFLICT"):
             graphs.collect(self.event, self.client)
 
+    def test_malformed_checkpoint_is_preserved_and_refused_without_render(self) -> None:
+        """A missing key cannot escape the graph gap contract or cause another render."""
+        graphs.collect(self.event, self.client)
+        capture = next(graphs.ARTIFACT_ROOT.glob("*/capture.json"))
+        original = json.loads(capture.read_text())
+        for state, reason in (
+            ({}, "GRAPH_CHECKPOINT_CONFLICT"),
+            ([], "GRAPH_CHECKPOINT_CONFLICT"),
+            ({"specs": original["specs"]}, "GRAPH_CHECKPOINT_INVALID"),
+        ):
+            raw = json.dumps(state)
+            capture.write_text(raw)
+            with self.subTest(state=state), pytest.raises(GraphError, match=reason):
+                graphs.collect(self.event, self.client)
+            assert capture.read_text() == raw
+        self.client.render.assert_called_once()
+
     def test_collection_budget_defers_without_losing_captured_png(self) -> None:
         """A deferred capture keeps its PNG and completes on a wider deadline."""
         annotations = cast("dict[str, object]", self.event["annotations"])

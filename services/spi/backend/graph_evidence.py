@@ -180,10 +180,13 @@ def collect(
     capture = directory / "capture.json"
     if capture.exists():
         state = json.loads(_read(capture, 65536))
-        if state["specs"] != specs:
+        if not isinstance(state, dict) or state.get("specs") != specs:
             msg = "GRAPH_CHECKPOINT_CONFLICT"
             raise GraphError(msg)
-        observed = state["observed_at"]
+        observed = state.get("observed_at")
+        if not isinstance(observed, str):
+            msg = "GRAPH_CHECKPOINT_INVALID"
+            raise GraphError(msg)
     else:
         observed = datetime.datetime.now(datetime.UTC).isoformat()
         _immutable(capture, canonical({"specs": specs, "observed_at": observed}).encode("ascii"))
