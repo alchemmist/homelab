@@ -263,10 +263,12 @@ def _litellm_dump(tar: tarfile.TarFile) -> bytes:
     for name in ("database.dump", "deployment.json", "config.json", "secrets.json"):
         members = [m for m in tar if m.name == name]
         if len(members) != 1 or not members[0].isfile() or not members[0].size:
-            raise ValueError("Missing or ambiguous LiteLLM archive member")
+            msg = "Missing or ambiguous LiteLLM archive member"
+            raise ValueError(msg)
     dump = _sqlite_member(tar, "database.dump")
     if not dump.startswith(b"PGDMP"):
-        raise ValueError("Expected PostgreSQL custom dump")
+        msg = "Expected PostgreSQL custom dump"
+        raise ValueError(msg)
     return dump
 
 
@@ -288,11 +290,13 @@ def _local_litellm(dump: bytes, binaries: Path) -> None:
                 check=False,
             )
             if result.returncode:
-                raise RuntimeError(f"Local {tool} failed (details suppressed)")
+                msg = f"Local {tool} failed (details suppressed)"
+                raise RuntimeError(msg)
             return result.stdout.strip()
 
         if b"(PostgreSQL) 18." not in run("postgres", "--version"):
-            raise ValueError("PostgreSQL 18 required")
+            msg = "PostgreSQL 18 required"
+            raise ValueError(msg)
         run(
             "initdb",
             "-D",
@@ -336,7 +340,8 @@ def _local_litellm(dump: bytes, binaries: Path) -> None:
                     except RuntimeError:
                         time.sleep(0.1)
                 else:
-                    raise RuntimeError("Private PostgreSQL socket unavailable")
+                    msg = "Private PostgreSQL socket unavailable"
+                    raise RuntimeError(msg)
                 run(
                     "psql",
                     *admin,
@@ -348,7 +353,8 @@ def _local_litellm(dump: bytes, binaries: Path) -> None:
                 )
                 run("pg_restore", *owner, "--no-owner", "--no-acl", "--exit-on-error", payload=dump)
                 if run("psql", *owner, "-XAtc", LITELLM_CHECK) != b"t":
-                    raise RuntimeError("Required LiteLLM tables empty")
+                    msg = "Required LiteLLM tables empty"
+                    raise RuntimeError(msg)
             finally:
                 if server.poll() is None:
                     server.terminate()
