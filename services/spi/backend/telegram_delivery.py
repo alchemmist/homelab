@@ -200,8 +200,11 @@ class Delivery:
                 card = cards[0]
                 copies = [
                     {"chat_id": x["chat_id"], "message_id": x["message_id"]}
-                    for x in cast("list[dict[str, object]]", card.get("copies", []))
-                    if type(x.get("message_id")) is int and cast("int", x.get("message_id")) > 0
+                    for x in cast("list[object]", card.get("copies", []))
+                    if isinstance(x, dict)
+                    and "chat_id" in x
+                    and type(x.get("message_id")) is int
+                    and cast("int", x.get("message_id")) > 0
                 ]
                 if copies:
                     found = self.receipt({"episode": episode}, {**card, "copies": copies})
