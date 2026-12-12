@@ -13,7 +13,7 @@ UNSUPPORTED = "unsupported Umami owner render"
 WORKLOAD_DRIFT = "unreviewed Umami workload"
 
 
-def compile_route(objects: "list[Obj]", catalog: "Obj") -> "Obj":
+def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
     """Preserve the reviewed native HTTPS rule, priority and Service backend.
 
     DEPLOYMENT_SHA256 above is the SHA-256 of the entire reviewed Helm
