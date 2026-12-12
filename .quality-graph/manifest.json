@@ -6,7 +6,7 @@
     ]
   },
   "defaultBranch": "main",
-  "graphDigest": "333ada3f42aee136c2353f655158a8498f1dd0fddbd10a91e8ee594f419aa976",
+  "graphDigest": "dc87f1a7601600586659d868b7b92d7c48b8191d45fc8620f32e9b34c7b41fd2",
   "graphVersion": 0,
   "labels": {
     "enabled": false
@@ -1163,6 +1163,9 @@
           "with": {
             "version": "v3.19.0"
           }
+        },
+        {
+          "run": "uv run python -m ci.quality.install_collections"
         },
         {
           "uses": "actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f",
