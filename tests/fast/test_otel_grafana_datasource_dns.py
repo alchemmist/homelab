@@ -36,29 +36,37 @@ def test_mirrored_datasources_verify_service_dns() -> None:
     tick()
     tick()
     assert len(writes) == 1
-    sources = json.loads(
-        base64.b64decode(
-            cast("str", cast("dict[str, object]", writes[0]["data"])["otel-datasources.yaml"])
-        )
-    )
+    def decoded_sources(secret: dict[str, object]) -> dict[str, list[dict[str, object]]]:
+        data = secret["data"]
+        assert isinstance(data, dict)
+        encoded = data["otel-datasources.yaml"]
+        assert isinstance(encoded, str)
+        return cast("dict[str, list[dict[str, object]]]", json.loads(base64.b64decode(encoded)))
+
+    sources = decoded_sources(writes[0])
     ports = {"loki": 3100, "tempo": 3200}
     assert {d["uid"] for d in sources["datasources"]} == set(ports)
     for d in sources["datasources"]:
         uid = d["uid"]
+        assert isinstance(uid, str)
         assert (
             d["url"]
             == f"https://otel-{uid}.cattle-monitoring-system.svc.cluster.local:{ports[uid]}"
         )
         json_data = d["jsonData"]
+        assert isinstance(json_data, dict)
         assert json_data["tlsAuth"]
         assert json_data["tlsAuthWithCACert"]
-        assert not d["jsonData"]["tlsSkipVerify"]
+        assert not json_data["tlsSkipVerify"]
 
+    initial_writes = len(writes)
     leaf["tls.crt"] = base64.b64encode(b"renewed").decode()
     tick()
     tick()
-    assert len(writes) == 2
-    renewed = json.loads(base64.b64decode(target["data"]["otel-datasources.yaml"]))
+    assert len(writes) == initial_writes + 1
+    renewed = decoded_sources(target)
     for d in sources["datasources"]:
-        d["secureJsonData"]["tlsClientCert"] = "renewed"
+        secure = d["secureJsonData"]
+        assert isinstance(secure, dict)
+        secure["tlsClientCert"] = "renewed"
     assert renewed == sources
