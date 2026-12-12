@@ -1,6 +1,12 @@
 """Read-only per-pod native metric/log delivery counts, never fetches log bodies.
 
-On socrat-0 use the qualified unit-private resolver, not the host resolver:
+Preferred: from an authorized operator shell, with the current Ready Grafana pod:
+  kubectl --context Socrat -n cattle-monitoring-system exec -i GRAFANA_POD \
+    -c grafana-sc-datasources -- python -I -B - --grafana-sidecar --pod POD \
+    < scripts/otel-litellm-delivery-check.py
+
+Host diagnostic only: Thanos isolation does not guarantee access from socrat-0.
+Use the qualified unit-private resolver, not the host resolver:
   sudo systemd-run --quiet --collect --wait --pipe \
     -p BindReadOnlyPaths=/etc/homelab-otel/native-agent-resolv.conf:/etc/resolv.conf \
     /usr/bin/python3 -I -B - --pod POD < scripts/otel-litellm-delivery-check.py
@@ -8,12 +14,14 @@ On socrat-0 use the qualified unit-private resolver, not the host resolver:
 
 import argparse
 import json
+import os
 import re
 import ssl
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import ExitStack
 from pathlib import Path
 from typing import cast
 
@@ -24,16 +32,61 @@ METRICS = (
 LOGS = "https://otel-loki.cattle-monitoring-system.svc.cluster.local:3100/loki/api/v1/query?"
 
 
-def run(pod: str, application: str = "litellm") -> None:
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never take an authenticated query outside its selected Service."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def sidecar_context() -> ssl.SSLContext:
+    """Use only the verified Loki datasource in memory inside its existing pod."""
+    import yaml
+
+    path = Path("/etc/grafana/provisioning/datasources/otel-datasources.yaml")
+    try:
+        sources = yaml.safe_load(path.read_text())["datasources"]
+        (source,) = [item for item in sources if item.get("uid") == "loki"]
+        options = source["jsonData"]
+        if (
+            source["url"] != LOGS.split("/loki/")[0]
+            or options.get("tlsSkipVerify") is not False
+            or options.get("tlsAuth") is not True
+            or options.get("tlsAuthWithCACert") is not True
+        ):
+            raise ValueError("unexpected Loki identity")
+        secrets = source["secureJsonData"]
+        context = ssl.create_default_context(cadata=secrets["tlsCACert"])
+        with ExitStack() as stack:
+            files = []
+            for field in ("tlsClientCert", "tlsClientKey"):
+                descriptor = os.memfd_create("loki-tls")
+                stack.callback(os.close, descriptor)
+                with os.fdopen(descriptor, "wb", closefd=False) as handle:
+                    handle.write(secrets[field].encode())
+                files.append(f"/proc/self/fd/{descriptor}")
+            context.load_cert_chain(files[0], files[1])
+        return context
+    except (yaml.YAMLError, KeyError, TypeError, AttributeError, OSError, ValueError):
+        # YAML parse errors can include excerpts from provisioning data.
+        raise ValueError("Cannot verify provisioned Loki mTLS identity") from None
+
+
+def run(
+    pod: str, application: str = "litellm", *, grafana_sidecar: bool = False
+) -> None:
     """Count delivered native telemetry for one allowlisted pod without reading bodies."""
     if application not in APPLICATIONS or not re.fullmatch(
         application + r"-[a-z0-9-]+", pod
     ):
         message = "Expected one exact allowlisted application SDK pod identity"
         raise ValueError(message)
-    root = Path("/var/lib/homelab-otel/tls")
-    context = ssl.create_default_context(cafile=str(root / "ca.crt"))
-    context.load_cert_chain(str(root / "client.crt"), str(root / "client.key"))
+    if grafana_sidecar:
+        context = sidecar_context()
+    else:
+        root = Path("/var/lib/homelab-otel/tls")
+        context = ssl.create_default_context(cafile=str(root / "ca.crt"))
+        context.load_cert_chain(str(root / "client.crt"), str(root / "client.key"))
 
     refusals = 0
 
@@ -41,7 +94,9 @@ def run(pod: str, application: str = "litellm") -> None:
         """Query one native telemetry endpoint and return its result rows."""
         nonlocal refusals
         opener = urllib.request.build_opener(
-            urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=tls)
+            NoRedirect(),
+            urllib.request.ProxyHandler({}),
+            urllib.request.HTTPSHandler(context=tls),
         )
         while True:
             try:
@@ -50,7 +105,8 @@ def run(pod: str, application: str = "litellm") -> None:
                 break
             except urllib.error.URLError as exc:
                 if (
-                    not url.startswith(METRICS)
+                    grafana_sidecar
+                    or not url.startswith(METRICS)
                     or not isinstance(exc.reason, ConnectionRefusedError)
                     or refusals >= 2
                 ):
@@ -92,6 +148,7 @@ def run(pod: str, application: str = "litellm") -> None:
     result = {
         "success": ready and count > 0,
         "pod": pod,
+        "reader": "grafana-sidecar" if grafana_sidecar else "host",
         "nativeMetricTargets": len(metrics),
         "thanosConnectionRefusalsBeforeSuccess": refusals,
         "allSelectedTargetsUp": ready,
@@ -129,5 +186,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--pod", required=True)
     parser.add_argument("--application", choices=APPLICATIONS, default="litellm")
+    parser.add_argument("--grafana-sidecar", action="store_true")
     args = parser.parse_args()
-    run(args.pod, args.application)
+    run(args.pod, args.application, grafana_sidecar=args.grafana_sidecar)

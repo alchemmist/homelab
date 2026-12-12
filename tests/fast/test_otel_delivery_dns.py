@@ -67,3 +67,59 @@ def test_does_not_fall_back_to_ip(reader, which):
     with pytest.raises(urllib.error.URLError):
         CHECK["run"]("litellm-test")
     assert request.call_count == len(errors[which])
+
+
+def provisioning():
+    return {
+        "uid": "loki",
+        "url": "https://otel-loki.cattle-monitoring-system.svc.cluster.local:3100",
+        "jsonData": {
+            "tlsSkipVerify": False,
+            "tlsAuth": True,
+            "tlsAuthWithCACert": True,
+        },
+        "secureJsonData": {
+            "tlsCACert": "synthetic-ca",
+            "tlsClientCert": "synthetic-cert",
+            "tlsClientKey": "private-marker",
+        },
+    }
+
+
+@pytest.mark.parametrize("bad", ["skip", "wrong-host", "duplicate", "malformed"])
+def test_reject_unsafe_sidecar_source(bad, reader):
+    source = provisioning()
+    if bad == "skip":
+        source["jsonData"]["tlsSkipVerify"] = True
+    if bad == "wrong-host":
+        source["url"] = "https://unrelated.example"
+    text = json.dumps({"datasources": [source] * (2 if bad == "duplicate" else 1)})
+    if bad == "malformed":
+        text = "[private-marker"
+    with (
+        patch.object(Path, "read_text", return_value=text),
+        pytest.raises(ValueError, match="Cannot verify provisioned") as err,
+    ):
+        CHECK["run"]("litellm-test", grafana_sidecar=True)
+    assert err.value.__suppress_context__
+    assert "private-marker" not in str(err.value)
+    reader[0].assert_not_called()
+
+
+def test_sidecar_no_retry_and_no_credential_files_left(reader):
+    request, context = reader
+    request.side_effect = [refused()]
+    text = json.dumps({"datasources": [provisioning()]})
+    with (
+        patch.object(Path, "read_text", return_value=text),
+        patch("os.memfd_create", create=True, side_effect=[81, 82]),
+        patch("os.fdopen"),
+        patch("os.close") as close,
+        pytest.raises(urllib.error.URLError),
+    ):
+        CHECK["run"]("vllm-test", "vllm", grafana_sidecar=True)
+    context.load_cert_chain.assert_called_once_with(
+        "/proc/self/fd/81", "/proc/self/fd/82"
+    )
+    assert [c.args for c in close.call_args_list] == [(82,), (81,)]
+    assert request.call_count == 1
