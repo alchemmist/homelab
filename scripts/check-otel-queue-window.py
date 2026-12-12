@@ -8,49 +8,120 @@ import argparse
 import ipaddress
 import json
 import re
+import subprocess
 import time
 import urllib.request
 
 
-def sample(opener, url, exporter):
+NATIVE_ENDPOINTS = {
+    "dns": "otel-native-agent-ingress.cattle-monitoring-system.svc.cluster.local",
+    "legacy": "10.250.0.1",
+}
+
+
+def invocation():
+    """Reject inactive or unidentifiable host agent invocations."""
+    value = subprocess.check_output(
+        [
+            "systemctl",
+            "show",
+            "homelab-otel-agent.service",
+            "-p",
+            "InvocationID",
+            "--value",
+        ],
+        text=True,
+        timeout=5,
+    ).strip()
+    if not re.fullmatch("[0-9a-f]{32}", value) or not int(value, 16):
+        raise ValueError("missing agent invocation")
+    return value
+
+
+def sample(opener, url, exporter, endpoint=None):
     """Select only this exporter's aggregate series, rejecting ambiguous input."""
     result = {}
     with opener.open(url, timeout=4) as response:
         for raw in response:
             match = re.fullmatch(
-                rb"otelcol_exporter_(queue_size|queue_capacity|sent_log_records|enqueue_failed_log_records)\{([^}]+)\} ([0-9.eE+\-]+)\s*",
+                rb"otelcol_exporter_(queue_size|queue_capacity|sent_log_records|sent_metric_points|enqueue_failed_log_records)\{([^}]+)\} ([0-9.eE+\-]+)\s*",
                 raw,
             )
-            if not match or f'exporter="{exporter}"'.encode() not in match[2].split(
-                b","
-            ):
+            if not match:
                 continue
             key = match[1].decode()
+            labels = match[2].split(b",")
+            target = exporter
+            if key == "sent_metric_points":
+                if not endpoint:
+                    continue
+                target = "otlp"
+            if f'exporter="{target}"'.encode() not in labels:
+                continue
+            if (
+                endpoint
+                and key.startswith("sent_")
+                and not (
+                    f'server_address="{endpoint}"'.encode() in labels
+                    and b'server_port="4317"' in labels
+                )
+            ):
+                raise ValueError("unexpected export destination")
             if key in result:
                 raise ValueError("multiple matching series")
             result[key] = int(float(match[3]))
     if not {"queue_size", "queue_capacity", "sent_log_records"} <= result.keys():
         raise ValueError("missing required queue telemetry")
+    if endpoint and "sent_metric_points" not in result:
+        raise ValueError("missing metrics export counter")
     return result
+
+
+def native_progress(rows, endpoint):
+    """Require both counters to advance without a reset in the same window."""
+    for key in ("sent_metric_points", "sent_log_records"):
+        if rows[-1][key] <= rows[0][key] or any(
+            b[key] < a[key] for a, b in zip(rows, rows[1:])
+        ):
+            raise ValueError("export counter stalled or reset; discard window")
+    return {
+        "server_address": endpoint,
+        "sent_metric_points_delta": rows[-1]["sent_metric_points"]
+        - rows[0]["sent_metric_points"],
+    }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cluster-pod-ip", type=ipaddress.IPv4Address)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--cluster-pod-ip", type=ipaddress.IPv4Address)
+    mode.add_argument(
+        "--native",
+        choices=NATIVE_ENDPOINTS,
+        help="Require agent destination and both signals advancing",
+    )
     args = parser.parse_args()
     host = args.cluster_pod_ip or "127.0.0.1"
     exporter = "otlp_http/loki" if args.cluster_pod_ip else "otlp/logs"
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    endpoint = NATIVE_ENDPOINTS.get(args.native)
+    initial = invocation() if endpoint else None
     rows = []
     for i in range(7):
         if i:
             time.sleep(10)
-        rows.append(sample(opener, f"http://{host}:8888/metrics", exporter))
+        rows.append(sample(opener, f"http://{host}:8888/metrics", exporter, endpoint))
+        if endpoint and invocation() != initial:
+            raise ValueError("agent restarted; discard window")
     cap = rows[0]["queue_capacity"]
-    assert cap > 0 and all(
+    if cap <= 0 or not all(
         r["queue_capacity"] == cap and 0 <= r["queue_size"] <= cap for r in rows
-    )
-    if any(
+    ):
+        raise ValueError("inconsistent queue capacity or size")
+    extra = {}
+    if endpoint:
+        extra = native_progress(rows, endpoint)
+    elif any(
         b["sent_log_records"] < a["sent_log_records"] for a, b in zip(rows, rows[1:])
     ):
         raise ValueError("export counter reset; discard window")
@@ -61,6 +132,7 @@ def main():
     print(
         json.dumps(
             {
+                **extra,
                 "exporter": exporter,
                 "capacity_bytes": cap,
                 "queue_samples_bytes": [r["queue_size"] for r in rows],
