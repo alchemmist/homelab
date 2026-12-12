@@ -1,0 +1,92 @@
+"""Verify role preparation never implies user admission or an SQL login."""
+
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+CATALOG = ROOT / "deploy/platform/postgres-platform/database-access.yaml"
+
+
+def render(name: str, catalog: dict) -> list[dict]:
+    """Render the production Helm inputs, substituting only the catalog."""
+    app = yaml.safe_load((ROOT / f"deploy/argocd/apps/{name}.yaml").read_text())["spec"]
+    source = app["source"]
+    path = ROOT / source["path"]
+    helm = source["helm"]
+    files = [(path / f).resolve() for f in helm["valueFiles"]]
+    assert CATALOG in files
+    args = ["helm", "template", name, str(path), "-n", app["destination"]["namespace"]]
+    for value in files:
+        args.extend(["-f", "-" if value == CATALOG else str(value)])
+    for key, value in helm.get("valuesObject", {}).items():
+        args.extend(["--set", f"{key}={str(value).lower()}"])
+    result = subprocess.run(
+        args,
+        input=yaml.safe_dump(catalog),
+        text=True,
+        capture_output=True,
+        check=True,
+        timeout=20,
+    )
+    return [obj for obj in yaml.safe_load_all(result.stdout) if obj]
+
+
+def test_catalog_pairs_and_new_project() -> None:
+    data = yaml.safe_load(CATALOG.read_text())
+    databases = data["pgadminDatabases"]
+    databases["pg-internal"].append("future_project")
+    resources = render("postgres-platform", data)
+    expected = set()
+    for cluster, names in databases.items():
+        (resource,) = [
+            r
+            for r in resources
+            if r["kind"] == "Cluster" and r["metadata"]["name"] == cluster
+        ]
+        roles = resource["spec"]["managed"]["roles"]
+        assert len({r["name"] for r in roles}) == len(roles)
+        for db in names:
+            key = f"{cluster}-{db}" if db in {"app", "postgres"} else db
+            for mode in ("reader", "writer"):
+                expected.add(f"pgadmin-{mode}-{key}")
+                assert {
+                    "name": f"{db}_{mode}",
+                    "login": False,
+                    "ensure": "present",
+                } in roles
+    identity = render("authentik", data)
+    (cm,) = [
+        r
+        for r in identity
+        if r["kind"] == "ConfigMap"
+        and r["metadata"]["name"] == "authentik-pgadmin-groups"
+    ]
+    groups = yaml.safe_load(cm["data"]["pgadmin-groups.yaml"])["entries"]
+    assert {g["identifiers"]["name"] for g in groups} == expected
+    assert len(groups) == len(expected)
+    for group in groups:
+        assert group["model"] == "authentik_core.group"
+        assert group["state"] == "created"
+        assert group["attrs"] == {"is_superuser": False}
+    (worker,) = [
+        r
+        for r in identity
+        if r["kind"] == "Deployment" and r["metadata"]["name"] == "authentik-worker"
+    ]
+    assert any(
+        v.get("configMap", {}).get("name") == cm["metadata"]["name"]
+        for v in worker["spec"]["template"]["spec"]["volumes"]
+    )
+
+
+@pytest.mark.parametrize(
+    "bad_name", ["wishlist", "pgadmin", "pg_role", "template0", "bad/name", "x" * 57]
+)
+def test_reject_ambiguous_or_reserved_group(bad_name: str) -> None:
+    data = yaml.safe_load(CATALOG.read_text())
+    data["pgadminDatabases"]["pg-internal"].append(bad_name)
+    with pytest.raises(subprocess.CalledProcessError):
+        render("authentik", data)

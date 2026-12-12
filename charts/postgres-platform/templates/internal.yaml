@@ -17,6 +17,7 @@ spec:
         login: true
         comment: schoolbot application
         passwordSecret: {name: schoolbot-db}
+      {{- with include "postgres-platform.accessRoles" (dict "root" $ "cluster" "pg-internal") }}{{ . | nindent 6 }}{{ end }}
   enableSuperuserAccess: false
   bootstrap:
     initdb:

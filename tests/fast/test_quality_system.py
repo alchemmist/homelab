@@ -266,7 +266,12 @@ def test_chart_registry_covers_all_local_roots_and_consumed_values() -> None:
     wishlist = next(v for v in values if v["id"] == "wishlist-0")
     assert wishlist["values"] == [ROOT / "deploy/wishlist/values.yaml"]
     postgres = next(v for v in values if v["id"] == "postgres-platform-0")
-    assert postgres["inline_values"] == {"enabled": True}
+    assert postgres["values"] == [ROOT / "deploy/platform/postgres-platform/database-access.yaml"]
+    assert postgres["inline_values"] == {
+        "enabled": True,
+        "wishlistReader": True,
+        "wishlistReaderLogin": True,
+    }
     assert charts.arguments(postgres)[-2:] == ["--values", "-"]
     for value in values:
         assert value["chart"].is_relative_to(ROOT)

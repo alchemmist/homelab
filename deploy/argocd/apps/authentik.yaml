@@ -15,6 +15,7 @@ spec:
     helm:
       releaseName: authentik
       valueFiles:
+        - ../../deploy/platform/postgres-platform/database-access.yaml
         - ../../deploy/platform/authentik/values.yaml
   destination:
     namespace: identity
