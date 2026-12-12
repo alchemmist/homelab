@@ -43,6 +43,7 @@ def test_native_owner_bundle(capsys: pytest.CaptureFixture[str]) -> None:
         "blog-www",
         "monori-frontend",
         "wishlist-native",
+        "wishlist-native-frontend",
         "lms-native",
         "format_quorum-web",
         "wiki-root",
