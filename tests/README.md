@@ -16,6 +16,13 @@ versions and application sources across components; a mismatch is a failing
 contract, not a reason to skip the assertion. Live production probes are not a
 test tier.
 
+`cluster/` needs `kind` and `kubectl` on `PATH` (see
+`ci.quality.install_tools`) plus a reachable local container provider. With a
+rootless Podman machine the provider VM must allow container cgroups
+(`systemd` property `Delegate=yes` for the user service); the fixture itself
+never calls a provider CLI directly. The suite never touches an operator
+kubeconfig and always removes exactly the disposable cluster it created.
+
 ## Layout
 
 Keep the root limited to this guide and the package initializer. Group related
