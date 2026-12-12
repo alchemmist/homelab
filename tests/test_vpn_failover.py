@@ -812,7 +812,9 @@ def test_writer_prestart_does_not_replace_kubernetes_fence(
     scan.assert_not_called()
 
 
-@pytest.mark.parametrize("variant", ["matching", "legacy", "other-inode", "writable", "missing-writer-permit"])
+@pytest.mark.parametrize(
+    "variant", ["matching", "legacy", "other-inode", "writable", "missing-writer-permit"]
+)
 def test_opt_in_watchdog_validates_rendered_writer_admission(tmp_path: Path, variant: str) -> None:
     import subprocess
 
