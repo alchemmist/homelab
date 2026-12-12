@@ -11,7 +11,7 @@ from typing import NotRequired, TypedDict, cast
 import pytest
 import yaml
 
-from tests.public_entry_contract import assert_read_only_status_policy
+from tests.support.public_entry_contract import assert_read_only_status_policy
 
 ROOT = Path(__file__).resolve().parents[2]
 

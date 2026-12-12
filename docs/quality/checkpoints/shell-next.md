@@ -40,7 +40,7 @@ same ShellCheck flags:
 - After this batch: exit 1, 119 findings, 9 files.
 
 ```text
-uv run pytest -q tests/test_shell_strict_regressions.py tests/test_wiki_editor_resolver.py
+uv run pytest -q tests/test_shell_strict_regressions.py tests/medium/apps/test_wiki_editor_resolver.py
 ```
 
 Exit 0. 18 passed. The wiki resolver run is the existing fake-command

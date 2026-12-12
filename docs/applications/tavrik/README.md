@@ -88,7 +88,7 @@ session policy before establishing another connection.
 ```sh
 helm lint charts/tavrik -f deploy/tavrik/values.yaml
 uv run pytest -q tests/medium/test_tavrik_chart.py
-uv run python -m tests.tavrik_runtime_smoke --docker-config /private/isolated-pull-store
+uv run python -m tests.support.tavrik_runtime_smoke --docker-config /private/isolated-pull-store
 ```
 
 The manual smoke uses disposable local Docker resources and synthetic credentials,

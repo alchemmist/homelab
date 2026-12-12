@@ -155,7 +155,7 @@ control-plane HA are not claimed from that adoption test.
 - DNS durable patches were authored as `0eb93c9` and `847518c`; concurrent main
   integrated the relay patch as `f372b0f`. Exact DNS source/test content was checked
   before integration; the original commit hash need not be an ancestor.
-- `tests/test_netbird_redundant_access.py`: pinning, scope, default deny, INPUT
+- `tests/integration/netbird/test_netbird_redundant_access.py`: pinning, scope, default deny, INPUT
   separation, TLS/self-health bootstrap and control-DNS regression coverage.
 - Private remote journal `~/.local/state/netbird-internal-stage/journal/` includes
   independent-access stage/final readback, relay-before/correction records and

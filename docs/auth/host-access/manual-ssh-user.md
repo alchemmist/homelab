@@ -79,7 +79,7 @@ No real person's username/key was supplied for a production apply, so this is
 not personal login acceptance on the four physical nodes.
 
 ```sh
-python3 -m pytest -q tests/test_manual_ssh_user.py tests/medium/test_identity.py tests/medium/test_identity_ssh.py
+python3 -m pytest -q tests/medium/access/test_manual_ssh_user.py tests/medium/test_identity.py tests/medium/test_identity_ssh.py
 cd ansible && ansible-playbook playbooks/ssh-user.yml --syntax-check
 # Opt-in real Linux acceptance; existing engine + community.docker required:
 cd .. && python3 tests/integration/ssh-user/verify.py

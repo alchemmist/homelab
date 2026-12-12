@@ -93,7 +93,7 @@ def test_socrat4_contention() -> None:
         )
         command([promtool, "test", "rules", "test.yml"], cwd=p)
         (p / "node-hardware.rules.yml").write_text(yaml.safe_dump({"groups": [group]}))
-        (p / "old.yml").write_text(Path("tests/node-hardware.test.yml").read_text())
+        (p / "old.yml").write_text(Path("tests/prometheus/node-hardware.test.yml").read_text())
         command([promtool, "test", "rules", "old.yml"], cwd=p)
 
 

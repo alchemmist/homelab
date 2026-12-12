@@ -1,7 +1,7 @@
 """Compare the rendered Argo CD frontend routes against the entrance catalog.
 
 Rendered Kubernetes documents are arbitrarily nested YAML mappings, so this
-module pins the strict ``Doc`` projection from tests/entry_route_view.py:
+module pins the strict ``Doc`` projection from tests/support/entry_route_view.py:
 every nested read goes through a single cast and the leaves stay exact-key
 assertions.
 """

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.tavrik_runtime_smoke import Smoke
+from tests.support.tavrik_runtime_smoke import Smoke
 
 
 def test_runtime_smoke_uses_only_synthetic_db_web_inputs(

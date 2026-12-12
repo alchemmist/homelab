@@ -32,7 +32,7 @@ DOC_RULES = {"D100", "D101", "D102", "D103", "S101"}
     [
         ("tests/fast/test_quality_system.py", {"D100", "D101"}),
         ("tests/cluster/kubernetes/test_cluster.py", {"D100", "D101"}),
-        ("tests/public_entry_contract.py", DOC_RULES - {"S101"}),
+        ("tests/support/public_entry_contract.py", DOC_RULES - {"S101"}),
         ("ci/quality/tests.py", DOC_RULES),
         ("ansible/roles/vpn_failover/files/smoke_test.py", DOC_RULES),
     ],

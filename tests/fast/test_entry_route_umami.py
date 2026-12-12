@@ -8,7 +8,7 @@ import yaml
 
 from ci.quality.closed_root_owners import CATALOG, owner_render
 from services.public_entry.routes.umami import compile_route
-from tests.entry_route_view import Doc, container_of, load_balancer_of, path_of, router_of
+from tests.support.entry_route_view import Doc, container_of, load_balancer_of, path_of, router_of
 
 
 def test_native_route_requires_reviewed_host_and_workload() -> None:
