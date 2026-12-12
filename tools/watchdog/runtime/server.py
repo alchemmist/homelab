@@ -691,8 +691,10 @@ class Watchdog:
             if len(spec["containers"]) != 1 or spec["containers"][0]["name"] != name:
                 return False
             c = spec["containers"][0]
+            permit = "test -f /run/vpn-owner/cluster"
             target = "/app/DockerEntrypoint.sh" if ns == "x-ui" else '/entrypoint.sh "$@"'
             if ns == "x-ui" and self.config.get("writer_interlock"):
+                permit += " && test -f /run/vpn-owner/writer-cluster"
                 target = "/writer-gate cluster"
                 for key, source, dest in (
                     ("writer-gate", "/usr/local/libexec/vpn-writer-gate", "/writer-gate"),
@@ -716,7 +718,7 @@ class Watchdog:
             if c.get("command") != [
                 "/bin/sh",
                 "-ec",
-                "until test -f /run/vpn-owner/cluster; do sleep 0.2; done; exec " + target,
+                f"until {permit}; do sleep 0.2; done; exec {target}",
                 "--",
             ]:
                 return False
