@@ -3,6 +3,7 @@
 import concurrent.futures
 import fcntl
 import hashlib
+import math
 import os
 import re
 import tempfile
@@ -50,7 +51,7 @@ def stage(
 ) -> "Iterator[tuple[str, int, str, str]]":
     """Stage reviewed rows from the object store while the health gate holds."""
     root = Path(root)
-    if rate <= 0:
+    if not math.isfinite(rate) or rate <= 0:
         raise ValueError(INVALID_RATE)
     pattern = KEY_PATTERN
     if any(not re.fullmatch(pattern, k) for k in rows):
