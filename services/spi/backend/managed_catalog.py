@@ -25,12 +25,20 @@ class GitHubApi(Protocol):
         ...
 
 
+def _policy_object(value: object) -> dict[str, object]:
+    """Reject non-object JSON before inspecting catalog fields."""
+    if not isinstance(value, dict):
+        msg = "INVALID_CATALOG_POLICY"
+        raise Failure(msg)
+    return value
+
+
 class ManagedCatalog:
     """The reviewed fixed routing table; every topic alias is bound to one durable issue."""
 
-    def __init__(self, policy: dict[str, object] | None = None) -> None:
+    def __init__(self, policy: object = None) -> None:
         """Load and fully validate the sealed policy (or the shipped default)."""
-        self.policy = (
+        self.policy = _policy_object(
             copy.deepcopy(policy)
             if policy is not None
             else json.loads(Path(__file__).with_suffix(".json").read_text())
@@ -44,9 +52,8 @@ class ManagedCatalog:
         ):
             msg = "INVALID_CATALOG_POLICY"
             raise Failure(msg)
-        self.topics: dict[str, dict[str, object]] = cast(
-            "dict[str, dict[str, object]]", p.get("topics", {})
-        )
+        topics = _policy_object(p.get("topics"))
+        self.topics = {key: _policy_object(topic) for key, topic in topics.items()}
         expected = {
             "registry",
             "observability",
