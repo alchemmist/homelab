@@ -132,11 +132,12 @@ class PolicyTests(unittest.TestCase):
         """Malformed document, topic map and individual topic all use the policy error."""
         policy = ManagedCatalog().policy
         topics = cast("dict[str, object]", policy["topics"])
-        for invalid in (
+        invalid_documents: tuple[object, ...] = (
             [],
             {**policy, "topics": []},
             {**policy, "topics": {**topics, "review": []}},
-        ):
+        )
+        for invalid in invalid_documents:
             with (
                 self.subTest(invalid=invalid),
                 pytest.raises(Failure, match="INVALID_CATALOG_POLICY"),
