@@ -1,5 +1,6 @@
 ---
 publicWeb: false
+frontendEnabled: false
 replicaCount: 1
 
 image:
