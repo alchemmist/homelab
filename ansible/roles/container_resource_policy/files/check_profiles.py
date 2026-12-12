@@ -192,6 +192,12 @@ if __name__ == "__main__":
     except subprocess.CalledProcessError as error:
         print(error.stderr or error.stdout or str(error), file=sys.stderr, flush=True)
         sys.exit(1)
-    except (TypeError, ValueError, RuntimeError, AssertionError, subprocess.TimeoutExpired) as error:
+    except (
+        TypeError,
+        ValueError,
+        RuntimeError,
+        AssertionError,
+        subprocess.TimeoutExpired,
+    ) as error:
         print(str(error), file=sys.stderr, flush=True)
         sys.exit(1)
