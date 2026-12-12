@@ -46,9 +46,13 @@ At verification time, `pgadmin_browser` could connect to all 26 non-template dat
 ## Scoped access in the existing pgAdmin (opt-in)
 
 `pgadmin-reader-<database>` is a naming convention, not a wildcard grant.
-Only `pgadmin-reader-wishlist` is mapped, to group `Wishlist` on the existing
+Only `pgadmin-reader-wishlist` is mapped, to group `Socrat (restricted)` on the existing
 `pg.socrat.alchemmist.xyz` application. `homelab-owner` and `pgadmin-reader`
-map to `Socrat`. Server visibility is not an SQL privilege boundary. pgAdmin
+map to `Socrat`. Each tree uses the same three cluster names. In the restricted
+view only `pg-common` has a password helper and uses `wishlist` as its maintenance
+database. The other two registrations have no credentials and cannot list databases.
+Other names in the `pg-common` catalog do not grant CONNECT. Refresh SSO after a
+server group mapping change. Server visibility is not an SQL privilege boundary. pgAdmin
 passes its authenticated username and maintenance database to the password
 helper. The helper also checks independent email allowlists; PostgreSQL HBA
 must deny connections to every other database even when PUBLIC has CONNECT.
@@ -74,7 +78,7 @@ must deny connections to every other database even when PUBLIC has CONNECT.
    verified primary with grant rights. Default privileges cover only future
    tables created by `wishlist` in `public`. Verify the grants and back up
    pgAdmin state before enabling `wishlistReaderLogin` through Git.
-5. Verify the v5 configuration, shared server import and existing global
+5. Verify the v6 configuration, shared server import and existing global
    access after fresh SSO. Confirm the scoped helper denies all global logins
    and actual PostgreSQL connections to other databases fail. Then bind the
    empty group to the existing `pgadmin` application and add `antropophag`.

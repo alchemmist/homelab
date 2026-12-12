@@ -54,12 +54,20 @@ def test_wishlist_stages() -> None:
     deployment = active["Deployment", "pgadmin"]
     assert "pgadmin-reader-access" in str(deployment)
     assert "pgadmin-oidc" in str(deployment)
-    config = active["ConfigMap", "pgadmin-config-browser-v5"]["data"]
+    config = active["ConfigMap", "pgadmin-config-browser-v6"]["data"]
     compile(config["config_local.py"], "config_local.py", "exec")
     assert "'OAUTH2_SERVER_GROUP_CLAIM': 'groups'" in config["config_local.py"]
-    assert "'pgadmin-reader-wishlist': ['Wishlist']" in config["config_local.py"]
+    assert "'pgadmin-reader-wishlist': ['Socrat (restricted)']" in config["config_local.py"]
     servers = json.loads(config["servers.json"])["Servers"]
-    assert [row["Group"] for row in servers.values()] == ["Socrat"] * 3 + ["Wishlist"]
+    for group in ("Socrat", "Socrat (restricted)"):
+        names = [row["Name"] for row in servers.values() if row["Group"] == group]
+        assert names == ["pg-common", "pg-critical", "pg-internal"]
+    for key, tier in (("5", "critical"), ("6", "internal")):
+        locked = servers[key]
+        assert locked["Host"] == f"pg-{tier}-rw.postgres.svc.cluster.local"
+        assert locked["SharedUsername"] == "pgadmin_wishlist_reader"
+        assert "PasswordExecCommand" not in locked
+        assert "Password" not in locked
     server = servers["4"]
     assert server["MaintenanceDB"] == "wishlist"
     assert server["SharedUsername"] == "pgadmin_wishlist_reader"
@@ -68,7 +76,7 @@ def test_wishlist_stages() -> None:
 
 def test_wishlist_helper(tmp_path: Path) -> None:
     active = render("wishlistReader=true", "wishlistReaderLogin=true")
-    code = active["ConfigMap", "pgadmin-config-browser-v5"]["data"]["password.py"]
+    code = active["ConfigMap", "pgadmin-config-browser-v6"]["data"]["password.py"]
     helper = tmp_path / "helper.py"
     helper.write_text(code.replace("/browser-auth", str(tmp_path)))
     (tmp_path / "wishlist-users").write_text("reader@example.invalid")

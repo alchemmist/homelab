@@ -1,6 +1,6 @@
 {{- if .Values.enabled }}
 {{- $scoped := and .Values.wishlistReader .Values.wishlistReaderLogin }}
-{{- $config := ternary "pgadmin-config-browser-v5" "pgadmin-config-browser-v4" $scoped }}
+{{- $config := ternary "pgadmin-config-browser-v6" "pgadmin-config-browser-v4" $scoped }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -25,7 +25,7 @@ data:
         'OAUTH2_SERVER_GROUP_CLAIM_MAPPING': {
             'homelab-owner': ['Socrat'],
             'pgadmin-reader': ['Socrat'],
-            'pgadmin-reader-wishlist': ['Wishlist'],
+            'pgadmin-reader-wishlist': ['Socrat (restricted)'],
         },
         {{- end }}
     }]
@@ -75,7 +75,19 @@ data:
       {{ if $i }},{{ end }}"{{ add $i 1 }}":{"Name":"pg-{{ $tier }}","Group":"Socrat","Host":"pg-{{ $tier }}-rw.postgres.svc.cluster.local","Port":5432,"MaintenanceDB":"postgres","Username":"pgadmin_browser","SharedUsername":"pgadmin_browser","PasswordExecCommand":"cluster-browser","Shared":true,"ConnectionParameters":{"sslmode":"verify-full","connect_timeout":5,"sslrootcert":"CNPG:/{{ $tier }}.crt"}}
     {{- end }}
     {{- if $scoped }}
-      ,"4":{"Name":"pg-common / wishlist","Group":"Wishlist","Host":"pg-common-rw.postgres.svc.cluster.local","Port":5432,"MaintenanceDB":"wishlist","Username":"pgadmin_wishlist_reader","SharedUsername":"pgadmin_wishlist_reader","PasswordExecCommand":"cluster-browser","Shared":true,"ConnectionParameters":{"sslmode":"verify-full","connect_timeout":5,"sslrootcert":"CNPG:/common.crt"}}
+    {{- range $i,$tier := list "common" "critical" "internal" }}
+      ,"{{ add $i 4 }}":{
+        "Name":"pg-{{ $tier }}","Group":"Socrat (restricted)",
+        "Host":"pg-{{ $tier }}-rw.postgres.svc.cluster.local","Port":5432,
+        {{- if eq $tier "common" }}
+        "MaintenanceDB":"wishlist","PasswordExecCommand":"cluster-browser",
+        {{- else }}
+        "MaintenanceDB":"postgres",
+        {{- end }}
+        "Username":"pgadmin_wishlist_reader","SharedUsername":"pgadmin_wishlist_reader","Shared":true,
+        "ConnectionParameters":{"sslmode":"verify-full","connect_timeout":5,"sslrootcert":"CNPG:/{{ $tier }}.crt"}
+      }
+    {{- end }}
     {{- end }}
     }}
 ---
@@ -120,6 +132,7 @@ spec:
           image: dpage/pgadmin4:9.19@sha256:3591b3d02910dcd817dec6fcaa681c278ba6966945283dd0ea0042731c330c83
           securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
           ports: [{name: http, containerPort: 5050}]
+          startupProbe: {httpGet: {path: /misc/ping, port: http}, periodSeconds: 5, timeoutSeconds: 3, failureThreshold: 36}
           readinessProbe: {httpGet: {path: /misc/ping, port: http}}
           livenessProbe: {httpGet: {path: /misc/ping, port: http}, periodSeconds: 20, failureThreshold: 3}
           resources: {requests: {cpu: 50m, memory: 192Mi}, limits: {memory: 768Mi}}
