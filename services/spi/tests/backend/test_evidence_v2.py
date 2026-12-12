@@ -722,6 +722,11 @@ class DownloadTests(unittest.TestCase):
         module._verify_manifest(empty_files, e["event_key"])
         with pytest.raises(ValueError, match="MANIFEST_CHECKSUM_MISMATCH"):
             module._verify_manifest({**empty_files, "E001-empty": b""}, e["event_key"])
+        other = {"MANIFEST-other.json": b'{"event_key":"unrelated"}'}
+        module._verify_manifest({**other, **files}, e["event_key"])
+        module._verify_manifest({**files, **other}, e["event_key"])
+        with pytest.raises(ValueError, match="MISSING_OR_WRONG_MANIFEST"):
+            module._verify_manifest({**empty_files, **files}, e["event_key"])
         tampered = cast("str", comments[1]["body"]).replace("line one", "tampered")
         comments[1]["body"] = tampered
         with pytest.raises(ValueError, match="CHECKSUM"):
