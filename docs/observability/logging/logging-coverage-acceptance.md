@@ -38,7 +38,7 @@ Run on an existing trusted admin host with read-only Kubernetes access and the
 existing native Loki mTLS files. Do not copy credentials into this checkout.
 The default certificate directory is `/var/lib/homelab-otel/tls`; file names are
 `ca.crt`, `client.crt`, `client.key`. The default Loki origin is
-`https://10.250.0.3:3100`; verified TLS is mandatory. No dependency installation
+`https://otel-loki.cattle-monitoring-system.svc.cluster.local:3100`; verified TLS is mandatory. No dependency installation
 is needed (Python standard library).
 
 Create a private, independently reviewed host registry, for example:
@@ -95,9 +95,13 @@ python3 -m unittest discover -s tests -p 'test_otel_log_delivery_matrix.py'
 ```
 
 Output must not already exist; creation mode is 0600. Summary stdout contains
-counts only. Queries are exactly four (Kubernetes and host, each for 10 minutes
-and one hour), with concurrency two, no retries, 15-second HTTP timeouts, 8 MiB
-response and 10,000-series limits per query. Kubernetes GETs have 15-second server
+counts only. The default makes four requests (Kubernetes and host, each for
+10 minutes and one hour). If Loki rejects an aggregate above its 500-series
+limit, use `--partition-by-host` explicitly: seven disjoint selectors per
+logical query, including a remainder for unlisted hosts (28 requests total).
+Both modes use one evaluation timestamp, concurrency two, no retries,
+15-second HTTP timeouts, and combined 8 MiB and 10,000-series limits per
+logical query. Source classes overlap; never add their totals together. Kubernetes GETs have 15-second server
 and 20-second subprocess timeouts. Failures/partial responses fail closed with
 sanitized errors. A server-side configured query timeout should additionally
 bound backend work. Run at a quiet enough cadence to avoid query load.

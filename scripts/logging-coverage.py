@@ -34,7 +34,6 @@ LABELS = {
 GROUP = ",".join(sorted(LABELS))
 MAX_SERIES = 10_000
 BODY_BUDGET = 8 * 1024 * 1024
-READ_LIMIT = BODY_BUDGET + 1
 
 
 class Observation(TypedDict):
@@ -277,24 +276,53 @@ def kubectl(resource: str) -> dict[str, object]:
     return cast("dict[str, object]", json.loads(result.stdout))
 
 
-def fetch(base: str, context: ssl.SSLContext, selector: str, window: int) -> list[Observation]:
-    """Fetch one bounded metadata aggregation over the private mTLS connection."""
-    url = base + "/loki/api/v1/query?" + urllib.parse.urlencode({"query": query(selector, window)})
+def selectors(selector: str, partition: bool) -> list[str]:
+    """Split each logical query by indexed host, retaining unmatched and absent hosts."""
+    if not partition:
+        return [selector]
+    names = [f"socrat-{n}" for n in range(6)]
+    filters = [f'host_name="{host}"' for host in names]
+    filters.append('host_name!~"' + "|".join(names) + '"')
+    return [selector[:-1] + "," + match + "}" for match in filters]
+
+
+def fetch(
+    base: str,
+    context: ssl.SSLContext,
+    selector: str,
+    window: int,
+    *,
+    at: float | None = None,
+    partition: bool = False,
+) -> list[Observation]:
+    """Bound the entire logical query, including all optional partitions."""
+    timestamp = time.time() if at is None else at
     opener = urllib.request.build_opener(
         urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
     )
-    with opener.open(url, timeout=15) as response:
-        body = response.read(READ_LIMIT)
-    if len(body) > BODY_BUDGET:
-        msg = "Response budget exceeded"
-        raise ValueError(msg)
-    return validate(json.loads(body))
+    remaining = BODY_BUDGET
+    rows: list[Observation] = []
+    for subset in selectors(selector, partition):
+        url = (
+            base
+            + "/loki/api/v1/query?"
+            + urllib.parse.urlencode({"query": query(subset, window), "time": timestamp})
+        )
+        with opener.open(url, timeout=15) as response:
+            body = response.read(remaining + 1)
+        remaining -= len(body)
+        if remaining < 0:
+            raise ValueError("Response budget exceeded")
+        rows.extend(validate(json.loads(body)))
+        if len(rows) > MAX_SERIES:
+            raise ValueError("Combined series budget exceeded")
+    return rows
 
 
 def main() -> None:
     """Run the metadata-only acceptance and write its gate report.
 
-    Exactly four bounded queries are issued, at most two concurrent,
+    Four logical queries run with at most two concurrent requests,
     with no retries. On failure, exception text, HTTP errors and
     kubectl stderr may contain sensitive data, so the process exits
     without emitting any raw response or credential details.
@@ -313,6 +341,11 @@ def main() -> None:
     )
     parser.add_argument("--tls-dir", type=Path, default=Path("/var/lib/homelab-otel/tls"))
     parser.add_argument("--loki", default=LOKI)
+    parser.add_argument(
+        "--partition-by-host",
+        action="store_true",
+        help="Use seven disjoint selectors per window and source class (28 requests total)",
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if not re.fullmatch(r"https://[A-Za-z0-9.:-]+", args.loki):
@@ -335,11 +368,24 @@ def main() -> None:
             for seconds in (600, 3600)
             for selector in ('{k8s_namespace_name!=""}', '{host_name!=""}')
         ]
+        observed = time.time()
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(lambda job: fetch(args.loki, context, *job), jobs))
+            results = list(
+                pool.map(
+                    lambda job: fetch(
+                        args.loki,
+                        context,
+                        *job,
+                        at=observed,
+                        partition=args.partition_by_host,
+                    ),
+                    jobs,
+                )
+            )
         rows = assess(sources, results[0] + results[1], results[2] + results[3])
         report = {
-            "observedAtUnix": time.time(),
+            "observedAtUnix": observed,
+            "partitionedByHost": args.partition_by_host,
             "freshWindowSeconds": 600,
             "historyWindowSeconds": 3600,
             "logBodiesFetchedOrSaved": False,
