@@ -92,13 +92,13 @@ def _verify_manifest(output: dict[str, bytes], event_key: str) -> None:
     manifest_rows = cast("list[dict[str, object]]", manifest["artifacts"])
     for artifact in manifest_rows:
         artifact_key = cast("str", artifact["id"]) + "-" + cast("str", artifact["name"])
-        if artifact["stored_chars"] and artifact_key not in output:
-            msg = "MISSING_MANIFEST_ARTIFACT"
-            raise ValueError(msg)
-        actual = (
-            hashlib.sha256(output[artifact_key]).hexdigest() if artifact_key in output else None
-        )
-        if artifact_key in output and actual != artifact["sha256"]:
+        data = output.get(artifact_key)
+        if data is None:
+            if artifact["stored_chars"]:
+                msg = "MISSING_MANIFEST_ARTIFACT"
+                raise ValueError(msg)
+            continue
+        if hashlib.sha256(data).hexdigest() != artifact["sha256"]:
             msg = "MANIFEST_CHECKSUM_MISMATCH"
             raise ValueError(msg)
 
