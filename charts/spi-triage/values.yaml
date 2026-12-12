@@ -34,8 +34,8 @@ legacyImagePullSecrets: []
 bundleEnabled: false
 image:
   repository: harbor.socrat.alchemmist.xyz/homelab/spi-triage
-  tag: 3fe608fb932791bec401a28589d249c92027af7e
-  digest: sha256:88357b7a74bb5075f906029e37264e4d90bd35f3e790569a079febf28dc35281
+  tag: 022580e342667ee0f90d5231b42d52d30d31d674
+  digest: sha256:5639c57de93f7dcc492258b45c2ae6317d1463d0e3a8cada66d9e103e1e03758
 imagePullSecrets:
   - name: spi-triage-harbor-pull
 
