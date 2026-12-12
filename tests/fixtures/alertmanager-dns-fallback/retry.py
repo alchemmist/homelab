@@ -1,12 +1,12 @@
 """Exercise the installed Alertmanager sender against a local, synthetic webhook only."""
 
+import argparse
 import datetime
 import http.server
 import json
 import pathlib
 import socket
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -19,6 +19,15 @@ def main():
         pathlib.Path("/sys/class/net/lo")
     }:
         raise RuntimeError("private loopback-only network required")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary")
+    parser.add_argument(
+        "--lost-response",
+        action="store_true",
+        help="Record the first synthetic delivery and close without sending an HTTP response",
+    )
+    args = parser.parse_args()
+    fingerprints = []
     codes = []
     group_keys = []
 
@@ -33,6 +42,11 @@ def main():
             )
             code = 503 if not codes else 200
             group_keys.append(data["groupKey"])
+            fingerprints.append(tuple(a["fingerprint"] for a in data["alerts"]))
+            if args.lost_response and not codes:
+                codes.append(None)
+                self.close_connection = True
+                return
             self.send_response(code)
             self.end_headers()
             codes.append(code)
@@ -71,7 +85,7 @@ def main():
         )
         proc = subprocess.Popen(
             [
-                sys.argv[1],
+                args.binary,
                 "--config.file=" + str(cfg),
                 "--storage.path=" + tmp,
                 "--web.listen-address=127.0.0.1:" + str(port),
@@ -107,8 +121,14 @@ def main():
                 if len(codes) >= 2:
                     break
                 time.sleep(0.25)
-            assert codes == [503, 200] and group_keys[0] == group_keys[1]
-            print("synthetic webhook: 503 then 200, same group; no external route")
+            assert codes == [None if args.lost_response else 503, 200]
+            assert group_keys[0] == group_keys[1]
+            assert len(fingerprints[0]) == 1 and fingerprints[0] == fingerprints[1]
+            print(
+                "synthetic webhook:",
+                codes,
+                "same group and alert fingerprint; no external route",
+            )
         finally:
             proc.terminate()
             proc.wait(timeout=10)
