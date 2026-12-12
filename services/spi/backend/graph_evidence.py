@@ -158,6 +158,24 @@ def _capture_png(
     return data, meta
 
 
+def _observation_time(directory: Path, specs: list[dict[str, object]]) -> str:
+    """Reuse the immutable observation time only for the exact saved graph request."""
+    capture = directory / "capture.json"
+    if capture.exists():
+        state = json.loads(_read(capture, 65536))
+        if not isinstance(state, dict) or state.get("specs") != specs:
+            msg = "GRAPH_CHECKPOINT_CONFLICT"
+            raise GraphError(msg)
+        observed = state.get("observed_at")
+        if not isinstance(observed, str):
+            msg = "GRAPH_CHECKPOINT_INVALID"
+            raise GraphError(msg)
+    else:
+        observed = datetime.datetime.now(datetime.UTC).isoformat()
+        _immutable(capture, canonical({"specs": specs, "observed_at": observed}).encode("ascii"))
+    return observed
+
+
 def collect(
     event: dict[str, object],
     client: GraphClient,
@@ -182,19 +200,7 @@ def collect(
         msg = "GRAPH_CHECKPOINT_INVALID"
         raise GraphError(msg)
     directory = _directory(_directory(ARTIFACT_ROOT) / event_key)
-    capture = directory / "capture.json"
-    if capture.exists():
-        state = json.loads(_read(capture, 65536))
-        if not isinstance(state, dict) or state.get("specs") != specs:
-            msg = "GRAPH_CHECKPOINT_CONFLICT"
-            raise GraphError(msg)
-        observed = state.get("observed_at")
-        if not isinstance(observed, str):
-            msg = "GRAPH_CHECKPOINT_INVALID"
-            raise GraphError(msg)
-    else:
-        observed = datetime.datetime.now(datetime.UTC).isoformat()
-        _immutable(capture, canonical({"specs": specs, "observed_at": observed}).encode("ascii"))
+    observed = _observation_time(directory, specs)
     artifacts: list[dict[str, object]] = []
     missing: list[dict[str, object]] = []
     for spec in specs:
