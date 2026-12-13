@@ -24,7 +24,12 @@ spec:
           type: RuntimeDefault
       volumes:
         - name: postgres
-          secret: {secretName: kosm-postgres, defaultMode: 288}
+          secret:
+            secretName: kosm-postgres
+            defaultMode: 288
+            items:
+              - {key: config.json, path: config.json}
+              - {key: internal.crt, path: internal.crt}
       containers:
         - name: controller
           image: "harbor.socrat.alchemmist.xyz/kosm/controller@sha256:\
