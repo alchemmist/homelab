@@ -201,3 +201,14 @@ def test_invalid_framing_is_rejected_before_streaming(
         response.read.assert_not_called()
         response.close.assert_called_once()
         conn.close.assert_called_once()
+
+
+def test_put_timeout_closes_socket_without_retry() -> None:
+    with patch("http.client.HTTPSConnection") as connect:
+        conn = connect.return_value
+        conn.getresponse.side_effect = TimeoutError
+        with pytest.raises(TimeoutError):
+            create(client())
+        conn.close.assert_called_once()
+        conn.send.assert_called_once_with(DATA)
+        connect.assert_called_once()
