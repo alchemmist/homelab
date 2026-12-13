@@ -140,3 +140,13 @@ class ReplayTests(unittest.TestCase):
         ledger = simulate([FIRST, NEXT, NEXT, recovered, later])
         assert [x.anchor for x in ledger] == ["f1", "f1", "f1", "f1", "f3"]
         assert ledger[-1].action == "analyze"
+
+    def test_closed_episode_firing_preserves_newer_anchor(self) -> None:
+        """Keep a late firing visible without displacing a newer active analysis."""
+        late = replace(FIRST, marker="late")
+        later = replace(NEXT, marker="f3", episode="c", observed=130)
+        ledger = simulate([FIRST, END, NEXT, late, later])
+        assert ledger[-2].action == "analyze"
+        assert ledger[-2].anchor == late.marker
+        assert ledger[-1].action == "timeline"
+        assert ledger[-1].anchor == NEXT.marker
