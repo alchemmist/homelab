@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+from ipaddress import IPv4Address
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -182,11 +183,13 @@ def test_scrape_identity() -> None:
             (target,) = endpoint["params"]["target"]
             host = urlsplit(target if "://" in target else "//" + target).hostname
             assert host is not None
-            if service not in {"edge-home", "edge-moscow", "edge-vps", "lms"}:
-                assert host.endswith(".svc.cluster.local")
-                assert host.count(".") == int(pod["dnsConfig"]["options"][0]["value"])
+            if service in {"edge-home", "edge-moscow", "edge-vps"}:
+                assert str(IPv4Address(host)) == host
             elif service == "lms":
                 assert host == "lms.alchemmist.xyz"
+            else:
+                assert host.endswith(".svc.cluster.local")
+                assert host.count(".") == int(pod["dnsConfig"]["options"][0]["value"])
         assert labels["pod"]["sourceLabels"] == ["__meta_kubernetes_pod_name"]
     assert sorted(ids) == sorted({row["id"] for row in targets})
     assert jobs == {"service-probes", "service-probes-exporter"}
