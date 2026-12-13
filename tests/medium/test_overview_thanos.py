@@ -63,3 +63,7 @@ def test_stateless_query_placement() -> None:
     assert selector["key"] == "kubernetes.io/hostname"
     assert set(selector["values"]) == {"socrat-0", "socrat-5"}
     assert spec["strategy"]["rollingUpdate"]["maxUnavailable"] == 0
+    (spread,) = spec["template"]["spec"]["topologySpreadConstraints"]
+    assert spread["nodeAffinityPolicy"] == "Honor"
+    assert spread["matchLabelKeys"] == ["pod-template-hash"]
+    assert spread["maxSkew"] == 1
