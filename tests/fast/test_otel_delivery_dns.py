@@ -71,6 +71,16 @@ def test_does_not_fall_back_to_ip(reader: tuple[Mock, Mock], which: str) -> None
     assert request.call_count == len(errors[which])
 
 
+@pytest.mark.parametrize("body", [b"null", b"[]"])
+def test_non_object_response_is_not_retried(reader: tuple[Mock, Mock], body: bytes) -> None:
+    request, _ = reader
+    request.side_effect = [io.BytesIO(body)]
+    with pytest.raises(ValueError) as error:
+        CHECK["run"]("litellm-test")
+    assert str(error.value) == CHECK["QUERY_FAILURE"]
+    request.assert_called_once()
+
+
 def provisioning() -> dict[str, object]:
     return {
         "uid": "loki",
