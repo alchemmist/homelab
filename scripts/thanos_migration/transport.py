@@ -62,6 +62,20 @@ def _target(url: str, path: str, headers: dict[str, str]) -> str:
     return path + "?" + parts.query
 
 
+def _length(response: http.client.HTTPResponse) -> int:
+    """Require unambiguous fixed-length framing for nonempty S5 data objects."""
+    length = response.getheader("Content-Length")
+    if (
+        response.getheader("Transfer-Encoding") is not None
+        or not isinstance(length, str)
+        or not re.fullmatch(r"[0-9]{1,20}", length)
+        or int(length) == 0
+    ):
+        message = "missing or invalid destination Content-Length"
+        raise ValueError(message)
+    return int(length)
+
+
 @dataclass
 class _Endpoint:
     endpoint_url: str = ENDPOINT
@@ -177,7 +191,7 @@ class ScopedDestination:
             try:
                 return {
                     "ETag": response.getheader("ETag"),
-                    "ContentLength": int(response.getheader("Content-Length") or "-1"),
+                    "ContentLength": _length(response),
                     "Body": _Stream(response, conn),
                 }
             except BaseException:

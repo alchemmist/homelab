@@ -170,3 +170,34 @@ def test_uncertain_put_rejects_missing_or_invalid_etag(tag: str | None) -> None:
         connect.assert_called_once()
         conn.send.assert_called_once_with(DATA)
         conn.close.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("length", "encoding"),
+    [
+        (None, None),
+        ("", None),
+        ("0", None),
+        ("-1", None),
+        ("x", None),
+        ("6, 6", None),
+        ("6", "chunked"),
+    ],
+)
+def test_invalid_framing_is_rejected_before_streaming(
+    length: str | None, encoding: str | None
+) -> None:
+    with patch("http.client.HTTPSConnection") as connect:
+        conn = connect.return_value
+        response = conn.getresponse.return_value
+        response.status = 200
+        response.getheader.side_effect = {
+            "ETag": TAG,
+            "Content-Length": length,
+            "Transfer-Encoding": encoding,
+        }.get
+        with pytest.raises(ValueError, match="missing or invalid destination Content-Length"):
+            client().get_object(Bucket=WORKSHOP_BUCKET, Key=KEY, IfMatch=TAG)
+        response.read.assert_not_called()
+        response.close.assert_called_once()
+        conn.close.assert_called_once()
