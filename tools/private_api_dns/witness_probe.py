@@ -51,15 +51,21 @@ def probe(ctx: "ssl.SSLContext", ip: str, nonce: str) -> bool:
         return False
 
 
+def server_context(root: Path) -> ssl.SSLContext:
+    """Use the pilot server CA and the host Python TLS verification defaults."""
+    ctx = ssl.create_default_context(cafile=root / "cluster-ca.pem")
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    return ctx
+
+
 def answer(
     root: Path, witness: str, generation: int, nonce: str
 ) -> "dict[str, dict[str, bool] | str]":
     """Probe every region once and answer the challenge with one signature."""
     ready = dict.fromkeys(SITES, False)
     statement(witness, generation, nonce, ready)
-    ctx = ssl.create_default_context(cafile=root / "cluster-ca.pem")
+    ctx = server_context(root)
     ctx.load_cert_chain(root / "readyz-client.pem")
-    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     for site, ip in SITES.items():
         ready[site] = probe(ctx, ip, nonce)
     with tempfile.NamedTemporaryFile(dir=root) as msg:
