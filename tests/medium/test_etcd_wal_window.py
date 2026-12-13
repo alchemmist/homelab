@@ -76,3 +76,12 @@ def test_discontinuous_window(metric: str) -> None:
     second[1][metric] = 0
     with pytest.raises(ValueError):
         WAL.summarize(first, second)
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_missing_progress(index: int) -> None:
+    with patch.object(WAL, "local_metrics", side_effect=[_metrics(10), _metrics(110)]):
+        samples = WAL.sample(), WAL.sample()
+    del samples[index][1][WAL.PROGRESS[0]]
+    with pytest.raises(ValueError, match="invalid progress"):
+        WAL.summarize(*samples)
