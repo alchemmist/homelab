@@ -6,6 +6,7 @@ import math
 import re
 import socket
 import time
+from decimal import Decimal, InvalidOperation
 from http.client import OK, HTTPConnection
 
 VOTERS = frozenset({"socrat-0", "socrat-2", "socrat-4"})
@@ -32,16 +33,29 @@ def local_metrics() -> list[str]:
         connection.close()
 
 
+def parse_counter(raw: str) -> int:
+    """Preserve integer increments even in scientific notation."""
+    try:
+        value = Decimal(raw)
+    except InvalidOperation as exc:
+        msg = "invalid counter"
+        raise ValueError(msg) from exc
+    if not value.is_finite() or not 0 <= value < 2**64 or value != int(value):
+        msg = "invalid counter"
+        raise ValueError(msg)
+    return int(value)
+
+
 def sample() -> "tuple[dict[float, int], dict[str, float]]":
     """Sample one member's WAL fsync histogram and its process scalars."""
     lines = local_metrics()
     prefix = "etcd_disk_wal_fsync_duration_seconds"
     buckets = {}
-    scalars = {}
+    scalars: dict[str, float] = {}
     for line in lines:
         m = re.fullmatch(prefix + r'_bucket\{le="([^"]+)"\} ([\d.eE+-]+)', line)
         if m:
-            buckets[float(m[1])] = int(float(m[2]))
+            buckets[float(m[1])] = parse_counter(m[2])
             continue
         for key in (
             "process_start_time_seconds",
@@ -51,7 +65,10 @@ def sample() -> "tuple[dict[float, int], dict[str, float]]":
             prefix + "_count",
         ):
             if line.startswith(key + " "):
-                scalars[key] = float(line.split()[1])
+                raw = line.split()[1]
+                scalars[key] = (
+                    float(raw) if key == "process_start_time_seconds" else parse_counter(raw)
+                )
     if buckets[math.inf] != scalars[prefix + "_count"]:
         mismatch = "inconsistent histogram count"
         raise ValueError(mismatch)
@@ -65,16 +82,12 @@ def summarize(
     """Fold two samples into the reviewed window summary."""
     x, s = a
     y, t = b
-    if (
-        x.keys() != y.keys()
-        or t["process_start_time_seconds"] != s["process_start_time_seconds"]
-    ):
+    if x.keys() != y.keys() or t["process_start_time_seconds"] != s["process_start_time_seconds"]:
         drifted = "changed process or bucket schema"
         raise ValueError(drifted)
     counters = (*PROGRESS, "etcd_server_leader_changes_seen_total")
     if any(
-        key not in s or key not in t or not (0 <= s[key] <= t[key] < math.inf)
-        for key in counters
+        key not in s or key not in t or not (0 <= s[key] <= t[key] < math.inf) for key in counters
     ):
         msg = "counter reset or invalid progress sample"
         raise ValueError(msg)
@@ -97,9 +110,7 @@ def summarize(
         "p95_upper_ms": bound(0.95),
         "p99_upper_ms": bound(0.99),
         "max_upper_ms": bound(1),
-        "leader_at_both_ends": s["etcd_server_has_leader"]
-        == t["etcd_server_has_leader"]
-        == 1,
+        "leader_at_both_ends": s["etcd_server_has_leader"] == t["etcd_server_has_leader"] == 1,
         "leader_changes": t["etcd_server_leader_changes_seen_total"]
         - s["etcd_server_leader_changes_seen_total"],
     }
