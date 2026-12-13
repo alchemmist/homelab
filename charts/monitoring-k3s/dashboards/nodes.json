@@ -5778,6 +5778,171 @@
           "sort": "desc"
         }
       }
+    },
+    {
+      "id": 247,
+      "title": "ConfigMap and Secret LISTs >10 s",
+      "description": "Estimated API storage LISTs above ten seconds per rolling two minutes. Only matched bucket pairs with equal sample counts contribute. Gaps or partial coverage are not proof of fast reads.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 102,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance, resource) ((increase(etcd_request_duration_seconds_bucket{job=\"apiserver\",operation=\"list\",resource=~\"configmaps|secrets\",le=\"+Inf\"}[2m]) - ignoring(le) increase(etcd_request_duration_seconds_bucket{job=\"apiserver\",operation=\"list\",resource=~\"configmaps|secrets\",le=\"10\"}[2m])) and ignoring(le) (count_over_time(etcd_request_duration_seconds_bucket{job=\"apiserver\",operation=\"list\",resource=~\"configmaps|secrets\",le=\"+Inf\"}[2m]) == ignoring(le) count_over_time(etcd_request_duration_seconds_bucket{job=\"apiserver\",operation=\"list\",resource=~\"configmaps|secrets\",le=\"10\"}[2m]))) and on(instance) ((up{job=\"apiserver\"} == 1) and (timestamp(up{job=\"apiserver\"}) > time() - 90))",
+          "legendFormat": "{{instance}} {{resource}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisBorderShow": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 248,
+      "title": "Watch cache consistency checks",
+      "description": "Estimated checks per rolling two minutes for the same resources. Success describes agreement, not speed. Coincident increases do not identify the caller. Inspect failures separately.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 102,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance, resource, status) (increase(apiserver_storage_consistency_checks_total{job=\"apiserver\",resource=~\"configmaps|secrets\"}[2m])) and on(instance) ((up{job=\"apiserver\"} == 1) and (timestamp(up{job=\"apiserver\"}) > time() - 90))",
+          "legendFormat": "{{instance}} {{resource}} {{status}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisBorderShow": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 249,
+      "title": "Lease GET and update >1 s",
+      "description": "Estimated storage operations above one second per rolling two minutes across all Lease objects, not controller-specific renewals. Only matched bucket pairs with equal sample counts contribute. Check coverage before interpreting zeros.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 102,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance, operation) ((increase(etcd_request_duration_seconds_bucket{job=\"apiserver\",resource=\"leases\",operation=~\"get|update\",le=\"+Inf\"}[2m]) - ignoring(le) increase(etcd_request_duration_seconds_bucket{job=\"apiserver\",resource=\"leases\",operation=~\"get|update\",le=\"1\"}[2m])) and ignoring(le) (count_over_time(etcd_request_duration_seconds_bucket{job=\"apiserver\",resource=\"leases\",operation=~\"get|update\",le=\"+Inf\"}[2m]) == ignoring(le) count_over_time(etcd_request_duration_seconds_bucket{job=\"apiserver\",resource=\"leases\",operation=~\"get|update\",le=\"1\"}[2m]))) and on(instance) ((up{job=\"apiserver\"} == 1) and (timestamp(up{job=\"apiserver\"}) > time() - 90))",
+          "legendFormat": "{{instance}} {{operation}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisBorderShow": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
     }
   ],
   "annotations": {
