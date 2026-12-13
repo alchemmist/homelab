@@ -4311,6 +4311,329 @@
           "sort": "desc"
         }
       }
+    },
+    {
+      "id": 334,
+      "type": "row",
+      "title": "Pod phases and API responses · percentage breakdown",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 335,
+      "title": "Pods · phase share",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 45,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Share of pods excluding Succeeded. Running does not imply Ready. Failed includes retained pods from previous jobs. See Pods by phase for counts.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * (sum(kube_pod_status_phase{phase=~\"Running\"}) or vector(0)) / (sum(kube_pod_status_phase{phase=~\"Running|Pending|Unknown|Failed\"}) > 0)",
+          "legendFormat": "Running",
+          "instant": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "100 * (sum(kube_pod_status_phase{phase=~\"Pending\"}) or vector(0)) / (sum(kube_pod_status_phase{phase=~\"Running|Pending|Unknown|Failed\"}) > 0)",
+          "legendFormat": "Pending",
+          "instant": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "expr": "100 * (sum(kube_pod_status_phase{phase=~\"Unknown\"}) or vector(0)) / (sum(kube_pod_status_phase{phase=~\"Running|Pending|Unknown|Failed\"}) > 0)",
+          "legendFormat": "Unknown",
+          "instant": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "D",
+          "expr": "100 * (sum(kube_pod_status_phase{phase=~\"Failed\"}) or vector(0)) / (sum(kube_pod_status_phase{phase=~\"Running|Pending|Unknown|Failed\"}) > 0)",
+          "legendFormat": "Failed",
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 100,
+            "spanNulls": false,
+            "showPoints": "never",
+            "gradientMode": "none",
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "min": 0,
+          "max": 100,
+          "decimals": 2
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Running"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#397C25"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pending"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F6CB51"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Unknown"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#EF762E"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Failed"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#DA3429"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 336,
+      "title": "Kubernetes API · response share",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 45,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Share of the request rate by HTTP status class over the automatic rate interval. Gaps indicate no measured traffic or missing data. See Kubernetes API requests for rates by code.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"2[0-9]{2}\"}[$__rate_interval])) or vector(0)) / (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"[1-5][0-9]{2}\"}[$__rate_interval])) > 0)",
+          "legendFormat": "2xx",
+          "instant": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "100 * (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"1[0-9]{2}\"}[$__rate_interval])) or vector(0)) / (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"[1-5][0-9]{2}\"}[$__rate_interval])) > 0)",
+          "legendFormat": "1xx",
+          "instant": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "expr": "100 * (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"3[0-9]{2}\"}[$__rate_interval])) or vector(0)) / (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"[1-5][0-9]{2}\"}[$__rate_interval])) > 0)",
+          "legendFormat": "3xx",
+          "instant": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "D",
+          "expr": "100 * (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"4[0-9]{2}\"}[$__rate_interval])) or vector(0)) / (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"[1-5][0-9]{2}\"}[$__rate_interval])) > 0)",
+          "legendFormat": "4xx",
+          "instant": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "E",
+          "expr": "100 * (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"5[0-9]{2}\"}[$__rate_interval])) or vector(0)) / (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"[1-5][0-9]{2}\"}[$__rate_interval])) > 0)",
+          "legendFormat": "5xx",
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 100,
+            "spanNulls": false,
+            "showPoints": "never",
+            "gradientMode": "none",
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "min": 0,
+          "max": 100,
+          "decimals": 2
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "2xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#397C25"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "1xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#83AF40"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "3xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F6CB51"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "4xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#EF762E"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "5xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#DA3429"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
     }
   ],
   "links": [
