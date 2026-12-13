@@ -2,7 +2,6 @@
 # gate relies on; the pinned Canvas runtime image installs SQLAlchemy itself.
 
 from collections.abc import Iterable, Mapping
-from typing import Protocol
 
 
 class URL:
@@ -17,7 +16,8 @@ class URL:
     def render_as_string(self, hide_password: bool = ...) -> str: ...
 
 
-class Engine: ...
+class Engine:
+    def dispose(self) -> None: ...
 
 
 def make_url(url: str) -> URL: ...
