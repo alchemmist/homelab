@@ -56,3 +56,47 @@ Socrat snapshot: 2026-12-11 19:37 UTC. Consumer: monitoring-service-probes pods.
 | argocd | argo-cd-argocd-server.argocd.svc.cluster.local:80 | http_3xx | Service DNS | 1, 1 |
 | socrat-bot | socrat-bot.socrat-bot.svc.cluster.local:8080 | http_2xx | Service DNS | 1, 1 |
 | edge-moscow | 91.189.82.238:443 | tcp_connect | specific entrance TCP check | 1, 1 |
+
+## Service probe resolver order
+
+The two `monitoring-service-probes` Pods retain `ClusterFirst` and set
+`ndots:4`. The 34 current Service hosts have four dots. A resolver using the
+usual `ndots:5` tries search suffixes before these names. Four lets the
+exporter try the complete Service name first without changing the HTTP Host,
+TLS name, redirects, target labels, IP controls or three-second probe budget.
+This changes lookup order, not the nameserver. Search fallback remains possible
+on a miss. Redirect destinations with four dots also use the new order. The
+separate public-IP exporter and CoreDNS configuration are unchanged.
+
+### Evidence and limits
+
+On 13 December 2026 from 20:03 to 20:08 UTC, join raw scheduled samples on
+exporter Pod, service ID, target and scrape timestamp. Of 80 negative results
+outside Gatus and the three IP controls, 60 spent over 2.5 seconds in
+`probe_dns_lookup_time_seconds`. All 361 sampled IP controls succeeded. For
+Gatus, 43 of 44 failures had `probe_http_status_code` 200 near the probe
+deadline. Headers alone do not prove a complete response. Do not attribute
+these failures solely to DNS. Client lookup time includes transport and retry
+time; it does not measure CoreDNS processing in isolation.
+
+In a network-disabled Linux container, the pinned v0.29.0 amd64 exporter
+binary queried a synthetic loopback DNS server with three search suffixes
+(`demo.svc.cluster.local`, `svc.cluster.local`, `cluster.local`). It answered
+A for `test.demo.svc.cluster.local`, returned no AAAA records for that name
+and NXDOMAIN for suffix-expanded candidates. Both HTTP and TCP probes went
+from four candidate names (eight queries) to one (two queries) for this
+successful lookup. A two-dot control retained four candidates, literal IPv4
+used none, and a nonexistent Service still failed under both settings. This
+is not a packet capture of the live Pods or a production latency guarantee.
+
+### Rollout and rollback
+
+Use the reviewed GitOps rollout with zero unavailable and one surge replica.
+Allow temporary extra series during overlap. Require both replacement Pods
+Ready on distinct hosts and a fresh `--catalog` result after convergence.
+Compare at least 15 minutes per exporter before and after: sample counts,
+negative results, lookup times above 2.5 seconds and HTTP transfer times.
+Use matching service IDs rather than assuming old Pod names survive. Check
+LMS, the three IP controls and Gatus separately. A gap is not a success.
+If target identity, resolution or delivery regresses, revert the Pod DNS
+change through Git. Do not change global DNS, deadlines or alert routing.
