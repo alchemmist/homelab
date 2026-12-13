@@ -118,7 +118,7 @@ def stage(root: Path, region: str, expected: str, approved_sha256: str) -> str:
                 backup = root / ("previous-" + old + ".pem")
                 if not backup.exists():
                     os.link(active, backup)
-                if not os.path.samefile(active, backup):
+                if not backup.samefile(active):
                     msg = "BACKUP_CONFLICT"
                     raise ValueError(msg)
                 os.fsync(rootfd)
