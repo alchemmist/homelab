@@ -55,3 +55,47 @@ def test_queue_drain_is_not_a_counter_reset():
     assert not result["export_progress"]
     with pytest.raises(ValueError, match="counter reset"):
         CHECK["summarize"]([row, dict(row, sent=0), row])
+
+
+def late_row(zero=0, short=4, long=4, count=5, seconds=1873):
+    values = (zero, short, long, count, count, seconds)
+    lines = [
+        f"{name} {value}\n".encode()
+        for name, value in zip(CHECK["LATE_SERIES"].values(), values, strict=True)
+    ]
+    return CHECK["parse"](scrape(IP) + lines, IP)
+
+
+def test_late_history_does_not_count_as_new_traffic():
+    row = late_row()
+    result = CHECK["summarize"]([row, row])["late_arrivals"]
+    assert result["invocation"] == {
+        "observations": 5,
+        "over_1000s": 1,
+        "single_over_1000s_recorded_range": [1853, 1869],
+    }
+    assert result["window"] == {"observations": 0, "over_1000s": 0}
+    assert CHECK["summarize"]([CHECK["parse"](scrape(IP), IP), row])["late_arrivals"] is None
+
+
+def test_late_window_is_a_histogram_delta_not_a_cumulative_sum():
+    first = late_row()
+    last = late_row(count=6, seconds=3873)
+    result = CHECK["summarize"]([first, last])["late_arrivals"]
+    assert result["invocation"] == {"observations": 6, "over_1000s": 2}
+    assert result["window"]["single_over_1000s_recorded_range"] == [2000, 2000]
+    with pytest.raises(ValueError, match="decreasing"):
+        CHECK["summarize"]([last, first, last])
+
+
+def test_reject_partial_or_inconsistent_late_histograms():
+    with pytest.raises(ValueError, match="incomplete"):
+        CHECK["parse"](scrape(IP) + [f"{CHECK['LATE_SERIES']['count']} 1\n".encode()], IP)
+    with pytest.raises(ValueError, match="buckets"):
+        late_row(short=5, long=4)
+    with pytest.raises(ValueError, match="sum"):
+        late_row(seconds=1001)
+    with pytest.raises(ValueError, match="sum"):
+        late_row(count=4, seconds=21)
+    with pytest.raises(ValueError, match="sum"):
+        CHECK["summarize"]([late_row(), late_row(count=6, seconds=1874)])
