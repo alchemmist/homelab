@@ -13,6 +13,7 @@ import math
 import os
 import re
 import ssl
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -118,14 +119,16 @@ def run(output: Path) -> None:
                 data = response.read(remaining + 1)
             remaining -= len(data)
             if remaining < 0:
-                raise ValueError("Metadata response exceeded budget")
+                msg = "Metadata response exceeded budget"
+                raise ValueError(msg)
             rows.extend(select_counts(json.loads(data)))
             if len(rows) > MAX_SERIES:
-                raise ValueError("Combined delivery matrix exceeds source budget")
+                msg = "Combined delivery matrix exceeds source budget"
+                raise ValueError(msg)
         result[name] = rows
     with output.open("x") as target:
         target.write(json.dumps(result, indent=2) + "\n")
-    print(json.dumps(result))
+    sys.stdout.write(json.dumps(result) + "\n")
 
 
 if __name__ == "__main__":
