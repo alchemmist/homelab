@@ -1,0 +1,87 @@
+"""Validate the inert Job and the separate observer's atomic lease handoff."""
+
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from scripts.thanos_migration.check_job import render
+from scripts.thanos_migration.health import HealthLease
+from scripts.thanos_migration.observer import RECOVERY_SECONDS, REQUIRED, Observation
+from scripts.thanos_migration.publication import LeasePublisher
+
+RUN = "test-read-01"
+
+
+def test_render_is_isolated_and_inert() -> None:
+    policy, job = json.loads(json.dumps(render(RUN, "a" * 64, "b" * 64)))
+    spec = job["spec"]
+    assert spec["suspend"] is True
+    assert spec["backoffLimit"] == 0
+    assert spec["activeDeadlineSeconds"] > 0
+    pod = spec["template"]["spec"]
+    assert pod["restartPolicy"] == "Never"
+    assert pod["automountServiceAccountToken"] is False
+    assert pod["nodeSelector"] == {"kubernetes.io/hostname": "socrat-5"}
+    (container,) = pod["containers"]
+    assert container["image"].endswith("@sha256:" + "a" * 64)
+    assert container["securityContext"]["readOnlyRootFilesystem"]
+    assert container["securityContext"]["capabilities"]["drop"] == ["ALL"]
+    assert {v["mountPath"] for v in container["volumeMounts"] if not v["readOnly"]} == {"/evidence"}
+    mounts = {v["name"]: v for v in pod["volumes"]}
+    assert mounts["observer"]["persistentVolumeClaim"]["readOnly"]
+    assert mounts["trust"]["secret"]["items"] == [{"key": "ca.crt", "path": "ca.crt"}]
+    assert {v["secret"]["secretName"] for v in mounts.values() if "secret" in v} == {
+        "thanos-warm-store-reader",
+        "thanos-warm-s5-store-reader",
+        "thanos-warm-api-tls",
+        f"s5-check-{RUN}-review",
+    }
+    env = {item["name"]: item["value"] for item in container["env"]}
+    assert env["CHECK_RUN_ID"] == RUN and env["CHECK_REVIEW_SHA256"] == "b" * 64
+    network = policy["spec"]
+    assert (
+        network["podSelector"]["matchLabels"].items()
+        <= spec["template"]["metadata"]["labels"].items()
+    )
+    assert network["ingress"] == []
+    stores, dns = network["egress"]
+    assert stores["ports"] == [{"protocol": "TCP", "port": 9000}]
+    assert {peer["podSelector"]["matchLabels"]["app"] for peer in stores["to"]} == {
+        "thanos-warm-api",
+        "thanos-warm-s5-api",
+    }
+    assert {port["port"] for port in dns["ports"]} == {53}
+
+
+@pytest.mark.parametrize(
+    ("run", "image", "review"),
+    [("../other", "a" * 64, "b" * 64), (RUN, "latest", "b" * 64), (RUN, "a" * 64, "*")],
+)
+def test_reject_unbound_runs(run: str, image: str, review: str) -> None:
+    with pytest.raises(ValueError, match="invalid run"):
+        render(run, image, review)
+
+
+def test_renewal_uses_oldest_signal_and_revokes_on_veto(tmp_path: Path) -> None:
+    publisher = LeasePublisher(tmp_path, RUN)
+    path = tmp_path / "health.json"
+    now = RECOVERY_SECONDS
+    gate = HealthLease(path, RUN, clock=lambda: now)
+    assert not gate()
+    with patch("scripts.thanos_migration.publication.time") as clock:
+        for tick in range(0, now + 1, 5):
+            clock.time.return_value = clock.monotonic.return_value = tick
+            signals = dict.fromkeys(REQUIRED, Observation(True, tick))
+            signals["disk_budget"] = Observation(True, tick - 7)
+            assert publisher.update(signals) is (tick == now)
+        assert gate()
+        assert not HealthLease(path, "other", clock=lambda: now)()
+        assert not HealthLease(path, RUN, clock=lambda: now + 3)()
+        clock.time.return_value = clock.monotonic.return_value = now + 1
+        signals = dict.fromkeys(REQUIRED, Observation(True, now))
+        signals["auth"] = Observation(False, now)
+        assert not publisher.update(signals)
+        assert not gate()
+        assert list(tmp_path.iterdir()) == [path]
