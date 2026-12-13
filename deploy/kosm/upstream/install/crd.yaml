@@ -26,9 +26,13 @@ spec:
               x-kubernetes-validations:
                 - rule: "!has(self.postgresPaused) || !self.postgresPaused || has(self.postgres)"
                   message: Only an existing PostgreSQL binding can be paused
-                - rule: "has(self.postgres) == has(self.retention)"
+                - rule: has(self.postgres) == has(self.retention)
                   message: Set both postgres and retention or neither
-                - rule: "!has(oldSelf.postgres) || (has(self.postgres) && self.postgres == oldSelf.postgres && self.retention == oldSelf.retention)"
+                - rule: >-
+                    !has(oldSelf.postgres) ||
+                    (has(self.postgres) && self.postgres == oldSelf.postgres &&
+                    has(self.retention) && self.retention ==
+                    (has(oldSelf.retention) ? oldSelf.retention : 'retain'))
                   message: An existing database binding and retention policy cannot change
               properties:
                 postgresPaused:
@@ -36,14 +40,14 @@ spec:
                 postgres:
                   type: string
                   maxLength: 63
-                  pattern: "^[a-z]([a-z0-9-]*[a-z0-9])?$"
+                  pattern: ^[a-z]([a-z0-9-]*[a-z0-9])?$
                 retention:
                   type: string
                   enum: [retain, delete]
                 image:
                   type: string
                   maxLength: 255
-                  pattern: "^[a-z0-9][a-z0-9._:/-]*@sha256:[a-f0-9]{64}$"
+                  pattern: ^[a-z0-9][a-z0-9._:/-]*@sha256:[a-f0-9]{64}$
                 port:
                   type: integer
                   minimum: 1
