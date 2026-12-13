@@ -139,6 +139,9 @@ class ScopedDestination:
         except BaseException:
             conn.close()
             raise
+        else:
+            if method == "PUT":
+                conn.close()
 
     def put_object(self, **request: Unpack[Create]) -> dict[str, object]:
         """Stream exactly the approved length; never replay a failed request."""
@@ -174,7 +177,6 @@ class ScopedDestination:
                 if not isinstance(version, str) or not re.fullmatch(ETAG, version):
                     message = "uncertain destination PUT: invalid ETag; refresh inventory"
                     raise ValueError(message)
-            conn.close()
         return {"ETag": version}
 
     def get_object(self, **request: Unpack[ObjectRequest]) -> dict[str, object]:
