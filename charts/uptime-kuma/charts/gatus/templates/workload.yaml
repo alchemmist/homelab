@@ -19,13 +19,16 @@ spec:
                   - key: kubernetes.io/hostname
                     operator: In
                     values: [socrat-0, socrat-1, socrat-5]
+        podAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
             - weight: 100
-              preference:
-                matchExpressions:
-                  - key: kubernetes.io/hostname
-                    operator: In
-                    values: [socrat-1]
+              podAffinityTerm:
+                namespaces: [postgres]
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    cnpg.io/cluster: pg-common
+                    cnpg.io/instanceRole: primary
       serviceAccountName: gatus
       automountServiceAccountToken: false
       # Docker-verified against the pinned digest: the image is one static Go
