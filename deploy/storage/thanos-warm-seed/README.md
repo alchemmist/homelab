@@ -118,3 +118,30 @@ Prometheus TSDB on 0. For a single `node-exporter` series on 0, the largest gap
 across the restart was 10s (5s cadence); this is not a no-loss audit of every
 series. Shipper uploads since restart = 0 at this checkpoint. Natural journal
 verification remains outstanding; do not reclaim the retained archive yet.
+
+## S5 transfer contract
+
+`Transfer.run` in `scripts/thanos_migration/transfer.py` joins staging and
+readback. This is a library, not a deployed worker or permission to resume an
+old Job. Do not mount production writer keys. Use a private, capacity-checked
+workspace per reviewed batch, an independent live `HealthLease`, pinned TLS
+clients and a single-attempt, exact-key transport. Its PUT adapter must stream
+bounded reads until EOF, enforce Content-Length, SHA-256 and `If-None-Match: *`,
+and never retry a write. Verify those semantics on an isolated test bucket
+before permitting creation. Do not use a generic retrying SDK as that adapter.
+
+Approve only data keys from a fresh inventory of complete unmarked source
+blocks. The refresh callback must reject changed eligibility and return fresh
+source and destination `(length, quoted ETag)` pairs, using `None` for a
+confirmed destination absence only. Timeouts, authorization failures and
+ambiguous responses must raise. Verification-only mode still writes private
+local staging files and receipts. Enabling `create=True` requires a separate
+reviewed grant for missing objects. Staging, PUT and GET each have their own
+rate limit; size the aggregate budget for overlapping work.
+
+On conflict or an uncertain PUT, stop and inventory again. Never overwrite or
+delete a candidate object. An immutable receipt describes the bytes observed
+at one version, not a successful final inventory check. Reuse staged evidence
+only for the same source version. Any later change or failed final check keeps
+the block pending. Even a successful batch does not authorize metadata
+publication, writer cutover, compaction, or source cleanup.
