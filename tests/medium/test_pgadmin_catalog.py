@@ -2,6 +2,7 @@
 
 import subprocess
 from pathlib import Path
+from typing import cast
 
 import pytest
 import yaml
@@ -10,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "deploy/platform/postgres-platform/database-access.yaml"
 
 
-def render(name: str, catalog: dict) -> list[dict]:
+def render(name: str, catalog: dict[str, object]) -> list[dict[str, object]]:
     """Render the production Helm inputs, substituting only the catalog."""
     app = yaml.safe_load((ROOT / f"deploy/argocd/apps/{name}.yaml").read_text())["spec"]
     source = app["source"]
@@ -42,9 +43,13 @@ def test_catalog_pairs_and_new_project() -> None:
     expected = set()
     for cluster, names in databases.items():
         (resource,) = [
-            r for r in resources if r["kind"] == "Cluster" and r["metadata"]["name"] == cluster
+            r
+            for r in resources
+            if r["kind"] == "Cluster"
+            and cast("dict[str, object]", r["metadata"])["name"] == cluster
         ]
-        roles = resource["spec"]["managed"]["roles"]
+        managed = cast("dict[str, object]", resource["spec"])["managed"]
+        roles = cast("list[dict[str, object]]", cast("dict[str, object]", managed)["roles"])
         assert len({r["name"] for r in roles}) == len(roles)
         for db in names:
             key = f"{cluster}-{db}" if db in {"app", "postgres"} else db
@@ -59,9 +64,12 @@ def test_catalog_pairs_and_new_project() -> None:
     (cm,) = [
         r
         for r in identity
-        if r["kind"] == "ConfigMap" and r["metadata"]["name"] == "authentik-pgadmin-groups"
+        if r["kind"] == "ConfigMap"
+        and cast("dict[str, object]", r["metadata"])["name"] == "authentik-pgadmin-groups"
     ]
-    groups = yaml.safe_load(cm["data"]["pgadmin-groups.yaml"])["entries"]
+    groups = yaml.safe_load(str(cast("dict[str, object]", cm["data"])["pgadmin-groups.yaml"]))[
+        "entries"
+    ]
     assert {g["identifiers"]["name"] for g in groups} == expected
     assert len(groups) == len(expected)
     for group in groups:
@@ -71,11 +79,23 @@ def test_catalog_pairs_and_new_project() -> None:
     (worker,) = [
         r
         for r in identity
-        if r["kind"] == "Deployment" and r["metadata"]["name"] == "authentik-worker"
+        if r["kind"] == "Deployment"
+        and cast("dict[str, object]", r["metadata"])["name"] == "authentik-worker"
     ]
+    worker_spec = cast("dict[str, object]", worker["spec"])
+    volumes = cast(
+        "list[dict[str, object]]",
+        cast(
+            "dict[str, object]",
+            cast("dict[str, object]", cast("dict[str, object]", worker_spec["template"])["spec"])[
+                "volumes"
+            ],
+        ),
+    )
     assert any(
-        v.get("configMap", {}).get("name") == cm["metadata"]["name"]
-        for v in worker["spec"]["template"]["spec"]["volumes"]
+        cast("dict[str, object]", v.get("configMap", {})).get("name")
+        == cast("dict[str, object]", cm["metadata"])["name"]
+        for v in volumes
     )
 
 

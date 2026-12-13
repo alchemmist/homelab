@@ -11,11 +11,12 @@ import tempfile
 import threading
 import time
 import urllib.request
+from typing import cast, override
 
 import yaml
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary")
     parser.add_argument("template", type=pathlib.Path)
@@ -43,17 +44,18 @@ def main():
     )
     args = parser.parse_args()
     template = yaml.safe_load(args.template.read_text())
-    seen = []
-    destinations = []
+    seen: list[str] = []
+    destinations: list[int] = []
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     class Sink(http.server.BaseHTTPRequestHandler):
-        def log_message(self, *_):
+        @override
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
-        def do_POST(self):
+        def do_POST(self) -> None:
             doc = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            destinations.append(self.server.server_port)
+            destinations.append(cast("http.server.HTTPServer", self.server).server_port)
             seen.extend(
                 span["name"]
                 for r in doc["resourceSpans"]
@@ -126,9 +128,9 @@ def main():
                 for phase in phases:
                     if args.reload and phase == "after":
                         # Wait for the new pipeline, not just a still-open receiver socket.
-                        cfg["exporters"]["otlp_http"]["endpoint"] = (
-                            f"http://127.0.0.1:{alternate.server_port}"
-                        )
+                        cast("dict[str, dict[str, object]]", cfg["exporters"])["otlp_http"][
+                            "endpoint"
+                        ] = f"http://127.0.0.1:{alternate.server_port}"
                         file.write_text(json.dumps(cfg))
                         proc.send_signal(signal.SIGHUP)
                         for _ in range(100):
