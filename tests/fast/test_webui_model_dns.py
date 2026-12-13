@@ -93,3 +93,16 @@ def test_changed_answer_after_prompt_blocks_signin(
 
 def test_no_redirect() -> None:
     assert CLIENT["NoRedirect"]().redirect_request() is None
+
+
+def test_cli_redacts_unexpected_errors(
+    route: Route, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Never return a transport exception or traceback to Ansible."""
+    _, _, http, _ = route
+    http.side_effect = RuntimeError("sensitive fixture")
+    monkeypatch.setattr("sys.argv", ["configure", "--model", "fixture"])
+    assert CLIENT["main"]() == 1
+    output = capsys.readouterr()
+    assert not output.out
+    assert output.err == "Unable to configure Open WebUI model defaults\n"
