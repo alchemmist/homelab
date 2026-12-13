@@ -312,10 +312,12 @@ def fetch(
             body = response.read(remaining + 1)
         remaining -= len(body)
         if remaining < 0:
-            raise ValueError("Response budget exceeded")
+            msg = "Response budget exceeded"
+            raise ValueError(msg)
         rows.extend(validate(json.loads(body)))
         if len(rows) > MAX_SERIES:
-            raise ValueError("Combined series budget exceeded")
+            msg = "Combined series budget exceeded"
+            raise ValueError(msg)
     return rows
 
 
