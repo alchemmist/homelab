@@ -40,7 +40,8 @@ def check(bundle: Path, ca: Path, client_ca: Path, region: str) -> None:
         msg = "WRONG_SUBJECT"
         raise ValueError(msg)
     run(["openssl", "verify", "-purpose", "sslclient", "-CAfile", client_ca, bundle])
-    run(["openssl", "x509", "-in", bundle, "-noout", "-checkend", "60"])
+    expiry: list[str | Path] = ["openssl", "x509", "-in", bundle, "-noout", "-checkend", "60"]
+    run(expiry)
     if run(["openssl", "x509", "-in", bundle, "-noout", "-pubkey"]) != run(
         ["openssl", "pkey", "-in", bundle, "-passin", "pass:", "-pubout"]
     ):
@@ -72,6 +73,41 @@ def check(bundle: Path, ca: Path, client_ca: Path, region: str) -> None:
         if response != b"ok\n200":
             msg = "READINESS_FAILED"
             raise ValueError(msg)
+    # The three sequential network reads can consume the remaining safety margin.
+    run(expiry)
+
+
+def active_digest(active: Path) -> str | None:
+    """Check the private preimage under the directory lock, including after wire I/O."""
+    if not os.path.lexists(active):
+        return None
+    info = active.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.getuid():
+        msg = "UNSAFE_ACTIVE_PEM"
+        raise ValueError(msg)
+    return hashlib.sha256(active.read_bytes()).hexdigest()
+
+
+def _publish(active: Path, candidate: Path, old: str | None, rootfd: int) -> str:
+    """Publish the verified bundle while the caller still owns the directory lock."""
+    if active_digest(active) != old:
+        msg = "ACTIVE_GENERATION_CHANGED"
+        raise ValueError(msg)
+    if old:
+        backup = active.parent / ("previous-" + old + ".pem")
+        if not backup.exists():
+            os.link(active, backup)
+        if not active.samefile(backup):
+            msg = "BACKUP_CONFLICT"
+            raise ValueError(msg)
+        os.fsync(rootfd)
+        candidate.replace(active)
+    else:
+        # First installation must never replace a concurrent occupant.
+        os.link(candidate, active)
+        candidate.unlink()
+    os.fsync(rootfd)
+    return hashlib.sha256(active.read_bytes()).hexdigest()
 
 
 def stage(root: Path, region: str, expected: str, approved_sha256: str) -> str:
@@ -87,13 +123,7 @@ def stage(root: Path, region: str, expected: str, approved_sha256: str) -> str:
             msg = "RECOVERY_SELECTION_PINNED"
             raise ValueError(msg)
         active = root / "readyz-client.pem"
-        old: str | None = None
-        if os.path.lexists(active):
-            info = active.lstat()
-            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.getuid():
-                msg = "UNSAFE_ACTIVE_PEM"
-                raise ValueError(msg)
-            old = hashlib.sha256(active.read_bytes()).hexdigest()
+        old = active_digest(active)
         if expected != (old or "absent"):
             msg = "ACTIVE_GENERATION_CHANGED"
             raise ValueError(msg)
@@ -114,17 +144,7 @@ def stage(root: Path, region: str, expected: str, approved_sha256: str) -> str:
                 out.flush()
                 os.fsync(out.fileno())
             check(candidate, root / "cluster-ca.pem", root / "client-ca.pem", region)
-            if old:
-                backup = root / ("previous-" + old + ".pem")
-                if not backup.exists():
-                    os.link(active, backup)
-                if not os.path.samefile(active, backup):
-                    msg = "BACKUP_CONFLICT"
-                    raise ValueError(msg)
-                os.fsync(rootfd)
-            candidate.replace(active)
-            os.fsync(rootfd)
-            return hashlib.sha256(active.read_bytes()).hexdigest()
+            return _publish(active, candidate, old, rootfd)
         finally:
             candidate.unlink(missing_ok=True)
     finally:
