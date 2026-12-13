@@ -146,16 +146,23 @@ class UnitProcess:
         return None if self.main_pid() == self.pid else 1
 
     def kill(self) -> None:
-        """Stop the unit or reset the reviewed start-limit failure state."""
-        if (
-            self.deny
-            and subprocess.run(
-                [*self.ctl, "is-failed", "--quiet", self.unit],
-                check=False,
-                timeout=5,
-            ).returncode
-            == 0
-        ):
+        """Stop the unit or reset the reviewed start-limit failure state.
+
+        The failure probe is best-effort: a hung or timed-out is-failed must not
+        skip the stop, or the unit would outlive its temporary directory.
+        """
+        try:
+            failed = (
+                subprocess.run(
+                    [*self.ctl, "is-failed", "--quiet", self.unit],
+                    check=False,
+                    timeout=5,
+                ).returncode
+                == 0
+            )
+        except subprocess.TimeoutExpired:
+            failed = False
+        if self.deny and failed:
             subprocess.run([*self.ctl, "reset-failed", self.unit], check=True, timeout=5)
             return
         subprocess.run([*self.ctl, "stop", self.unit], check=True, timeout=10)

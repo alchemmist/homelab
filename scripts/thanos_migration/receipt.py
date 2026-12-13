@@ -34,9 +34,7 @@ def verified_digest(
         message = "stale staging receipt"
         raise ValueError(message)
     digest = hashlib.sha256()
-    with os.fdopen(
-        os.open(dest, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
-    ) as stream:
+    with os.fdopen(os.open(dest, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_size != size:
             message = "invalid staged file"
@@ -55,9 +53,7 @@ def persist(directory: "str | Path", row: "tuple[str, int, str, str]") -> None:
     """Link one immutable per-object receipt row; conflicting bytes refuse the stage."""
     directory = Path(directory)
     key, size, etag, sha256 = row
-    content = (
-        json.dumps([key, size, etag, sha256], separators=(",", ":")).encode() + b"\n"
-    )
+    content = json.dumps([key, size, etag, sha256], separators=(",", ":")).encode() + b"\n"
     target = _path(directory, key)
     with tempfile.NamedTemporaryFile(dir=directory) as tmp:
         tmp.write(content)

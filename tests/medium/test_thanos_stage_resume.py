@@ -55,9 +55,7 @@ def test_retry_and_resume(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
 
 
 @pytest.mark.parametrize("lose_lease", [True, False])
-def test_timeout_stops(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lose_lease: bool
-) -> None:
+def test_timeout_stops(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lose_lease: bool) -> None:
     """An expired lease vetoes retries; permanent failure leaves no evidence."""
     monkeypatch.setattr("scripts.thanos_migration.stage.time.sleep", lambda _: None)
     attempts = []
@@ -89,8 +87,6 @@ def test_early_close_limits_work(tmp_path: Path) -> None:
         with Body(b"abc") as body:
             yield body
 
-    with closing(
-        stage(tmp_path, dict.fromkeys(keys, (3, "v1")), get, lambda: True)
-    ) as reader:
+    with closing(stage(tmp_path, dict.fromkeys(keys, (3, "v1")), get, lambda: True)) as reader:
         assert next(reader)[0] == keys[0]
     assert set(opened) <= set(keys[:2])

@@ -49,7 +49,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     @override
     def redirect_request(self, *_args: object, **_kwargs: object) -> None:
         """Reject redirects, including POST-to-GET rewrites."""
-        return
+        return None
 
 
 def _mapping(value: object) -> dict[str, object]:
