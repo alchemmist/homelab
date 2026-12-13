@@ -14,7 +14,8 @@ DIGEST = "514f793fdbe9f1bf773ae89bdb8a0abd8118130f49eb6537b30530953238b763"
 
 
 def test_frozen_priority_routes() -> None:
-    text = REGISTER.read_text()
+    text, boundary, _ = REGISTER.read_text().partition("\n## Accounting and reproduction\n")
+    assert boundary
     records: dict[str, str] = {}
     counts: Counter[str] = Counter()
     gates = set(re.findall(r"^\| (#\d+) \| [^|]+ \|$", text, re.MULTILINE))
