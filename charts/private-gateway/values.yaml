@@ -2,6 +2,7 @@
 # Private HTTPS gateway: one nginx DaemonSet serving the WireGuard network.
 listenPort: 18443
 healthPort: 18444
+socrat0HealthDNS: false
 
 image:
   repository: nginx

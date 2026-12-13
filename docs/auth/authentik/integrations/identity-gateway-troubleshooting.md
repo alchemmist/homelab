@@ -31,6 +31,8 @@ Confirm only a self-initiated login into the expected application on a trusted A
 
 ## 3. 3x-ui: the fixed Failed to fetch at Login
 
+> **Historical gateway only.** The [current panel route](../../../applications/public-web/public-web-migration.md) uses native 3x-ui login through the `traefik-edge-panel` Service. Do not reapply the retired gateway, run its account-changing smoke tests or infer current MFA coverage from this record. See [live route evidence](../../../platform/service-dns-register.md#renderer-ips-versus-deployed-routes-december-13).
+
 **A gateway defect was reproduced and fixed**, not a password error:
 
 1. With a fresh gateway session, the native CSRF and a POST with empty fields returned the standard JSON200.

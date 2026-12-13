@@ -420,6 +420,8 @@ client gets/uses a refresh token.
 
 ## 3x-ui: owner MFA gateway (not native SSO)
 
+> **Historical gateway only.** The [current panel route](../../../applications/public-web/public-web-migration.md) uses native 3x-ui login through the `traefik-edge-panel` Service. Do not reapply the retired gateway, run its account-changing smoke tests or infer current MFA coverage from this record. See [live route evidence](../../../platform/service-dns-register.md#renderer-ips-versus-deployed-routes-december-13).
+
 The public VPN panel is protected by the Authentik forward-auth (`xui-panel`),
 `homelab-owner` only; after the IdP the native 3x-ui login remains. There is
 no account/email merge, MFA substitution or automatic native-admin login.

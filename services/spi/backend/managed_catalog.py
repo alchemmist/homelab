@@ -14,6 +14,7 @@ else:
     from core import Failure
 
 MAX_OPEN_TOPICS = 20
+ANCHOR_COMMENT_CEILING = 2500
 TOPIC_TITLE_MAX = 160
 
 
@@ -191,11 +192,47 @@ class ManagedCatalog:
             "reason": "Fixed workstream routing only; common root cause is not established.",
         }
 
-    def issue(self, github: GitHubApi, route: dict[str, object]) -> dict[str, object]:
-        """Create or update the routed issue without ever loading comment history.
+    def resume(
+        self, record: dict[str, object], event: dict[str, object]
+    ) -> dict[str, object]:
+        """Refresh unsent destinations without changing the model report or match evidence."""
+        resolved = record.get("resolved_issue")
+        if record.get("catalog_route"):
+            route = self.current_route(
+                cast("dict[str, object]", record["catalog_route"])
+            )
+        else:
+            report = cast("dict[str, object]", record.get("report") or {})
+            route = self.route(
+                event, previous=cast("int", resolved or report.get("issue_number", 0))
+            )
+        if resolved:
+            if (
+                type(resolved) is not int
+                or self.aliases.get(resolved) != route["issue"]
+            ):
+                msg = "INVALID_CATALOG_TARGET"
+                raise Failure(msg)
+            record["resolved_issue"] = route["issue"]
+        record["catalog_route"] = route
+        return route
 
-        The analysis prompt carries no comment history.
-        """
+    def current_route(self, route: dict[str, object]) -> dict[str, object]:
+        """Refresh an unsent route only through an explicit same-topic membership."""
+        old = route.get("issue")
+        if (
+            type(route.get("version")) is not int
+            or route.get("version") != 1
+            or type(old) is not int
+            or old not in self.aliases
+            or self.by_issue[self.aliases[old]] != route.get("topic")
+        ):
+            msg = "INVALID_CATALOG_TARGET"
+            raise Failure(msg)
+        return {**route, "issue": self.aliases[old]}
+
+    def issue(self, github: GitHubApi, route: dict[str, object]) -> dict[str, object]:
+        """Validate the live anchor using issue metadata only."""
         key = cast("str", route.get("topic"))
         if (
             route.get("version") != 1
@@ -214,6 +251,16 @@ class ManagedCatalog:
             or marker not in (str(row.get("body") or ""))
         ):
             msg = "CATALOG_TARGET_UNAVAILABLE"
+            raise Failure(msg)
+        if row.get("locked"):
+            msg = "CATALOG_TARGET_LOCKED"
+            raise Failure(msg)
+        comments = row.get("comments")
+        if type(comments) is not int or comments < 0:
+            msg = "CATALOG_TARGET_UNAVAILABLE"
+            raise Failure(msg)
+        if comments >= ANCHOR_COMMENT_CEILING:
+            msg = "CATALOG_TARGET_FULL"
             raise Failure(msg)
         return {
             "number": row["number"],
