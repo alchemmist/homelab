@@ -55,3 +55,36 @@ def test_probe_contract(status: int, body: bytes, *, expected: bool) -> None:
             b"Host: www.alchemmist.xyz\r\n"
             in wrap.return_value.__enter__.return_value.sendall.call_args.args[0]
         )
+
+
+def test_default_service_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Resolve once and dial only the checked endpoint for both public names."""
+    monkeypatch.setattr("sys.argv", [str(PATH)])
+    with (
+        patch.object(
+            PROBE.socket, "getaddrinfo", return_value=[(2, 1, 6, "", ("10.43.2.3", 443))]
+        ) as dns,
+        patch.object(PROBE, "probe", return_value=True) as probe,
+    ):
+        assert PROBE.main() == 0
+        dns.assert_called_once_with(
+            "traefik-moscow.traefik-moscow.svc.cluster.local.", 443, type=PROBE.socket.SOCK_STREAM
+        )
+        assert [c.args for c in probe.call_args_list] == [
+            (host, "10.43.2.3") for host in PROBE.HOSTS
+        ]
+
+
+@pytest.mark.parametrize(
+    "addresses", [[], ["10.43.2.3", "10.43.2.4"], ["10.43.2.3", "91.189.82.238"], ["::1"]]
+)
+def test_no_dial_on_invalid_answer(addresses: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Do not select a convenient subset of an unexpected answer."""
+    monkeypatch.setattr("sys.argv", [str(PATH)])
+    records = [(2, 1, 6, "", (ip, 443)) for ip in addresses]
+    with (
+        patch.object(PROBE.socket, "getaddrinfo", return_value=records),
+        patch.object(PROBE, "probe") as probe,
+    ):
+        assert PROBE.main() == 1
+        probe.assert_not_called()
