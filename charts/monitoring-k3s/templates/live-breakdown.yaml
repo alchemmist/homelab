@@ -1,0 +1,41 @@
+{{- $overview := .Files.Get "dashboards/overview.json" | fromJson -}}
+{{- $byID := dict -}}
+{{- range $panel := $overview.panels -}}
+{{- $_ := set $byID (toString $panel.id) $panel -}}
+{{- end -}}
+{{- $panels := list -}}
+{{- range $i, $id := list "22" "335" "25" "336" -}}
+{{- $panel := required (printf "missing Overview panel %s" $id) (get $byID $id) -}}
+{{- $_ := set $panel "gridPos" (dict "x" (mul 12 (mod $i 2)) "y" (mul 9 (div $i 2)) "w" 12 "h" 9) -}}
+{{- if eq $id "22" -}}
+{{- $_ := set (first $panel.targets) "expr" "socrat:kube_pod_status_phase:sum" -}}
+{{- end -}}
+{{- if or (eq $id "22") (eq $id "335") -}}
+{{- $_ := set $panel "description" (printf "%s Uses 30-second recordings. Open Overview for history outside the recorded range." $panel.description) -}}
+{{- end -}}
+{{- $panels = append $panels $panel -}}
+{{- end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: socrat-live-breakdown-dashboard
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: /tmp/dashboards
+data:
+  socrat-live-breakdown.json: |
+    {
+      "uid": "socrat-live-breakdown",
+      "title": "Live · Pods and Kubernetes API",
+      "description": "Recent pod phases and API responses. Use Overview for historical queries.",
+      "tags": ["Primary"],
+      "editable": false,
+      "schemaVersion": {{ $overview.schemaVersion }},
+      "timezone": "browser",
+      "refresh": "30s",
+      "time": {"from": "now-3h", "to": "now"},
+      "timepicker": {"hidden": true},
+      "links": [{"title": "Overview · full history", "url": "/d/socrat-overview", "type": "link", "keepTime": true}],
+      "panels": {{ $panels | mustToJson }}
+    }
