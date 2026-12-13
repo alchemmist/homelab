@@ -22,7 +22,7 @@ import ssl
 import sys
 import urllib.request
 from pathlib import Path
-from typing import cast
+from typing import cast, override
 
 SERVER_SPAN_KINDS: tuple[object, ...] = (2, "SPAN_KIND_SERVER", "SERVER")
 
@@ -34,9 +34,9 @@ type _Record = tuple[_Span, str | None]
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Keep the native client certificate scoped to the selected Service."""
 
-    def redirect_request(self, *args: object, **kwargs: object) -> None:
+    @override
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
         """Reject redirects, including POST-to-GET rewrites."""
-        return None
 
 
 def identifier(value: str) -> str:
