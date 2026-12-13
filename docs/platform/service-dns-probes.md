@@ -6,6 +6,10 @@ Run `python3 scripts/check-nfs-probe-dns.py --catalog` from the reviewed checkou
 
 Two checks matched all 38 targets and 76 fresh results. 34 targets use Service FQDNs, LMS uses a public HTTPS identity, and `edge-home`, `edge-vps`, `edge-moscow` deliberately check distinct public IPv4 addresses on TCP 443. Replacing those three with a shared domain could check the same entrance multiple times. Their TCP success does not attest DNS, TLS or application health. Historical IP samples for the socrat-0 gateway aged out of the acceptance window. These counts apply only to this probe catalog.
 
+### Verify which address a successful headless probe reached
+
+Use `python3 scripts/check-nfs-probe-dns.py --address-audit` for NFS and add `--gateway` for the socrat-0 gateway. Both are read-only and require PyYAML. Compare the address from the storage play or gateway chart with the live selectorless Service and its sole EndpointSlice. The gateway additionally requires the current Service UID in the slice owner reference, since Argo excludes slices. The check compares the scheduled `probe_ip_addr_hash` with Blackbox v0.29.0's FNV-1a over the IPv4 bytes and requires a successful sample with the same labels and scrape timestamp on both Ready Pods. Both checks passed 2/2 on December 13. This is a drift check, not cryptographic identity, proof of Syncthing device health or permission to change NFS mounts.
+
 ## December 11 snapshot
 
 **Historical snapshot.** The later NFS and `syncthing-0` scheduled targets now use Service DNS; see the [current rollout register](service-dns-register.md).
