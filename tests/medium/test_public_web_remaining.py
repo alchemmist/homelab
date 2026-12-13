@@ -328,8 +328,22 @@ def test_gatus_checks_use_local_database_paths() -> None:
             "requiredDuringSchedulingIgnoredDuringExecution": {
                 "nodeSelectorTerms": [hosts("socrat-0", "socrat-1", "socrat-5")]
             },
+        },
+        "podAffinity": {
             "preferredDuringSchedulingIgnoredDuringExecution": [
-                {"weight": 100, "preference": hosts("socrat-1")}
+                {
+                    "weight": 100,
+                    "podAffinityTerm": {
+                        "namespaces": ["postgres"],
+                        "topologyKey": "kubernetes.io/hostname",
+                        "labelSelector": {
+                            "matchLabels": {
+                                "cnpg.io/cluster": "pg-common",
+                                "cnpg.io/instanceRole": "primary",
+                            }
+                        },
+                    },
+                }
             ],
-        }
+        },
     }
