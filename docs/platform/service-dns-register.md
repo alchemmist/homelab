@@ -75,6 +75,10 @@ Run this read-only check from the repository root before rollout and after a
 promotion settles. A nonzero exit means locality is **unverified**. Do not
 force a promotion or restart to test it. This complements offline Helm tests;
 it checks a stable observed primary name, not an atomic snapshot or placement.
+[CNPG 1.30.2 role reconciliation](https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.2/pkg/reconciler/instance/metadata.go#L166-L215)
+updates instance roles against the current primary, with special handling for
+the old primary during failover. Reject a changing target rather than trusting
+transitional labels.
 
 ```bash
 (
@@ -95,7 +99,8 @@ print(ns, ",".join(k + "=" + v for k, v in term["labelSelector"]["matchLabels"].
   k() { kubectl --context Socrat --request-timeout=8s -n "$ns" get "$@"; }
   primary() {
     k clusters.postgresql.cnpg.io pg-common -o json |
-      jq -er '.status | .currentPrimary | select(type == "string" and length > 0)'
+      jq -er '.status | select(.targetPrimary == .currentPrimary)
+        | .currentPrimary | select(type == "string" and length > 0)'
   }
   before=$(primary)
   matched=$(k pods -l "$selector" -o json | jq -er '
