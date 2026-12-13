@@ -73,10 +73,13 @@ python3 scripts/recovery_capacity.py --base-bytes 3569828129 \
 | `--daily-log-bytes 1073741824` | 40,718,387,753 | 429,961 | 20,638,089 |
 | `--daily-log-bytes 10737418240` | 118,027,799,081 | 1,324,746 | 63,587,762 |
 
-Nine full slots (seven daily intervals, one predecessor and one staging copy)
+Nine full slots (eight completed bases and one staging copy)
 require 32,128,453,161 bytes in this example. Base-only transfer requires
 15,865,903 bit/s of payload. For retention R days and base interval I days,
-reserve `ceil(R/I) + 2` slots and `R + I` days of log coverage. Restore models
+reserve `ceil(R/I) + 2` slots and `R + I` days of log coverage. The predecessor
+is the latest base **at or before** the retention cutoff. At an exact daily
+boundary, day 0 anchors the window, days 1–7 are newer and day 8 is staging.
+No extra day −1 base is required. Restore models
 one completed base plus up to I days of replay input. Assume no missed bases,
 no staging delay beyond the interval and a conservative envelope for any
 rolling day. Do not use this estimate as an expiration policy: failed bases,
