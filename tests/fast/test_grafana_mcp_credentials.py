@@ -2,9 +2,11 @@
 
 import base64
 import importlib.util
+import json
+import sys
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -15,7 +17,8 @@ SPEC = importlib.util.spec_from_file_location("bootstrap_credentials", MODULE_PA
 assert SPEC is not None
 assert SPEC.loader is not None
 MODULE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MODULE)
+with patch.object(sys, "path", [str(Path(__file__).resolve().parents[2] / "scripts"), *sys.path]):
+    SPEC.loader.exec_module(MODULE)
 
 CLIENT_TOKEN_MIN_LENGTH = 64
 
@@ -138,6 +141,37 @@ class CredentialsTests(unittest.TestCase):
         with pytest.raises(MODULE.BootstrapError, match="disabled"):
             MODULE.bootstrap(grafana, None, persist)
         persist.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("name", "answer"),
+    [
+        ("wrong", "10.43.1.23"),
+        ("http-web", ""),
+        ("http-web", "10.43.1.24"),
+        ("http-web", "10.43.1.23\n192.0.2.1"),
+    ],
+)
+def test_bad_route_stops_before_credentials(
+    name: str, answer: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The staged helper never reads stdin or a Secret after a DNS or port mismatch."""
+    service = {
+        "type": "ClusterIP",
+        "clusterIP": "10.43.1.23",
+        "ports": [{"name": name, "port": 80, "protocol": "TCP"}],
+    }
+    read = Mock(side_effect=[json.dumps({"spec": service}), answer])
+    monkeypatch.setattr(MODULE.subprocess, "check_output", read)
+    secret = Mock(side_effect=AssertionError("unexpected Secret access"))
+    monkeypatch.setattr(MODULE, "kubectl", secret)
+    monkeypatch.setattr(
+        MODULE.json, "load", Mock(side_effect=AssertionError("unexpected stdin read"))
+    )
+    monkeypatch.setenv("K3S_CONFIG_FILE", "fixture")
+    assert MODULE.main() == 1
+    secret.assert_not_called()
+    assert read.call_args_list[0].args[0][:4] == MODULE.KUBECTL
 
 
 if __name__ == "__main__":

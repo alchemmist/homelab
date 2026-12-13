@@ -6,6 +6,7 @@ import os
 import subprocess
 import urllib.request
 
+HTTP_PORT = 80
 GRAFANA_SERVICE = "kube-prometheus-stack-grafana"
 GRAFANA_HOST = GRAFANA_SERVICE + ".cattle-monitoring-system.svc.cluster.local"
 
@@ -16,23 +17,26 @@ LITELLM_HOST = "litellm.llm.svc.cluster.local:4000"
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Never pass an authenticated request to a second destination."""
 
-    def redirect_request(self, *args: object, **kwargs: object) -> None:
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
         """Refuse redirects for both reads and writes."""
-        return None
 
 
-def grafana_transport(cmd: list[str]) -> tuple[str, urllib.request.OpenerDirector]:
+def grafana_transport(
+    cmd: list[str], *, port_name: str | None = None
+) -> tuple[str, urllib.request.OpenerDirector]:
     """Use only the monitoring Grafana Service."""
-    return _transport(cmd, GRAFANA_SERVICE, GRAFANA_HOST, 80, "Grafana")
+    return _transport(cmd, GRAFANA_SERVICE, GRAFANA_HOST, HTTP_PORT, "Grafana", port_name)
 
 
 def litellm_transport(cmd: list[str]) -> tuple[str, urllib.request.OpenerDirector]:
     """Use only the internal LiteLLM Service."""
-    return _transport([*cmd, "-n", "llm"], "litellm", LITELLM_HOST.split(":")[0], 4000, "LiteLLM")
+    return _transport(
+        [*cmd, "-n", "llm"], "litellm", LITELLM_HOST.split(":", 1)[0], 4000, "LiteLLM"
+    )
 
 
 def _transport(
-    cmd: list[str], service: str, host: str, port: int, label: str
+    cmd: list[str], service: str, host: str, port: int, label: str, port_name: str | None = None
 ) -> tuple[str, urllib.request.OpenerDirector]:
     """Verify DNS against the caller's Kubernetes context before loading credentials."""
     spec = json.loads(
@@ -43,9 +47,13 @@ def _transport(
         )
     )["spec"]
     if spec.get("type") != "ClusterIP" or not any(
-        p["port"] == port and p["protocol"] == "TCP" for p in spec["ports"]
+        p["port"] == port
+        and p["protocol"] == "TCP"
+        and (port_name is None or p.get("name") == port_name)
+        for p in spec["ports"]
     ):
-        raise ValueError(f"Unexpected {label} Service")
+        msg = f"Unexpected {label} Service"
+        raise ValueError(msg)
     answers = subprocess.check_output(
         [
             "dig",
@@ -66,6 +74,7 @@ def _transport(
         or answers[0] != spec["clusterIP"]
         or ipaddress.IPv4Address(answers[0]) not in ipaddress.IPv4Network("10.43.0.0/16")
     ):
-        raise ValueError(f"Unverified {label} DNS answer")
+        msg = f"Unverified {label} DNS answer"
+        raise ValueError(msg)
     opener = urllib.request.build_opener(NoRedirect(), urllib.request.ProxyHandler({}))
-    return "http://" + answers[0] + ("" if port == 80 else f":{port}"), opener
+    return "http://" + answers[0] + ("" if port == HTTP_PORT else f":{port}"), opener
