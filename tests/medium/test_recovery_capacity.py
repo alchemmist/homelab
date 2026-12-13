@@ -52,3 +52,10 @@ def test_exact_boundary_and_staging() -> None:
 def test_reject_invalid_envelopes(bad: Scenario) -> None:
     with pytest.raises(ValueError):
         bad.estimate()
+
+
+def test_retention_shorter_than_base_interval() -> None:
+    result = Scenario(1000, 1, 7, 200, 50, daily_log_bytes=100).estimate()
+    assert result["base_slots"] == 3
+    assert result["combined_storage_bytes"] == 3800
+    assert result["latest_restore_bps"] == 91
