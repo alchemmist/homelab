@@ -133,3 +133,27 @@ copy evidence or credential-bearing error bodies into an issue.
    again. Roll back only to a validated writable target retaining both aliases;
    otherwise hold the route for review. Never roll back the database or erase
    evidence to make counters match.
+
+## Attribute managed primary requests after promotion
+
+Verify the running worker digest contains this instrumentation before using it.
+The worker resolves the **actual POST target** against the current catalog's
+20 allowed topic names. A probe promoted to review emits `review`, not
+`probes`. No issue number, marker, job ID, response body or workflow execution
+ID is added to these two records.
+
+- `primary_post_failed` records a handled primary request failure, with
+  `HTTP_4xx` or `HTTP_5xx` as the exact three-digit code, otherwise
+  `OTHER_FAILURE`. `HTTP_403` alone cannot distinguish policy, permission,
+  throttling or target rejection. Inspect authorized metadata separately.
+- `primary_post_returned` means the request returned before artifact and
+  delivery bookkeeping. It is not `publication_ok`, a durable receipt or proof
+  of subscriber delivery. A lost response can hide an accepted write.
+
+Group records by event, topic and code in a fixed window. Compare counts with
+queue age, dead jobs and catalog capacity. Count attempts, not distinct jobs;
+never add these failures to `stage_failed` as separate incidents. Catalog
+preflight reads, intent reconciliation and artifact uploads are not primary
+POSTs. No primary records may mean no traffic, earlier failure, unavailable
+logs or an old worker. Never infer a green route from silence. Reconcile
+ambiguous writes on the original issue even if today's topic maps elsewhere.

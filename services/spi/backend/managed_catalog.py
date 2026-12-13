@@ -18,6 +18,31 @@ ANCHOR_COMMENT_CEILING = 2500
 TOPIC_TITLE_MAX = 160
 
 
+TOPIC_NAMES = frozenset(
+    {
+        "registry",
+        "observability",
+        "spi",
+        "capacity",
+        "review",
+        "memory",
+        "notifications",
+        "lms",
+        "harbor",
+        "prometheus",
+        "probes",
+        "calendar",
+        "n8n",
+        "kuma",
+        "network",
+        "storage",
+        "node",
+        "imgproxy",
+        "observer",
+        "metricsapi",
+    }
+)
+
 ROUTING_RULES = (
     ("spi", ("spi-triage", "spi-github", "n8n-extensions"), ("spi triage",)),
     ("observer", ("observer-membership",), ("observer",)),
@@ -94,29 +119,7 @@ class ManagedCatalog:
             raise Failure(msg)
         topics = _policy_object(p.get("topics"))
         self.topics = {key: _policy_object(topic) for key, topic in topics.items()}
-        expected = {
-            "registry",
-            "observability",
-            "spi",
-            "capacity",
-            "review",
-            "memory",
-            "notifications",
-            "lms",
-            "harbor",
-            "prometheus",
-            "probes",
-            "calendar",
-            "n8n",
-            "kuma",
-            "network",
-            "storage",
-            "node",
-            "imgproxy",
-            "observer",
-            "metricsapi",
-        }
-        if set(self.topics) != expected:
+        if set(self.topics) != TOPIC_NAMES:
             msg = "INVALID_CATALOG_POLICY"
             raise Failure(msg)
         if (
