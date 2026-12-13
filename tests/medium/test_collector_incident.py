@@ -3,6 +3,7 @@
 import shutil
 import subprocess
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 import yaml
@@ -160,6 +161,13 @@ def test_scrape_identity() -> None:
     monitors = [doc for doc in documents if doc["kind"] == "ServiceMonitor"]
     assert len(deployments) == len(monitors) == 1
     assert deployments[0]["spec"]["replicas"] == 2
+    pod = deployments[0]["spec"]["template"]["spec"]
+    assert pod["dnsPolicy"] == "ClusterFirst"
+    assert pod["dnsConfig"] == {"options": [{"name": "ndots", "value": "4"}]}
+    assert deployments[0]["spec"]["strategy"]["rollingUpdate"] == {
+        "maxUnavailable": 0,
+        "maxSurge": 1,
+    }
     monitor = monitors[0]
     endpoints = monitor["spec"]["endpoints"]
     jobs = set()
@@ -169,7 +177,16 @@ def test_scrape_identity() -> None:
         labels = {row["targetLabel"]: row for row in endpoint["relabelings"]}
         jobs.add(labels["job"]["replacement"])
         if labels["job"]["replacement"] == "service-probes":
-            ids.append(labels["service_id"]["replacement"])
+            service = labels["service_id"]["replacement"]
+            ids.append(service)
+            (target,) = endpoint["params"]["target"]
+            host = urlsplit(target if "://" in target else "//" + target).hostname
+            assert host is not None
+            if service not in {"edge-home", "edge-moscow", "edge-vps", "lms"}:
+                assert host.endswith(".svc.cluster.local")
+                assert host.count(".") == int(pod["dnsConfig"]["options"][0]["value"])
+            elif service == "lms":
+                assert host == "lms.alchemmist.xyz"
         assert labels["pod"]["sourceLabels"] == ["__meta_kubernetes_pod_name"]
     assert sorted(ids) == sorted({row["id"] for row in targets})
     assert jobs == {"service-probes", "service-probes-exporter"}
