@@ -4,11 +4,12 @@ import http.client
 import json
 import socket
 import ssl
+import sys
 import time
 from typing import override
 
 HOST = "harbor.socrat.alchemmist.xyz"
-print(
+sys.stdout.write(
     json.dumps(
         {
             "dns_addresses": sorted(
@@ -16,6 +17,7 @@ print(
             )
         }
     )
+    + "\n"
 )
 
 
@@ -41,7 +43,7 @@ for ip in ("109.173.40.247", "109.120.141.60"):
     try:
         c.request("GET", "/v2/")
         with c.getresponse() as response:
-            print(
+            sys.stdout.write(
                 json.dumps(
                     {
                         "ip": ip,
@@ -50,9 +52,10 @@ for ip in ("109.173.40.247", "109.120.141.60"):
                         "seconds": round(time.monotonic() - start, 3),
                     }
                 )
+                + "\n"
             )
     except Exception as error:
-        print(
+        sys.stdout.write(
             json.dumps(
                 {
                     "ip": ip,
@@ -60,6 +63,7 @@ for ip in ("109.173.40.247", "109.120.141.60"):
                     "seconds": round(time.monotonic() - start, 3),
                 }
             )
+            + "\n"
         )
     finally:
         c.close()
