@@ -16,9 +16,7 @@ CHECK = runpy.run_path(
 
 def response(count):
     return io.BytesIO(
-        json.dumps(
-            {"status": "success", "data": {"result": [{"value": [1, str(count)]}]}}
-        ).encode()
+        json.dumps({"status": "success", "data": {"result": [{"value": [1, str(count)]}]}}).encode()
     )
 
 
@@ -118,8 +116,6 @@ def test_sidecar_no_retry_and_no_credential_files_left(reader):
         pytest.raises(urllib.error.URLError),
     ):
         CHECK["run"]("vllm-test", "vllm", grafana_sidecar=True)
-    context.load_cert_chain.assert_called_once_with(
-        "/proc/self/fd/81", "/proc/self/fd/82"
-    )
+    context.load_cert_chain.assert_called_once_with("/proc/self/fd/81", "/proc/self/fd/82")
     assert [c.args for c in close.call_args_list] == [(82,), (81,)]
     assert request.call_count == 1
