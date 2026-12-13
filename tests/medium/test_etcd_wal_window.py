@@ -85,3 +85,17 @@ def test_missing_progress(index: int) -> None:
     del samples[index][1][WAL.PROGRESS[0]]
     with pytest.raises(ValueError, match="invalid progress"):
         WAL.summarize(*samples)
+
+
+def test_large_counter_increment() -> None:
+    start = 2**53
+    with patch.object(WAL, "local_metrics", side_effect=[_metrics(start), _metrics(start + 1)]):
+        result = WAL.summarize(WAL.sample(), WAL.sample())
+    assert result["committed_delta"] == result["applied_delta"] == result["observations"] == 1
+    assert WAL.parse_counter("9.007199254740993e15") == start + 1
+
+
+@pytest.mark.parametrize("raw", ["+Inf", "NaN", "0.5", "bad", "1e1000"])
+def test_invalid_counter(raw: str) -> None:
+    with pytest.raises(ValueError, match="invalid counter"):
+        WAL.parse_counter(raw)
