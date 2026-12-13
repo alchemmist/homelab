@@ -31,6 +31,21 @@ the Deployment rather than stale Helm-release values. It checks the existing key
 has exactly `/metrics` allowed, anonymous metrics and model access stay denied,
 and authenticated scraping works. HTTP authorization redirects are not followed.
 
+On socrat-0 the verifier uses `dig` to check the single private A answer for
+`litellm.llm.svc.cluster.local.` against the current TCP 4000 Service before
+reading either Secret. To test the route without credentials, use the reviewed
+chart version and run from the repository root on that controller:
+
+```sh
+python3 -IB - --namespace llm --release litellm --chart-version 1.105.1 \
+  --kubeconfig /etc/rancher/k3s/k3s.yaml --check-route \
+  < ansible/roles/monitoring_llm_gateway/files/configure_gateway.py
+```
+
+This mode requires anonymous denial on both `/metrics` and `/v1/models`.
+It is not proof of authorized metrics delivery. The role still passes `--secret`
+for the full verification; the two modes are mutually exclusive.
+
 All Kubernetes commands are bounded single-resource GETs. HTTP calls are GET-only;
 no inference, vLLM idle polling, Helm invocation, rollout, key generation or Secret
 apply is present. Missing Application/Secret, malformed reads, transport errors or
