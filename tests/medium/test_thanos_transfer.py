@@ -92,6 +92,7 @@ def test_check_both_inventory_boundaries(tmp_path: Path, clients: tuple[Mock, Mo
     with pytest.raises(ValueError, match="destination changed"):
         Transfer(tmp_path, dest, lambda: True, refresh).run(source, APPROVED)
     dest.put_object.assert_not_called()
+    assert not list((tmp_path / "destination-evidence").glob("*.json"))
 
 
 def test_reject_entire_scope_before_io(tmp_path: Path, clients: tuple[Mock, Mock]) -> None:

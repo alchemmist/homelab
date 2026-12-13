@@ -140,8 +140,9 @@ reviewed grant for missing objects. Staging, PUT and GET each have their own
 rate limit; size the aggregate budget for overlapping work.
 
 On conflict or an uncertain PUT, stop and inventory again. Never overwrite or
-delete a candidate object. An immutable receipt describes the bytes observed
-at one version, not a successful final inventory check. Reuse staged evidence
+delete a candidate object. The transfer rechecks both versions after readback and before writing a new
+receipt. An aborted check publishes no new proof. A prior receipt is historical
+evidence only; resume always repeats the destination GET and final checks. Reuse staged evidence
 only for the same source version. Any later change or failed final check keeps
 the block pending. Even a successful batch does not authorize metadata
 publication, writer cutover, compaction, or source cleanup.
