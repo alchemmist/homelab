@@ -218,8 +218,12 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 "tools/watchdog/runtime/relay.py" = ["TRY300", "TRY301", "PLR2004", "S603", "S607", "S104", "C901", "PLR0912", "PLR0915", "T201"]
 # The watchdog runtime keeps guarded_workloads(running) positional with a boolean
 # default; FBT001/FBT002 are an unsatisfiable pair on the same parameter, so
-# FBT001 stays reviewed per-file exactly like the spi-triage FBT pairs.
-"tools/watchdog/runtime/server.py" = ["FBT001"]
+# FBT001 stays reviewed per-file exactly like the spi-triage FBT pairs. It also
+# reaches optional pidfd syscalls through cast(getattr(os, "NAME")) (B009, same
+# guarded-lookup rationale as source_guard) and computes the RFC 6455 websocket
+# handshake accept value with the mandated Sec-WebSocket-Key + magic-string SHA-1
+# (S324); that SHA-1 is the protocol's required digest, not a security hash.
+"tools/watchdog/runtime/server.py" = ["FBT001", "B009", "S324"]
 # The native four-host metrics canary runs entirely inside one private
 # /var/tmp/otel-host-metrics-canary-* workspace it creates itself: run() first
 # requires root, a non-symlink path whose parent is exactly /var/tmp and whose
@@ -232,6 +236,65 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The HOME egress tool is one reviewed sequential CAS/state guard chain per mode
 # (apply, boot, direct-probe upgrade); its branches are inseparable safety steps.
 "ansible/scripts/vpn-home-transit-egress.py" = ["C901", "PLR0912"]
+# The tools/ operational CLIs (private_api_dns, public_web_dns, watchdog runtime
+# and provision, wishlist_dns, and the one-shot tools/rehearsals fault drills)
+# are single-file copy-deployed programs with no package layout, run by the
+# reviewed operator from a trusted checkout. The codes below are their reviewed
+# contract, matching the tree-level exemptions already granted to scripts/**,
+# ansible/**, charts/** and ci/vpn/**:
+#   S603/S606/S607 - fixed-argv subprocess and os.exec* calls on reviewed system
+#                    binaries (k3s, openssl, systemctl, ssh, ss); no shell is
+#                    ever used, so no operator-supplied string is ever
+#                    interpreted, exactly as reviewed per-file for relay.py.
+#   T201           - stdout is the machine-readable CLI output contract.
+#   C901/PLR0911/PLR0912/PLR0913/PLR0915 - one cohesive reviewed procedure
+#                    (a handback, a first grant, a staged drill cycle) whose
+#                    guard-chain branches are inseparable safety steps.
+#   PLC0415        - deferred imports that keep the single-file deployment
+#                    contract (a helper loaded only for the mode that uses it).
+#   FBT001/FBT002  - positional booleans pinned positionally by the tool's own
+#                    callers, like the reviewed spi-triage FBT pairs.
+#   BLE001         - top-level CLI handlers that report one reviewed error shape.
+#   TRY301/TRY004  - raise-inside-try and non-TypeError gates on reviewed
+#                    control flow, matching the sibling TRY004 per-file ignores.
+#   S101/PT018     - assert is the reviewed fail-closed mechanism, and drills
+#                    assert compound post-conditions on purpose.
+# A genuine finding of any of these codes in the ci/, scripts/, tests/ or
+# services/ trees is unaffected: the exemption is scoped to tools/ only.
+"tools/**/*.py" = ["S603", "S606", "S607", "T201", "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLC0415", "FBT001", "FBT002", "BLE001", "TRY301", "TRY004", "S101", "PT018"]
+# Guarded optional-stdlib syscalls (pidfd_open, timerfd_*, memfd_create,
+# CLOCK_BOOTTIME, TFD_TIMER_ABSTIME, SO_PEERCRED) are reached through
+# cast(getattr(module, "NAME")) so a kernel that lacks one fails at the call
+# rather than at import; a direct os.NAME / socket.SO_PEERCRED attribute access
+# would import-time fail on such a kernel and would not type-narrow for mypy
+# strict. B009 is the exact code getattr-with-a-literal triggers and cannot be
+# satisfied while keeping the guarded, mypy-clean lookup. source_guard also sets
+# die_with_guard (the reviewed PDEATHSIG parent-death guard) on preexec_fn; the
+# tool never spawns a thread, so the PLW1509 threading heuristic does not apply
+# and the guard is the reviewed child-reaping contract.
+"tools/private_api_dns/source_guard.py" = ["B009", "PLW1509"]
+"tools/private_api_dns/leased_source.py" = ["B009"]
+"tools/private_api_dns/home_activation_trial.py" = ["B009"]
+# The voter cycle and the timer driver are in-package collaborators of the
+# watchdog runtime: they call the Watchdog private API (_supervise_cluster,
+# _coordinated_return, _coordinated_writer, ...) reviewed in the same package,
+# exactly the reviewed same-package SLF001 precedent already recorded for
+# services/spi/backend/durable_wait.py.
+"tools/watchdog/runtime/voter_cycle.py" = ["SLF001"]
+"tools/watchdog/runtime/writer_timer.py" = ["SLF001"]
+# The competing-socket census reads the literal "::"/"0.0.0.0" addresses out of
+# the socket table it is auditing to flag a competing wildcard listener; it is a
+# parsed string comparison, never a bind() argument, so S104 is a false positive
+# on the bind-detection heuristic.
+"tools/watchdog/runtime/direct_sockets.py" = ["S104"]
+# The rehearsal drives a fault-injection VM whose fixed /tmp peer-program path
+# and /tmp/cri-stage sys.path entry are reviewed host literals inside the
+# disposable drill VM, not shared host scratch files. S108 host-tmp heuristic.
+"tools/rehearsals/moscow-voter-timer.py" = ["S108"]
+# The retired-writer lock path is a reviewed literal on the remote host under
+# test, stat-ed read-only over ssh for identity comparison; it is never created
+# or extracted locally, so the S108 host-tmp heuristic does not apply.
+"tools/rehearsals/nl-existing-pod-restart.py" = ["S108"]
 
 # The public-edge resolver patches mirror the exact typeshed socket.getaddrinfo
 # signature, whose fourth parameter is legitimately named "type".
