@@ -31,6 +31,14 @@ type _Report = dict[str, object]
 type _Record = tuple[_Span, str | None]
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Keep the native client certificate scoped to the selected Service."""
+
+    def redirect_request(self, *args: object, **kwargs: object) -> None:
+        """Reject redirects, including POST-to-GET rewrites."""
+        return None
+
+
 def identifier(value: str) -> str:
     """Normalize a W3C hex id, decoding a base64 id to hex first."""
     if re.fullmatch(r"[0-9a-fA-F]{16}|[0-9a-fA-F]{32}", value):
@@ -312,7 +320,7 @@ def fetch_trace(trace_id: str) -> dict[str, object]:
         headers={"Accept": "application/json"},
     )
     opener = urllib.request.build_opener(
-        urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
+        NoRedirect(), urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
     )
     with opener.open(request, timeout=20) as response:
         body = response.read(8 * 1024**2 + 1)

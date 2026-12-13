@@ -8,7 +8,7 @@ second scraper, sampler, public OTLP listener or credentials in Git.
   ingress backend. Existing native Collector scrapes every 15s, exports through
   its existing OTLP pipeline to Prometheus/Thanos. No ServiceMonitor duplicate.
 - Dedicated `otel-app-tls-wishlist` cert-manager leaf, existing `otel-ca`, verified
-  HTTPS/mTLS `https://10.250.0.3:44318/v1/traces`. Named cross-namespace mirror and
+  HTTPS/mTLS `https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces`. Named cross-namespace mirror and
   exact Wishlist Deployment renewal annotation rights; no CA private key access.
 - Maintain the native leaf/mirror manifests with the existing
   `ansible/playbooks/otel-application-credentials.yml`. Target Secret must exist

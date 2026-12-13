@@ -3,102 +3,160 @@
 import argparse
 import base64
 import getpass
+import ipaddress
 import json
+import os
 import subprocess
 import urllib.request
 from typing import cast
 
-parser = argparse.ArgumentParser()
-parser.add_argument("--admin-email", required=True)
-args = parser.parse_args()
-password = getpass.getpass("Open WebUI password: ")
+SERVICE = "open-webui.llm.svc.cluster.local"
+PORT = 8080
 
 
 def kubectl(*argv: str) -> str:
     """Perform the kubectl operation."""
-    return subprocess.check_output(["kubectl", "-n", "llm", *argv], text=True)
+    return subprocess.check_output(["kubectl", "-n", "llm", *argv], text=True, timeout=12)
 
 
-ip = kubectl("get", "svc", "open-webui", "-o", "jsonpath={.spec.clusterIP}")
-base = "http://" + ip + ":8080"
-opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Keep the admin credentials and terminal key on the verified route."""
+
+    def redirect_request(self, *args: object, **kwargs: object) -> None:
+        """Reject redirects, including POST-to-GET rewrites."""
+        return None
 
 
-def request(
-    path: str,
-    data: dict[str, object] | None = None,
-    token: str | None = None,
-) -> object:
-    """Perform the HTTP request and return its response."""
-    headers = {"Content-Type": "application/json"}
-    if token:
-        headers["Authorization"] = "Bearer " + token
-    req = urllib.request.Request(
-        base + path,
-        headers=headers,
-        data=None if data is None else json.dumps(data).encode(),
+def resolve_service() -> str:
+    """Check the controller's cluster DNS answer against the current WebUI Service."""
+    spec = json.loads(kubectl("get", "svc", "open-webui", "-o", "json"))["spec"]
+    if spec.get("type") != "ClusterIP" or not any(
+        port["port"] == PORT and port["protocol"] == "TCP" for port in spec["ports"]
+    ):
+        raise ValueError("Unexpected Open WebUI Service")
+    rows = subprocess.check_output(
+        ["dig", "+short", "+nosearch", "+time=2", "+tries=1", "@10.43.0.10", SERVICE + ".", "A"],
+        text=True,
+        timeout=5,
+        env={"HOME": "/dev/null", "PATH": os.environ.get("PATH", os.defpath)},
+    ).split()
+    if (
+        len(rows) != 1
+        or rows[0] != spec["clusterIP"]
+        or ipaddress.IPv4Address(rows[0]) not in ipaddress.IPv4Network("10.43.0.0/16")
+    ):
+        raise ValueError("Unverified Open WebUI DNS answer")
+    return rows[0]
+
+
+def run(admin_email: str | None) -> None:
+    """Health-only mode never signs in, reads a Secret or modifies a connection."""
+    address = resolve_service()
+    base = f"http://{address}:{PORT}"
+    opener = urllib.request.build_opener(NoRedirect(), urllib.request.ProxyHandler({}))
+
+    def request(
+        path: str,
+        data: dict[str, object] | None = None,
+        token: str | None = None,
+    ) -> object:
+        """Perform the HTTP request and return its response."""
+        headers = {"Host": f"{SERVICE}:{PORT}", "Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        req = urllib.request.Request(
+            base + path,
+            headers=headers,
+            data=None if data is None else json.dumps(data).encode(),
+        )
+        with opener.open(req, timeout=8 if path == "/health" else 60) as response:
+            if path == "/health":
+                body = response.read(4097)
+                if response.status != 200 or len(body) > 4096:
+                    raise RuntimeError("Unexpected Open WebUI health response")
+                return json.loads(body)
+            return json.load(response)
+
+    health = request("/health")
+    if not isinstance(health, dict) or health.get("status") is not True:
+        raise RuntimeError("Open WebUI is not healthy")
+    if admin_email is None:
+        print("Open WebUI Service DNS and health verified")
+        return
+    password = getpass.getpass("Open WebUI password: ")
+    if resolve_service() != address:
+        raise RuntimeError("Open WebUI address changed during sign-in prompt")
+    session = cast(
+        "dict[str, object]",
+        request("/api/v1/auths/signin", {"email": admin_email, "password": password}),
     )
-    with opener.open(req, timeout=60) as response:
-        return json.load(response)
-
-
-session = cast(
-    "dict[str, object]",
-    request("/api/v1/auths/signin", {"email": args.admin_email, "password": password}),
-)
-secret = cast(
-    "dict[str, dict[str, str]]",
-    json.loads(kubectl("get", "secret", "open-terminal-api", "-o", "json")),
-)
-key = base64.b64decode(secret["data"]["api-key"]).decode()
-connection = {
-    "id": "socrat-terminal",
-    "name": "Socrat Terminal",
-    "url": "http://open-terminal.llm.svc.cluster.local:8000",
-    "path": "/openapi.json",
-    "key": key,
-    "auth_type": "bearer",
-    "enabled": True,
-    "server_type": "terminal",
-    "config": {"access_grants": [], "chat_uploads": "filesystem"},
-}
-session_token = cast("str", session["token"])
-config = cast("dict[str, object]", request("/api/v1/configs/terminal_servers", token=session_token))
-existing = next(
-    (
+    secret = cast(
+        "dict[str, dict[str, str]]",
+        json.loads(kubectl("get", "secret", "open-terminal-api", "-o", "json")),
+    )
+    key = base64.b64decode(secret["data"]["api-key"]).decode()
+    connection = {
+        "id": "socrat-terminal",
+        "name": "Socrat Terminal",
+        "url": "http://open-terminal.llm.svc.cluster.local:8000",
+        "path": "/openapi.json",
+        "key": key,
+        "auth_type": "bearer",
+        "enabled": True,
+        "server_type": "terminal",
+        "config": {"access_grants": [], "chat_uploads": "filesystem"},
+    }
+    session_token = cast("str", session["token"])
+    config = cast(
+        "dict[str, object]", request("/api/v1/configs/terminal_servers", token=session_token)
+    )
+    existing = next(
+        (
+            c
+            for c in cast("list[dict[str, object]]", config["TERMINAL_SERVER_CONNECTIONS"])
+            if c.get("id") == connection["id"]
+        ),
+        None,
+    )
+    if existing is not None:
+        connection = {**existing, "url": connection["url"], "key": key}
+        connection["config"] = {
+            **cast("dict[str, object]", connection.get("config") or {}),
+            "chat_uploads": "filesystem",
+        }
+    verified = cast(
+        "dict[str, object]",
+        request("/api/v1/configs/terminal_servers/verify", connection, session_token),
+    )
+    if not verified["status"]:
+        msg = "Terminal verification failed"
+        raise RuntimeError(msg)
+    config = cast(
+        "dict[str, object]", request("/api/v1/configs/terminal_servers", token=session_token)
+    )
+    connections = [
         c
         for c in cast("list[dict[str, object]]", config["TERMINAL_SERVER_CONNECTIONS"])
-        if c.get("id") == connection["id"]
-    ),
-    None,
-)
-if existing is not None:
-    connection = {**existing, "url": connection["url"], "key": key}
-    connection["config"] = {
-        **cast("dict[str, object]", connection.get("config") or {}),
-        "chat_uploads": "filesystem",
-    }
-verified = cast(
-    "dict[str, object]",
-    request("/api/v1/configs/terminal_servers/verify", connection, session_token),
-)
-if not verified["status"]:
-    msg = "Terminal verification failed"
-    raise RuntimeError(msg)
-config = cast("dict[str, object]", request("/api/v1/configs/terminal_servers", token=session_token))
-connections = [
-    c
-    for c in cast("list[dict[str, object]]", config["TERMINAL_SERVER_CONNECTIONS"])
-    if c.get("id") != connection["id"]
-]
-connections.append(connection)
-request(
-    "/api/v1/configs/terminal_servers",
-    {"TERMINAL_SERVER_CONNECTIONS": connections},
-    session_token,
-)
-visible = cast("list[dict[str, object]]", request("/api/v1/terminals/", token=session_token))
-if not any(c["id"] == connection["id"] for c in visible):
-    msg = "Connected terminal is not visible to the admin user"
-    raise RuntimeError(msg)
-print("Open Terminal connected; existing access settings and other connections preserved.")
+        if c.get("id") != connection["id"]
+    ]
+    connections.append(connection)
+    request(
+        "/api/v1/configs/terminal_servers",
+        {"TERMINAL_SERVER_CONNECTIONS": connections},
+        session_token,
+    )
+    visible = cast("list[dict[str, object]]", request("/api/v1/terminals/", token=session_token))
+    if not any(c["id"] == connection["id"] for c in visible):
+        msg = "Connected terminal is not visible to the admin user"
+        raise RuntimeError(msg)
+    print("Open Terminal connected; existing access settings and other connections preserved.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--admin-email")
+    action.add_argument(
+        "--health-only", action="store_true", help="Check DNS and health without admin access"
+    )
+    run(parser.parse_args().admin_email)
