@@ -4,7 +4,7 @@ metadata:
   name: wishlist-beta-controller
   namespace: kosm-system
 spec:
-  replicas: 0
+  replicas: 1
   strategy:
     type: Recreate
   selector:
