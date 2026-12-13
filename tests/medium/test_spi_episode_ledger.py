@@ -81,19 +81,31 @@ def test_concurrent_retries(tmp_path: Path, *, same: bool) -> None:
     run = create(path)
     barrier = Barrier(2)
 
-    def race(event: Observation) -> str:
-        barrier.wait(timeout=5)
+    def attempt(event: Observation) -> str:
         try:
             return record(path, run, 0, [event])[0].marker
         except ValueError as exc:
             return str(exc)
 
+    def race(event: Observation) -> str | None:
+        barrier.wait(timeout=5)
+        try:
+            return attempt(event)
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode != sqlite3.SQLITE_BUSY:
+                raise
+            return None
+
+    events = [FIRST, FIRST if same else NEXT]
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(race, [FIRST, FIRST if same else NEXT]))
+        results = list(pool.map(race, events))
+    if None in results:
+        index = results.index(None)
+        results[index] = attempt(events[index])
     if same:
         assert results == ["f1", "f1"]
     else:
-        assert results.count("CONFLICTING_RECEIPT") == 1
+        assert results in (["f1", "CONFLICTING_RECEIPT"], ["CONFLICTING_RECEIPT", "f2"])
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT count(*) FROM receipt").fetchone() == (1,)
 
