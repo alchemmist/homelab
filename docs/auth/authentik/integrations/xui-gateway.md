@@ -1,5 +1,7 @@
 # 3x-ui: an Authentik MFA gateway, not native SSO
 
+> **Historical gateway only.** The [current panel route](../../../applications/public-web/public-web-migration.md) uses native 3x-ui login through the `traefik-edge-panel` Service. Do not reapply the retired gateway, run its account-changing smoke tests or infer current MFA coverage from this record. See [live route evidence](../../../platform/service-dns-register.md#renderer-ips-versus-deployed-routes-december-13).
+
 ## Boundary
 
 The `vpn.alchemmist.xyz` panel (3x-ui 3.11.0) did not provide native OIDC/SAML in the tested version. Therefore the browser passes **Authentik MFA → the 3x-ui's own login**. The passwords, native MFA, users, API tokens, clients and the panel database are not replaced; there is no automatic account creation/merging. The gateway itself does not turn Authentik groups into 3x-ui roles.

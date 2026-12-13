@@ -14,6 +14,11 @@ spec:
           expr: sum by (instance) (workqueue_depth{job="apiserver"})
         - record: socrat:etcd_members_healthy:sum
           expr: sum(etcd_server_has_leader{job="kube-etcd"} == 1)
+    - name: socrat.overview.pods
+      interval: 30s
+      rules:
+        - record: socrat:kube_pod_status_phase:sum
+          expr: sum by(phase)(kube_pod_status_phase{phase=~"Running|Pending|Failed|Unknown"})
     - name: socrat.vpn.health
       interval: 5s
       rules:
