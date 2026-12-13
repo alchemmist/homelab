@@ -1642,6 +1642,18 @@ class Model:
         return report
 
 
+def _failed_container(workload: dict[str, object]) -> str | None:
+    """Select a container only when its nonzero exit is unambiguous."""
+    failed: list[str] = []
+    for container in cast("list[dict[str, object]]", workload.get("containers", [])):
+        state = cast("dict[str, dict[str, object]]", container.get("state", {}))
+        code = state.get("terminated", {}).get("exitCode")
+        name = container.get("name")
+        if type(code) is int and code != 0 and isinstance(name, str):
+            failed.append(name)
+    return failed[0] if len(failed) == 1 else None
+
+
 class Evidence:
     """Bounded observability collectors writing the per-incident evidence bundle."""
 
@@ -1883,6 +1895,8 @@ class Evidence:
                 "kube_pod_container_status_restarts_total{" + selector + "}",
                 "kube_pod_container_status_last_terminated_reason{" + selector + "}",
             ]
+        if job:
+            return
         log_selector = "{k8s_namespace_name=" + json.dumps(namespace) + "}"
         if isinstance(pod, str) and re.fullmatch(r"[a-z0-9.-]{1,253}", pod):
             log_selector = (
@@ -1927,10 +1941,13 @@ class Evidence:
             if not workloads:
                 continue
             typed_workloads = [cast("dict[str, object]", x) for x in workloads]
-            target = next(
-                (x for x in typed_workloads if x.get("phase") == "Failed"),
-                typed_workloads[0],
-            )
+            failed = next((x for x in typed_workloads if x.get("phase") == "Failed"), None)
+            if not failed and cast("dict[str, object]", result.get("scope", {})).get("job_name"):
+                cast("list[object]", result["missing"]).append(
+                    {"source": "job_attempt", "reason": "JOB_NO_FAILED_ATTEMPT"}
+                )
+                return
+            target = failed or typed_workloads[0]
             workload_labels = target.get("labels", {})
             service_name = (
                 cast("dict[str, object]", workload_labels).get("app.kubernetes.io/name")
@@ -1942,6 +1959,7 @@ class Evidence:
                 else None
             )
             result["verified_workload_pod"] = target.get("name")
+            result["verified_workload_container"] = _failed_container(target)
             result["verified_workload_service"] = service_name
             break
 
@@ -2002,6 +2020,10 @@ class Evidence:
                 )
                 return value
 
+        from provenance import DeploymentCollector
+
+        deployment_collector = DeploymentCollector(self.http, self.github)
+        deployed = deployment_collector.collect(event) if labels.get("job_name") else None
         rules = fetch("grafana_rules", "/api/prometheus/grafana/api/v1/rules")
         for rule in self._grafana_rule_definitions(rules, name):
             rule_definitions.append(rule)
@@ -2093,15 +2115,14 @@ class Evidence:
         if not result["rule_definitions"]:
             missing.append({"source": "alert_rule", "reason": "RULE_NOT_FOUND"})
         from evidence_bundle import prepare_bundle, redact
-        from provenance import DeploymentCollector
 
         if TYPE_CHECKING:
             from services.spi.backend.telemetry import TelemetryCollector
         else:
             from telemetry import TelemetryCollector
 
-        deployment_collector = DeploymentCollector(self.http, self.github)
-        deployed = deployment_collector.collect(event)
+        if deployed is None:
+            deployed = deployment_collector.collect(event)
         if labels.get("job_name") or (pod and not labels.get("name")):
             self._deployment_workloads(deployed, result)
         extra = TelemetryCollector(self.http, self.base, self.token).collect(event, result)

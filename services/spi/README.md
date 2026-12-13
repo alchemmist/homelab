@@ -32,6 +32,8 @@ Public source does **not** make incident data, queue APIs or evidence public.
 
 ## Application code
 
+For Job diagnostics see [attempt identity and evidence gaps](docs/job-evidence.md).
+
 * `backend/`: durable SQLite queue and checkpoints; owner/fence/deadline handling;
   Match/Collect/Analyze/Publish; model/token admission and offline tokenizer;
   read-only evidence collection; immutable private S3 publication; GitHub intent
