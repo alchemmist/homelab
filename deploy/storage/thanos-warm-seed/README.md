@@ -194,3 +194,19 @@ no-downsample cases. Review these separately; they may still serve history.
 Track destination-only block IDs separately and never delete them during
 reconciliation. Neither `present` nor `missing` establishes object identity,
 lineage, permission to copy, or readiness to publish metadata.
+
+### Streaming comparison of existing data
+
+For independently approved `present` keys, `readback.compare_existing` takes
+`(key, size, source_etag, destination_etag)` and two read-only clients. Run it
+serially with the same independent health lease and eligibility refresh as
+`Transfer`. Refresh must raise on markers, loss of eligibility or ambiguous
+responses. Disable client retries. Both reads use `If-Match`, with one stream
+at a time paced at 2 MiB/s. Budget twice the object size in network traffic,
+but no local payload space. Use a private local evidence directory.
+
+The comparison rechecks both versions before, between and after the reads.
+Only matching SHA-256 values yield a receipt. A receipt proves byte equality
+for those versions only, not healthy TSDB chunks or safe metadata publication.
+It is not a trusted source for issuing write grants. Do not compare quarantined
+blocks or start a bulk read while the capacity or recovery veto is active.
