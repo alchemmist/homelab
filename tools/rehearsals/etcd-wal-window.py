@@ -55,7 +55,11 @@ def sample() -> "tuple[dict[float, int], dict[str, float]]":
     for line in lines:
         m = re.fullmatch(prefix + r'_bucket\{le="([^"]+)"\} ([\d.eE+-]+)', line)
         if m:
-            buckets[float(m[1])] = parse_counter(m[2])
+            upper = float(m[1])
+            if upper in buckets:
+                msg = "duplicate histogram boundary"
+                raise ValueError(msg)
+            buckets[upper] = parse_counter(m[2])
             continue
         for key in (
             "process_start_time_seconds",

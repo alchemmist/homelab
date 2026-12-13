@@ -99,3 +99,12 @@ def test_large_counter_increment() -> None:
 def test_invalid_counter(raw: str) -> None:
     with pytest.raises(ValueError, match="invalid counter"):
         WAL.parse_counter(raw)
+
+
+def test_duplicate_boundary() -> None:
+    lines = [*_metrics(10), 'etcd_disk_wal_fsync_duration_seconds_bucket{le="0.0160"} 3']
+    with (
+        patch.object(WAL, "local_metrics", return_value=lines),
+        pytest.raises(ValueError, match="duplicate histogram"),
+    ):
+        WAL.sample()
