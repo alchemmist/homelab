@@ -56,3 +56,38 @@ Socrat snapshot: 2026-12-11 19:37 UTC. Consumer: monitoring-service-probes pods.
 | argocd | argo-cd-argocd-server.argocd.svc.cluster.local:80 | http_3xx | Service DNS | 1, 1 |
 | socrat-bot | socrat-bot.socrat-bot.svc.cluster.local:8080 | http_2xx | Service DNS | 1, 1 |
 | edge-moscow | 91.189.82.238:443 | tcp_connect | specific entrance TCP check | 1, 1 |
+
+## Compare two scheduled probe windows
+
+Run this from a reviewed checkout for each settled 15-minute window. Use an
+integer UTC end time in seconds, after the last scrape has been ingested. Use
+an instant query with a range selector, not `query_range`: resampling can
+repeat an old gauge or match measurements from different scrapes. No requests
+to the monitored targets are needed.
+
+```bash
+end=1797197100
+query='{job="service-probes",__name__=~"probe_success|probe_dns_lookup_time_seconds|probe_http_status_code|probe_http_duration_seconds",phase=~"|transfer"}[15m]'
+encoded=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$query")
+proxy=/api/v1/namespaces/cattle-monitoring-system/services/http:kube-prometheus-stack-prometheus:9090/proxy
+kubectl --context Socrat --request-timeout=25s get --raw "$proxy/api/v1/query?query=$encoded&time=$end" |
+  uv run --locked python scripts/probe_window.py "$end"
+```
+
+Exit 2 means invalid input or unverified coverage, 1 means complete coverage
+with observed failures, and 0 means no observed failures with complete
+coverage. Require two stable exporter Pod names, 180 samples per catalog
+entry per Pod, spacing of 2.5–7.5 seconds and no boundary gap above 7.5
+seconds. Even benign jitter or rollout overlap can invalidate a comparison.
+The report does not verify historical Pod readiness, module identity or node
+placement. Check those separately and use `--catalog` for current identity.
+Do not compare counts across catalog changes or count a rejected window as
+healthy. Missing raw history is not recoverable from a downsampled graph.
+
+The join uses Pod, service ID, exact configured target and exact sample time.
+A failed HTTP request with status zero can lack a transfer phase. Other HTTP
+samples require it. `internal` excludes Gatus (`status`), LMS and literal IP
+controls (`edge`). Absent counter keys mean zero within a covered group.
+Failure counters overlap: a probe can receive 200 and fail while reading the
+body. Lookup above 2.5 seconds and transfer above one second are diagnostic
+cuts, not alert thresholds. Neither proves which component caused a timeout.
