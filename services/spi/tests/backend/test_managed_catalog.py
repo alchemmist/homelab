@@ -504,6 +504,7 @@ class ResolutionAliasTests(unittest.TestCase):
         assert data["status"] == "complete"
         assert self.store.get(old)["issue"] == RESOLVED_LMS_ISSUE
         assert self.store.get(key)["issue"] == ALIASED_LMS_ISSUE
+        assert cast("Doc", self.store.get(key)["result"])["resolved_issue"] == ALIASED_LMS_ISSUE
         assert len(posts) == 1
         assert "does not establish root-cause remediation" in cast("str", posts[0]["body"])
         model.match.assert_not_called()
