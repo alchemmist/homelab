@@ -1,0 +1,229 @@
+---
+status: proposed
+decision_owner: alchemmist
+window_days: 30
+baseline_days: 14
+slot_seconds: 60
+tiers:
+  T0:
+    success_basis_points: 9990
+    objective: Maintain the critical function during any one machine failure.
+  T1:
+    success_basis_points: 9990
+    objective: Demonstrate bounded failover from the consuming client.
+  T2:
+    success_basis_points: 9950
+    objective: Demonstrate recovery within the approved service recovery budget.
+  T3:
+    success_basis_points: null
+    objective: Manual recovery is acceptable; no availability promise.
+services:
+  mesh:
+    tier: T0
+    sources: [ansible/playbooks/wireguard.yml, ansible/playbooks/k3s-ha-routes.yml]
+    runbook: docs/network/path-diagnosis.md
+    dashboard: network
+    requires: []
+    outcome: >-
+      Required surviving node pairs exchange traffic in both directions within 5 seconds.
+    gap: Directional probes do not prove application routing or loss of the relay on node 0.
+    issue: 966
+  etcd:
+    tier: T0
+    sources:
+      - ansible/playbooks/k3s-ha.yml
+      - charts/monitoring-k3s/templates/control-plane-safety-rules.yaml
+    runbook: docs/platform/kubernetes/k3s-ha.md
+    dashboard: nodes
+    requires: [mesh]
+    outcome: >-
+      An approved client observes a committed revision through a majority within 5 seconds.
+    gap: Fresh leader samples on two voters alone cannot prove progress or API reachability.
+    issue: 964
+  api:
+    tier: T0
+    sources: [ansible/playbooks/k3s-ha.yml, charts/monitoring-k3s/templates/service-paths.yaml]
+    runbook: docs/platform/kubernetes/k3s-ha.md
+    dashboard: overview
+    requires: [mesh, etcd]
+    outcome: The private client endpoint serves an authorized consistent read within 5 seconds.
+    gap: Individual API scrapes do not establish client cutover or write availability.
+    issue: 900
+  dns:
+    tier: T0
+    sources:
+      - ansible/playbooks/coredns-placement-recovery.yml
+      - deploy/argocd/apps/private-dns-fleet.yaml
+    runbook: docs/platform/service-dns-register.md
+    dashboard: services
+    requires: [mesh, api]
+    outcome: >-
+      An affected client resolves the expected Service answer within 2 seconds after
+      convergence.
+    gap: CoreDNS scrape health cannot prove correct answers or watch freshness.
+    issue: 964
+  alert-delivery:
+    tier: T0
+    sources: [deploy/argocd/apps/prometheus.yaml, deploy/argocd/apps/alertmanager.yaml]
+    runbook: docs/observability/alerting/README.md
+    dashboard: metrics
+    requires: [dns, ingress, automation, bot, nfs]
+    weaker_dependencies:
+      ingress: 965
+      automation: 965
+      bot: 965
+      nfs: 965
+    outcome: >-
+      An independent receiver observes the expected heartbeat or loss notification within 5
+      minutes.
+    gap: >-
+      Primary alert delivery shares the cluster and pg-common; an independent path is unproven.
+    issue: 965
+  ingress:
+    tier: T1
+    sources:
+      - ansible/playbooks/home-ingress-ha.yml
+      - deploy/argocd/apps/traefik-edge.yaml
+      - deploy/argocd/apps/traefik-moscow.yaml
+    runbook: docs/network/independent-ingress-canary-gates.md
+    dashboard: services
+    requires: [mesh, dns]
+    outcome: >-
+      Each required external witness receives the intended TLS origin and expected response
+      within 5 seconds.
+    gap: Internal probes cannot certify independent public entry or HOME loss.
+    issue: 865
+  pg-critical:
+    tier: T1
+    sources: [deploy/argocd/apps/postgres-platform.yaml]
+    runbook: docs/data/postgresql/postgres-platform.md
+    dashboard: storage
+    requires: [dns, api]
+    outcome: >-
+      An authorized client reconnects to the verified TLS writer and reads committed state
+      within 10 seconds.
+    gap: Synchronous standby counts prove neither login success nor restore capability.
+    issue: 504
+  authentik:
+    tier: T1
+    sources: [deploy/argocd/apps/authentik.yaml]
+    runbook: docs/auth/authentik/operations/identity-operations.md
+    dashboard: services
+    requires: [pg-critical, ingress, dns]
+    outcome: >-
+      An owner-approved login returns to the relying party within 10 seconds excluding human MFA
+      time.
+    gap: Readiness and redirect probes do not exercise user sessions or MFA during failover.
+    issue: 504
+  nfs:
+    tier: T2
+    sources: [ansible/playbooks/storage-nfs.yml]
+    runbook: docs/platform/storage/storage-tiers.md
+    dashboard: storage
+    requires: [mesh]
+    outcome: An authorized consumer reads its expected retained file within 5 seconds.
+    gap: Independent Alertmanager claims share a storage failure domain.
+    issue: 963
+  rustfs:
+    tier: T2
+    sources: [deploy/argocd/apps/rustfs.yaml]
+    runbook: docs/platform/storage/rustfs-foundation.md
+    dashboard: storage
+    requires: [dns, mesh]
+    outcome: >-
+      A scoped reader retrieves an expected object and validates its digest within 10 seconds.
+    gap: >-
+      An available object endpoint does not establish independent restore or token availability.
+    issue: 963
+  pg-common:
+    tier: T2
+    sources: [deploy/argocd/apps/postgres-platform.yaml]
+    runbook: docs/data/postgresql/postgres-platform.md
+    dashboard: storage
+    requires: [dns, api]
+    outcome: >-
+      The application reconnects through its TLS writer endpoint and reads current state within
+      10 seconds.
+    gap: >-
+      Replication is not independent recovery; common storage also supports the primary alert
+      path.
+    issue: 963
+  automation:
+    tier: T2
+    sources: [deploy/argocd/apps/n8n.yaml]
+    runbook: docs/n8n/n8n-workflows.md
+    dashboard: services
+    requires: [pg-common, redis, dns]
+    outcome: A naturally occurring workflow completes its intended handoff within 60 seconds.
+    gap: Webhook acceptance does not prove execution or delivery.
+    issue: 965
+  bot:
+    tier: T2
+    sources: [deploy/argocd/apps/socrat-bot.yaml]
+    runbook: docs/socrat-bot/operations.md
+    dashboard: services
+    requires: [pg-common, dns]
+    outcome: The provider acknowledges an intended notification within 60 seconds.
+    gap: >-
+      A single bot replica and provider acceptance are not independent subscriber confirmation.
+    issue: 965
+  redis:
+    tier: T2
+    sources: [deploy/argocd/apps/redis-common.yaml]
+    runbook: docs/data/redis/redis-common.md
+    dashboard: services
+    requires: [dns, mesh]
+    outcome: >-
+      A coordination client discovers and reconnects to the current TLS writer within 5 seconds.
+    gap: Sentinel election alone does not establish client recovery or correct rate limiting.
+    issue: 970
+  thanos:
+    tier: T2
+    sources: [deploy/argocd/apps/thanos.yaml]
+    runbook: docs/observability/monitoring/monitoring.md
+    dashboard: metrics
+    requires: [dns, mesh]
+    outcome: >-
+      A bounded query returns complete expected samples without partial warnings within 10
+      seconds.
+    gap: Historical reads do not establish ingestion freshness or block integrity.
+    issue: 905
+  grafana:
+    tier: T2
+    sources: [deploy/argocd/apps/grafana.yaml]
+    runbook: docs/observability/monitoring/monitoring.md
+    dashboard: overview
+    requires: [pg-common, thanos, dns]
+    outcome: A viewer receives a dashboard and fresh datasource result within 10 seconds.
+    gap: A single dashboard replica cannot witness its own loss.
+    issue: 965
+  wiki:
+    tier: T2
+    sources: [deploy/argocd/apps/wiki-runtime.yaml]
+    runbook: docs/applications/wiki/README.md
+    dashboard: services
+    requires: [ingress, dns]
+    outcome: A reader receives the expected published revision within 5 seconds.
+    gap: >-
+      Local runtime data and asynchronous Git publication do not guarantee recovery of edits.
+    issue: 5
+  spi:
+    tier: T2
+    sources: [deploy/argocd/apps/spi-triage.yaml]
+    runbook: services/spi/docs/managed-catalog.md
+    dashboard: services
+    requires: [pg-common, automation, grafana, rustfs]
+    outcome: An eligible event reaches a reconciled primary publication within 30 minutes.
+    gap: >-
+      Worker readiness cannot prove target headroom or completion; SPI must not gate urgent
+      notifications.
+    issue: 959
+  deeperseeker:
+    tier: T3
+    sources: [deploy/argocd/apps/deeperseeker.yaml]
+    runbook: docs/applications/ai/deeperseeker.md
+    dashboard: llm
+    requires: [dns, mesh]
+    outcome: The owner verifies the expected session after manual recovery.
+    gap: A ready pod does not establish session validity; do not generate paid test traffic.
+    issue: 970
