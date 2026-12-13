@@ -1,4 +1,4 @@
-"""Check scheduled NFS DNS probes without sending traffic to the storage server."""
+"""Read scheduled NFS or socrat-0 gateway probe results without contacting targets."""
 
 import argparse
 import json
@@ -14,6 +14,11 @@ NS = "cattle-monitoring-system"
 TARGET = "nfs-server.storage.svc.cluster.local:2049"
 LEGACY_TARGET = "192.168.0.23:2049"
 SELECTOR = 'probe_success{job="service-probes",service_id="nfs"}'
+
+
+GATEWAY = "http://private-gateway-health-socrat-0.syncthing.svc.cluster.local:18444/healthz"
+GATEWAY_IP = "http://10.250.0.1:18444/healthz"
+GATEWAY_SELECTOR = 'probe_success{job="service-probes",service_id="syncthing-0"}'
 
 
 class Sample(TypedDict):
@@ -79,17 +84,25 @@ def main(target: str = TARGET) -> int:
             for c in p["status"].get("conditions", [])
         )
     }
+    gateway = target in (GATEWAY, GATEWAY_IP)
+    selector = GATEWAY_SELECTOR if gateway else SELECTOR
     now = time.time()
-    stamps = {key(r): float(r["value"][1]) for r in query(f"timestamp({SELECTOR})", now)}
+    stamps = {key(r): float(r["value"][1]) for r in query(f"timestamp({selector})", now)}
     fresh = [
         r
-        for r in query(SELECTOR, now)
+        for r in query(selector, now)
         if 0 <= now - stamps.get(key(r), 0) <= MAX_SAMPLE_AGE_SECONDS
     ]
     good = {
         r["metric"].get("pod")
         for r in fresh
-        if r["metric"].get("instance") == target and float(r["value"][1]) == 1
+        if r["metric"].get("instance") == target
+        and float(r["value"][1]) == 1
+        and (
+            not gateway
+            or (r["metric"].get("node"), r["metric"].get("service_group"))
+            == ("socrat-0", "syncthing")
+        )
     }
     passed = len(ready) == len(fresh) == EXPECTED_EXPORTERS and good == ready
     print(
@@ -118,4 +131,11 @@ if __name__ == "__main__":
         action="store_true",
         help="Check the original IP before cutover or after rollback; never accepts DNS migration.",
     )
-    sys.exit(cli(LEGACY_TARGET if parser.parse_args().legacy_baseline else TARGET))
+    parser.add_argument(
+        "--gateway",
+        action="store_true",
+        help="Check the gateway listener, not Syncthing device health",
+    )
+    args = parser.parse_args()
+    dns, legacy = (GATEWAY, GATEWAY_IP) if args.gateway else (TARGET, LEGACY_TARGET)
+    sys.exit(cli(legacy if args.legacy_baseline else dns))

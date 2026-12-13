@@ -31,14 +31,19 @@ OBSERVER_UNAVAILABLE = 2
         ([("a", DNS, 1, 0), ("b", DNS, 1, 0), ("a", IP, 1, 31)], False, 0),
     ],
 )
+@pytest.mark.parametrize("gateway", [False, True])
 def test_acceptance(
     monkeypatch: pytest.MonkeyPatch,
     samples: list[tuple[str, str, int, int]],
     *,
+    gateway: bool,
     deleting: bool,
     expected: int,
 ) -> None:
     """Accept only the current pod pair with fresh successful DNS samples."""
+    selector = CHECK.GATEWAY_SELECTOR if gateway else CHECK.SELECTOR
+    dns, ip = (CHECK.GATEWAY, CHECK.GATEWAY_IP) if gateway else (DNS, IP)
+    labels = {"node": "socrat-0", "service_group": "syncthing"} if gateway else {}
     pods = [
         {
             "metadata": {
@@ -54,13 +59,14 @@ def test_acceptance(
 
     def query(expr: str, instant: float) -> list[dict[str, object]]:
         assert instant == NOW
-        timestamp = expr == f"timestamp({CHECK.SELECTOR})"
-        assert timestamp or expr == CHECK.SELECTOR
+        timestamp = expr == f"timestamp({selector})"
+        assert timestamp or expr == selector
         return [
             {
                 "metric": {
                     "pod": pod,
-                    "instance": instance,
+                    "instance": dns if instance == DNS else ip,
+                    **labels,
                     **({} if timestamp else {"__name__": "probe_success"}),
                 },
                 "value": [instant, str(NOW - age if timestamp else value)],
@@ -69,9 +75,13 @@ def test_acceptance(
         ]
 
     monkeypatch.setattr(CHECK, "query", query)
-    assert CHECK.main() == expected
+    assert CHECK.main(dns) == expected
     legacy_accepted = all(instance == IP for _, instance, _, _ in samples) and not deleting
-    assert CHECK.main(IP) == (0 if legacy_accepted else 1)
+    assert CHECK.main(ip) == (0 if legacy_accepted else 1)
+    if gateway:
+        labels["node"] = "socrat-1"
+        assert CHECK.main(dns) == 1
+        assert CHECK.main(ip) == 1
 
 
 def test_observer_unavailable(
