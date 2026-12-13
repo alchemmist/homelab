@@ -25,7 +25,7 @@ KEY_INFO_READ_LIMIT: Final = 65537
 KEY_INFO_BODY_LIMIT: Final = 65536
 STATUS_OK: Final = 200
 DENIED_STATUSES: Final[frozenset[int]] = frozenset({401, 403})
-IPV6_VERSION: Final = 6
+SERVICE_HOST: Final = "litellm.llm.svc.cluster.local"
 MASTER_KEY_ENV: Final = "PROXY_MASTER_KEY"
 CHART_LABEL: Final = "helm.sh/chart"
 HELM_CHART_PREFIX: Final = "litellm-helm-"
@@ -225,19 +225,38 @@ def _master_key_ref(deployment: ClusterObject) -> SecretRef:
 
 
 def _require_base_url(service: ClusterObject) -> str:
-    """Validate the Service clusterIP is private and build the base URL."""
-    spec = cast("dict[str, str]", service["spec"])
-    address = ipaddress.ip_address(spec["clusterIP"])
-    if (
-        not address.is_private
-        or address.is_loopback
-        or address.is_unspecified
-        or address.is_multicast
+    """Pin one checked DNS answer for the entire read-only verification."""
+    spec = service["spec"]
+    ports = cast("list[dict[str, object]]", spec.get("ports", []))
+    if spec.get("type") != "ClusterIP" or not any(
+        port.get("protocol") == "TCP" and port.get("port") == GATEWAY_PORT for port in ports
     ):
-        msg = "Expected private cluster Service address"
+        msg = "Expected the internal LiteLLM TCP Service"
         raise RuntimeError(msg)
-    host = "[" + str(address) + "]" if address.version == IPV6_VERSION else str(address)
-    return "http://" + host + ":" + str(GATEWAY_PORT)
+    rows = subprocess.check_output(
+        [
+            "dig",
+            "+short",
+            "+nosearch",
+            "+time=2",
+            "+tries=1",
+            "@10.43.0.10",
+            SERVICE_HOST + ".",
+            "A",
+        ],
+        env={"HOME": "/dev/null", "PATH": os.environ.get("PATH", os.defpath)},
+        text=True,
+        timeout=5,
+        stderr=subprocess.DEVNULL,
+    ).split()
+    if (
+        len(rows) != 1
+        or rows[0] != spec["clusterIP"]
+        or ipaddress.IPv4Address(rows[0]) not in ipaddress.IPv4Network("10.43.0.0/16")
+    ):
+        msg = "Expected one matching private Service DNS answer"
+        raise RuntimeError(msg)
+    return f"http://{rows[0]}:{GATEWAY_PORT}"
 
 
 def _request(
@@ -252,7 +271,9 @@ def _request(
 
     The credential is keyword-only so no caller can supply it by position.
     """
-    headers = {} if credential is None else {"Authorization": "Bearer " + credential}
+    headers = {"Host": f"{SERVICE_HOST}:{GATEWAY_PORT}"}
+    if credential is not None:
+        headers["Authorization"] = "Bearer " + credential
     req = urllib.request.Request(base + path, headers=headers, method="GET")
     try:
         with opener(req, timeout=READ_TIMEOUT_SECONDS) as response:
@@ -295,10 +316,20 @@ def _require_key_state(request: ApiRequester, token: str, master: str) -> None:
         raise RuntimeError(msg)
 
 
+def _require_anonymous_denial(opener: UrlOpener, base: str) -> None:
+    """Never interpret a redirect or anonymous success as an ACL denial."""
+    for path in (METRICS_ROUTE, MODELS_PATH):
+        if _request(opener, base, path)[0] not in DENIED_STATUSES:
+            msg = "Anonymous gateway access must be denied"
+            raise RuntimeError(msg)
+
+
 def verify(
     args: VerifyArgs,
     runner: ClusterRunner | None = None,
     opener: UrlOpener | None = None,
+    *,
+    route_only: bool = False,
 ) -> bool:
     """Execute the verify operation.
 
@@ -307,7 +338,9 @@ def verify(
     reviewed shape.
     """
     active_runner: ClusterRunner = cast("ClusterRunner", subprocess.run)
-    active_opener: UrlOpener = cast("UrlOpener", urllib.request.build_opener(NoRedirect()).open)
+    active_opener: UrlOpener = cast(
+        "UrlOpener", urllib.request.build_opener(NoRedirect(), urllib.request.ProxyHandler({})).open
+    )
     if runner is not None:
         active_runner = runner
     if opener is not None:
@@ -318,6 +351,9 @@ def verify(
         """Execute the get operation."""
         return _get(active_runner, kubectl, namespace, kind, name)
 
+    if (args.release, args.namespace) != ("litellm", "llm"):
+        msg = "Unreviewed gateway Service identity"
+        raise RuntimeError(msg)
     app = get("argocd", "application", args.release)
     _require_argocd_source(app, args.release, args.namespace)
 
@@ -329,6 +365,10 @@ def verify(
     ref = _master_key_ref(deployment)
     service = get(args.namespace, "service", args.release)
     base = _require_base_url(service)
+
+    if route_only:
+        _require_anonymous_denial(active_opener, base)
+        return False
 
     metrics_secret = get(args.namespace, "secret", args.secret)
     token = decode_secret(metrics_secret, API_KEY_FIELD)
@@ -368,19 +408,27 @@ def main() -> None:
     parser.add_argument("--release", required=True)
     parser.add_argument("--chart-version", required=True)
     parser.add_argument("--kubeconfig", required=True)
-    parser.add_argument("--secret", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--secret")
+    mode.add_argument(
+        "--check-route",
+        action="store_true",
+        help="Check ownership, DNS and anonymous rejection without reading Secrets",
+    )
     parser.add_argument(
         "--idle-timeout",
         type=int,
         help="Deprecated compatibility argument; no idle wait or rollout occurs",
     )
     args = parser.parse_args()
+    if not args.check_route and not args.secret:
+        parser.error("--secret is required for credential verification")
     try:
-        verify(args)
+        verify(args, route_only=args.check_route)
     except Exception:
         msg = PRIVATE_FAILURE_SUMMARY
         raise SystemExit(msg) from None
-    print("changed=false")
+    print("route-only changed=false" if args.check_route else "changed=false")
 
 
 PRIVATE_FAILURE_SUMMARY: Final = (
