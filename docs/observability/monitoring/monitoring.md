@@ -222,6 +222,14 @@ are operator-private (0700) in `~/.local/state/homelab-grafana-llm-public/`. Tim
 allowed; annotations are disabled. The public URL is shareable read-only access.
 Do not publish the existing full LLM dashboard or relax datasource/API gates.
 
+Keep `scripts/grafana_service.py` beside the publisher. Both this client and
+`scripts/n8n/provision_yandex_alerts.py` (helper bundled over SSH) require `dig`
+on socrat-0. Before reading admin credentials they check the single private
+`kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local.`
+A answer against the current Service and TCP port 80. No proxy, redirects or
+fallback to Kubernetes metadata alone. This is still trusted internal HTTP;
+a successful `/api/health` check does not attest admin access or publication.
+
 ### socrat-4 contention exception — 2026-11-17
 
 Owner requested much less sensitive PSI warning on this single-vCPU host. Only
