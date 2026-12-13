@@ -35,14 +35,51 @@ def run(*args: str, stdin_text: "str | None" = None) -> "CompletedProcess[str]":
 
 def kub(resource: str) -> "list[object]":
     """Return every object of the given kind across all namespaces."""
-    result = run("kubectl", "get", resource, "-A", "-o", "json")
+    result = run("kubectl", "--context", "Socrat", "get", resource, "-A", "-o", "json")
     result.check_returncode()
     payload = json.loads(result.stdout)
     return list(payload["items"])
 
 
-def inventory(pvs: "list[object]", pods: "list[object]") -> "list[dict[str, object]]":
-    """Join PVs with their claims and the pods mounting them into report rows."""
+def _binding_matches(pv: Mapping[str, object], pvc: Mapping[str, object]) -> bool:
+    """Require both binding directions and a live, unambiguous claim identity."""
+    meta = _mapping(pv.get("metadata"))
+    owner = _mapping(pvc.get("metadata"))
+    ref = _mapping(_mapping(pv.get("spec")).get("claimRef"))
+    return (
+        bool(meta.get("uid"))
+        and bool(meta.get("name"))
+        and not meta.get("deletionTimestamp")
+        and not owner.get("deletionTimestamp")
+        and _mapping(pv.get("status")).get("phase") == "Bound"
+        and _mapping(pvc.get("status")).get("phase") == "Bound"
+        and _mapping(pvc.get("spec")).get("volumeName") == meta.get("name")
+        and all(ref.get(k) and ref[k] == owner.get(k) for k in ("namespace", "name", "uid"))
+    )
+
+
+def _references(pods: list[object], claim: Mapping[str, object]) -> list[dict[str, object]]:
+    """Return nonterminal Pod references, not proof of mounted or writable data."""
+    result = []
+    for document in pods:
+        pod = _mapping(document)
+        meta = _mapping(pod.get("metadata"))
+        if meta.get("namespace") != claim.get("namespace"):
+            continue
+        if _mapping(pod.get("status")).get("phase") in {"Failed", "Succeeded"}:
+            continue
+        spec = _mapping(pod.get("spec"))
+        if any(
+            _mapping(_mapping(volume).get("persistentVolumeClaim")).get("claimName")
+            == claim["name"]
+            for volume in _sequence(spec.get("volumes"))
+        ):
+            result.append({"pod": meta["name"], "node": spec.get("nodeName")})
+    return result
+
+
+def inventory(pvs: list[object], pods: list[object], pvcs: list[object]) -> list[dict[str, object]]:
+    """Keep unmatched PVs visible without attributing another claim's consumers."""
     rows: list[dict[str, object]] = []
     for document in pvs:
         if not isinstance(document, dict):
@@ -50,25 +87,8 @@ def inventory(pvs: "list[object]", pods: "list[object]") -> "list[dict[str, obje
         pv = document
         spec = _mapping(pv["spec"])
         claim = _mapping(spec.get("claimRef", {}))
-        consumers: list[dict[str, object]] = []
-        for pod_document in pods:
-            if not isinstance(pod_document, dict):
-                continue
-            pod = pod_document
-            if _mapping(pod["metadata"])["namespace"] != claim.get("namespace"):
-                continue
-            if any(
-                _mapping(_mapping(volume).get("persistentVolumeClaim", {})).get("claimName")
-                == claim.get("name")
-                for volume in _sequence(_mapping(pod["spec"]).get("volumes", []))
-                if isinstance(volume, dict)
-            ):
-                consumers.append(
-                    {
-                        "pod": _mapping(pod["metadata"])["name"],
-                        "node": _mapping(pod["spec"]).get("nodeName"),
-                    }
-                )
+        verified = any(_binding_matches(pv, _mapping(pvc)) for pvc in pvcs)
+        consumers = _references(pods, claim) if verified else []
         affinity = _mapping(spec.get("nodeAffinity", {}))
         required = _mapping(affinity.get("required", {}))
         terms = _sequence(required.get("nodeSelectorTerms", []))
@@ -90,6 +110,8 @@ def inventory(pvs: "list[object]", pods: "list[object]") -> "list[dict[str, obje
         rows.append(
             {
                 "pv": _mapping(pv["metadata"])["name"],
+                "pv_uid": _mapping(pv["metadata"]).get("uid"),
+                "binding_verified": verified,
                 "claim": claim,
                 "phase": _mapping(pv.get("status", {})).get("phase"),
                 "class": spec.get("storageClassName", ""),
@@ -112,8 +134,23 @@ def main() -> None:
     parser = argparse.ArgumentParser(__doc__)
     node_choices = [f"socrat-{i}" for i in range(NODE_CHOICE_COUNT)]
     parser.add_argument("--node", default="socrat-5", choices=node_choices)
+    parser.add_argument(
+        "--metadata-only",
+        action="store_true",
+        help="Skip SSH and filesystem inspection for all PVs",
+    )
     args = parser.parse_args()
-    rows = inventory(kub("pv"), kub("pods"))
+    rows = inventory(kub("pv"), kub("pods"), kub("pvc"))
+    if args.metadata_only:
+        for row in rows:
+            del row["backend"]
+        print(
+            json.dumps(
+                {"observed_at": datetime.datetime.now(datetime.UTC).isoformat(), "pvs": rows},
+                indent=2,
+            )
+        )
+        return
     paths = sorted(
         {
             str(backend["path"])
