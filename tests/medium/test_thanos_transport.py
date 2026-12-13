@@ -156,3 +156,17 @@ def test_get_rejects_redirect_without_consuming_body() -> None:
         response.close.assert_called_once()
         conn.close.assert_called_once()
         connect.assert_called_once()
+
+
+@pytest.mark.parametrize("tag", [None, "", "*", 'W/"weak"', '"first", "second"'])
+def test_uncertain_put_rejects_missing_or_invalid_etag(tag: str | None) -> None:
+    with patch("http.client.HTTPSConnection") as connect:
+        conn = connect.return_value
+        response = conn.getresponse.return_value.__enter__.return_value
+        response.status = 200
+        response.getheader.return_value = tag
+        with pytest.raises(ValueError, match="uncertain destination PUT: invalid ETag"):
+            create(client())
+        connect.assert_called_once()
+        conn.send.assert_called_once_with(DATA)
+        conn.close.assert_called_once()
