@@ -24,7 +24,8 @@ def _check(alert: str, time: str, *, firing: bool) -> dict[str, object]:
 def _scenario(mode: str, targets: list[str], coverage: str) -> dict[str, object]:
     """One scrape per service per exporter. A zero probe result is valid telemetry."""
     series = []
-    for pod in ("a", "b"):
+    pods = ("a", "b", "c") if mode == "rollout" else ("a", "b")
+    for pod in pods:
         failed = mode == "fanout" and pod == "a"
         series.append(
             {
@@ -32,6 +33,8 @@ def _scenario(mode: str, targets: list[str], coverage: str) -> dict[str, object]
                 "values": "0x4 1x3" if failed else "1x8",
             }
         )
+        if mode in {"empty", "rollout"} and pod == "a":
+            continue
         for target in targets:
             labels = f'{{job="service-probes",pod="{pod}",service_id="{target}"}}'
             if mode == "missing" and pod == "a" and target == "blog":
@@ -52,12 +55,12 @@ def _scenario(mode: str, targets: list[str], coverage: str) -> dict[str, object]
             {
                 "expr": coverage,
                 "eval_time": "2m",
-                "exp_samples": [{"labels": "{}", "value": 2 if mode in {"healthy", "endpoint"} else 1}],
+                "exp_samples": [{"labels": "{}", "value": 2 if mode in {"healthy", "endpoint", "rollout"} else 1}],
             },
             _check(COLLECTOR, "1m30s", firing=False),
-            _check(COLLECTOR, "2m", firing=mode in {"fanout", "missing"}),
+            _check(COLLECTOR, "2m", firing=mode in {"fanout", "missing", "empty"}),
             _check(BLOG, "2m", firing=mode in {"fanout", "endpoint"}),
-            _check(COLLECTOR, "3m", firing=mode in {"stale", "missing"}),
+            _check(COLLECTOR, "3m", firing=mode in {"stale", "missing", "empty"}),
             _check(BLOG, "3m", firing=False),
         ],
     }
@@ -91,7 +94,7 @@ def test_collector_scope(tmp_path: Path) -> None:
     coverage = expr.split("\nor\n")[1].removesuffix(" < 2")
     cases = [
         _scenario(mode, targets, coverage)
-        for mode in ("healthy", "fanout", "endpoint", "missing", "stale")
+        for mode in ("healthy", "fanout", "endpoint", "missing", "stale", "empty", "rollout")
     ]
     cases.append(
         {
