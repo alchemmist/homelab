@@ -16,11 +16,18 @@ PROGRESS = (
 )
 
 
-def local_metrics() -> list[str]:
-    """Use only loopback, without proxies, redirects or host discovery."""
-    if socket.gethostname() not in VOTERS:
+def voter_hostname() -> str:
+    """Require an exact local voter name."""
+    host = socket.gethostname()
+    if host not in VOTERS:
         msg = "not a current Socrat voter"
         raise ValueError(msg)
+    return host
+
+
+def local_metrics() -> list[str]:
+    """Use only loopback, without proxies, redirects or host discovery."""
+    voter_hostname()
     connection = HTTPConnection("127.0.0.1", 2381, timeout=5)
     try:
         connection.request("GET", "/metrics")
@@ -120,8 +127,12 @@ def summarize(
     }
 
 
-if __name__ == "__main__":
-    host = socket.gethostname()
+def main() -> None:
+    """Validate the host before starting the window."""
+    try:
+        host = voter_hostname()
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
     started_at = int(time.time())
     start = time.monotonic()
     a = sample()
@@ -137,3 +148,7 @@ if __name__ == "__main__":
             }
         ),
     )
+
+
+if __name__ == "__main__":
+    main()
