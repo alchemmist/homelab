@@ -6,6 +6,10 @@ metadata:
 spec:
   instances: 1
   imageName: {{ .Values.imageName | quote }}
+  postgresql:
+    pg_hba:
+      - 'hostssl sameuser /^kosm_[0-9a-f]{32}$ all scram-sha-256'
+      - 'host all /^kosm_[0-9a-f]{32}$ all reject'
   managed:
     roles:
       - name: pgadmin_browser
