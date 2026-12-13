@@ -4,6 +4,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
@@ -225,3 +226,26 @@ def test_zero_and_negative_upload_reads() -> None:
         assert stream.read(-1) == b"a" * CHUNK_BYTES
         sleep.assert_called_once_with(CHUNK_BYTES / PUT_BYTES_PER_SECOND)
         assert stream.read() == b"a"
+
+
+def test_rename_after_open_prevents_put(tmp_path: Path, clients: tuple[Mock, Mock]) -> None:
+    source, dest = clients
+    path = tmp_path / "objects" / KEY
+    original = os.fstat
+
+    def swap(fd: int) -> os.stat_result:
+        info = original(fd)
+        if path.exists() and os.path.samestat(info, path.lstat()):
+            replacement = tmp_path / "new-inode"
+            replacement.write_bytes(b"abc")
+            replacement.replace(path)
+        return info
+
+    worker = Transfer(tmp_path, dest, lambda: True, Mock(return_value=(SOURCE, None)))
+    with (
+        patch("scripts.thanos_migration.transfer.os.fstat", side_effect=swap),
+        pytest.raises(ValueError, match="staged path replaced before PUT"),
+    ):
+        worker.run(source, APPROVED, create=True)
+    dest.put_object.assert_not_called()
+    dest.get_object.assert_not_called()
