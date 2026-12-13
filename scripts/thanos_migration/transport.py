@@ -157,13 +157,16 @@ class ScopedDestination:
                     message = f"destination PUT failed: HTTP {response.status}"
                     raise OSError(message)
                 version = response.getheader("ETag")
+                if not isinstance(version, str) or not re.fullmatch(ETAG, version):
+                    message = "uncertain destination PUT: invalid ETag; refresh inventory"
+                    raise ValueError(message)
             conn.close()
         return {"ETag": version}
 
     def get_object(self, **request: Unpack[ObjectRequest]) -> dict[str, object]:
         """Hand ownership of a conditional response to the readback verifier."""
         tag = request["IfMatch"]
-        if not re.fullmatch(ETAG, tag):
+        if not isinstance(tag, str) or not re.fullmatch(ETAG, tag):
             raise ValueError(BAD_GRANT)
         with self._request("GET", request["Bucket"], request["Key"], {"if-match": tag}) as conn:
             response = conn.getresponse()
