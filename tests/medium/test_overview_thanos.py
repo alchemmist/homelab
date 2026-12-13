@@ -52,6 +52,11 @@ def test_breakdown_query_budget() -> None:
     join, organize = pods["transformations"]
     assert join["id"] == "joinByField"
     assert join["options"]["byField"] == "Time"
+    assert join["options"]["mode"] == "outer"
+    assert organize["id"] == "organize"
+    assert [o["matcher"] for o in pods["fieldConfig"]["overrides"]] == [
+        {"id": "byName", "options": name} for name in ("Running", "Pending", "Unknown", "Failed")
+    ]
     assert organize["options"]["indexByName"] == {
         "Time": 0,
         "Running": 1,
