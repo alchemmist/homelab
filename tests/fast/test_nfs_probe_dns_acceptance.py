@@ -104,3 +104,70 @@ def test_malformed_observation(
     monkeypatch.setattr(CHECK.subprocess, "check_output", lambda *_args, **_kwargs: b"[]")
     assert CHECK.cli() == OBSERVER_UNAVAILABLE
     assert "probe_status=unknown observation_error=TypeError" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "fault", ["none", "duplicate", "wrong_pod", "failed", "wrong_module", "old_route", "missing"]
+)
+def test_catalog_requires_exact_pairs_and_both_sources(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    """Use Git targets as fixture input and independently perturb each layer."""
+    import yaml
+
+    targets = yaml.safe_load((PATH.parents[1] / "charts/monitoring-k3s/values.yaml").read_text())[
+        "serviceProbes"
+    ]["targets"]
+    endpoints = []
+    jobs = []
+    samples = []
+    for i, t in enumerate(targets):
+        name = t["id"]
+        params = {"target": [t["url"]], "module": [t["module"]]}
+        endpoints.append(
+            {
+                "path": "/probe",
+                "params": params,
+                "relabelings": [{"targetLabel": "service_id", "replacement": name}],
+            }
+        )
+        jobs.append(
+            {
+                "job_name": f"serviceMonitor/{CHECK.NS}/monitoring-service-probes/{i}",
+                "metrics_path": "/probe",
+                "params": dict(params),
+                "relabel_configs": [{"target_label": "service_id", "replacement": name}],
+            }
+        )
+        samples.extend(
+            {
+                "metric": {"pod": pod, "service_id": name, "instance": t["url"]},
+                "value": [NOW, "1"],
+            }
+            for pod in ("a", "b")
+        )
+    if fault == "duplicate":
+        samples.append(samples[0])
+    if fault == "wrong_pod":
+        samples[0]["metric"]["pod"] = "b"
+    if fault == "failed":
+        samples[0]["value"][1] = "0"
+    if fault == "wrong_module":
+        endpoints[0]["params"]["module"] = ["unexpected"]
+    if fault == "old_route":
+        jobs[0]["params"]["target"] = [CHECK.GATEWAY_IP]
+    if fault == "missing":
+        samples.pop()
+    sources = {
+        "servicemonitor": {"spec": {"endpoints": endpoints}},
+        "cm": {"data": {"scrape.yaml": yaml.safe_dump({"scrape_configs": jobs})}},
+    }
+    monkeypatch.setattr(CHECK, "kube", lambda _, kind, *args: sources[kind])
+    monkeypatch.setattr(CHECK, "fresh_samples", lambda _: samples)
+    assert CHECK.catalog({"a", "b"}) == (0 if fault == "none" else 1)
+
+
+def test_no_new_ip_exception() -> None:
+    """A new literal dial target is not an edge witness by default."""
+    with pytest.raises(ValueError, match="internal probe address"):
+        CHECK.expected_catalog([{"id": "other", "url": CHECK.GATEWAY_IP, "module": "http_2xx"}])
