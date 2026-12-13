@@ -6,18 +6,18 @@ OpenSSL 3 and curl with the OpenSSL backend. Never reads the pilot directory.
 
 import argparse
 import base64
-import secrets
-import socket
-from types import SimpleNamespace
 import hashlib
 import http.server
 import os
+import secrets
+import socket
 import ssl
 import subprocess
 import tempfile
 import threading
 from contextlib import ExitStack
 from pathlib import Path
+from types import SimpleNamespace
 
 import stage_leaf as gate
 
