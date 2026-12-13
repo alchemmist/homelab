@@ -8,6 +8,7 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
+STAGING_FIELDS = 4
 CONFLICTING_STAGING_EVIDENCE = "conflicting staging evidence"
 
 
@@ -30,13 +31,15 @@ def verified_digest(
     except FileNotFoundError:
         return None
     saved = json.loads(raw)
-    if not isinstance(saved, list) or len(saved) != 4 or saved[:3] != [key, size, etag]:
+    if (
+        not isinstance(saved, list)
+        or len(saved) != STAGING_FIELDS
+        or saved[:3] != [key, size, etag]
+    ):
         message = "stale staging receipt"
         raise ValueError(message)
     digest = hashlib.sha256()
-    with os.fdopen(
-        os.open(dest, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
-    ) as stream:
+    with os.fdopen(os.open(dest, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_size != size:
             message = "invalid staged file"
@@ -53,12 +56,15 @@ def verified_digest(
 
 def persist(directory: "str | Path", row: "tuple[str, int, str, str]") -> None:
     """Link one immutable per-object receipt row; conflicting bytes refuse the stage."""
-    directory = Path(directory)
-    key, size, etag, sha256 = row
-    content = (
-        json.dumps([key, size, etag, sha256], separators=(",", ":")).encode() + b"\n"
-    )
-    target = _path(directory, key)
+    persist_evidence(Path(directory), row)
+
+
+def persist_evidence(
+    directory: Path, row: tuple[str, int, str, str] | tuple[str, int, str, str, str]
+) -> None:
+    """Store staging and destination records in separate caller-owned directories."""
+    content = json.dumps(row, separators=(",", ":")).encode() + b"\n"
+    target = _path(directory, row[0])
     with tempfile.NamedTemporaryFile(dir=directory) as tmp:
         tmp.write(content)
         tmp.flush()
