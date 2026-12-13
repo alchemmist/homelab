@@ -183,3 +183,14 @@ no more than eight seconds between evaluations. Require 30 continuous minutes
 on both wall and monotonic clocks. A veto or an observation gap restarts the
 window. The check neither issues credentials nor writes a lease. An independent
 operator-controlled publisher and the run-scoped worker lease remain required.
+
+### Inventory triage
+
+Run `reconcile_block` on each source `meta.json` with complete, paginated
+listings of both buckets. Compare the listings again at the end and discard
+the plan on drift. The plan checks the declared segment sequence, exact data
+file set and sizes. It excludes every marked block, including no-compact and
+no-downsample cases. Review these separately; they may still serve history.
+Track destination-only block IDs separately and never delete them during
+reconciliation. Neither `present` nor `missing` establishes object identity,
+lineage, permission to copy, or readiness to publish metadata.
