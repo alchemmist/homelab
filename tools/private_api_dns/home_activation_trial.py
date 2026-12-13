@@ -149,7 +149,12 @@ class UnitProcess:
         """Stop the unit or reset the reviewed start-limit failure state."""
         if (
             self.deny
-            and subprocess.run([*self.ctl, "is-failed", "--quiet", self.unit]).returncode == 0
+            and subprocess.run(
+                [*self.ctl, "is-failed", "--quiet", self.unit],
+                check=False,
+                timeout=5,
+            ).returncode
+            == 0
         ):
             subprocess.run([*self.ctl, "reset-failed", self.unit], check=True, timeout=5)
             return
