@@ -23,10 +23,8 @@ SERIES = {
     "refused": 'otelcol_receiver_refused_spans{receiver="otlp",transport="grpc"}',
     "queue": 'otelcol_exporter_queue_size{data_type="traces",exporter="otlp/tempo"}',
     "new": PREFIX + "new_trace_id_received",
-    "sampled": PREFIX
-    + 'global_count_traces_sampled{decision="sampled",sampled="true"}',
-    "skipped": PREFIX
-    + 'global_count_traces_sampled{decision="not_sampled",sampled="false"}',
+    "sampled": PREFIX + 'global_count_traces_sampled{decision="sampled",sampled="true"}',
+    "skipped": PREFIX + 'global_count_traces_sampled{decision="not_sampled",sampled="false"}',
     "early": PREFIX + "sampling_trace_dropped_too_early",
     "errors": PREFIX + "sampling_policy_evaluation_error",
 }

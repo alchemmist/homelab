@@ -104,12 +104,16 @@ def run(output: Path) -> None:
     opener = urllib.request.build_opener(
         urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
     )
-    endpoint = "https://otel-loki.cattle-monitoring-system.svc.cluster.local:3100/loki/api/v1/query?"
+    endpoint = (
+        "https://otel-loki.cattle-monitoring-system.svc.cluster.local:3100/loki/api/v1/query?"
+    )
     for name in QUERIES:
         remaining = 4 * 1024**2
         rows: list[object] = []
         for query in partitions(name):
-            url = endpoint + urllib.parse.urlencode({"query": query, "time": result["observedAtUnix"]})
+            url = endpoint + urllib.parse.urlencode(
+                {"query": query, "time": result["observedAtUnix"]}
+            )
             with opener.open(url, timeout=4) as response:
                 data = response.read(remaining + 1)
             remaining -= len(data)
