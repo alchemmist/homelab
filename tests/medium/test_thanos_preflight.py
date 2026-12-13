@@ -70,3 +70,61 @@ def test_unknown_inputs_never_publish_or_expose_errors(capsys: pytest.CaptureFix
     assert report["authorized"] is False
     assert not any(report["checks"].values())
     assert "api_write" in report["missing"]
+
+
+def test_replica_status_requires_both_current_rollouts() -> None:
+    expected = {"netbird-relay-home": 1, "netbird-relay-vps": 1}
+    rows = [
+        {
+            "metadata": {"name": name, "namespace": "identity", "generation": 4},
+            "spec": {"replicas": 1},
+            "status": {
+                "replicas": 1,
+                "readyReplicas": 1,
+                "updatedReplicas": 1,
+                "availableReplicas": 1,
+                "observedGeneration": 4,
+            },
+        }
+        for name in expected
+    ]
+    with patch.object(preflight, "_get", return_value={"items": rows}):
+        assert preflight._deployed(expected)
+        assert isinstance(rows[1]["status"], dict)
+        rows[1]["status"]["observedGeneration"] = 3
+        assert not preflight._deployed(expected)
+        rows[1] = rows[0]
+        assert not preflight._deployed(expected)
+        rows.pop()
+        assert not preflight._deployed(expected)
+
+
+def test_cnpg_primary_transition_or_archiving_failure_veto() -> None:
+    names = [f"pg-critical-{i}" for i in range(1, 4)]
+    conditions = [
+        {"type": kind, "status": "True"}
+        for kind in ("Initialized", "ConsistentSystemID", "Ready", "ContinuousArchiving")
+    ]
+    status = {
+        "instances": 3,
+        "readyInstances": 3,
+        "instancesStatus": {"healthy": names},
+        "currentPrimary": names[0],
+        "targetPrimary": names[0],
+        "conditions": conditions,
+    }
+    cluster = {
+        "metadata": {"namespace": "postgres", "name": "pg-critical"},
+        "spec": {"instances": 3},
+        "status": status,
+    }
+    with patch.object(preflight, "_get", return_value=cluster):
+        assert preflight.database_status()
+        status["instancesStatus"] = {"healthy": [names[0], names[1], []]}
+        assert not preflight.database_status()
+        status["instancesStatus"] = {"healthy": names}
+        status["targetPrimary"] = names[1]
+        assert not preflight.database_status()
+        status["targetPrimary"] = names[0]
+        conditions[-1]["status"] = "Unknown"
+        assert not preflight.database_status()
