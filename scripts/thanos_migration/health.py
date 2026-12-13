@@ -4,7 +4,7 @@ import json
 import math
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -50,10 +50,7 @@ class HealthLease:
     def __call__(self) -> bool:
         """Return True only while the observed lease is fresh, matching and affirmative."""
         try:
-            lease = cast(
-                "dict[str, object]",
-                json.loads(self.path.read_bytes(), object_pairs_hook=_unique_fields),
-            )
+            lease: object = json.loads(self.path.read_bytes(), object_pairs_hook=_unique_fields)
             if not isinstance(lease, dict) or lease.keys() != {"run_id", "healthy", "observed_at"}:
                 return False
             age = self.clock() - _as_seconds(lease["observed_at"])

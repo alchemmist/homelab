@@ -194,7 +194,7 @@ class ScopedDestination:
 
     def get_object(self, **request: Unpack[ObjectRequest]) -> dict[str, object]:
         """Hand ownership of a conditional response to the readback verifier."""
-        tag = request["IfMatch"]
+        tag: object = request["IfMatch"]
         if not isinstance(tag, str) or not re.fullmatch(ETAG, tag):
             raise ValueError(BAD_GRANT)
         with self._request("GET", request["Bucket"], request["Key"], {"if-match": tag}) as conn:

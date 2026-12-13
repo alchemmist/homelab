@@ -634,6 +634,18 @@ class Engine:
             if missing:
                 self.catalog.issue(cast("GitHubApi", self.github), route)
 
+    def _resume_and_save_catalog(
+        self, key: str, stage: int, record: dict[str, object], event: dict[str, object]
+    ) -> None:
+        """Persist a changed route without claiming the next stage succeeded."""
+        prior_route = deepcopy(record.get("catalog_route"))
+        prior_issue = record.get("resolved_issue")
+        self._resume_catalog(record, event)
+        if prior_route != record.get("catalog_route") or prior_issue != record.get(
+            "resolved_issue"
+        ):
+            self.store.save(key, stage, record)
+
     def _run(self, name: str, key: str) -> dict[str, object]:
         """Validate stage order and dispatch to one stage implementation."""
         stages = {"match": 1, "collect": 2, "analyze": 3, "publish": 4}
@@ -658,15 +670,7 @@ class Engine:
         if not intent:
             self.store.snapshot_guard(key)
             if name != "match" and self.catalog:
-                prior_route = deepcopy(record.get("catalog_route"))
-                prior_issue = record.get("resolved_issue")
-                self._resume_catalog(record, event)
-                # Persist the remap without claiming the next stage succeeded.
-                if (
-                    prior_route != record.get("catalog_route")
-                    or prior_issue != record.get("resolved_issue")
-                ):
-                    self.store.save(key, stage, record)
+                self._resume_and_save_catalog(key, stage, record, event)
         if name == "match":
             self._run_match(key, record, event, resolved=resolved)
         elif name == "collect":
@@ -966,9 +970,7 @@ class Engine:
             elif not resolved or bool(record.get("analyze_recovery")):
                 github = cast("GitHubApi", self.github)
                 issues = github.snapshot()
-                digest_fresh = digest(
-                    [(item["number"], item["updated_at"]) for item in issues]
-                )
+                digest_fresh = digest([(item["number"], item["updated_at"]) for item in issues])
                 if digest_fresh != record["open_signature"]:
                     self.invalidate_snapshot(key, record, job)
             elif not self._issue_open(number):

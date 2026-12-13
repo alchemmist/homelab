@@ -1,5 +1,6 @@
 """The unsigned transport check must stay distinct from readiness votes."""
 
+import socket
 import ssl
 from contextlib import nullcontext
 from io import BytesIO
@@ -9,6 +10,8 @@ from unittest.mock import Mock, call
 import pytest
 
 from tools.private_api_dns import witness_transport as wire
+from tools.private_api_dns.shadow import NAME
+from tools.private_api_dns.stage_leaf import BACKENDS
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -42,11 +45,11 @@ def test_backend_results_are_independent(
         nullcontext(tls),
     ]
     connect = Mock(return_value=nullcontext("raw"))
-    monkeypatch.setattr(wire.socket, "create_connection", connect)
+    monkeypatch.setattr(socket, "create_connection", connect)
     monkeypatch.setattr(wire, "server_context", lambda _: ctx)
     assert list(wire.preflight(tmp_path).values()) == [False, False, True]
-    assert connect.call_args_list == [call((ip, 6443), timeout=4) for ip in wire.BACKENDS]
-    assert ctx.wrap_socket.call_args_list == [call("raw", server_hostname=wire.NAME)] * 3
+    assert connect.call_args_list == [call((ip, 6443), timeout=4) for ip in BACKENDS]
+    assert ctx.wrap_socket.call_args_list == [call("raw", server_hostname=NAME)] * 3
     ctx.load_cert_chain.assert_not_called()
     assert (
         tls.sendall.call_args_list
