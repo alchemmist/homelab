@@ -4,13 +4,13 @@ import base64
 import hashlib
 import io
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, call, patch
 
 import pytest
 
 from scripts.thanos_migration.readback import ENDPOINT
 from scripts.thanos_migration.source import WARM_ENDPOINT, WORKSHOP_BUCKET
-from scripts.thanos_migration.transfer import Transfer, Upload
+from scripts.thanos_migration.transfer import PUT_BYTES_PER_SECOND, Transfer, Upload
 
 KEY = "01M9841ZC2K9EPK1WHACK9WMPX/index"
 SOURCE = (3, '"source"')
@@ -155,3 +155,13 @@ def test_rename_during_put_aborts_without_retry(tmp_path: Path, clients: tuple[M
     dest.put_object.assert_called_once()
     dest.get_object.assert_not_called()
     assert not (tmp_path / "destination-evidence").exists()
+
+
+@pytest.mark.parametrize("sizes", [(1, 2), (2, 20)])
+def test_put_budget_uses_delivered_bytes(sizes: tuple[int, int]) -> None:
+    stream = Upload(io.BytesIO(b"abc"), Mock())
+    with patch("scripts.thanos_migration.transfer.time.sleep") as sleep:
+        chunks = [stream.read(size) for size in sizes]
+        assert stream.read() == b""
+    assert b"".join(chunks) == b"abc"
+    assert sleep.call_args_list == [call(len(chunk) / PUT_BYTES_PER_SECOND) for chunk in chunks]

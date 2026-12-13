@@ -136,8 +136,10 @@ source and destination `(length, quoted ETag)` pairs, using `None` for a
 confirmed destination absence only. Timeouts, authorization failures and
 ambiguous responses must raise. Verification-only mode still writes private
 local staging files and receipts. Enabling `create=True` requires a separate
-reviewed grant for missing objects. Staging, PUT and GET each have their own
-rate limit; size the aggregate budget for overlapping work.
+reviewed grant for missing objects. The upload reader alone paces PUT at a 2 MiB/s ceiling per serial worker;
+do not add another throttle in its transport. It charges actual bytes returned,
+not the requested buffer length. Transport overhead can reduce throughput.
+Staging and readback are paced separately; budget for overlapping work.
 
 On conflict or an uncertain PUT, stop and inventory again. Never overwrite or
 delete a candidate object. The transfer rechecks both versions after readback and before writing a new
