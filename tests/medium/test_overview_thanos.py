@@ -43,7 +43,19 @@ def test_breakdown_query_budget() -> None:
     pods, api = panels[335], panels[336]
     assert pods["datasource"]["uid"] == "-- Dashboard --"
     (source,) = pods["targets"]
-    assert "kube_pod_status_phase" in panels[source["panelId"]]["targets"][0]["expr"]
+    (phase,) = panels[source["panelId"]]["targets"]
+    assert phase["legendFormat"] == "{{phase}}"
+    assert 'phase=~"Running|Pending|Failed|Unknown"' in phase["expr"]
+    join, organize = pods["transformations"]
+    assert join["id"] == "joinByField" and join["options"]["byField"] == "Time"
+    assert organize["options"]["indexByName"] == {
+        "Time": 0,
+        "Running": 1,
+        "Pending": 2,
+        "Unknown": 3,
+        "Failed": 4,
+    }
+    assert pods["fieldConfig"]["defaults"]["unit"] == "short"
     (target,) = api["targets"]
     assert target["expr"].count("apiserver_request_total") == 1
     assert "sum by (class)" in target["expr"]
