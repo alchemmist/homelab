@@ -147,7 +147,14 @@ func (l *lab) commit(key string) {
 	}
 	l.check(l.voters[id].Propose([]byte(key)))
 	l.drain()
-	l.tick(2)
+	for remaining := election; remaining > 0; remaining-- {
+		if !slices.ContainsFunc(l.online, func(id uint64) bool {
+			return !slices.Contains(l.voters[id].applied, key)
+		}) {
+			break
+		}
+		l.tick(1)
+	}
 	for _, member := range l.online {
 		v := l.voters[member]
 		if !slices.Contains(v.applied, key) {
