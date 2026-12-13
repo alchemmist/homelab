@@ -125,9 +125,12 @@ def test_scrape_identity() -> None:
         ["helm", "template", "monitoring", str(CHART), "-s", "templates/service-probes.yaml"],
         text=True,
     )
-    resources = {doc["kind"]: doc for doc in yaml.safe_load_all(rendered)}
-    assert resources["Deployment"]["spec"]["replicas"] == 2
-    monitor = resources["ServiceMonitor"]
+    documents = [doc for doc in yaml.safe_load_all(rendered) if doc]
+    deployments = [doc for doc in documents if doc["kind"] == "Deployment"]
+    monitors = [doc for doc in documents if doc["kind"] == "ServiceMonitor"]
+    assert len(deployments) == len(monitors) == 1
+    assert deployments[0]["spec"]["replicas"] == 2
+    monitor = monitors[0]
     endpoints = monitor["spec"]["endpoints"]
     jobs = set()
     targets = yaml.safe_load((CHART / "values.yaml").read_text())["serviceProbes"]["targets"]
