@@ -383,6 +383,10 @@ Sources: `charts/prometheus/files/metrics-rescue/{datasource,reader,receiver}.ya
 
 This removes the label objection for DNS SD only. The numeric keep guard derives from the existing policy, not a fallback. DNS failure or a changed answer can leave no target rather than `up=0`; the monitoring owner must accept resolver dependence and verify missing-series handling before changing this independent witness. Retain the static job meanwhile.
 
+**Static DNS alternative (also not activated).** `python3 scripts/rescue_dns_trial.py RECEIVER_POD --fixed-name` additionally compares `socrat-2.:9100` with an explicit historical `instance` label. A standalone stdin trial with the installed promtool preserved the baseline labels except `__address__`. A later combined check was unavailable during API instability; do not record a complete combined pass. Static discovery does not resolve or validate the actual peer. Unlike the guarded DNS SD trial, the static version depends on correct resolver answers and effective egress restrictions; a stable label cannot prove host identity.
+
+An isolated local Prometheus 3.16.0 with a reserved `.invalid.` hostname and synthetic instance retained one active target on lookup failure and emitted `up=0` with unchanged instance. This does not simulate loss of DNS during an existing keep-alive connection. The [manual freshness query](metrics-rescue.md#distinguish-scrape-failure-from-a-missing-target) distinguishes fresh errors from missing or old series. No alert or production job was changed. Retain the numeric witness pending owner review.
+
 ### Pod-local hostname overrides and address families
 
 `hostAliases` is distinct from a DNS record and can change what a consumer sees even when its URL has a public hostname. The live Deployment/StatefulSet/DaemonSet pod templates had three overrides:

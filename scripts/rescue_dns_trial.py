@@ -46,6 +46,15 @@ def trial() -> tuple[str, dict]:
     return target, {"scrape_configs": [job]}
 
 
+def fixed_name_trial() -> tuple[str, dict]:
+    """Keep a scheduled target even on lookup failure; preserve the historical series key."""
+    target, config = trial()
+    (job,) = config["scrape_configs"]
+    del job["dns_sd_configs"], job["relabel_configs"]
+    job["static_configs"] = [{"targets": [NAME + ":9100"], "labels": {"instance": target}}]
+    return target, config
+
+
 def discover(pod: str, config: dict | None) -> dict:
     """Use only the deployed promtool's discovery command; input lives on stdin."""
     args = [
@@ -84,7 +93,7 @@ def discover(pod: str, config: dict | None) -> dict:
     return cast("dict", row)
 
 
-def verify(pod: str) -> None:
+def verify(pod: str, *, fixed_name: bool = False) -> None:
     """Require a single correct DNS answer and parity with all projected target labels."""
     if not re.fullmatch(r"metrics-shadow-v1-[a-z0-9]+-[a-z0-9]+", pod):
         msg = "Unexpected receiver name"
@@ -105,13 +114,26 @@ def verify(pod: str) -> None:
     ):
         msg = "Discovery mismatch"
         raise ValueError(msg)
+    if fixed_name:
+        _, fixed = fixed_name_trial()
+        projected = discover(pod, fixed)["labels"]
+        if projected != {**baseline, "__address__": NAME + ":9100"}:
+            msg = "Fixed-name label mismatch"
+            raise ValueError(msg)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pod")
+    parser.add_argument(
+        "--fixed-name", action="store_true", help="Also compare static hostname labels"
+    )
+    args = parser.parse_args()
     try:
-        verify(parser.parse_args().pod)
+        verify(args.pod, fixed_name=args.fixed_name)
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError, yaml.YAMLError):
         sys.exit("rescue DNS trial unavailable or mismatched")
-    sys.stdout.write("source=socrat-2. targets=1 projected_labels_match=true discovery_only=true\n")
+    sys.stdout.write(
+        "source=socrat-2. targets=1 projected_labels_match=true "
+        f"fixed_name_checked={args.fixed_name} discovery_only=true\n"
+    )

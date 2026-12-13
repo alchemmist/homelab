@@ -72,3 +72,37 @@ def test_refuse_nonunique_result(response: bytes) -> None:
         "/dev/stdin",
         check.JOB,
     ]
+
+
+@pytest.mark.parametrize("case", ["ok", "address", "instance", "timing"])
+def test_fixed_name_label_contract(case: str) -> None:
+    """Only the internal dial address changes, never the existing instance label."""
+    target, config = check.fixed_name_trial()
+    (job,) = config["scrape_configs"]
+    assert "dns_sd_configs" not in job
+    assert job["static_configs"] == [
+        {"targets": ["socrat-2.:9100"], "labels": {"instance": target}}
+    ]
+    labels = {
+        "__address__": target,
+        "instance": target,
+        "job": check.JOB,
+        "__param_collect[]": "textfile",
+    }
+    dns = {
+        "discoveredLabels": {"__meta_dns_name": check.NAME, "__address__": target},
+        "labels": labels,
+    }
+    fixed = {**labels, "__address__": "socrat-2.:9100"}
+    if case == "address":
+        fixed["__address__"] = target
+    if case == "instance":
+        fixed["instance"] = "socrat-2.:9100"
+    if case == "timing":
+        fixed["__scrape_interval__"] = "1m"
+    with patch.object(check, "discover", side_effect=[{"labels": labels}, dns, {"labels": fixed}]):
+        if case == "ok":
+            check.verify(POD, fixed_name=True)
+        else:
+            with pytest.raises(ValueError, match="Fixed-name label mismatch"):
+                check.verify(POD, fixed_name=True)
