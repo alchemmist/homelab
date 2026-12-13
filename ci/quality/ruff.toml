@@ -295,6 +295,19 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # test, stat-ed read-only over ssh for identity comparison; it is never created
 # or extracted locally, so the S108 host-tmp heuristic does not apply.
 "tools/rehearsals/nl-existing-pod-restart.py" = ["S108"]
+# The operator's official-MCP setup bootstrap installs pinned MCP servers: it
+# runs npm ci / git / ssh / sys.executable -I with fixed argv (no shell), and
+# fetches exactly one reviewed constant https://github.com release URL whose
+# bytes are sha256-pinned before use. S603/S607 (fixed reviewed operands, no
+# shell, like install_collections.py), S310 (constant https origin with a
+# scheme-fixed literal, like the reviewed vpn-subscription-migrate.py S310) and
+# T201 (operator CLI progress stdout) are its reviewed function.
+".agents/setup-official-mcp.py" = ["S603", "S607", "S310", "T201"]
+# The harbor-api robot helper is a CLI entry script invoked by exact name from
+# the skill's SKILL.md ("scripts/accept-robot.py PROJECT"); the hyphen is part
+# of that reviewed invocation contract, so the file is never imported and N999
+# is a false positive that a rename would answer by breaking the skill.
+".agents/skills/harbor-api/scripts/accept-robot.py" = ["N999"]
 
 # The public-edge resolver patches mirror the exact typeshed socket.getaddrinfo
 # signature, whose fourth parameter is legitimately named "type".
