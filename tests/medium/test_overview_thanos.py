@@ -46,6 +46,11 @@ def test_breakdown_query_budget() -> None:
     assert "kube_pod_status_phase" in panels[source["panelId"]]["targets"][0]["expr"]
     (target,) = api["targets"]
     assert target["expr"].count("apiserver_request_total") == 1
+    assert "sum by (class)" in target["expr"]
+    assert 'code=~"[1-5][0-9]{2}"' in target["expr"]
+    assert "or vector" not in target["expr"]
+    assert target["legendFormat"] == "{{class}}xx"
+    assert api["fieldConfig"]["defaults"]["unit"] == "reqps"
     for panel in (pods, api):
         assert (
             panel["fieldConfig"]["defaults"]["custom"]["stacking"]["mode"] == "percent"
