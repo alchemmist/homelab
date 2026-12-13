@@ -135,8 +135,49 @@ GOPROXY=off go test -mod=readonly -count=100 -timeout=30s ./...
 This tests consensus **given** the message paths. It does not determine whether
 Moscow loss actually breaks the 0–2 path. It models neither disk flush delay
 nor packet transport, application availability or real election durations.
-The next gate is a disposable transport-level experiment: prove that 0 and 2
-can still exchange traffic without the relay, including after cold start.
+
+## Transport rehearsal: endpoint learning, 13 December 2026
+
+The [WireGuard fixture](../../../tests/fixtures/control-plane/relaywire/transport_test.go)
+uses two wireguard-go devices, ephemeral keys, channel TUNs and an in-memory
+transport. The two endpoint labels denote a relay and a hypothetical independent
+path. No system interface, route, UDP socket, production key or cluster client
+is used. The alternative is supplied by the experiment, not discovered on the
+real network. WireGuard here is userspace, not the deployed kernel dataplane.
+
+- **Warm: HOME initiates via relay, NL initially configured for the
+  alternative.** Both directions use the relay. After withdrawal both send into
+  the lost path. A configured starting endpoint was not a persistent fallback.
+- **Same session, explicitly reselect alternative on NL.** Authenticated traffic
+  from NL restores both directions. With the return direction then cut, only NL
+  to HOME delivers. Restoring it permits the return packet.
+- **Cold: only HOME has a configured endpoint and relay is unavailable.** The
+  first handshake is observed dropping on the relay path. No inference about
+  indefinite retry timing.
+- **Cold: explicit independent initiator on NL.** A new handshake and payloads
+  in both directions succeed without the relay.
+- **Cold: same alternative but missing return path.** The handshake reply is
+  observed dropping; the outgoing initiation alone is insufficient.
+
+Four tests passed in 100 repetitions on Linux with external networking disabled
+and no host mounts. Ten repetitions passed with the Go race detector. Each
+negative check waits for an observed path drop, not a timeout interpreted as
+success. Repeat with Go 1.26 or newer, fetching modules only on a build host:
+
+```sh
+cd tests/fixtures/control-plane/relaywire
+go mod download
+go mod verify
+GOPROXY=off go test -mod=readonly -count=100 -timeout=45s ./...
+GOPROXY=off go test -mod=readonly -race -count=10 -timeout=45s ./...
+```
+
+**Decision:** do not credit a static second starting endpoint as automatic
+failover. Before choosing a fallback, demonstrate an independent underlay and
+an initiator that still knows where to send after both peers have learned the
+relay. Require cold and warm authenticated round trips, including NAT expiry,
+plus actual commit progress during relay withdrawal in a disposable lab.
+These are separate transport and Raft experiments, not integrated K3s tests.
 Never stop the production relay to validate the premise.
 
 ## Acceptance still required
