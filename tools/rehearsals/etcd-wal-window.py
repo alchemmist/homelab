@@ -9,7 +9,10 @@ import time
 from http.client import OK, HTTPConnection
 
 VOTERS = frozenset({"socrat-0", "socrat-2", "socrat-4"})
-PROGRESS = ("etcd_server_proposals_committed_total", "etcd_server_proposals_applied_total")
+PROGRESS = (
+    "etcd_server_proposals_committed_total",
+    "etcd_server_proposals_applied_total",
+)
 
 
 def local_metrics() -> list[str]:
@@ -56,16 +59,23 @@ def sample() -> "tuple[dict[float, int], dict[str, float]]":
 
 
 def summarize(
-    a: "tuple[dict[float, int], dict[str, float]]", b: "tuple[dict[float, int], dict[str, float]]"
+    a: "tuple[dict[float, int], dict[str, float]]",
+    b: "tuple[dict[float, int], dict[str, float]]",
 ) -> "dict[str, object]":
     """Fold two samples into the reviewed window summary."""
     x, s = a
     y, t = b
-    if x.keys() != y.keys() or t["process_start_time_seconds"] != s["process_start_time_seconds"]:
+    if (
+        x.keys() != y.keys()
+        or t["process_start_time_seconds"] != s["process_start_time_seconds"]
+    ):
         drifted = "changed process or bucket schema"
         raise ValueError(drifted)
     counters = (*PROGRESS, "etcd_server_leader_changes_seen_total")
-    if any(not (0 <= s[key] <= t[key] < math.inf) for key in counters):
+    if any(
+        key not in s or key not in t or not (0 <= s[key] <= t[key] < math.inf)
+        for key in counters
+    ):
         msg = "counter reset or invalid progress sample"
         raise ValueError(msg)
     delta = {k: y[k] - x[k] for k in sorted(x)}
@@ -87,7 +97,9 @@ def summarize(
         "p95_upper_ms": bound(0.95),
         "p99_upper_ms": bound(0.99),
         "max_upper_ms": bound(1),
-        "leader_at_both_ends": s["etcd_server_has_leader"] == t["etcd_server_has_leader"] == 1,
+        "leader_at_both_ends": s["etcd_server_has_leader"]
+        == t["etcd_server_has_leader"]
+        == 1,
         "leader_changes": t["etcd_server_leader_changes_seen_total"]
         - s["etcd_server_leader_changes_seen_total"],
     }
