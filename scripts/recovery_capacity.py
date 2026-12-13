@@ -2,7 +2,7 @@
 
 import argparse
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 DAY = 86400
 
@@ -24,7 +24,9 @@ class Scenario:
 
     def estimate(self) -> dict[str, int | None]:
         """Reserve one predecessor and one staging copy; never infer a missing log rate."""
-        for name, value in vars(self).items():
+        for field in fields(self):
+            name = field.name
+            value = getattr(self, name)
             if name == "daily_log_bytes" and value is None:
                 continue
             minimum = 0 if name == "nontransfer_seconds" else 1
@@ -57,12 +59,16 @@ class Scenario:
 def main() -> None:
     """Print a planning scenario, not an availability or restore verdict."""
     parser = argparse.ArgumentParser(description=__doc__)
-    for field in Scenario.__dataclass_fields__:
+    for field in fields(Scenario):
         parser.add_argument(
-            "--" + field.replace("_", "-"), type=int, required=field != "daily_log_bytes"
+            "--" + field.name.replace("_", "-"),
+            type=int,
+            required=field.name != "daily_log_bytes",
         )
     try:
-        print(json.dumps(Scenario(**vars(parser.parse_args())).estimate(), sort_keys=True))
+        print(
+            json.dumps(Scenario(**vars(parser.parse_args())).estimate(), sort_keys=True)
+        )
     except ValueError as exc:
         parser.error(str(exc))
 
