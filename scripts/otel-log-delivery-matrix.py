@@ -31,6 +31,14 @@ QUERIES = {
 MAX_SERIES = 3000
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Keep the native client certificate scoped to the selected Service."""
+
+    def redirect_request(self, *args: object, **kwargs: object) -> None:
+        """Reject redirects, including POST-to-GET rewrites."""
+        return None
+
+
 def select_counts(document: object) -> list[object]:
     """Validate a native delivery-count vector and return its points.
 
@@ -102,7 +110,7 @@ def run(output: Path) -> None:
         "missingSourceClassificationStillRequired": True,
     }
     opener = urllib.request.build_opener(
-        urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
+        NoRedirect(), urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
     )
     endpoint = "https://otel-loki.cattle-monitoring-system.svc.cluster.local:3100/loki/api/v1/query?"
     for name in QUERIES:
