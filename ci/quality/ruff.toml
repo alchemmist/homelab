@@ -559,6 +559,52 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # boolean bind_and_activate default, so these three names are not free to rename.
 "services/rustfs_gateway/gateway.py" = ["N803", "FBT001", "FBT002"]
 "services/**" = ["INP001"]
+# The authwall service is a long-running containerized HTTP server, reviewed
+# per-module like the rest of services/. server.py binds the reviewed listener
+# on its own container address (S104), reaches a fixed reviewed upstream
+# (S310), reports one reviewed top-level error shape (BLE001) and keeps the one
+# cohesive per-route guard-chain procedure (C901/PLR0911/PLR0912/PLR0915).
+"services/authwall/src/authwall/server.py" = ["S104", "S310", "BLE001", "C901", "PLR0911", "PLR0912", "PLR0915"]
+# db.py and store.py default their sqlite and wallpaper scratch roots to the
+# single-purpose container's fixed /tmp literal (S108, like
+# charts/openhands/files/cold_backup.py); store.py fetches a fixed reviewed
+# upstream image (S310) and loads the driver lazily inside its store methods to
+# avoid the import cycle (PLC0415).
+"services/authwall/src/authwall/db.py" = ["S108"]
+"services/authwall/src/authwall/store.py" = ["S108", "S310", "PLC0415"]
+# wishlist.py builds a Caddy route matcher; the PathRegexp alternation is one
+# atomic route expression with no breakable whitespace (E501, like the reviewed
+# thanos-warm-drill inventory.py and network.py sibling configs).
+"services/public_entry/routes/wishlist.py" = ["E501"]
+# The spi operational CLI and job scripts are reviewed fixed-operand programs
+# (like the copy-deployed programs in ansible/** and charts/**): fixed-argv
+# subprocess on reviewed
+# operands is their function (S603/S607), one reviewed top-level error shape is
+# reported (BLE001), the n8n readback SQL interpolates only the reviewed
+# fixed-workflow-id predicate (S608, like scripts/spi-pg), the reviewed
+# non-TypeError input gate raises the reported ValueError (TRY004), the
+# reviewed multi-source signature is the documented interface (PLR0913), a
+# deferred import avoids the CLI's import cycle (PLC0415) and a bootstrap
+# constant precedes imports (E402).
+"services/spi/integrations/evidence/download.py" = ["S603", "S607"]
+"services/spi/integrations/n8n/publish_dns.py" = ["S603", "S607", "S608", "PLR0913", "PLC0415", "BLE001"]
+
+"services/spi/scripts/harbor_ci_auth.py" = ["TRY004", "BLE001"]
+"services/spi/scripts/registry_tls_check.py" = ["BLE001"]
+
+"services/spi/scripts/test_pg_store.py" = ["E402"]
+# The spi backend tests exercise the internals and pinned bounds of the code
+# under test (SLF001 private access, PLR2004 golden bounds), stand up a fixed
+# loopback listener with dummy credentials (S603/S607/S105) and load the driver
+# inside the test to isolate the reload (PLC0415) -- the reviewed test-idiom
+# ground recorded for tests/**.
+"services/spi/tests/backend/test_delivery_integration.py" = ["S105"]
+"services/spi/tests/backend/test_evidence_v2.py" = ["SLF001"]
+"services/spi/tests/backend/test_llm_retry.py" = ["PLR2004"]
+"services/spi/tests/backend/test_queue_read_concurrency.py" = ["SLF001"]
+"services/spi/tests/backend/test_report_bounds.py" = ["PLR2004"]
+"services/spi/tests/postgres/queue_read_concurrency.py" = ["PLC0415"]
+"services/spi/tests/test_english_ui.py" = ["S603", "S607"]
 # Vendor type stubs restate the pinned driver's own exception names, several of which
 # (psycopg.errors.QueryCanceled, DeadlockDetected, ...) carry no `Error` suffix. Ruff's
 # N818 would rename them away from the vendor spelling the backend catches by SQLSTATE,
