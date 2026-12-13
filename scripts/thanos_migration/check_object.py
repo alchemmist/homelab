@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import json
 import logging
@@ -208,9 +209,12 @@ def run() -> int:
     """Verify the mounted review under its independently renewed lease."""
     if os.environ.get("SSLKEYLOGFILE") or len(sys.argv) != 1:
         raise ValueError(BAD_BLOCK)
-    review = Review(
-        **json.loads(Path("/review/object.json").read_bytes(), object_pairs_hook=_unique)
-    )
+    raw = Path("/review/object.json").read_bytes()
+    if hashlib.sha256(raw).hexdigest() != os.environ.get("CHECK_REVIEW_SHA256"):
+        raise ValueError(BAD_BLOCK)
+    review = Review(**json.loads(raw, object_pairs_hook=_unique))
+    if review.run_id != os.environ.get("CHECK_RUN_ID"):
+        raise ValueError(BAD_BLOCK)
     healthy = HealthLease("/observer/health.json", review.run_id)
     if not healthy():
         raise RuntimeError(PAUSED)
