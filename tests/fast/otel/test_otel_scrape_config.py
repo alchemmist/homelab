@@ -134,7 +134,7 @@ class ScrapeConfigTests(unittest.TestCase):
             "nfs-server.storage.svc.cluster.local:2049"
         ]
         assert SCRAPE.refresh_public_edge_probe(result) == result
-        job["params"]["target"] = ["unexpected:2049"]
+        cast("dict[str, list[str]]", job["params"])["target"] = ["unexpected:2049"]
         with pytest.raises(ValueError, match="Unrecognized NFS probe"):
             SCRAPE.refresh_public_edge_probe(source)
 

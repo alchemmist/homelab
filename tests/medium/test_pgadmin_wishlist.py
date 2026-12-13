@@ -4,11 +4,12 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import cast
 
 import yaml
 
 
-def render(*flags: str) -> dict:
+def render(*flags: str) -> dict[tuple[str, str], dict[str, object]]:
     """Index the PostgreSQL platform by object identity."""
     output = subprocess.check_output(
         [
@@ -38,9 +39,24 @@ def test_wishlist_stages() -> None:
             if identity[0] not in {"ConfigMap", "Deployment"}:
                 assert active[identity] == resource
     assert ("Deployment", "pgadmin-wishlist") not in staged
-    assert not staged[key]["spec"]["managed"]["roles"][-1]["login"]
-    assert active[key]["spec"]["managed"]["roles"][-1]["login"]
-    assert active[key]["spec"]["postgresql"]["pg_hba"] == [
+    assert not cast(
+        "list[dict[str, object]]",
+        cast("dict[str, object]", cast("dict[str, object]", staged[key]["spec"])["managed"])[
+            "roles"
+        ],
+    )[-1]["login"]
+    assert cast(
+        "list[dict[str, object]]",
+        cast("dict[str, object]", cast("dict[str, object]", active[key]["spec"])["managed"])[
+            "roles"
+        ],
+    )[-1]["login"]
+    assert cast(
+        "list[str]",
+        cast("dict[str, object]", cast("dict[str, object]", active[key]["spec"])["postgresql"])[
+            "pg_hba"
+        ],
+    ) == [
         "hostssl wishlist pgadmin_wishlist_reader all scram-sha-256",
         "host all pgadmin_wishlist_reader all reject",
     ]
@@ -50,7 +66,7 @@ def test_wishlist_stages() -> None:
     deployment = active["Deployment", "pgadmin"]
     assert "pgadmin-reader-access" in str(deployment)
     assert "pgadmin-oidc" in str(deployment)
-    config = active["ConfigMap", "pgadmin-config-browser-v6"]["data"]
+    config = cast("dict[str, str]", active["ConfigMap", "pgadmin-config-browser-v6"]["data"])
     compile(config["config_local.py"], "config_local.py", "exec")
     assert "'OAUTH2_SERVER_GROUP_CLAIM': 'groups'" in config["config_local.py"]
     assert "'pgadmin-reader-wishlist': ['Socrat (restricted)']" in config["config_local.py"]
@@ -58,8 +74,8 @@ def test_wishlist_stages() -> None:
     for group in ("Socrat", "Socrat (restricted)"):
         names = [row["Name"] for row in servers.values() if row["Group"] == group]
         assert names == ["pg-common", "pg-critical", "pg-internal"]
-    for key, tier in (("5", "critical"), ("6", "internal")):
-        locked = servers[key]
+    for server_id, tier in (("5", "critical"), ("6", "internal")):
+        locked = servers[server_id]
         assert locked["Host"] == f"pg-{tier}-rw.postgres.svc.cluster.local"
         assert locked["SharedUsername"] == "pgadmin_wishlist_reader"
         assert "PasswordExecCommand" not in locked
@@ -72,7 +88,9 @@ def test_wishlist_stages() -> None:
 
 def test_wishlist_helper(tmp_path: Path) -> None:
     active = render("wishlistReader=true", "wishlistReaderLogin=true")
-    code = active["ConfigMap", "pgadmin-config-browser-v6"]["data"]["password.py"]
+    code = cast("dict[str, str]", active["ConfigMap", "pgadmin-config-browser-v6"]["data"])[
+        "password.py"
+    ]
     helper = tmp_path / "helper.py"
     helper.write_text(code.replace("/browser-auth", str(tmp_path)))
     (tmp_path / "wishlist-users").write_text("reader@example.invalid")
