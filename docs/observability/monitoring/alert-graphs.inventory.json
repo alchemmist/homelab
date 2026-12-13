@@ -2546,7 +2546,7 @@
     "resource": "monitoring-service-availability",
     "group": "socrat.services.availability",
     "alert": "SocratServiceProbeCollectorUnavailable",
-    "expr": "up{job=~\"service-probes|service-probes-exporter\"} == 0 or absent(up{job=\"service-probes-exporter\"})",
+    "expr": "min(up{job=~\"service-probes|service-probes-exporter\"}) == 0\nor\n(count(\n  group by (pod) (\n    (up{job=\"service-probes-exporter\"} == 1)\n    and (time() - timestamp(up{job=\"service-probes-exporter\"}) < 60)\n  )\n  and on (pod) (\n    count by (pod) (\n      group by (pod, service_id) (\n        (up{job=\"service-probes\",service_id!=\"\"} == 1)\n        and (time() - timestamp(probe_success{job=\"service-probes\"}) < 60)\n      )\n    ) >= 38\n  )\n) or vector(0)) < 2",
     "uid": null,
     "graphs": {
       "version": 1,
