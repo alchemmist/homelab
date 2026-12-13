@@ -17,6 +17,7 @@ import http.cookiejar
 import json
 import secrets
 import struct
+import subprocess
 import time
 import urllib.error
 import urllib.parse
@@ -25,20 +26,13 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, cast, override
 
+from grafana_fixture import SSH, cleanup, preflight
+
 root = Path.home() / ".cache/homelab-authentik"
 base = "https://auth.socrat.alchemmist.xyz"
+preflight()
 runtime = json.loads(
-    __import__("subprocess").check_output(
-        [
-            "ssh",
-            "-o",
-            "Hostname=109.173.40.247",
-            "-o",
-            "HostKeyAlias=[socrat.alchemmist.xyz]:2222",
-            "socrat-0",
-            "cat ~/.cache/homelab-authentik/credentials.json",
-        ]
-    )
+    subprocess.check_output([*SSH, "cat ~/.cache/homelab-authentik/credentials.json"])
 )
 
 
@@ -268,36 +262,4 @@ try:
 finally:
     admin("DELETE", "core/users/" + str(user_pk) + "/")
     print("Temporary Authentik acceptance identity removed")
-    import subprocess
-
-    cleanup = """import base64,json,os,subprocess,urllib.request
-os.environ['K3S_CONFIG_FILE']='/dev/null'
-k=['kubectl','--kubeconfig','/etc/rancher/k3s/k3s.yaml','-n','cattle-monitoring-system']
-x=json.loads(subprocess.check_output(k+['get','secret','socrat-grafana-admin','-o','json']))['data']
-svc=json.loads(subprocess.check_output(k+['get','service','kube-prometheus-stack-grafana','-o','json']))
-ip=svc['spec']['clusterIP']
-cred=base64.b64decode(x['admin-user'])+b':'+base64.b64decode(x['admin-password'])
-auth='Basic '+base64.b64encode(cred).decode()
-def api(method,path):
- req=urllib.request.Request('http://'+ip+path,method=method,headers={'Authorization':auth})
- with urllib.request.urlopen(req,timeout=30) as r:return json.load(r)
-for user in api('GET','/api/users/search?query='+target)['users']:
- if user['login']==target and user.get('name')=='Temporary SSO acceptance probe':
-  api('DELETE','/api/admin/users/'+str(user['id']))
-print('Temporary Grafana acceptance profile removed')
-"""
-    subprocess.run(
-        [
-            "ssh",
-            "-o",
-            "Hostname=109.173.40.247",
-            "-o",
-            "HostKeyAlias=[socrat.alchemmist.xyz]:2222",
-            "socrat-0",
-            "python3",
-            "-",
-        ],
-        input=("target=" + repr(username) + "\n" + cleanup).encode(),
-        check=True,
-        timeout=60,
-    )
+    cleanup(username)
