@@ -10,6 +10,13 @@ The MCP service reads Grafana through its Kubernetes Service. Keep the server re
 
 The official `grafana/mcp-grafana:2.0.2` image is pinned by digest in `charts/grafana-mcp/values.yaml`. Ansible creates or reuses the `socrat-mcp` Grafana service account with Viewer permissions, provisions independent Grafana and client tokens, and deploys the private gateway and DNS record.
 
+The credential bootstrap runs on socrat-0. The role stages `controller_service.py`
+next to `bootstrap_credentials.py`; keep them together. It requires `dig` and
+checks the single Grafana Service DNS answer against Kubernetes and named
+`http-web` TCP port 80 before reading the bootstrap input or MCP Secret.
+No proxy, redirects or fallback to an unchecked address. This is separate
+from the MCP server's in-cluster connection and the public client URL.
+
 Run from `ansible/`:
 
 ```sh
