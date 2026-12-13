@@ -26,18 +26,19 @@ def _scenario(mode: str, targets: list[str], collector_expr: str) -> dict[str, o
     expected = []
     if mode == "fanout":
         expected = [{"labels": "{}", "value": 0}]
-    elif mode in {"missing", "stale", "empty", "rollout_short"}:
+    elif mode in {"missing", "stale", "empty", "rollout_short", "exporter_missing"}:
         expected = [{"labels": "{}", "value": 1}]
     series = []
     pods = ("a", "b", "c") if mode in {"rollout", "rollout_short"} else ("a", "b")
     for pod in pods:
         failed = mode == "fanout" and pod == "a"
-        series.append(
-            {
-                "series": f'up{{job="service-probes-exporter",pod="{pod}"}}',
-                "values": "0x4 1x3" if failed else "1x8",
-            }
-        )
+        if mode != "exporter_missing" or pod != "a":
+            series.append(
+                {
+                    "series": f'up{{job="service-probes-exporter",pod="{pod}"}}',
+                    "values": "0x4 1x3" if failed else "1x8",
+                }
+            )
         if mode == "rollout_short" and pod in {"a", "b"}:
             continue
         if mode in {"empty", "rollout"} and pod == "a":
@@ -72,13 +73,15 @@ def _scenario(mode: str, targets: list[str], collector_expr: str) -> dict[str, o
             _check(
                 COLLECTOR,
                 "2m",
-                firing=mode in {"fanout", "missing", "empty", "rollout_short"},
+                firing=mode
+                in {"fanout", "missing", "empty", "rollout_short", "exporter_missing"},
             ),
             _check(BLOG, "2m", firing=mode in {"fanout", "endpoint"}),
             _check(
                 COLLECTOR,
                 "3m",
-                firing=mode in {"stale", "missing", "empty", "rollout_short"},
+                firing=mode
+                in {"stale", "missing", "empty", "rollout_short", "exporter_missing"},
             ),
             _check(BLOG, "3m", firing=False),
         ],
@@ -126,6 +129,7 @@ def test_collector_scope(tmp_path: Path) -> None:
             "empty",
             "rollout",
             "rollout_short",
+            "exporter_missing",
         )
     ]
     cases.append(
