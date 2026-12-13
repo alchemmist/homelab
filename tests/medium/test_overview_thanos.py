@@ -85,6 +85,18 @@ def test_breakdown_query_budget() -> None:
         assert panel["fieldConfig"]["defaults"]["custom"]["stacking"]["mode"] == "percent"
 
 
+def test_cpu_rate_windows_cover_native_exporters() -> None:
+    """Use the slower 15s cadence without changing the instant core count."""
+    dashboard = json.loads((ROOT / "charts/monitoring-k3s/dashboards/overview.json").read_text())
+    panels = {panel["id"]: panel for panel in dashboard["panels"]}
+    for panel_id in (13, 27):
+        targets = {target["refId"]: target for target in panels[panel_id]["targets"]}
+        for ref in ("A", "B"):
+            assert targets[ref]["interval"] == "15s"
+            assert "[$__rate_interval]" in targets[ref]["expr"]
+    assert "interval" not in panels[27]["targets"][2]
+
+
 def test_stateless_query_placement() -> None:
     """Allow the rolling replacement without selecting the capacity-constrained host."""
     spec = cast(
