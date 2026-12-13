@@ -60,7 +60,7 @@ def test_require_parity(case: str) -> None:
 @pytest.mark.parametrize("response", [b"[]", b"[{},{}]"])
 def test_refuse_nonunique_result(response: bytes) -> None:
     """Never accept the first row and ignore missing or additional targets."""
-    with patch.object(check.subprocess, "run") as run:
+    with patch("scripts.rescue_dns_trial.subprocess.run") as run:
         run.return_value.stdout = response
         with pytest.raises(ValueError):
             check.discover(POD, check.trial()[1])

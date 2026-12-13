@@ -47,12 +47,8 @@ def _scenario(mode: str, targets: list[str], collector_expr: str) -> dict[str, o
             labels = f'{{job="service-probes",pod="{pod}",service_id="{target}"}}'
             if mode == "missing" and pod == "a" and target == "blog":
                 continue
-            series.append(
-                {"series": "up" + labels, "values": "0x4 1x3" if failed else "1x8"}
-            )
-            negative = (
-                mode in {"fanout", "endpoint"} and pod == "b" and target == "blog"
-            )
+            series.append({"series": "up" + labels, "values": "0x4 1x3" if failed else "1x8"})
+            negative = mode in {"fanout", "endpoint"} and pod == "b" and target == "blog"
             values = "0x4 1x3" if negative else "1x8"
             if failed:
                 values = "_x4 1x3"
@@ -73,15 +69,13 @@ def _scenario(mode: str, targets: list[str], collector_expr: str) -> dict[str, o
             _check(
                 COLLECTOR,
                 "2m",
-                firing=mode
-                in {"fanout", "missing", "empty", "rollout_short", "exporter_missing"},
+                firing=mode in {"fanout", "missing", "empty", "rollout_short", "exporter_missing"},
             ),
             _check(BLOG, "2m", firing=mode in {"fanout", "endpoint"}),
             _check(
                 COLLECTOR,
                 "3m",
-                firing=mode
-                in {"stale", "missing", "empty", "rollout_short", "exporter_missing"},
+                firing=mode in {"stale", "missing", "empty", "rollout_short", "exporter_missing"},
             ),
             _check(BLOG, "3m", firing=False),
         ],
@@ -108,14 +102,10 @@ def test_collector_scope(tmp_path: Path) -> None:
     )
     targets = [
         row["id"]
-        for row in yaml.safe_load((CHART / "values.yaml").read_text())["serviceProbes"][
-            "targets"
-        ]
+        for row in yaml.safe_load((CHART / "values.yaml").read_text())["serviceProbes"]["targets"]
     ]
     assert "blog" in targets
-    (tmp_path / "rules.yaml").write_text(
-        yaml.safe_dump(yaml.safe_load(rendered)["spec"])
-    )
+    (tmp_path / "rules.yaml").write_text(yaml.safe_dump(yaml.safe_load(rendered)["spec"]))
     rules = yaml.safe_load(rendered)["spec"]["groups"][0]["rules"]
     expr = next(rule["expr"] for rule in rules if rule.get("alert") == COLLECTOR)
     cases = [
@@ -147,9 +137,7 @@ def test_collector_scope(tmp_path: Path) -> None:
         }
     )
     (tmp_path / "test.yaml").write_text(
-        yaml.safe_dump(
-            {"rule_files": ["rules.yaml"], "evaluation_interval": "30s", "tests": cases}
-        )
+        yaml.safe_dump({"rule_files": ["rules.yaml"], "evaluation_interval": "30s", "tests": cases})
     )
     subprocess.run(["promtool", "test", "rules", "test.yaml"], cwd=tmp_path, check=True)
 
@@ -175,9 +163,7 @@ def test_scrape_identity() -> None:
     monitor = monitors[0]
     endpoints = monitor["spec"]["endpoints"]
     jobs = set()
-    targets = yaml.safe_load((CHART / "values.yaml").read_text())["serviceProbes"][
-        "targets"
-    ]
+    targets = yaml.safe_load((CHART / "values.yaml").read_text())["serviceProbes"]["targets"]
     ids = []
     for endpoint in endpoints:
         labels = {row["targetLabel"]: row for row in endpoint["relabelings"]}

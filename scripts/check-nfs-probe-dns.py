@@ -25,6 +25,51 @@ GATEWAY_IP = "http://10.250.0.1:18444/healthz"
 GATEWAY_SELECTOR = 'probe_success{job="service-probes",service_id="syncthing-0"}'
 
 
+class ProbeConfig(TypedDict, total=False):
+    """Consumed fields of a live endpoint or frozen scrape job."""
+
+    job_name: str
+    metrics_path: str
+    path: str
+    params: dict[str, list[str]]
+    relabel_configs: list[dict[str, str]]
+    relabelings: list[dict[str, str]]
+
+
+class SliceMetadata(TypedDict):
+    """Identity and ownership fields of a scheduled probe slice."""
+
+    name: str
+    labels: dict[str, str]
+    ownerReferences: list[dict[str, str]]
+    deletionTimestamp: str | None
+
+
+class Endpoint(TypedDict):
+    """One slice target and its readiness state."""
+
+    addresses: list[str]
+    nodeName: str
+    conditions: dict[str, bool]
+
+
+class EndpointSlice(TypedDict):
+    """Slice fields used for exact scheduled address verification."""
+
+    metadata: SliceMetadata
+    ports: list[dict[str, object]]
+    endpoints: list[Endpoint]
+    addressType: str
+
+
+class ServiceSpec(TypedDict):
+    """Service fields relevant to selector and port ownership."""
+
+    clusterIP: str
+    selector: dict[str, str]
+    ports: list[dict[str, object]]
+
+
 class Sample(TypedDict):
     """One instant-vector result with its original label set."""
 
@@ -84,15 +129,15 @@ def fresh_samples(selector: str) -> list[Sample]:
     ]
 
 
-def catalog_rows(items: list[dict], *, frozen: bool) -> Counter:
+def catalog_rows(items: list[ProbeConfig], *, frozen: bool) -> Counter[tuple[str, str, str]]:
     """Keep duplicates visible and tolerate only the exporter self-scrape outside /probe."""
-    rows = Counter()
+    rows: Counter[tuple[str, str, str]] = Counter()
     prefix = f"serviceMonitor/{NS}/monitoring-service-probes/"
     for item in items:
         if frozen and not item["job_name"].startswith(prefix):
             continue
-        path = item.get("metrics_path" if frozen else "path", "/metrics")
-        rules = item.get("relabel_configs" if frozen else "relabelings", [])
+        path = item.get("metrics_path", "/metrics") if frozen else item.get("path", "/metrics")
+        rules = item.get("relabel_configs", []) if frozen else item.get("relabelings", [])
         ids = [
             r["replacement"]
             for r in rules
@@ -110,9 +155,9 @@ def catalog_rows(items: list[dict], *, frozen: bool) -> Counter:
     return rows
 
 
-def expected_catalog(targets: list[dict]) -> Counter:
+def expected_catalog(targets: list[dict[str, str]]) -> Counter[tuple[str, str, str]]:
     """Allow numeric targets only for the three per-entrance TCP checks."""
-    expected = Counter()
+    expected: Counter[tuple[str, str, str]] = Counter()
     ids = set()
     entrances = set()
     for t in targets:
@@ -166,7 +211,7 @@ def catalog(ready: set[str]) -> int:
         msg = "invalid probe configuration"
         raise ValueError(msg) from None
     expected = expected_catalog(targets)
-    endpoints = cast("dict[str, list[dict]]", monitor["spec"])["endpoints"]
+    endpoints = cast("dict[str, list[ProbeConfig]]", monitor["spec"])["endpoints"]
     monitor_ok = catalog_rows(endpoints, frozen=False) == expected
     frozen_ok = catalog_rows(jobs, frozen=True) == expected
     fresh = fresh_samples('probe_success{job="service-probes"}')
@@ -198,12 +243,14 @@ def ip_hash(address: str) -> int:
     return value
 
 
-def mapping_matches(service: dict, slices: list[dict], address: str, *, gateway: bool) -> bool:
+def mapping_matches(
+    service: dict[str, object], slices: list[EndpointSlice], address: str, *, gateway: bool
+) -> bool:
     """Reject extra answers, stale ownership and a different node, even when HTTP is green."""
     name = "private-gateway-health-socrat-0" if gateway else "nfs-server"
     port = 18444 if gateway else 2049
-    spec = service["spec"]
-    meta = service["metadata"]
+    spec = cast("ServiceSpec", service["spec"])
+    meta = cast("dict[str,str]", service["metadata"])
     if len(slices) != 1 or meta.get("deletionTimestamp") or meta["name"] != name:
         return False
     item = slices[0]
@@ -217,8 +264,8 @@ def mapping_matches(service: dict, slices: list[dict], address: str, *, gateway:
         or len(item["endpoints"] or []) != 1
     ):
         return False
-    for obj in (spec, item):
-        if [(p["protocol"], p["port"]) for p in obj["ports"]] != [("TCP", port)]:
+    for ports in (spec["ports"], item["ports"]):
+        if [(p["protocol"], p["port"]) for p in ports] != [("TCP", port)]:
             return False
     endpoint = item["endpoints"][0]
     conditions = endpoint.get("conditions", {})
@@ -275,7 +322,7 @@ def address_audit(ready: set[str], *, gateway: bool) -> int:
         namespace=ns,
     )
     mapping = mapping_matches(
-        service, cast("list[dict]", slices["items"]), address, gateway=gateway
+        service, cast("list[EndpointSlice]", slices["items"]), address, gateway=gateway
     )
     hashes = success.replace("probe_success", "probe_ip_addr_hash")
     expr = (

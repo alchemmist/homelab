@@ -28,6 +28,7 @@ class _Target(TypedDict):
 
 
 class _ScrapeJob(TypedDict, total=False):
+    params: dict[str, list[str]]
     job_name: str
     scrape_interval: str
     kubernetes_sd_configs: list[dict[str, object]]
@@ -123,7 +124,7 @@ class ScrapeConfigTests(unittest.TestCase):
 
     def test_gateway_probe_keeps_node_and_health_contract(self) -> None:
         """Refresh only the gateway URL; never substitute device readiness."""
-        job = {
+        job: _ScrapeJob = {
             "job_name": "serviceMonitor/cattle-monitoring-system/monitoring-service-probes/32",
             "params": {"module": ["http_2xx"], "target": ["http://10.250.0.1:18444/healthz"]},
             "relabel_configs": [

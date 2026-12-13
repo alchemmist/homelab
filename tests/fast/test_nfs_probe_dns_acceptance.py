@@ -2,8 +2,24 @@
 
 import importlib.util
 from pathlib import Path
+from typing import TypedDict
 
 import pytest
+
+
+class _Sample(TypedDict):
+    metric: dict[str, str]
+    value: list[float | str]
+
+
+class _Job(TypedDict, total=False):
+    path: str
+    job_name: str
+    metrics_path: str
+    params: dict[str, list[str]]
+    relabelings: list[dict[str, str]]
+    relabel_configs: list[dict[str, str]]
+
 
 PATH = Path(__file__).resolve().parents[2] / "scripts/check-nfs-probe-dns.py"
 SPEC = importlib.util.spec_from_file_location("check_nfs_probe_dns", PATH)
@@ -118,9 +134,9 @@ def test_catalog_requires_exact_pairs_and_both_sources(
     targets = yaml.safe_load((PATH.parents[1] / "charts/monitoring-k3s/values.yaml").read_text())[
         "serviceProbes"
     ]["targets"]
-    endpoints = []
-    jobs = []
-    samples = []
+    endpoints: list[_Job] = []
+    jobs: list[_Job] = []
+    samples: list[_Sample] = []
     for i, t in enumerate(targets):
         name = t["id"]
         params = {"target": [t["url"]], "module": [t["module"]]}
@@ -200,12 +216,14 @@ def test_gateway_mapping(fault: str) -> None:
     name = "private-gateway-health-socrat-0"
     expected = "10.250.0.1"
     ports = [{"protocol": "TCP", "port": 18444}]
+    spec: dict[str, object] = {"clusterIP": "None", "ports": ports}
     service = {
         "metadata": {"name": name, "uid": "current"},
-        "spec": {"clusterIP": "None", "ports": ports},
+        "spec": spec,
     }
     owner = {"apiVersion": "v1", "kind": "Service", "name": name, "uid": "current"}
-    endpoint = {"addresses": [expected], "nodeName": "socrat-0", "conditions": {"ready": True}}
+    conditions = {"ready": True}
+    endpoint = {"addresses": [expected], "nodeName": "socrat-0", "conditions": conditions}
     item = {
         "metadata": {
             "name": name,
@@ -226,12 +244,12 @@ def test_gateway_mapping(fault: str) -> None:
     if fault == "owner":
         owner["uid"] = "previous"
     if fault == "terminating":
-        endpoint["conditions"]["terminating"] = True
+        conditions["terminating"] = True
     if fault == "unready":
-        endpoint["conditions"]["ready"] = False
+        conditions["ready"] = False
     if fault == "port":
         item["ports"] = [{"protocol": "TCP", "port": 18443}]
     if fault == "selector":
-        service["spec"]["selector"] = {"app": "gateway"}
+        spec["selector"] = {"app": "gateway"}
     slices = [item, item] if fault == "second_slice" else [item]
     assert CHECK.mapping_matches(service, slices, expected, gateway=True) == (fault == "none")

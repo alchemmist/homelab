@@ -5,7 +5,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import cast
+from typing import TypedDict, cast
 
 NS = "traefik-moscow"
 NODE = "socrat-4"
@@ -21,14 +21,59 @@ def require(*, ok: bool) -> None:
         raise ValueError(msg)
 
 
-def get(path: str) -> dict:
+class Metadata(TypedDict, total=False):
+    """Identity fields consumed by the peer verification."""
+
+    uid: str
+    deletionTimestamp: str
+    labels: dict[str, str]
+    ownerReferences: list[dict[str, object]]
+
+
+class ServiceSpec(TypedDict):
+    """Selector, addresses and ports of the owned peer service."""
+
+    type: str
+    clusterIP: str
+    clusterIPs: list[str]
+    selector: dict[str, str]
+    ports: list[dict[str, str | int]]
+
+
+class Endpoint(TypedDict):
+    """Peer pod location and readiness."""
+
+    nodeName: str
+    conditions: dict[str, bool]
+    addresses: list[str]
+    targetRef: dict[str, str]
+
+
+class Slice(TypedDict):
+    """Fields tying an endpoint to the selected service."""
+
+    metadata: Metadata
+    addressType: str
+    ports: list[dict[str, str | int]]
+    endpoints: list[Endpoint]
+
+
+class PodStatus(TypedDict):
+    """Pod status observed independently of the slice."""
+
+    phase: str
+    podIP: str
+    conditions: list[dict[str, str]]
+
+
+def get(path: str) -> dict[str, object]:
     """Read one API resource without following discovery results or running a Job."""
     result = subprocess.check_output(
         ["kubectl", "--context", "Socrat", "--request-timeout=6s", "get", "--raw=" + path],
         stderr=subprocess.PIPE,
         timeout=9,
     )
-    return cast("dict", json.loads(result))
+    return cast("dict[str,object]", json.loads(result))
 
 
 def verify() -> None:
@@ -36,8 +81,8 @@ def verify() -> None:
     (peer,) = re.findall(r'^PEER = "([0-9.]+)"$', SOURCE.read_text(), re.MULTILINE)
     base = f"/api/v1/namespaces/{NS}"
     svc = get(f"{base}/services/{NS}")
-    meta = svc["metadata"]
-    spec = svc["spec"]
+    meta = cast("Metadata", svc["metadata"])
+    spec = cast("ServiceSpec", svc["spec"])
     require(
         ok=bool(meta["uid"])
         and not meta.get("deletionTimestamp")
@@ -57,8 +102,8 @@ def verify() -> None:
     listing = get(
         f"/apis/discovery.k8s.io/v1/namespaces/{NS}/endpointslices?labelSelector=kubernetes.io%2Fservice-name%3D{NS}"
     )
-    require(ok=not listing.get("metadata", {}).get("continue"))
-    (item,) = listing["items"]
+    require(ok=not cast("dict[str,str]", listing.get("metadata", {})).get("continue"))
+    (item,) = cast("list[Slice]", listing["items"])
     sm = item["metadata"]
     (owner,) = sm["ownerReferences"]
     require(
@@ -91,16 +136,17 @@ def verify() -> None:
         and bool(re.fullmatch(r"traefik-moscow-[a-z0-9-]+", ref["name"]))
     )
     pod = get(f"{base}/pods/{ref['name']}")
-    pm = pod["metadata"]
+    pm = cast("Metadata", pod["metadata"])
+    status = cast("PodStatus", pod["status"])
     require(
         ok=not pm.get("deletionTimestamp")
         and pm["uid"] == ref["uid"]
         and bool(pm["uid"])
         and pm["labels"][LABEL] == NS
-        and pod["spec"]["nodeName"] == NODE
-        and pod["status"]["phase"] == "Running"
-        and [pod["status"]["podIP"]] == ep["addresses"]
-        and [c["status"] for c in pod["status"]["conditions"] if c["type"] == "Ready"] == ["True"]
+        and cast("dict[str,object]", pod["spec"])["nodeName"] == NODE
+        and status["phase"] == "Running"
+        and [status["podIP"]] == ep["addresses"]
+        and [c["status"] for c in status["conditions"] if c["type"] == "Ready"] == ["True"]
     )
 
 

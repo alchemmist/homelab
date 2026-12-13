@@ -19,7 +19,7 @@ def run(args: "list[str | Path]") -> bytes:
 
 
 def check(bundle: Path, ca: Path, client_ca: Path, region: str) -> None:
-    """Refuse any candidate that fails subject, chain, key or readiness."""
+    """Check identity, chain and readiness, then recheck expiry after sequential network reads."""
     if (
         run(
             [
@@ -73,7 +73,6 @@ def check(bundle: Path, ca: Path, client_ca: Path, region: str) -> None:
         if response != b"ok\n200":
             msg = "READINESS_FAILED"
             raise ValueError(msg)
-    # The three sequential network reads can consume the remaining safety margin.
     run(expiry)
 
 
@@ -89,7 +88,7 @@ def active_digest(active: Path) -> str | None:
 
 
 def _publish(active: Path, candidate: Path, old: str | None, rootfd: int) -> str:
-    """Publish the verified bundle while the caller still owns the directory lock."""
+    """Publish under the directory lock without replacing a concurrent first install."""
     if active_digest(active) != old:
         msg = "ACTIVE_GENERATION_CHANGED"
         raise ValueError(msg)
@@ -103,7 +102,6 @@ def _publish(active: Path, candidate: Path, old: str | None, rootfd: int) -> str
         os.fsync(rootfd)
         candidate.replace(active)
     else:
-        # First installation must never replace a concurrent occupant.
         os.link(candidate, active)
         candidate.unlink()
     os.fsync(rootfd)

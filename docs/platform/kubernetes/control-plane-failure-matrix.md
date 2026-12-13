@@ -96,6 +96,49 @@ and first subsequent nonmatching evaluations, not precise outage durations.
   separate read, all less than ten seconds old at comparison. All six nodes
   were Ready. No write canary, integration replay or restart was performed.
 
+## Raft-only rehearsal, 13 December 2026 around 16:33 UTC
+
+The [disposable fixture](../../../tests/fixtures/control-plane/relayraft/relay_test.go)
+uses `go.etcd.io/raft/v3` v3.6.0, matching the dependency in the
+[K3s v1.36.5+k3s1 manifest](https://github.com/k3s-io/k3s/blob/v1.36.5%2Bk3s1/go.mod).
+The HOME voter 0 uses synthetic Raft ID **1** because zero means no leader;
+IDs 2 and 4 represent NL and Moscow. No API-only node is a voter. Start each
+case from three fresh `RawNode` instances and memory stores, elect each possible
+initial leader in turn and apply a baseline proposal to all three members.
+No cluster endpoint, live snapshot, persistent state or network is needed.
+
+Observed in 100 repetitions of all 18 cases in a network-disabled Linux
+container (1,800 subtest executions, no failures):
+
+- Suspend only voter 4. With the 0–2 round trip preserved, both survivors
+  apply a new entry even when the previous leader was 4.
+- Suspend 4 and drop both directions of 0–2, or drop just one direction in
+  either order. Neither survivor advances its commit index or applies the
+  attempted write during 100 logical ticks. Neither remains leader at the end.
+  Restore **only** message delivery while keeping 4 suspended. Both apply a
+  new entry and converge on the same history. A proposal unacknowledged during
+  a partition may still commit after healing; do not infer a safe retry.
+- Pause 0 or 2 separately, dropping messages to the paused process. The other
+  pair commits and applies an entry. On resumption the lagging member catches
+  up, and all three apply another entry in order. Membership never shrinks.
+
+To repeat, use the checked-in module and checksums. Populate the module cache
+on a build machine first, then run offline with Go 1.26 or newer:
+
+```sh
+cd tests/fixtures/control-plane/relayraft
+go mod download
+go mod verify
+GOPROXY=off go test -mod=readonly -count=100 -timeout=30s ./...
+```
+
+This tests consensus **given** the message paths. It does not determine whether
+Moscow loss actually breaks the 0–2 path. It models neither disk flush delay
+nor packet transport, application availability or real election durations.
+The next gate is a disposable transport-level experiment: prove that 0 and 2
+can still exchange traffic without the relay, including after cold start.
+Never stop the production relay to validate the premise.
+
 ## Acceptance still required
 
 For every row record expected versus observed vote progress, each API's
@@ -104,7 +147,7 @@ and Service observations, and an independent application outcome. Unmeasured
 columns remain unknown, including Service propagation for the incident above.
 Use [the HA runbook](k3s-ha.md) and [placement register](workload-placement.md).
 
-First reproduce with disposable identities and storage, identical roles and
+Next reproduce with disposable identities and storage, identical roles and
 relay dependencies. Compare stopping only the voter with withdrawing the
 whole simulated relay host. Test asymmetric loss and a slow peer independently.
 Capture an independent clock, observe recovery after restoring only the lab

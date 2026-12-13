@@ -83,7 +83,8 @@ class FullServiceBundleTests(unittest.TestCase):
         rules = [_g(rule) for rule in _l(_g(policy["spec"])["egress"])]
         api_port = 6443
         assert [
-            rule for rule in rules
+            rule
+            for rule in rules
             if any(_g(port)["port"] == api_port for port in _l(rule["ports"]))
         ] == [
             {

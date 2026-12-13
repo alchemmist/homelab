@@ -131,13 +131,14 @@ def test_prefer_local_query_with_remote_fallback() -> None:
 def test_recorded_phase_counts(tmp_path: Path) -> None:
     """Record panel 22 counts without inventing missing phases or retaining pod labels."""
     rules = rendered("monitoring-k3s", "rules", "monitoring-k3s-shared-registry", "PrometheusRule")
-    (group,) = (g for g in rules["spec"]["groups"] if g["name"] == "socrat.overview.pods")
+    spec = cast("dict[str, list[dict[str, object]]]", rules["spec"])
+    (group,) = (g for g in spec["groups"] if g["name"] == "socrat.overview.pods")
     assert group["interval"] == "30s"
-    (rule,) = group["rules"]
+    (rule,) = cast("list[dict[str, str]]", group["rules"])
     config = rendered(
         "monitoring-k3s", "socrat-dashboard", "socrat-overview-dashboard", "ConfigMap"
     )
-    panels = json.loads(config["data"]["socrat-overview.json"])["panels"]
+    panels = json.loads(cast("dict[str, str]", config["data"])["socrat-overview.json"])["panels"]
     panel = next(p for p in panels if p["id"] == PHASE_PANEL_ID)
     assert rule["expr"] == panel["targets"][0]["expr"]
     (tmp_path / "rules.yaml").write_text(yaml.safe_dump({"groups": [group]}))
