@@ -79,7 +79,13 @@ def test_uncertain_write_stops(
         worker.run(source, APPROVED, create=True)
     dest.put_object.assert_called_once()
     dest.get_object.assert_not_called()
-    assert not (tmp_path / "destination-evidence").exists()
+    assert not list((tmp_path / "destination-evidence").glob("*.json"))
+    assert (tmp_path / "objects" / KEY).read_bytes() == b"abc"
+    resumed = Transfer(tmp_path, dest, lambda: True, Mock(return_value=(SOURCE, DEST)))
+    assert resumed.run(source, APPROVED) == SOURCE[0]
+    source.get_object.assert_called_once()
+    dest.put_object.assert_called_once()
+    dest.get_object.assert_called_once()
 
 
 def test_check_both_inventory_boundaries(tmp_path: Path, clients: tuple[Mock, Mock]) -> None:
