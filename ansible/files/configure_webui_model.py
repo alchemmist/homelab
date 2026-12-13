@@ -281,9 +281,9 @@ def _configure_for_cli(args: argparse.Namespace) -> dict[str, object]:
         return configure(args)
     except ConfigurationError:
         raise
-    except Exception:
+    except Exception as error:
         message = "Unable to configure Open WebUI model defaults"
-        raise ConfigurationError(message) from None
+        raise ConfigurationError(message) from error
 
 
 def main() -> int:
