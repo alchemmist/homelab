@@ -347,6 +347,7 @@
       "targets": [
         {
           "refId": "A",
+          "interval": "15s",
           "expr": "label_replace((100 * (sum(1 - avg by(instance,cpu)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))) / (count(avg by(instance,cpu)(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"})))), \"resource\", \"CPU\", \"\", \"\")",
           "instant": true,
           "format": "table",
@@ -354,6 +355,7 @@
         },
         {
           "refId": "B",
+          "interval": "15s",
           "expr": "round((sum(1 - avg by(instance,cpu)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))) / 1 * 10) / 10",
           "instant": true,
           "format": "table",
@@ -831,6 +833,7 @@
       "targets": [
         {
           "refId": "A",
+          "interval": "15s",
           "expr": "avg by (nodename) ((100 * (1 - avg by(instance)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))) * on(instance) group_left(nodename) max by (instance, nodename) (node_uname_info{job=\"node-exporter\"}))",
           "legendFormat": "{{nodename}}",
           "instant": false,
@@ -838,6 +841,7 @@
         },
         {
           "refId": "B",
+          "interval": "15s",
           "expr": "100 * (sum(1 - avg by(instance,cpu)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))) / (count(avg by(instance,cpu)(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"})))",
           "instant": false,
           "format": "time_series",
