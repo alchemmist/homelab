@@ -53,6 +53,25 @@ def require(expected: object, message: str) -> None:
         raise ValueError(message)
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never transfer the host bearer or TokenRequest to a redirect target."""
+
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
+        """Let urllib surface the original HTTP failure."""
+
+
+def api_origin(cfg: "dict[str, object]") -> str:
+    """Use exactly the configured origin; never fail over to another authority."""
+    origin = cfg.get("apiServer")
+    if not isinstance(origin, str) or origin not in (
+        "https://10.250.0.1:6443",
+        "https://api.socrat.alchemmist.xyz:16443",
+    ):
+        msg = "Unreviewed Kubernetes API origin"
+        raise ValueError(msg)
+    return origin
+
+
 def api(
     cfg: "dict[str, object]",
     token: "dict[str, object]",
@@ -62,18 +81,23 @@ def api(
     method: "str | None" = None,
 ) -> object:
     """Call one narrowly scoped Kubernetes API endpoint with the host token."""
+    origin = api_origin(cfg)
+    require(path.startswith(("/api/", "/apis/")), "Expected an API resource path")
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), NoRedirect(), urllib.request.HTTPSHandler(context=context)
+    )
     headers = {"Authorization": "Bearer " + cast("str", token["token"])}
     if payload is not None:
         headers["Content-Type"] = (
             "application/merge-patch+json" if method == "PATCH" else "application/json"
         )
     request = urllib.request.Request(
-        str(cfg["apiServer"]) + path,
+        origin + path,
         data=json.dumps(payload).encode() if payload is not None else None,
         headers=headers,
         method=method,
     )
-    with urllib.request.urlopen(request, context=context, timeout=15) as response:
+    with opener.open(request, timeout=15) as response:
         return json.load(response)
 
 
@@ -275,6 +299,7 @@ def run(*, verify_scope: bool = False) -> None:
         "Root-owned native host workspace required",
     )
     cfg = json.loads((ROOT / "credentials.json").read_text())
+    api_origin(cfg)
     token = json.loads((ROOT / "token.json").read_text())
     context = ssl.create_default_context(cafile=str(ROOT / "kubernetes-ca.crt"))
     namespace = "/api/v1/namespaces/" + cfg["namespace"]
