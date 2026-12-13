@@ -442,7 +442,24 @@ source still reported three members. This is a **synthetic restore procedure
 receipt**, not an accepted production snapshot, recovery of PV contents or
 a rollback of live etcd membership. Never point this reset at a live datastore.
 
-### Production snapshot inventory and passive WAL sample
+### Current passive etcd window
+
+Run `tools/rehearsals/etcd-wal-window.py` with unprivileged Python on each
+current voter (0, 2 and 4) using the existing authorized SSH access. The helper
+reads only loopback metrics twice, 60 seconds apart. No Kubernetes API,
+Prometheus, service restart, active write or copy of cluster credentials is
+required. Do not substitute API-only node 1 when a voter is unreachable.
+
+Compare `start_unix` and `elapsed_s` before aligning observations. Report missing
+hosts as unknown. Compare the within-process `committed_delta` and `applied_delta`
+with the WAL bucket ceilings. Positive deltas show observed local progress,
+not that the node caught up, every client could write or the leader was present
+throughout. Zero progress alone cannot distinguish idle traffic from a stall.
+Reject changed processes or regressing counters. Do not combine independent
+windows into a cluster percentile. Verify API readiness separately from the
+client path and check service state even when local etcd is progressing.
+
+### Historical snapshot inventory and passive WAL sample (before voter migration)
 
 Read `EtcdSnapshotFile` metadata only: 24 Ready local-file records (0: 13,
 1: 6, 2: 5). Latest per node 2026-12-05 21:00:03/02/01 UTC, respectively
@@ -452,7 +469,7 @@ off-host backup. The Thanos query via API Service proxy returned 502; this
 is not an etcd verdict. Instead sampled each voter's loopback etcd metrics
 in parallel over strict SSH, read-only and unprivileged.
 
-| Current voter | Seconds | WAL fsync observations | p95 upper | p99 upper | Max upper |
+| Voter at capture | Seconds | WAL fsync observations | p95 upper | p99 upper | Max upper |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 0 | 60.4 | 758 | 16 ms | 64 ms | 64 ms |
 | 1 | 60.1 | 753 | 4 ms | 4 ms | 8 ms |
@@ -462,7 +479,7 @@ in parallel over strict SSH, read-only and unprivileged.
 not lifetime percentiles; figures are bucket ceilings, not exact latencies.
 Process birth times unchanged, leader present at both ends and zero recorded
 leader changes on all three. No induced writes. One minute cannot qualify WAN
-quorum or future load; no WAL evidence for 4 because it is not a voter. Do
+quorum or future load; no WAL evidence for 4 because it was not yet a voter. Do
 not add a voter to measure it or export live credentials to a lab VM.
 
 ### Embedded membership transition from an existing three-voter set
