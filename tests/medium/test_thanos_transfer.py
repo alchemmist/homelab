@@ -4,6 +4,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
@@ -178,10 +179,18 @@ def test_put_budget_uses_delivered_bytes(sizes: tuple[int, int]) -> None:
     assert sleep.call_args_list == [call(len(chunk) / PUT_BYTES_PER_SECOND) for chunk in chunks]
 
 
-def test_create_etag_must_match_readback(tmp_path: Path, clients: tuple[Mock, Mock]) -> None:
+@pytest.mark.parametrize(
+    ("observed_tag", "observed_length"),
+    [('"other-valid-version"', SOURCE[0]), (DEST[1], SOURCE[0] + 1)],
+    ids=["same-length-different-etag", "same-etag-different-length"],
+)
+def test_created_version_must_match_readback(
+    tmp_path: Path, clients: tuple[Mock, Mock], observed_tag: str, observed_length: int
+) -> None:
     source, dest = clients
-    created = '"created"'
+    created = DEST[1]
     dest.put_object.return_value = {"ETag": created}
+    dest.get_object.return_value.update(ETag=observed_tag, ContentLength=observed_length)
     worker = Transfer(tmp_path, dest, lambda: True, Mock(return_value=(SOURCE, None)))
     with pytest.raises(ValueError, match="metadata mismatch"):
         worker.run(source, APPROVED, create=True)
@@ -225,3 +234,26 @@ def test_zero_and_negative_upload_reads() -> None:
         assert stream.read(-1) == b"a" * CHUNK_BYTES
         sleep.assert_called_once_with(CHUNK_BYTES / PUT_BYTES_PER_SECOND)
         assert stream.read() == b"a"
+
+
+def test_rename_after_open_prevents_put(tmp_path: Path, clients: tuple[Mock, Mock]) -> None:
+    source, dest = clients
+    path = tmp_path / "objects" / KEY
+    original = os.fstat
+
+    def swap(fd: int) -> os.stat_result:
+        info = original(fd)
+        if path.exists() and os.path.samestat(info, path.lstat()):
+            replacement = tmp_path / "new-inode"
+            replacement.write_bytes(b"abc")
+            replacement.replace(path)
+        return info
+
+    worker = Transfer(tmp_path, dest, lambda: True, Mock(return_value=(SOURCE, None)))
+    with (
+        patch("scripts.thanos_migration.transfer.os.fstat", side_effect=swap),
+        pytest.raises(ValueError, match="staged path replaced before PUT"),
+    ):
+        worker.run(source, APPROVED, create=True)
+    dest.put_object.assert_not_called()
+    dest.get_object.assert_not_called()
