@@ -210,3 +210,21 @@ Only matching SHA-256 values yield a receipt. A receipt proves byte equality
 for those versions only, not healthy TSDB chunks or safe metadata publication.
 It is not a trusted source for issuing write grants. Do not compare quarantined
 blocks or start a bulk read while the capacity or recovery veto is active.
+
+### Private grant channel
+
+`channel.RemoteGrant` implements the worker callback for `ScopedDestination`.
+On the trusted side, pass each accepted connection to `serve_one` with the
+worker peer and a run-specific `BatchIssuer`. Never place the issuer in the
+worker. The channel is a library, not a deployed listener or authorization to
+run. Use a private, bounded listener with no public ingress. Keep admission,
+lease renewal, approval and signing outside the worker's control.
+
+Provision separate short-lived TLS identities per role and run. Require CA
+validation on both sides, server hostname validation on the worker, and the
+other role's independently provisioned SHA-256 DER leaf fingerprint. Do not
+reuse peer certificates or run IDs. Do not enable TLS key logging or log
+request bodies, responses or exceptions containing capabilities. Use one
+request per connection, no retries. A denied or lost exchange stops the batch;
+a timeout does not establish that no grant was issued. A grant is still valid
+until expiry. Never retry an uncertain create.
