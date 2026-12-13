@@ -53,6 +53,35 @@ alone is not a quorum test. For the preceding voter transfer see the
 [December 6 record](#production-voter-transfer-2026-12-06); earlier topologies
 below are historical, not instructions for restoring current membership.
 
+## Clustered voter starts
+
+`SocratEtcdVoterStartsClustered` is a maintenance stop signal, not a quorum
+verdict. It counts distinct current voter targets reporting process starts in
+one rolling five-minute window. Samples must be less than 90 seconds old.
+The window is a review threshold, not a measured safe restart interval. Normal
+planned starts can also match. Loss of telemetry, clock skew and a stopped
+Prometheus can hide a match. Expiry is **not** evidence of recovery.
+
+1. Pause disruptive work across operators and automation. Identify the owner of
+   any active maintenance. Do not stop a surviving process, reset membership or
+   change restart policies in response to this warning.
+2. Compare `process_start_time_seconds{job="kube-etcd"}` by node against
+   `node_boot_time_seconds` and the API process starts. A K3s process can expose
+   multiple endpoints. Do not count those as separate failures. Check authorized
+   host journals for the **first** service exit, exit code, lease renewal errors
+   and systemd restart sequence. A restart counter alone does not date an exit.
+3. Align leader samples, scrape gaps, WAL latency and API 5xx by instance in UTC.
+   Inspect the non-restarted API separately; counter extrapolation across a
+   restart does not give exact request counts. K3s lease loss is distinct from
+   an etcd Raft election and can be a consequence rather than a trigger.
+4. Before another planned change require fresh evidence for all voters, a stable
+   leader and progressing applied indexes, API readiness and an authorized
+   client read. Check for any other maintenance execution. If evidence is
+   missing keep the hold and use the [recovery guide](../../cluster-recovery-20261109.md).
+   Do not treat a green TCP probe as datastore progress.
+
+See the [December incident timeline](https://github.com/alchemmist/homelab/issues/964#issuecomment-7673501804).
+
 ## Historical topology after retiring the socrat-3 voter (2026-11-01)
 
 Socrat-3 is now an ordinary worker. The HDD/Wi-Fi host no longer runs embedded
