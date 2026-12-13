@@ -100,7 +100,9 @@ def _fire(
     """Keep late arrivals visible without reopening a recovered episode."""
     scope = event.scope()
     prior = active.get(scope)
-    if event.episode in closed or not event.eligible():
+    if event.episode in closed:
+        return Decision(event.marker, "analyze", event.marker)
+    if not event.eligible():
         active.pop(scope, None)
     elif prior and _unchanged(prior, event):
         return Decision(event.marker, "timeline", prior.marker)
