@@ -2,6 +2,7 @@
 
 import runpy
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -58,16 +59,18 @@ def test_queue_drain_is_not_a_counter_reset() -> None:
         CHECK["summarize"]([row, dict(row, sent=0), row])
 
 
-def late_row(zero=0, short=4, long=4, count=5, seconds=1873):
+def late_row(
+    zero: int = 0, short: int = 4, long: int = 4, count: int = 5, seconds: int = 1873
+) -> dict[str, object]:
     values = (zero, short, long, count, count, seconds)
     lines = [
         f"{name} {value}\n".encode()
         for name, value in zip(CHECK["LATE_SERIES"].values(), values, strict=True)
     ]
-    return CHECK["parse"](scrape(IP) + lines, IP)
+    return cast("dict[str, object]", CHECK["parse"]([*scrape(IP), *lines], IP))
 
 
-def test_late_history_does_not_count_as_new_traffic():
+def test_late_history_does_not_count_as_new_traffic() -> None:
     row = late_row()
     result = CHECK["summarize"]([row, row])["late_arrivals"]
     assert result["invocation"] == {
@@ -79,7 +82,7 @@ def test_late_history_does_not_count_as_new_traffic():
     assert CHECK["summarize"]([CHECK["parse"](scrape(IP), IP), row])["late_arrivals"] is None
 
 
-def test_late_window_is_a_histogram_delta_not_a_cumulative_sum():
+def test_late_window_is_a_histogram_delta_not_a_cumulative_sum() -> None:
     first = late_row()
     last = late_row(count=6, seconds=3873)
     result = CHECK["summarize"]([first, last])["late_arrivals"]
@@ -89,9 +92,9 @@ def test_late_window_is_a_histogram_delta_not_a_cumulative_sum():
         CHECK["summarize"]([last, first, last])
 
 
-def test_reject_partial_or_inconsistent_late_histograms():
+def test_reject_partial_or_inconsistent_late_histograms() -> None:
     with pytest.raises(ValueError, match="incomplete"):
-        CHECK["parse"](scrape(IP) + [f"{CHECK['LATE_SERIES']['count']} 1\n".encode()], IP)
+        CHECK["parse"]([*scrape(IP), f"{CHECK['LATE_SERIES']['count']} 1\n".encode()], IP)
     with pytest.raises(ValueError, match="buckets"):
         late_row(short=5, long=4)
     with pytest.raises(ValueError, match="sum"):

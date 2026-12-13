@@ -12,7 +12,7 @@ import subprocess
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import cast
+from typing import cast, override
 
 SERVICE = "kube-prometheus-stack-grafana"
 HOST = SERVICE + ".cattle-monitoring-system.svc.cluster.local"
@@ -35,6 +35,7 @@ def need(*, ok: bool, msg: str) -> None:
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Never transfer the administrative request to a second destination."""
 
+    @override
     def redirect_request(self, *_args: object, **_kwargs: object) -> None:
         """Refuse redirects for both reads and publication."""
 

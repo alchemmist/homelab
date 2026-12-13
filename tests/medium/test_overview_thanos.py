@@ -3,13 +3,14 @@
 import json
 import subprocess
 from pathlib import Path
+from typing import cast
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def rendered(chart: str, template: str, name: str, kind: str) -> dict:
+def rendered(chart: str, template: str, name: str, kind: str) -> dict[str, object]:
     """Render with the same values overlay as Argo CD."""
     path = ROOT / "charts" / chart
     output = subprocess.check_output(
@@ -27,10 +28,13 @@ def rendered(chart: str, template: str, name: str, kind: str) -> dict:
         ],
         text=True,
     )
-    return next(
-        doc
-        for doc in yaml.safe_load_all(output)
-        if doc and doc["kind"] == kind and doc["metadata"]["name"] == name
+    return cast(
+        "dict[str, object]",
+        next(
+            doc
+            for doc in yaml.safe_load_all(output)
+            if doc and doc["kind"] == kind and doc["metadata"]["name"] == name
+        ),
     )
 
 
@@ -39,7 +43,8 @@ def test_breakdown_query_budget() -> None:
     config = rendered(
         "monitoring-k3s", "socrat-dashboard", "socrat-overview-dashboard", "ConfigMap"
     )
-    dashboard = json.loads(config["data"]["socrat-overview.json"])
+    config_data = cast("dict[str, object]", config["data"])
+    dashboard = json.loads(cast("str", config_data["socrat-overview.json"]))
     panels = {p["id"]: p for p in dashboard["panels"]}
     assert dashboard["refresh"] == "30s"
     pods, api = panels[335], panels[336]
@@ -71,14 +76,32 @@ def test_breakdown_query_budget() -> None:
 
 def test_stateless_query_placement() -> None:
     """Allow the rolling replacement without selecting the capacity-constrained host."""
-    spec = rendered("thanos", "components", "thanos-query", "Deployment")["spec"]
-    affinity = spec["template"]["spec"]["affinity"]["nodeAffinity"]
-    (term,) = affinity["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
-    (selector,) = term["matchExpressions"]
+    spec = cast(
+        "dict[str, object]", rendered("thanos", "components", "thanos-query", "Deployment")["spec"]
+    )
+    template = cast("dict[str, object]", cast("dict[str, object]", spec["template"])["spec"])
+    affinity = cast(
+        "dict[str, object]",
+        cast("dict[str, object]", template["affinity"])["nodeAffinity"],
+    )
+    (term,) = cast(
+        "list[dict[str, object]]",
+        cast("dict[str, object]", affinity["requiredDuringSchedulingIgnoredDuringExecution"])[
+            "nodeSelectorTerms"
+        ],
+    )
+    (selector,) = cast("list[dict[str, object]]", term["matchExpressions"])
     assert selector["key"] == "kubernetes.io/hostname"
-    assert set(selector["values"]) == {"socrat-0", "socrat-5"}
-    assert spec["strategy"]["rollingUpdate"]["maxUnavailable"] == 0
-    (spread,) = spec["template"]["spec"]["topologySpreadConstraints"]
+    assert set(cast("list[str]", selector["values"])) == {"socrat-0", "socrat-5"}
+    rolling = cast(
+        "dict[str, object]",
+        cast("dict[str, object]", spec["strategy"])["rollingUpdate"],
+    )
+    assert rolling["maxUnavailable"] == 0
+    (spread,) = cast(
+        "list[dict[str, object]]",
+        template["topologySpreadConstraints"],
+    )
     assert spread["nodeAffinityPolicy"] == "Honor"
     assert spread["matchLabelKeys"] == ["pod-template-hash"]
     assert spread["maxSkew"] == 1
@@ -86,9 +109,13 @@ def test_stateless_query_placement() -> None:
 
 def test_prefer_local_query_with_remote_fallback() -> None:
     """Keep remote readers reachable when the local Query replica is not ready."""
-    query = rendered("thanos", "components", "thanos-query", "Service")["spec"]
+    query = cast(
+        "dict[str, object]", rendered("thanos", "components", "thanos-query", "Service")["spec"]
+    )
     assert query["trafficDistribution"] == "PreferSameNode"
     assert query.get("internalTrafficPolicy", "Cluster") == "Cluster"
     assert query["selector"] == {"app": "thanos-query"}
-    store = rendered("thanos", "components", "thanos-store", "Service")["spec"]
+    store = cast(
+        "dict[str, object]", rendered("thanos", "components", "thanos-store", "Service")["spec"]
+    )
     assert "trafficDistribution" not in store

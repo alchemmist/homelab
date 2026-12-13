@@ -10,6 +10,7 @@ import urllib.request
 import urllib.response
 from email.message import Message
 from pathlib import Path
+from typing import Protocol, cast
 from unittest.mock import Mock
 
 import pytest
@@ -21,7 +22,7 @@ VIP = "10.43.5.123"
 CMD = ["kubectl", "-n", "cattle-monitoring-system"]
 
 
-def service(ip=VIP, port=80):
+def service(ip: str = VIP, port: int = 80) -> str:
     return json.dumps(
         {
             "spec": {
@@ -34,7 +35,7 @@ def service(ip=VIP, port=80):
 
 
 @pytest.mark.parametrize(
-    "ip,answer,port",
+    ("ip", "answer", "port"),
     [
         (VIP, "", 80),
         (VIP, "10.43.5.124", 80),
@@ -43,7 +44,9 @@ def service(ip=VIP, port=80):
         (VIP, VIP, 443),
     ],
 )
-def test_invalid_destination_stops_before_secret(ip, answer, port, monkeypatch):
+def test_invalid_destination_stops_before_secret(
+    ip: str, answer: str, port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     remote = runpy.run_path(str(SCRIPTS / "n8n/provision_yandex_alerts.py"))["REMOTE"]
     output = Mock(side_effect=[service(ip, port), answer])
     monkeypatch.setattr(subprocess, "check_output", output)
@@ -53,19 +56,25 @@ def test_invalid_destination_stops_before_secret(ip, answer, port, monkeypatch):
     assert all("secret" not in call.args[0] for call in output.call_args_list)
 
 
-def test_verified_route_ignores_proxy_and_refuses_redirect(monkeypatch):
+def test_verified_route_ignores_proxy_and_refuses_redirect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     output = Mock(side_effect=[service(), VIP + "\n"])
     monkeypatch.setattr(subprocess, "check_output", output)
     monkeypatch.setenv("http_proxy", "http://proxy.invalid:8888")
-    seen = []
+    seen: list[str] = []
 
-    def respond(handler, req):
+    def respond(handler: object, req: urllib.request.Request) -> object:
         seen.append(req.host)
         assert len(seen) == 1
         headers = Message()
         headers["Location"] = "http://other.invalid/new"
         reply = urllib.response.addinfourl(io.BytesIO(), headers, req.full_url, 302)
-        reply.msg = "Redirect"
+
+        class _WithMsg(Protocol):
+            msg: str
+
+        cast("_WithMsg", reply).msg = "Redirect"
         return reply
 
     monkeypatch.setattr(urllib.request.HTTPHandler, "http_open", respond)
