@@ -13,13 +13,18 @@ from tools.private_api_dns.probe_journal import submit
 from tools.private_api_dns.probe_review import pending_set
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
 
 @pytest.mark.parametrize("case", ["ok", "reused", "changed", "condition", "approved"])
 def test_pending_set(tmp_path: "Path", case: str) -> None:
     """No partial report for a mismatched receipt, nonpending slot or shared key."""
-    objects = {}
+    objects: dict[str, dict[str, object]] = {}
+
+    def create(doc: "Mapping[str, object]") -> dict[str, object]:
+        return objects.setdefault(name, {**doc, "metadata": {"name": name, "uid": name + "-uid"}})
+
     shared = ec.generate_private_key(ec.SECP256R1())
     pins = []
     for region in REGIONS:
@@ -42,15 +47,15 @@ def test_pending_set(tmp_path: "Path", case: str) -> None:
                 tmp_path,
                 region,
                 req.public_bytes(serialization.Encoding.PEM),
-                lambda doc, n=name: objects.setdefault(
-                    n, {**doc, "metadata": {"name": n, "uid": n + "-uid"}}
-                ),
+                create,
             )
             == "pending-review"
         )
     last = objects["socrat-api-readyz-nl"]
     if case == "changed":
-        last["metadata"]["uid"] = "replacement"
+        metadata = last["metadata"]
+        assert isinstance(metadata, dict)
+        metadata["uid"] = "replacement"
     if case in ("condition", "approved"):
         last["status"] = {
             "conditions": [

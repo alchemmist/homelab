@@ -45,7 +45,7 @@ class ProductionSafetyTests(unittest.TestCase):
     def test_prometheus_vip_only_changes_cluster_ip_san(self) -> None:
         """A Service VIP change must preserve the TLS DNS identity and all other objects."""
         boot = module("otel-production-bootstrap")
-        contract = {"requiredSecretKeys": []}
+        contract: dict[str, list[str]] = {"requiredSecretKeys": []}
         before = boot.resources(contract, "10.43.1.2", {})
         after = boot.resources(contract, "10.43.1.3", {})
         (cluster,) = [

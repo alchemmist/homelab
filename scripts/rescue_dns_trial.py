@@ -7,9 +7,29 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import cast
+from typing import TypedDict, cast
 
 import yaml
+
+
+class RelabelRule(TypedDict):
+    """Prometheus address filter for the single witness."""
+
+    action: str
+    source_labels: list[str]
+    regex: str
+
+
+class ScrapeJob(TypedDict, total=False):
+    """Discovery fields changed by the two trial variants."""
+
+    dns_sd_configs: list[dict[str, object]]
+    relabel_configs: list[RelabelRule]
+    static_configs: list[dict[str, object]]
+
+
+ScrapeConfig = dict[str, list[ScrapeJob]]
+Discovery = dict[str, dict[str, str]]
 
 SOURCE = (
     Path(__file__).resolve().parents[1] / "charts/prometheus/files/metrics-rescue/receiver.yaml"
@@ -18,7 +38,7 @@ JOB = "rescue-vpn-source"
 NAME = "socrat-2."
 
 
-def trial() -> tuple[str, dict]:
+def trial() -> tuple[str, ScrapeConfig]:
     """Derive a DNS-only, one-job trial constrained by the existing host egress rule."""
     policy, cm, *_ = yaml.safe_load_all(SOURCE.read_text())
     (rule,) = [
@@ -46,7 +66,7 @@ def trial() -> tuple[str, dict]:
     return target, {"scrape_configs": [job]}
 
 
-def fixed_name_trial() -> tuple[str, dict]:
+def fixed_name_trial() -> tuple[str, ScrapeConfig]:
     """Keep a scheduled target even on lookup failure; preserve the historical series key."""
     target, config = trial()
     (job,) = config["scrape_configs"]
@@ -55,7 +75,7 @@ def fixed_name_trial() -> tuple[str, dict]:
     return target, config
 
 
-def discover(pod: str, config: dict | None) -> dict:
+def discover(pod: str, config: ScrapeConfig | None) -> Discovery:
     """Use only the deployed promtool's discovery command; input lives on stdin."""
     args = [
         "kubectl",
@@ -90,7 +110,7 @@ def discover(pod: str, config: dict | None) -> dict:
         timeout=16,
     )
     (row,) = json.loads(result.stdout)
-    return cast("dict", row)
+    return cast("Discovery", row)
 
 
 def verify(pod: str, *, fixed_name: bool = False) -> None:

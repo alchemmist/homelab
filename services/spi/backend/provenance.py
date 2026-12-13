@@ -232,9 +232,7 @@ def _observed_by(created: object, started: object) -> bool:
         return False
 
 
-def _owned_attempt(
-    meta: dict[str, object], namespace: str, job: str, uid: str
-) -> bool:
+def _owned_attempt(meta: dict[str, object], namespace: str, job: str, uid: str) -> bool:
     """Require a controller UID match, not just a matching selector."""
     owner = _controller(meta)
     return bool(
@@ -381,7 +379,10 @@ class DeploymentCollector:
         return sorted(records, key=lambda x: (str(x["created_at"]), str(x["name"])), reverse=True)
 
     def _cronjob_owner(
-        self, namespace: str, meta: dict[str, object], chain: list[dict[str, object]],
+        self,
+        namespace: str,
+        meta: dict[str, object],
+        chain: list[dict[str, object]],
         missing: list[dict[str, object]],
     ) -> None:
         """Keep verified pod evidence even when its optional ancestor expired."""
@@ -397,8 +398,10 @@ class DeploymentCollector:
             return
         identity = cast("dict[str, object]", raw.get("metadata", {}))
         if (
-            identity.get("namespace") == namespace and identity.get("name") == name
-            and identity.get("uid") and identity.get("uid") == owner.get("uid")
+            identity.get("namespace") == namespace
+            and identity.get("name") == name
+            and identity.get("uid")
+            and identity.get("uid") == owner.get("uid")
         ):
             chain.append(self.project(raw))
         else:
