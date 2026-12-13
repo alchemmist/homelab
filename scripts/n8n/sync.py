@@ -2,6 +2,7 @@
 """Upsert inactive calendar workflow. Secrets remain outside git."""
 
 import copy
+import ipaddress
 import json
 import os
 import re
@@ -14,10 +15,58 @@ BASE = Path(__file__).resolve().parents[2]
 CONFIG = Path.home() / ".config/n8n"
 
 
-def api(method: str, path: str, body: object | None = None) -> dict[str, object]:
-    """Call the private n8n REST API via curl and return parsed JSON."""
-    cmd = [
+HOST = "n8n.socrat.alchemmist.xyz"
+PRIVATE_RESOLVERS = ("10.250.0.1", "10.250.0.3", "10.250.0.2")
+
+
+def api_address() -> str:
+    """Require two matching private answers and no conflicting successful response."""
+    override = os.environ.get("N8N_API_RESOLVE_ADDRESS")
+    if override is not None:
+        return str(ipaddress.IPv4Address(override))
+    answers: list[str] = []
+    for server in PRIVATE_RESOLVERS:
+        try:
+            reply = subprocess.run(
+                [
+                    "dig",
+                    "+short",
+                    "+nosearch",
+                    "+time=2",
+                    "+tries=1",
+                    "@" + server,
+                    HOST + ".",
+                    "A",
+                ],
+                env={"HOME": "/dev/null", "PATH": os.environ.get("PATH", os.defpath)},
+                capture_output=True,
+                text=True,
+                timeout=4,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            continue
+        if reply.returncode:
+            continue
+        rows = reply.stdout.split()
+        if len(rows) != 1:
+            raise RuntimeError("Expected one private n8n DNS address")
+        address = ipaddress.IPv4Address(rows[0])
+        if address not in ipaddress.IPv4Network("10.250.0.0/24"):
+            raise RuntimeError("Unexpected n8n DNS network")
+        answers.append(str(address))
+    if len(answers) < 2 or len(set(answers)) != 1:
+        raise RuntimeError("Private n8n DNS unavailable or inconsistent")
+    return answers[0]
+
+
+def transport() -> list[str]:
+    """Connect directly to the checked address, keeping the original HTTPS identity."""
+    return [
         "curl",
+        "-q",
+        "--noproxy",
+        "*",
         "--fail-with-body",
         "-sS",
         "--connect-timeout",
@@ -25,14 +74,21 @@ def api(method: str, path: str, body: object | None = None) -> dict[str, object]
         "--max-time",
         "30",
         "--resolve",
-        "n8n.socrat.alchemmist.xyz:443:" + os.environ.get("N8N_API_RESOLVE_ADDRESS", "10.250.0.1"),
+        f"{HOST}:443:{api_address()}",
+    ]
+
+
+def api(method: str, path: str, body: object | None = None) -> dict[str, object]:
+    """Call the private n8n REST API via curl and return parsed JSON."""
+    cmd = [
+        *transport(),
         "-X",
         method,
         "-H",
         "X-N8N-API-KEY: " + (CONFIG / "api-key").read_text().strip(),
         "-H",
         "Content-Type: application/json",
-        "https://n8n.socrat.alchemmist.xyz/api/v1/" + path,
+        f"https://{HOST}/api/v1/" + path,
     ]
     if body is not None:
         cmd += ["--data-binary", "@-"]
