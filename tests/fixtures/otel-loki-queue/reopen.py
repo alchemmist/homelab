@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+from typing import override
 
 import yaml
 
@@ -19,13 +20,13 @@ BINARY = "/usr/local/lib/homelab-otel/otelcol-contrib"
 OVERLAY = pathlib.Path(__file__).with_name("batching-overlay.yaml")
 
 
-def trial(before, after):
-    seen = []
+def trial(before: bool, after: bool) -> bool:
+    seen: list[int] = []
     allow = threading.Event()
     rejected = threading.Event()
 
     class Sink(http.server.BaseHTTPRequestHandler):
-        def do_POST(self):
+        def do_POST(self) -> None:
             body = gzip.decompress(self.rfile.read(int(self.headers["Content-Length"])))
             if allow.is_set():
                 seen.extend(int(n) for n in re.findall(rb"fixtureID(\d{4})END", body))
@@ -36,7 +37,8 @@ def trial(before, after):
             self.send_header("Content-Type", "application/x-protobuf")
             self.end_headers()
 
-        def log_message(self, *args):
+        @override
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
     sink = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Sink)
@@ -113,20 +115,13 @@ def trial(before, after):
                     if i == 0:
                         op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
                         for n in range(128):
+                            marker = f"fixtureID{n:04d}END"
                             data = json.dumps(
                                 {
                                     "resourceLogs": [
                                         {
                                             "scopeLogs": [
-                                                {
-                                                    "logRecords": [
-                                                        {
-                                                            "body": {
-                                                                "stringValue": f"fixtureID{n:04d}END"
-                                                            }
-                                                        }
-                                                    ]
-                                                }
+                                                {"logRecords": [{"body": {"stringValue": marker}}]}
                                             ]
                                         }
                                     ]
