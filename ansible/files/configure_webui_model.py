@@ -292,7 +292,7 @@ def main() -> int:
     except ConfigurationError as error:
         print(str(error), file=sys.stderr)
         return 1
-    except Exception:  # noqa: BLE001 - never emit credential-bearing errors to Ansible
+    except Exception:  # Never emit credential-bearing errors to Ansible
         print("Unable to configure Open WebUI model defaults", file=sys.stderr)
         return 1
     print(json.dumps(result))
