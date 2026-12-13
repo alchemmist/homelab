@@ -85,3 +85,32 @@ def test_renewal_uses_oldest_signal_and_revokes_on_veto(tmp_path: Path) -> None:
         assert not publisher.update(signals)
         assert not gate()
         assert list(tmp_path.iterdir()) == [path]
+
+
+def test_image_matches_suspended_job_and_excludes_writer_modules() -> None:
+    directory = Path(__file__).resolve().parents[2] / "deploy/storage/thanos-warm-seed/check-image"
+    lines = (directory / "Dockerfile").read_text().splitlines()
+    stages = [line.split()[1] for line in lines if line.startswith("FROM ")]
+    assert stages and len(set(stages)) == 1 and "@sha256:" in stages[0]
+    assert "USER 65532:65532" in lines
+    entrypoint = json.loads(lines[-1].removeprefix("ENTRYPOINT "))
+    _, job = json.loads(json.dumps(render(RUN, "a" * 64, "b" * 64)))
+    assert entrypoint == job["spec"]["template"]["spec"]["containers"][0]["command"]
+    (install,) = [line for line in lines if line.startswith("RUN ")]
+    for flag in ("--no-index", "--require-hashes", "--no-deps", "--only-binary=:all:"):
+        assert flag in install.split()
+    modules = {
+        token for line in lines if line.startswith("COPY scripts/") for token in line.split()[1:-1]
+    }
+    assert modules == {
+        f"scripts/thanos_migration/{name}.py"
+        for name in (
+            "check_object",
+            "health",
+            "inventory",
+            "readback",
+            "receipt",
+            "source",
+            "stage",
+        )
+    }

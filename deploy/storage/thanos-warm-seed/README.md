@@ -293,3 +293,33 @@ remaining ten-second lease lifetime. This is not a collector or an automatic
 start signal. Never reuse synthetic signals, override the capacity veto or
 unsuspend without independent operational approval. The worker checks both
 `CHECK_RUN_ID` and `CHECK_REVIEW_SHA256` before opening either store.
+
+### Local verifier image build
+
+Use a clean checkout and a local copy of the exact `linux/amd64` Python base
+in `check-image/Dockerfile`. The build context must contain **only** the
+listed source modules, the recipe, the lock and verified wheels, never this
+whole checkout, cluster material, review inputs or evidence. From the repo
+root with Bash and pip available:
+
+```bash
+set -euo pipefail
+image=deploy/storage/thanos-warm-seed/check-image
+context=$(mktemp -d)
+mkdir -p "$context/$image" "$context/scripts/thanos_migration"
+cp "$image"/{Dockerfile,requirements.txt} "$context/$image/"
+cp scripts/thanos_migration/{check_object,health,inventory,readback,receipt,source,stage}.py "$context/scripts/thanos_migration/"
+python3 -m pip download --only-binary=:all: --require-hashes --no-deps \
+  -r "$image/requirements.txt" -d "$context/wheels"
+docker build --platform linux/amd64 --network=none --pull=false \
+  -t localhost/socrat-check:local -f "$context/$image/Dockerfile" "$context"
+```
+
+Only wheel retrieval needs access to a package index. Re-lock reviewed version
+changes with `uv pip compile --generate-hashes --no-header --no-annotate` and
+rerun the dependency audit. Test the final image under UID 65532, with a
+read-only root, no capabilities, no external network and disposable synthetic
+inputs. Without a review or a lease the command must exit 1 with only
+`comparison stopped` on stderr. A successful synthetic check is not production
+approval. Do not pass a local image ID as the Kubernetes registry manifest
+digest. Publishing, pinning and admitting an image remain separate steps.
