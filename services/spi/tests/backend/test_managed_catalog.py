@@ -103,6 +103,14 @@ class ManagedEngine(Protocol):
         ...
 
 
+def rotated_catalog() -> ManagedCatalog:
+    """Simulate a reviewed change of the active review anchor, retaining its alias."""
+    policy = ManagedCatalog().policy
+    review = cast("dict[str, Doc]", policy["topics"])["review"]
+    review.update(issue=999, members=[17, 999])
+    return ManagedCatalog(policy)
+
+
 class PolicyTests(unittest.TestCase):
     """Managed-catalog policy validation and deterministic topic routing."""
 
@@ -191,6 +199,7 @@ class ManagedFlowTests(IntegrationTests):
                 return {
                     "number": number,
                     "state": "open",
+                    "comments": 0,
                     "title": "[SPI] managed fixture",
                     "body": "<!-- socrat-spi-catalog:v1:" + key + " -->",
                     "updated_at": "2026-11-10T00:00:00Z",
@@ -246,6 +255,105 @@ class ManagedFlowTests(IntegrationTests):
                     catalog.issue(self.github, catalog.route(f.event()))
         self.model.match.assert_not_called()
         self.model.analyze.assert_not_called()
+
+    def test_unwritable_anchor_stops_before_analysis(self) -> None:
+        """No match candidate may pass without valid headroom and an unlocked target."""
+        self.managed()
+        row = self.github.request("GET", "/issues/17")
+        self.github.request.side_effect = None
+        self.github.request.return_value = row
+        catalog = ManagedCatalog()
+        route = catalog.route(f.event())
+        for count in (None, -1, True, "0", 2500, 2501):
+            row["comments"] = count
+            code = (
+                "CATALOG_TARGET_FULL"
+                if count in (2500, 2501)
+                else "CATALOG_TARGET_UNAVAILABLE"
+            )
+            with self.subTest(count=count), pytest.raises(Failure, match=code):
+                catalog.issue(self.github, route)
+        row.update(comments=2499, locked=True)
+        with pytest.raises(Failure, match="CATALOG_TARGET_LOCKED"):
+            catalog.issue(self.github, route)
+        row.update(locked=False)
+        catalog.issue(self.github, route)
+        row.update(comments=2500)
+        with pytest.raises(Failure, match="CATALOG_TARGET_FULL"):
+            self.engine.run_v1("match", self.data)
+        self.model.analyze.assert_not_called()
+        assert not self.posts
+
+    def test_full_after_analysis_preserves_report_without_write_intent(self) -> None:
+        """An anchor can fill while the model is working."""
+        self.managed()
+        for stage in ("match", "collect", "analyze"):
+            self.data = self.engine.run_v1(stage, self.data)
+        row = self.github.request("GET", "/issues/17")
+        self.github.request.side_effect = None
+        self.github.request.return_value = {**row, "comments": 2500}
+        self.github.request.reset_mock()
+        with pytest.raises(Failure, match="CATALOG_TARGET_FULL"):
+            self.engine.run_v1("publish", self.data)
+        self.github.request.assert_called_once_with("GET", "/issues/17")
+        job = self.store.get(self.key)
+        assert not job["intent"]
+        assert cast("Doc", job["result"])["report"]
+        self.model.analyze.assert_called_once()
+
+    def test_rotation_after_analysis_preserves_report_and_writes_once(self) -> None:
+        """A queued report can migrate before the first POST, without re-analysis."""
+        self.managed()
+        for stage in ("match", "collect", "analyze"):
+            self.data = self.engine.run_v1(stage, self.data)
+        before = cast("Doc", self.store.get(self.key)["result"])
+        cast("ManagedEngine", self.engine).catalog = rotated_catalog()
+        self.engine.run_v1("publish", self.data)
+        after = cast("Doc", self.store.get(self.key)["result"])
+        assert before["report"] == after["report"]
+        assert before["match"] == after["match"]
+        assert [path for path, _ in self.posts] == ["/issues/999/comments"]
+        self.model.analyze.assert_called_once()
+
+    def test_rotation_never_redirects_an_existing_intent(self) -> None:
+        """Reconcile a possibly committed write against the old marker only."""
+        self.managed()
+        for stage in ("match", "collect", "analyze"):
+            self.data = self.engine.run_v1(stage, self.data)
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE jobs SET intent=? WHERE id=?",
+                (json.dumps({"number": 17}), self.key),
+            )
+        cast("ManagedEngine", self.engine).catalog = rotated_catalog()
+        self.github.reconcile.return_value = REVIEW_ANCHOR_ISSUE
+        self.github.request.reset_mock()
+        self.engine.run_v1("publish", self.data)
+        self.github.reconcile.assert_called_once()
+        assert self.github.reconcile.call_args.args[1] == REVIEW_ANCHOR_ISSUE
+        self.github.request.assert_not_called()
+        assert not self.posts
+        self.model.analyze.assert_called_once()
+
+    def test_rotation_validates_recovery_topic_and_alias(self) -> None:
+        """Reject mixed topics and remap both persisted and legacy recovery records."""
+        old = ManagedCatalog().route(f.event(), previous=17)
+        new = rotated_catalog()
+        for prior in ({}, {"catalog_route": old}):
+            record: Doc = {**prior, "resolved_issue": 17}
+            assert new.resume(record, f.event("resolved"))["issue"] == new.aliases[17]
+            assert record["resolved_issue"] == new.aliases[17]
+        for bad in (
+            {**old, "topic": "lms"},
+            {**old, "issue": 12},
+            {**old, "version": True},
+        ):
+            with pytest.raises(Failure, match="INVALID_CATALOG_TARGET"):
+                new.current_route(bad)
+        with pytest.raises(Failure, match="INVALID_CATALOG_TARGET"):
+            new.resume(
+                {"catalog_route": old, "resolved_issue": 12}, f.event("resolved")
+            )
 
     def test_topic_comment_churn_does_not_repeat_paid_work(self) -> None:
         """Comment churn on publish never triggers a snapshot retry or re-analysis."""
@@ -376,6 +484,7 @@ class ResolutionAliasTests(unittest.TestCase):
                 return {
                     "number": ALIASED_LMS_ISSUE,
                     "state": "open",
+                    "comments": 0,
                     "title": "[SPI] LMS",
                     "body": "<!-- socrat-spi-catalog:v1:lms -->",
                 }
