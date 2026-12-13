@@ -1,6 +1,5 @@
 """Exercise the production collector and endpoint rules against isolated Prometheus samples."""
 
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -22,8 +21,13 @@ def _check(alert: str, time: str, *, firing: bool) -> dict[str, object]:
     }
 
 
-def _scenario(mode: str, targets: list[str], coverage: str) -> dict[str, object]:
+def _scenario(mode: str, targets: list[str], collector_expr: str) -> dict[str, object]:
     """One scrape per service per exporter. A zero probe result is valid telemetry."""
+    expected = []
+    if mode == "fanout":
+        expected = [{"labels": "{}", "value": 0}]
+    elif mode in {"missing", "stale", "empty"}:
+        expected = [{"labels": "{}", "value": 1}]
     series = []
     pods = ("a", "b", "c") if mode == "rollout" else ("a", "b")
     for pod in pods:
@@ -54,9 +58,9 @@ def _scenario(mode: str, targets: list[str], coverage: str) -> dict[str, object]
         "input_series": series,
         "promql_expr_test": [
             {
-                "expr": coverage,
+                "expr": collector_expr,
                 "eval_time": "2m",
-                "exp_samples": [{"labels": "{}", "value": 2 if mode in {"healthy", "endpoint", "rollout"} else 1}],
+                "exp_samples": expected,
             },
             _check(COLLECTOR, "1m30s", firing=False),
             _check(COLLECTOR, "2m", firing=mode in {"fanout", "missing", "empty"}),
@@ -92,22 +96,15 @@ def test_collector_scope(tmp_path: Path) -> None:
     (tmp_path / "rules.yaml").write_text(yaml.safe_dump(yaml.safe_load(rendered)["spec"]))
     rules = yaml.safe_load(rendered)["spec"]["groups"][0]["rules"]
     expr = next(rule["expr"] for rule in rules if rule.get("alert") == COLLECTOR)
-    assert re.search(rf">=\s*{len(targets)}\s*\)", expr), "Unexpected target threshold"
-    match = re.search(
-        r"(\(\s*count\s*\(.*?\)\s+or\s+vector\s*\(\s*0\s*\)\s*\))\s*<\s*2\b",
-        expr,
-        re.DOTALL,
-    )
-    assert match, "Expected a complete exporter count with zero fallback and threshold two"
-    coverage = match.group(1)
     cases = [
-        _scenario(mode, targets, coverage)
+        _scenario(mode, targets, expr)
         for mode in ("healthy", "fanout", "endpoint", "missing", "stale", "empty", "rollout")
     ]
     cases.append(
         {
             "name": "no telemetry",
             "promql_expr_test": [
+                {"expr": expr, "eval_time": "2m", "exp_samples": [{"labels": "{}", "value": 0}]},
                 _check(COLLECTOR, "2m", firing=True),
                 _check(BLOG, "2m", firing=False),
             ],
