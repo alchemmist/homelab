@@ -165,9 +165,10 @@ def test_uncertain_put_rejects_missing_or_invalid_etag(tag: str | None) -> None:
         conn = connect.return_value
         response = conn.getresponse.return_value.__enter__.return_value
         response.status = 200
-        response.getheader.return_value = tag
+        response.getheader.side_effect = {"ETag": tag, "Content-Length": "0"}.get
         with pytest.raises(ValueError, match="uncertain destination PUT: invalid ETag"):
             create(client())
+        conn.putheader.assert_any_call("content-length", str(len(DATA)))
         connect.assert_called_once()
         conn.send.assert_called_once_with(DATA)
         conn.close.assert_called_once()
