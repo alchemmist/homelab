@@ -175,3 +175,50 @@ while leaving the previously applied public Ingress in the cluster.
    cannot be reached, inspect its route configuration and retest before
    accepting the result. A timeout, a backend error or a probe performed
    while the API is scaled to zero does not establish that the route is gone.
+
+### Stage PostgreSQL on pg-internal
+
+The active overlay stages a second Deployment at zero replicas in `kosm-system`.
+The existing controller remains authoritative. Never mount provisioner credentials
+in `kosm-test`: developers can read Secrets there. The system controller watches
+`kosm-test` and inherits the promoted image digest, not a second release pin.
+Keep the `kosm-test` Deployment in Git at zero replicas after cutover: it is
+still the Kustomize image source. Removing it breaks the overlay build. Require
+both rendered controller images to match the promoted `@sha256:` reference.
+The admission policy applies only to its service account. It cannot change a
+CNPG Cluster or request deletion of a retained Database. This does not confine
+SQL `CREATEROLE` to a prefix; the provisioner is a trusted platform identity.
+
+1. Verify the PostgreSQL CRD fields from homelab #1008, both controller image
+   digests, the policy binding and empty admission policy type warnings. Use
+   server-side dry runs as the system controller to verify that a correctly
+   named empty Database is admitted and that a wrong owner, another cluster,
+   custom template or deletion of a retained Database is denied.
+2. Provision `kosm-system/kosm-harbor-pull` with pull-only access. Create the
+   `postgres/kosm-provisioner-internal` basic-auth Secret with username
+   `kosm_provisioner` and a fresh random password through the secret manager.
+   Enable `kosmProvisioner` on the postgres-platform Application in Git.
+   Verify the login attributes, TLS-only access to `postgres`, execution of
+   `pg_control_system()` and the effective HBA order before broad host rules.
+3. Run two disposable preview identities from the workload network. Require
+   verified TLS to each matching database, denial to each other, `postgres`
+   and unrelated databases, and rejection of plaintext. Check the same rules
+   for controller-side login probes. Do not infer success from the chart.
+4. Store `config.json` and `internal.crt` in `kosm-system/kosm-postgres`.
+   Use the upstream operator JSON keyed by `pg-internal`, namespace `postgres`,
+   host `pg-internal-rw.postgres.svc`, port 5432, `caFile` `/etc/kosm/internal.crt`
+   from the public `ca.crt` of `pg-internal-ca`, the actual SQL system identifier
+   as `systemId`, provisioner user and password, and an independently backed-up
+   random 32-byte key encoded as hex. Set `sameUserIsolationVerified` only
+   after the negative tests pass. Never copy a CA signing key.
+5. In separate Git rollouts stop the workload controller, confirm all old pods
+   exited, then start the system controller. Keep the API allowlist unset.
+   Test two disposable KosmServices with real CNPG reconciliation. Verify
+   independent writes, isolation, row persistence on redeploy, disposable
+   deletion and retained session revocation. Then set `KOSM_POSTGRES_CLUSTERS`
+   to `pg-internal` on the API. To pause new requests remove the API allowlist;
+   preserve the system controller and credentials for existing finalizers.
+
+For another existing cluster repeat the checks with its own HBA, role, key,
+CA, writer and system identifier. Extend the Cluster read list, admission
+policy and ingress before allowing its name. Never adopt existing databases.
