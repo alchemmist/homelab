@@ -12,6 +12,7 @@ import sqlite3
 import threading
 import time
 from contextlib import suppress
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -625,6 +626,14 @@ class Engine:
         )
         raise exc
 
+    def _resume_catalog(self, record: dict[str, object], event: dict[str, object]) -> None:
+        """Refresh unsent destinations and validate legacy records missing a route."""
+        if self.catalog:
+            missing = not record.get("catalog_route")
+            route = self.catalog.resume(record, event)
+            if missing:
+                self.catalog.issue(cast("GitHubApi", self.github), route)
+
     def _run(self, name: str, key: str) -> dict[str, object]:
         """Validate stage order and dispatch to one stage implementation."""
         stages = {"match": 1, "collect": 2, "analyze": 3, "publish": 4}
@@ -648,14 +657,16 @@ class Engine:
         intent = bool(job["intent"])
         if not intent:
             self.store.snapshot_guard(key)
-        if self.catalog and name != "match" and not record.get("catalog_route") and not intent:
-            previous = cast(
-                "int", cast("dict[str, object]", record.get("report") or {}).get("issue_number", 0)
-            )
-            record["catalog_route"] = self.catalog.route(event, previous=previous)
-            self.catalog.issue(
-                cast("GitHubApi", self.github), cast("dict[str, object]", record["catalog_route"])
-            )
+            if name != "match" and self.catalog:
+                prior_route = deepcopy(record.get("catalog_route"))
+                prior_issue = record.get("resolved_issue")
+                self._resume_catalog(record, event)
+                # Persist the remap without claiming the next stage succeeded.
+                if (
+                    prior_route != record.get("catalog_route")
+                    or prior_issue != record.get("resolved_issue")
+                ):
+                    self.store.save(key, stage, record)
         if name == "match":
             self._run_match(key, record, event, resolved=resolved)
         elif name == "collect":
@@ -821,9 +832,9 @@ class Engine:
                 return {"job_id": key, "status": "resolved_without_open_spi"}
             catalog = self.catalog
             if catalog and record.get("catalog_route"):
-                catalog.issue(github, cast("dict[str, object]", record["catalog_route"]))
-            existing = github.request("GET", "/issues/" + str(number))
-            if existing.get("state") != "open":
+                route = cast("dict[str, object]", record["catalog_route"])
+                number = catalog.issue(github, route)["number"]
+            elif not self._issue_open(number):
                 self.store.save(key, 4, record, state="complete", issue=number or 0)
                 return {"job_id": key, "status": "resolved_without_open_spi"}
             ends = event["endsAt"]
@@ -947,19 +958,19 @@ class Engine:
         number = targets[2]
         if record["publication_backend"] == "s3":
             objects = self.upload_evidence(key, record)
-            if not resolved or bool(record.get("analyze_recovery")):
-                catalog = self.catalog
-                if catalog and record.get("catalog_route"):
-                    catalog.issue(
-                        cast("GitHubApi", self.github),
-                        cast("dict[str, object]", record["catalog_route"]),
-                    )
-                else:
-                    github = cast("GitHubApi", self.github)
-                    issues = github.snapshot()
-                    digest_fresh = digest([(item["number"], item["updated_at"]) for item in issues])
-                    if digest_fresh != record["open_signature"]:
-                        self.invalidate_snapshot(key, record, job)
+            if self.catalog and record.get("catalog_route"):
+                self.catalog.issue(
+                    cast("GitHubApi", self.github),
+                    cast("dict[str, object]", record["catalog_route"]),
+                )
+            elif not resolved or bool(record.get("analyze_recovery")):
+                github = cast("GitHubApi", self.github)
+                issues = github.snapshot()
+                digest_fresh = digest(
+                    [(item["number"], item["updated_at"]) for item in issues]
+                )
+                if digest_fresh != record["open_signature"]:
+                    self.invalidate_snapshot(key, record, job)
             elif not self._issue_open(number):
                 self.store.save(key, 4, record, state="complete", issue=number)
                 return {"job_id": key, "status": "resolved_without_open_spi"}
