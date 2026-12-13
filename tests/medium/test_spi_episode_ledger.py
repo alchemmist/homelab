@@ -112,16 +112,20 @@ def test_concurrent_retries(tmp_path: Path, *, same: bool) -> None:
 
 
 @pytest.mark.parametrize(
-    "edit",
-    ["DELETE FROM receipt", "UPDATE receipt SET decision='changed'", "UPDATE receipt SET seq=4"],
+    ("edit", "error"),
+    [
+        ("DELETE FROM receipt", "EXPERIMENT_MISMATCH"),
+        ("UPDATE receipt SET decision='changed'", "DECISION_DRIFT"),
+        ("UPDATE receipt SET seq=4", "BROKEN_HISTORY"),
+    ],
 )
-def test_refuse_damaged_history(tmp_path: Path, edit: str) -> None:
+def test_refuse_damaged_history(tmp_path: Path, edit: str, error: str) -> None:
     path = tmp_path / "review.db"
     run = create(path)
     record(path, run, 0, [FIRST])
     with closing(sqlite3.connect(path)) as db, db:
         db.execute(edit)
-    with pytest.raises(ValueError, match=r"EXPERIMENT_MISMATCH|DECISION_DRIFT|BROKEN_HISTORY"):
+    with pytest.raises(ValueError, match=error):
         record(path, run, 1, [NEXT])
 
 
