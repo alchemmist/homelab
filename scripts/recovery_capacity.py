@@ -68,9 +68,7 @@ def main() -> None:
             required=field.name != "daily_log_bytes",
         )
     try:
-        print(
-            json.dumps(Scenario(**vars(parser.parse_args())).estimate(), sort_keys=True)
-        )
+        print(json.dumps(Scenario(**vars(parser.parse_args())).estimate(), sort_keys=True))
     except ValueError as exc:
         parser.error(str(exc))
 
