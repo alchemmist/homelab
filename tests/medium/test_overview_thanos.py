@@ -129,6 +129,13 @@ tests:
         values: '1 1 1'
     promql_expr_test:
       - expr: socrat:kube_pod_status_phase:sum
+        eval_time: 0s
+        exp_samples:
+          - labels: 'socrat:kube_pod_status_phase:sum{phase="Running"}'
+            value: 1
+          - labels: 'socrat:kube_pod_status_phase:sum{phase="Pending"}'
+            value: 1
+      - expr: socrat:kube_pod_status_phase:sum
         eval_time: 30s
         exp_samples:
           - labels: 'socrat:kube_pod_status_phase:sum{phase="Running"}'
