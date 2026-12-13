@@ -166,3 +166,20 @@ before returning the grant. Return URLs via a private channel only; never log
 them. A grant expires after ten seconds but is not a revocable lease or a
 single-use token. Keep checking worker health through the transfer. On any
 uncertain write stop and re-inventory rather than issuing a replacement PUT.
+
+### Recovery window before migration
+
+`RecoveryWindow` is a passive decision check, not a worker lease or a live
+observer. Start a new instance per run. Feed it independent authentication,
+Grafana query, alert receipt, database, etcd, VPN, API write, disk budget and
+probe-history results. Use the actual observation times, not the time cached
+results were read. Missing evidence is a veto, not implied success. Supply an
+empty sample on collection failure. Never infer disk approval from a Ready
+node or the absence of Kubernetes DiskPressure. A firing workshop capacity
+warning requires a separate capacity review before any migration load.
+
+Every signal must be affirmative and no more than eight seconds old, with
+no more than eight seconds between evaluations. Require 30 continuous minutes
+on both wall and monotonic clocks. A veto or an observation gap restarts the
+window. The check neither issues credentials nor writes a lease. An independent
+operator-controlled publisher and the run-scoped worker lease remain required.
