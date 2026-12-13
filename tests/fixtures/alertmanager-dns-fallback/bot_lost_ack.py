@@ -5,8 +5,10 @@ The transport is synthetic and the fixture always uses a fresh in-memory SQLite 
 
 import asyncio
 from datetime import timedelta
+from typing import TYPE_CHECKING, cast
 
 import httpx
+import pytest
 from socrat_bot import escalation
 from socrat_bot.models import AlertOutbox, Base, CardDelivery, TelegramCard, utcnow
 from sqlalchemy import create_engine, select
@@ -14,8 +16,13 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from test_escalation import database, seed, transition
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
-def test_first_card_lost_ack(monkeypatch, request):
+
+def test_first_card_lost_ack(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
     engine = create_engine(
         "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}
     )
@@ -34,12 +41,14 @@ def test_first_card_lost_ack(monkeypatch, request):
     with database.session() as db:
         job = next(
             row.id
-            for row in db.scalars(select(AlertOutbox))
+            for row in cast("Iterator[AlertOutbox]", db.scalars(select(AlertOutbox)))
             if row.payload["chat_id"] == 3 and row.payload["kind"] == "card"
         )
-    messages = []
+    messages: list[int] = []
 
-    async def remote_accept(_client, _url, method, body):
+    async def remote_accept(
+        _client: httpx.AsyncClient, _url: str, method: str, body: dict[str, object]
+    ) -> httpx.Response:
         assert method == "sendMessage" and body["chat_id"] == 3
         messages.append(len(messages) + 101)
         if len(messages) == 1:
@@ -48,7 +57,7 @@ def test_first_card_lost_ack(monkeypatch, request):
 
     monkeypatch.setattr(escalation, "post_primary", remote_accept)
 
-    async def attempt():
+    async def attempt() -> bool:
         work = escalation.prepare_work(job)
         assert work is not None
         return await escalation._deliver_work(work)
@@ -56,10 +65,16 @@ def test_first_card_lost_ack(monkeypatch, request):
     assert not asyncio.run(attempt())
     assert messages == [101] and escalation.prepare_work(job) is None
     with database.session() as db:
-        db.get(CardDelivery, ("disk", 3)).lease_until = utcnow() - timedelta(seconds=1)
-        db.get(AlertOutbox, job).available_at = utcnow() - timedelta(seconds=1)
+        card = db.get(CardDelivery, ("disk", 3))
+        assert card is not None
+        card.lease_until = utcnow() - timedelta(seconds=1)
+        outbox = db.get(AlertOutbox, job)
+        assert outbox is not None
+        outbox.available_at = utcnow() - timedelta(seconds=1)
     assert asyncio.run(attempt())
     assert messages == [101, 102]
     with database.session() as db:
-        assert db.get(TelegramCard, ("disk", 3)).message_id == 102
-        assert db.get(AlertOutbox, job).done
+        telegram = db.get(TelegramCard, ("disk", 3))
+        assert telegram is not None and telegram.message_id == 102
+        done_row = db.get(AlertOutbox, job)
+        assert done_row is not None and done_row.done
