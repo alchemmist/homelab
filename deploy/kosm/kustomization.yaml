@@ -10,9 +10,9 @@ resources:
   - secret-deleter.yaml
 images:
   - name: harbor.socrat.alchemmist.xyz/kosm/controller
-    digest: sha256:69e0566c17889d6df0598b8a01d83c0446e93e023b7e34de8c86d5e2187d996f
+    digest: sha256:3dc68c002400b5fd7257f14d2f72ef52d050ac8d57bfc7a3d14659037ececb07
   - name: harbor.socrat.alchemmist.xyz/kosm/api
-    digest: sha256:e917a20b9cc54998a71fb0fef5e776489d36e84089b19401404fec8703c4e56a
+    digest: sha256:a6031d3919714dff7c93ebbe179cd33e15fd7bb97cf399fc891eac24a9588570
 patches:
   - target:
       kind: Deployment
