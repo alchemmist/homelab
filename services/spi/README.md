@@ -78,6 +78,8 @@ Actual model quota remains30000TPM/3RPM/parallel1; no inference probes in tests.
 
 ## Checks and build
 
+See [offline incident replay](docs/episode-replay.md) for historical attribution and the experimental admission policy.
+
 ```sh
 python3 scripts/test_all.py
 node --check frontend/app.js
