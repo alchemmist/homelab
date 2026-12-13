@@ -52,11 +52,13 @@ spec:
     - expression: >-
         request.operation != 'CREATE' ||
         (object != null && has(object.spec) &&
+        has(object.spec.databaseReclaimPolicy) &&
+        object.spec.databaseReclaimPolicy in ['retain', 'delete'] &&
         !has(object.spec.template) && !has(object.spec.extensions) &&
         !has(object.spec.schemas) &&
         !has(object.spec.fdws) && !has(object.spec.servers) && !has(object.spec.tablespace) &&
         !has(object.spec.isTemplate) && !has(object.metadata.ownerReferences))
-      message: Provision only empty databases without dependent objects.
+      message: Require a retain or delete policy and an empty database without dependencies.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
