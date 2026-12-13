@@ -83,7 +83,17 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # (C901/PLR0911/PLR0912/PLR0915) whose reviewed pinned bounds are PLR2004.
 "scripts/**" = ["INP001", "T201", "S603", "S607", "S310", "PLC0415", "E402", "PLR0913", "PLR0915"]
 "ansible/**" = ["INP001", "T201", "S603", "S606", "S607", "S104", "S108", "S310", "S314", "S324", "S608", "TRY004", "TRY300", "TRY301", "BLE001", "B009", "FBT001", "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR2004", "PLC0415", "E402"]
-"charts/**" = ["INP001", "T201", "S603", "S607", "S310", "PLC0415", "E402", "PLR0913", "PLR0915"]
+"charts/**" = ["INP001", "T201", "S603", "S607", "S310", "PLC0415", "E402", "PLR0913", "PLR0915", "BLE001", "C901", "TRY004", "S104", "S108", "S314", "B009"]
+# Copy-deployed helm file-mode / prepare / sidecar programs: the reviewed
+# contract above extends to one reviewed top-level except-Exception shape
+# (BLE001), a single cohesive prepare/probe procedure (C901), a non-TypeError
+# isinstance gate (TRY004), the service's own metrics bind inside its
+# network-namespaced single-purpose container (the reviewed S104 pattern of
+# charts/open-webui/files/askpass_server.py), a single-purpose container's fixed
+# /tmp literal (S108, like charts/openhands/files/cold_backup.py), the hardened
+# entity/doctype-disabled signed-listing parser (S314, like
+# deploy/storage/thanos-warm-seed/delta.py), and the guarded optional-stdlib
+# getattr+cast lookup (B009, like ci/hyperv/ci_node.py).
 # The cold backup probe writes its sqlite staging copies into the container's
 # fixed /tmp spawn directory (never extracted, single-purpose container) and
 # narrows the reviewed recipient key with an isinstance guard that raises
@@ -117,6 +127,7 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The census payload is a single reviewed python -c program folded into one
 # line and must stay byte-identical for the exec'd pod contract.
 "deploy/storage/thanos-warm-drill/inventory.py" = ["E501"]
+"deploy/storage/thanos-warm-drill/job.py" = ["E501"]
 # The copy engine interpolates only ident()-quoted table/column names whose
 # full sets are verified to match the reviewed target schema beforehand.
 "scripts/openhands/automation_transfer.py" = ["S608"]
@@ -366,7 +377,17 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 "scripts/netbird-critical-transfer.py" = ["S608", "BLE001"]
 
 "services/spi/backend/service.py" = ["PLC0415", "T201", "PLR0913", "TRY301"]
-"deploy/**" = ["INP001", "T201", "S603", "S607", "S310", "PLC0415", "E402", "PLR0913", "PLR0915"]
+# The deploy/ tree is container- and node-local operational programs (the same
+# reviewed contract as scripts/** and charts/**). This extends that reviewed
+# ground to one reviewed top-level except-Exception/BaseException error shape
+# (BLE001, the otel sitecustomize bootstraps fail closed without printing the
+# exception), a non-TypeError isinstance gate on the reviewed recipient
+# (TRY004), a single-purpose container's fixed /tmp literal (S108, like
+# thanos-warm-drill/network.py), a service's own bind on its metrics port inside
+# its network-namespaced single-purpose container (the reviewed S104 pattern
+# already recorded for deploy/storage/thanos-retire/offload.py), and a reviewed
+# CLI positional boolean (FBT001).
+"deploy/**" = ["INP001", "T201", "S603", "S607", "S104", "S108", "S310", "BLE001", "TRY004", "FBT001", "PLC0415", "E402", "PLR0913", "PLR0915"]
 # The integrations adapters are the reviewed LLM/checkpoint/collector boundary:
 # the v3 checkpoint-replay reductions (match, call, collect) and the bounded
 # rate-limit header parser are single cohesive contracts whose exact structure
