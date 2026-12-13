@@ -275,6 +275,17 @@ def configure(args: argparse.Namespace) -> dict[str, object]:
     return result
 
 
+def _configure_for_cli(args: argparse.Namespace) -> dict[str, object]:
+    """Keep unexpected exception details out of the Ansible CLI output."""
+    try:
+        return configure(args)
+    except ConfigurationError:
+        raise
+    except Exception as error:
+        message = "Unable to configure Open WebUI model defaults"
+        raise ConfigurationError(message) from error
+
+
 def main() -> int:
     """Resolve the target Open WebUI model and pin its sampling parameters."""
     parser = argparse.ArgumentParser()
@@ -288,12 +299,9 @@ def main() -> int:
     if args.max_output_tokens <= 0:
         parser.error("--max-output-tokens must be positive")
     try:
-        result = configure(args)
+        result = _configure_for_cli(args)
     except ConfigurationError as error:
         print(str(error), file=sys.stderr)
-        return 1
-    except Exception:  # noqa: BLE001 - never emit credential-bearing errors to Ansible
-        print("Unable to configure Open WebUI model defaults", file=sys.stderr)
         return 1
     print(json.dumps(result))
     return 0
