@@ -109,6 +109,37 @@ class ObservabilityConfigTests(unittest.TestCase):
         exporters = _mapping(config("trace-gateway")["exporters"])
         assert _mapping(exporters["otlp/tempo"])["endpoint"] == "${env:OTEL_TEMPO_ENDPOINT}"
 
+    def test_routine_agent_rollout_cannot_reconfigure_or_restart_sampler(self) -> None:
+        """Guard the legacy IP renderer, both writes, enablement and the handler."""
+        repo = ROOT.parents[2]
+        (play,) = yaml.safe_load(
+            (repo / "ansible/playbooks/otel-production-agents.yml").read_text()
+        )
+        flag = "otel_trace_gateway_maintenance_approved"
+        assert flag not in play["vars"]
+        guard = ["inventory_hostname == 'socrat-0'", f"({flag} | default(false)) is sameas true"]
+        names = {
+            "Discover the Tempo Service IPv4 address for the native gateway",
+            "Install trace gateway configuration on its planned host",
+            "Install native tail sampling gateway",
+            "Enable native trace gateway",
+            "Restart native trace gateway",
+        }
+        items = play["tasks"] + play["handlers"]
+        guarded = {item["name"] for item in items if item.get("when") == guard}
+        assert guarded == names
+        for item in items:
+            if any(
+                key in str(item)
+                for key in (
+                    "homelab-otel-traces",
+                    "traces.yaml",
+                    "trace_gateway_service",
+                    "Restart native trace gateway",
+                )
+            ):
+                assert item["name"] in guarded
+
     def test_production_ingestion_uses_the_service_identity(self) -> None:
         """The host dials the Service IP but verifies its DNS SAN without a DNS dependency."""
         repo = ROOT.parents[2]

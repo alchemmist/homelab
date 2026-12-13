@@ -9,6 +9,8 @@ Requires Playwright + Chromium. Run from the owner Mac with --run.
 
 import argparse
 
+from grafana_fixture import SSH, cleanup, preflight
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument(
     "--run",
@@ -32,7 +34,6 @@ import json
 import subprocess
 import urllib.error
 import urllib.request
-from pathlib import Path
 from typing import Literal
 
 BASE = "https://auth.socrat.alchemmist.xyz"
@@ -69,16 +70,7 @@ def public_auth(
 
 
 socket.getaddrinfo = public_auth
-SSH = [
-    "ssh",
-    "-o",
-    "ConnectTimeout=10",
-    "-o",
-    "Hostname=109.173.40.247",
-    "-o",
-    "HostKeyAlias=[socrat.alchemmist.xyz]:2222",
-    "socrat-0",
-]
+preflight()
 credential: dict[str, object] = json.loads(
     subprocess.check_output([*SSH, "cat ~/.cache/homelab-authentik/credentials.json"])
 )
@@ -288,16 +280,4 @@ finally:
         api("DELETE", "core/users/" + str(user["pk"]) + "/")
         print("Temporary Authentik theme identity removed")
     finally:
-        source = Path(__file__).with_name("identity-grafana-smoke.py").read_text()
-        cleanup = source.split('cleanup = """', 1)[1].split('"""', 1)[0]
-        cleanup = cleanup.replace(
-            "user.get('name')=='Temporary SSO acceptance probe'",
-            "user.get('name') in ['Temporary theme acceptance probe',"
-            "'Temporary SSO acceptance probe']",
-        )
-        subprocess.run(
-            [*SSH, "python3", "-"],
-            input=("target=" + repr(username) + "\n" + cleanup).encode(),
-            check=True,
-            timeout=60,
-        )
+        cleanup(username)

@@ -61,6 +61,8 @@ class _ClusterSpec(TypedDict):
     sources: NotRequired[list[dict[str, str]]]
     template: NotRequired[_Template]
     clusterIP: NotRequired[str]
+    type: NotRequired[str]
+    ports: NotRequired[list[dict[str, object]]]
 
 
 class _Metadata(TypedDict):
@@ -139,6 +141,12 @@ def _override_status(path: str, status: int, opener: _Opener) -> _Opener:
 class GatewayReadonly(unittest.TestCase):
     """Reject unauthorized reads without repair, fallback or credential disclosure."""
 
+    def setUp(self) -> None:
+        """Keep the cluster DNS query local in every fixture."""
+        dns = patch.object(g.subprocess, "check_output", return_value="10.43.1.2\n")
+        self.dns = dns.start()
+        self.addCleanup(dns.stop)
+
     def fixture(
         self,
     ) -> tuple[
@@ -200,7 +208,13 @@ class GatewayReadonly(unittest.TestCase):
                     }
                 },
             },
-            ("service", "litellm"): {"spec": {"clusterIP": "10.43.1.2"}},
+            ("service", "litellm"): {
+                "spec": {
+                    "clusterIP": "10.43.1.2",
+                    "type": "ClusterIP",
+                    "ports": [{"protocol": "TCP", "port": 4000}],
+                }
+            },
             ("secret", "litellm-monitoring"): {"data": {"api-key": b64("fixture-metrics")}},
             ("secret", "current-master"): {"data": {"master": b64("fixture-master")}},
         }
@@ -271,6 +285,37 @@ class GatewayReadonly(unittest.TestCase):
         assert len(commands) == cluster_reads
         assert len(requests) == api_reads
         assert before == objects
+
+    def test_route_only_never_reads_keys(self) -> None:
+        """Exercise both anonymous GETs against one verified DNS snapshot."""
+        args, _, commands, requests, runner, opener = self.fixture()
+        assert not g.verify(args, runner, opener, route_only=True)
+        assert [c[c.index("get") + 1] for c in commands] == ["application", "deployment", "service"]
+        self.dns.assert_called_once()
+        assert self.dns.call_args.args[0][-2:] == ["litellm.llm.svc.cluster.local.", "A"]
+        assert [req.selector for req in requests] == ["/metrics", "/v1/models"]
+        for req in requests:
+            assert req.host == "10.43.1.2:4000"
+            assert req.get_header("Host") == "litellm.llm.svc.cluster.local:4000"
+            assert not req.has_header("Authorization")
+
+    def test_route_only_rejects_redirect_and_open_models(self) -> None:
+        """The route check cannot fall through to the credentialed branch."""
+        for path, status in [("/metrics", 302), ("/v1/models", 200)]:
+            args, _, commands, _, runner, opener = self.fixture()
+            with pytest.raises(RuntimeError, match="Anonymous"):
+                g.verify(args, runner, _override_status(path, status, opener), route_only=True)
+            assert all("secret" not in command for command in commands)
+
+    def test_dns_drift_precedes_secret_reads(self) -> None:
+        """No fallback to the API's numeric address in credentialed mode."""
+        for answer in ("", "10.43.1.3", "10.43.1.2\n10.43.1.3", "alias.invalid."):
+            self.dns.return_value = answer
+            args, _, commands, requests, runner, opener = self.fixture()
+            with pytest.raises(RuntimeError, match="DNS"):
+                g.verify(args, runner, opener)
+            assert all("secret" not in command for command in commands)
+            assert requests == []
 
     def test_every_failed_cluster_read_stops_without_fallback(self) -> None:
         """Verify every failed cluster read stops without fallback."""

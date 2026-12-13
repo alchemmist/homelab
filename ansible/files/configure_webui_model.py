@@ -1,34 +1,58 @@
-"""Set the default chat model and its limits across WebUI users."""
+"""Set the default chat model and its limits across WebUI users.
+
+Requires dig and direct cluster DNS on the controller. An absent Service skips
+configuration; an unexpected DNS answer fails before authentication.
+"""
 
 import argparse
 import getpass
+import ipaddress
 import json
+import os
+import re
 import subprocess
 import sys
 import urllib.error
 import urllib.request
+from typing import NamedTuple
+
+WEBUI_PORT = 8080
 
 
 class ConfigurationError(Exception):
     """Exception raised when the Open WebUI model configuration is invalid."""
 
 
+class Service(NamedTuple):
+    """Use a single verified address while preserving the Service HTTP authority."""
+
+    origin: str
+    authority: str
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Keep credentials and model changes on the verified Service."""
+
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
+        """Do not follow a second destination."""
+
+
 def request_json(
     opener: urllib.request.OpenerDirector,
-    base_url: str,
+    base_url: Service,
     path: str,
     token: str | None = None,
     payload: object | None = None,
 ) -> object:
     """Request json."""
-    headers = {"Accept": "application/json"}
+    headers = {"Host": base_url.authority, "Accept": "application/json"}
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
     data = None
     if payload is not None:
         headers["Content-Type"] = "application/json"
         data = json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(base_url + path, data=data, headers=headers)
+    request = urllib.request.Request(base_url.origin + path, data=data, headers=headers)
     try:
         with opener.open(request, timeout=120) as response:
             return json.load(response)
@@ -43,7 +67,10 @@ def request_json(
         raise ConfigurationError(message) from None
 
 
-def _service_base_url(namespace: str) -> str | None:
+def _service_base_url(namespace: str) -> Service | None:
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", namespace):
+        message = "Invalid Open WebUI namespace"
+        raise ConfigurationError(message)
     service = subprocess.run(
         [
             "kubectl",
@@ -66,23 +93,37 @@ def _service_base_url(namespace: str) -> str | None:
     if not service.stdout.strip():
         return None
     try:
-        spec = json.loads(service.stdout)["spec"]
-        address = spec["clusterIP"]
-        port = next(port["port"] for port in spec["ports"] if port["name"] == "http")
-    except (ValueError, KeyError, TypeError, StopIteration):
-        message = "Open WebUI service has an unsupported configuration"
+        return _verified_service(namespace, service.stdout)
+    except (ValueError, KeyError, TypeError, StopIteration, OSError, subprocess.SubprocessError):
+        message = "Unable to verify Open WebUI Service DNS"
         raise ConfigurationError(message) from None
-    if not address or address == "None":
-        message = "Open WebUI service has no cluster IP"
-        raise ConfigurationError(message)
-    if ":" in address:
-        address = f"[{address}]"
-    return f"http://{address}:{port}"
+
+
+def _verified_service(namespace: str, document: str) -> Service:
+    spec = json.loads(document)["spec"]
+    port = next(p["port"] for p in spec["ports"] if p["name"] == "http" and p["protocol"] == "TCP")
+    if spec["type"] != "ClusterIP" or port != WEBUI_PORT:
+        raise ValueError
+    host = f"open-webui.{namespace}.svc.cluster.local"
+    rows = subprocess.check_output(
+        ["dig", "+short", "+nosearch", "+time=2", "+tries=1", "@10.43.0.10", host + ".", "A"],
+        env={"HOME": "/dev/null", "PATH": os.environ.get("PATH", os.defpath)},
+        timeout=5,
+        text=True,
+        stderr=subprocess.DEVNULL,
+    ).split()
+    if (
+        len(rows) != 1
+        or rows[0] != spec["clusterIP"]
+        or ipaddress.IPv4Address(rows[0]) not in ipaddress.IPv4Network("10.43.0.0/16")
+    ):
+        raise ValueError
+    return Service(f"http://{rows[0]}:{port}", f"{host}:{port}")
 
 
 def _sign_in(
     opener: urllib.request.OpenerDirector,
-    base_url: str,
+    base_url: Service,
     args: argparse.Namespace,
     *,
     auth_required: bool,
@@ -94,6 +135,9 @@ def _sign_in(
             "email": args.admin_email,
             "password": getpass.getpass("Open WebUI password: "),
         }
+        if _service_base_url(args.namespace) != base_url:
+            message = "Open WebUI Service changed during sign-in prompt"
+            raise ConfigurationError(message)
     else:
         credentials = {"email": "admin@localhost", "password": "admin"}
     session = request_json(
@@ -111,7 +155,7 @@ def _sign_in(
 
 def _share_with_users(
     opener: urllib.request.OpenerDirector,
-    base_url: str,
+    base_url: Service,
     token: str,
     args: argparse.Namespace,
 ) -> bool:
@@ -163,7 +207,7 @@ def _share_with_users(
 
 def _apply_model_defaults(
     opener: urllib.request.OpenerDirector,
-    base_url: str,
+    base_url: Service,
     token: str,
     args: argparse.Namespace,
 ) -> bool:
@@ -207,7 +251,7 @@ def configure(args: argparse.Namespace) -> dict[str, object]:
     if base_url is None:
         result["skipped"] = True
         return result
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener(NoRedirect(), urllib.request.ProxyHandler({}))
     config: object = request_json(opener, base_url, "/api/config")
     features = config.get("features") if isinstance(config, dict) else None
     if not isinstance(features, dict):
