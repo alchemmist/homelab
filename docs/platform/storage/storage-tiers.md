@@ -1,5 +1,8 @@
 # Socrat storage: HDD-first operational contract
 
+See the [recovery evidence register](recovery-register.md) for binding identity,
+retained sources and independent restore gaps.
+
 ## Policy
 
 On socrat-5, containerd already runs on HDD. New ordinary local application data
