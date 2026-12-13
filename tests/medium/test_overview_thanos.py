@@ -70,6 +70,10 @@ def test_breakdown_query_budget() -> None:
         "Failed": 4,
     }
     assert pods["fieldConfig"]["defaults"]["unit"] == "short"
+    for panel in (panels[25], api):
+        (request,) = panel["targets"]
+        assert request["interval"] == "30s"
+        assert "[$__rate_interval]" in request["expr"]
     (target,) = api["targets"]
     assert target["expr"].count("apiserver_request_total") == 1
     assert "sum by (class)" in target["expr"]
