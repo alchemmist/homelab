@@ -3,18 +3,22 @@
 import concurrent.futures
 import fcntl
 import hashlib
+import itertools
 import math
 import os
 import re
 import tempfile
 import threading
 import time
+from collections import deque
 from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from .receipt import persist, verified_digest
+
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping
+    from collections.abc import Callable, Generator, Mapping
     from contextlib import AbstractContextManager as ContextManager
     from typing import IO
 
@@ -31,6 +35,10 @@ OVERSIZE = "oversize"
 SHORT_READ = "short read"
 STAGING_MISMATCH = "staging mismatch"
 EXISTING_FILE_CONFLICT = "existing file conflict"
+
+
+class _SourceReadTimeout(TimeoutError):
+    """Only a timed out body read may restart the pinned download."""
 
 
 class Response(Protocol):
@@ -55,7 +63,10 @@ def _copy(
     n = 0
     while True:
         gate()
-        chunk = response.read(CHUNK_BYTES)
+        try:
+            chunk = response.read(CHUNK_BYTES)
+        except TimeoutError as exc:
+            raise _SourceReadTimeout from exc
         if not chunk:
             break
         pace(len(chunk))
@@ -101,7 +112,7 @@ def stage(
     healthy: "Callable[[], bool]",
     *,
     rate: float = DEFAULT_RATE_BYTES,
-) -> "Iterator[tuple[str, int, str, str]]":
+) -> "Generator[tuple[str, int, str, str]]":
     """Stage reviewed rows from the object store while the health gate holds."""
     root = Path(root)
     _validate_inputs(rows, rate)
@@ -143,16 +154,54 @@ def stage(
         _publish(tmp, dest, digest, gate)
         return key, n, etag, digest.hex()
 
-    def one(key: str) -> tuple[str, int, str, str]:
-        """Signal sibling workers on failure before cleaning up the staged file."""
-        with ExitStack() as cleanup:
+    def resume(key: str) -> tuple[str, int, str, str]:
+        """Retry at most twice, releasing every partial file before backoff."""
+        gate()
+        size, etag = rows[key]
+        digest = verified_digest(
+            evidence, root / "objects" / key, key, size, etag, gate
+        )
+        if digest is not None:
+            return key, size, etag, digest
+        delays = iter((1, 2))
+        while True:
             try:
-                return transfer(key, cleanup)
-            except BaseException:
-                stop.set()
-                raise
+                with ExitStack() as cleanup:
+                    row = transfer(key, cleanup)
+            except _SourceReadTimeout:
+                delay = next(delays, None)
+                if delay is None:
+                    raise
+                gate()
+                time.sleep(delay)
+                continue
+            gate()
+            persist(evidence, row)
+            return row
+
+    def one(key: str) -> tuple[str, int, str, str]:
+        """Signal sibling workers on failure."""
+        try:
+            return resume(key)
+        except BaseException:
+            stop.set()
+            raise
 
     with (root / "resume.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        evidence = root / "staging-evidence"
+        evidence.mkdir(mode=0o700, exist_ok=True)
         with concurrent.futures.ThreadPoolExecutor(READ_WORKERS) as pool:
-            yield from pool.map(one, rows)
+            keys = iter(rows)
+            pending = deque(
+                pool.submit(one, key) for key in itertools.islice(keys, READ_WORKERS)
+            )
+            try:
+                while pending:
+                    yield pending.popleft().result()
+                    if not stop.is_set() and (key := next(keys, None)) is not None:
+                        pending.append(pool.submit(one, key))
+            finally:
+                stop.set()
+                for future in pending:
+                    future.cancel()
