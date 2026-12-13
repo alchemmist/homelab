@@ -4277,6 +4277,7 @@
       "targets": [
         {
           "refId": "A",
+          "interval": "30s",
           "expr": "sum by(code)(rate(apiserver_request_total{job=\"apiserver\"}[$__rate_interval]))",
           "legendFormat": "HTTP {{code}}",
           "instant": false,
@@ -4489,6 +4490,7 @@
       "targets": [
         {
           "refId": "A",
+          "interval": "30s",
           "expr": "sum by (class) (label_replace(rate(apiserver_request_total{job=\"apiserver\",code=~\"[1-5][0-9]{2}\"}[$__rate_interval]), \"class\", \"$1\", \"code\", \"([1-5])[0-9]{2}\"))",
           "legendFormat": "{{class}}xx",
           "instant": false,
