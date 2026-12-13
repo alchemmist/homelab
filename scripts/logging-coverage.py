@@ -17,7 +17,7 @@ import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import TypedDict, cast, override
 
 LOKI = "https://otel-loki.cattle-monitoring-system.svc.cluster.local:3100"
 SAFE = re.compile(r"[A-Za-z0-9_.@:-]{1,253}")
@@ -46,9 +46,10 @@ class Observation(TypedDict):
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Keep the native client certificate scoped to the selected Service."""
 
-    def redirect_request(self, *args: object, **kwargs: object) -> None:
+    @override
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
         """Reject redirects, including POST-to-GET rewrites."""
-        return None
+        return
 
 
 def _mapping(value: object) -> dict[str, object]:

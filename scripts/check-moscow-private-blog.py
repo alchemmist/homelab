@@ -25,7 +25,8 @@ def resolve_service() -> str:
     answers = socket.getaddrinfo(SERVICE, 443, type=socket.SOCK_STREAM)
     addresses = {service_ip(str(row[4][0])) for row in answers}
     if len(addresses) != 1:
-        raise ValueError("Expected one private Service address")
+        msg = "Expected one private Service address"
+        raise ValueError(msg)
     return addresses.pop()
 
 

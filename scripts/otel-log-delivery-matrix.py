@@ -18,7 +18,7 @@ import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import cast
+from typing import cast, override
 
 QUERIES = {
     "podContainers": (
@@ -35,9 +35,9 @@ MAX_SERIES = 3000
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Keep the native client certificate scoped to the selected Service."""
 
-    def redirect_request(self, *args: object, **kwargs: object) -> None:
+    @override
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
         """Reject redirects, including POST-to-GET rewrites."""
-        return None
 
 
 def select_counts(document: object) -> list[object]:
