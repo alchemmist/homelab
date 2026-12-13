@@ -171,3 +171,67 @@ def test_no_new_ip_exception() -> None:
     """A new literal dial target is not an edge witness by default."""
     with pytest.raises(ValueError, match="internal probe address"):
         CHECK.expected_catalog([{"id": "other", "url": CHECK.GATEWAY_IP, "module": "http_2xx"}])
+
+
+@pytest.mark.parametrize(
+    ("address", "digest"), [("10.250.0.1", 3024941786), ("192.168.0.23", 2779635720)]
+)
+def test_exporter_hash(address: str, digest: int) -> None:
+    """Use observed v0.29.0 values, not hashes of textual addresses."""
+    assert CHECK.ip_hash(address) == digest
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "none",
+        "node",
+        "address",
+        "owner",
+        "second_slice",
+        "terminating",
+        "unready",
+        "port",
+        "selector",
+    ],
+)
+def test_gateway_mapping(fault: str) -> None:
+    """A responding gateway on another host must not satisfy the socrat-0 check."""
+    name = "private-gateway-health-socrat-0"
+    expected = "10.250.0.1"
+    ports = [{"protocol": "TCP", "port": 18444}]
+    service = {
+        "metadata": {"name": name, "uid": "current"},
+        "spec": {"clusterIP": "None", "ports": ports},
+    }
+    owner = {"apiVersion": "v1", "kind": "Service", "name": name, "uid": "current"}
+    endpoint = {"addresses": [expected], "nodeName": "socrat-0", "conditions": {"ready": True}}
+    item = {
+        "metadata": {
+            "name": name,
+            "ownerReferences": [owner],
+            "labels": {
+                "kubernetes.io/service-name": name,
+                "endpointslice.kubernetes.io/managed-by": "homelab",
+            },
+        },
+        "addressType": "IPv4",
+        "ports": ports,
+        "endpoints": [endpoint],
+    }
+    if fault == "node":
+        endpoint["nodeName"] = "socrat-1"
+    if fault == "address":
+        endpoint["addresses"] = ["10.250.0.3"]
+    if fault == "owner":
+        owner["uid"] = "previous"
+    if fault == "terminating":
+        endpoint["conditions"]["terminating"] = True
+    if fault == "unready":
+        endpoint["conditions"]["ready"] = False
+    if fault == "port":
+        item["ports"] = [{"protocol": "TCP", "port": 18443}]
+    if fault == "selector":
+        service["spec"]["selector"] = {"app": "gateway"}
+    slices = [item, item] if fault == "second_slice" else [item]
+    assert CHECK.mapping_matches(service, slices, expected, gateway=True) == (fault == "none")
