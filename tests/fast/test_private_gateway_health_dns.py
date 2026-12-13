@@ -24,7 +24,12 @@ def render(*settings: str) -> list[dict]:
 def test_health_dns_is_additive_only() -> None:
     """No changes to the gateway Pod, listener or authentication when enabled."""
     base = render()
-    enabled = render(ENABLE)
+    application = ROOT / "deploy/argocd/apps/private-gateway.yaml"
+    owner = next(yaml.safe_load_all(application.read_text()))["spec"]
+    assert owner["destination"]["namespace"] == "syncthing"
+    parameters = owner["source"]["helm"]["parameters"]
+    assert {item["name"]: item["value"] for item in parameters}["socrat0HealthDNS"] == "true"
+    enabled = render(*(f"{item['name']}={item['value']}" for item in parameters))
     assert [obj for obj in enabled if obj["metadata"]["name"] != NAME] == base
     extra = [obj for obj in enabled if obj["metadata"]["name"] == NAME]
     assert [obj["kind"] for obj in extra] == ["Service", "EndpointSlice"]
