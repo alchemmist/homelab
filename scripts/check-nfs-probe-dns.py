@@ -39,7 +39,7 @@ class Pod(TypedDict):
     status: dict[str, list[dict[str, str]]]
 
 
-def kube(*args: str) -> dict[str, object]:
+def kube(*args: str, namespace: str = NS) -> dict[str, object]:
     """Return bounded read-only kubectl output as JSON."""
     command = [
         "kubectl",
@@ -47,7 +47,7 @@ def kube(*args: str) -> dict[str, object]:
         "Socrat",
         "--request-timeout=8s",
         "-n",
-        NS,
+        namespace,
         *args,
     ]
     result: object = json.loads(subprocess.check_output(command, timeout=12))
@@ -190,6 +190,119 @@ def catalog(ready: set[str]) -> int:
     return 0 if passed else 1
 
 
+def ip_hash(address: str) -> int:
+    """Blackbox v0.29.0 prober/utils.go ipHash: FNV-1a over the four IPv4 bytes."""
+    value = 2166136261
+    for octet in IPv4Address(address).packed:
+        value = ((value ^ octet) * 16777619) & 0xFFFFFFFF
+    return value
+
+
+def mapping_matches(service: dict, slices: list[dict], address: str, *, gateway: bool) -> bool:
+    """Reject extra answers, stale ownership and a different node, even when HTTP is green."""
+    name = "private-gateway-health-socrat-0" if gateway else "nfs-server"
+    port = 18444 if gateway else 2049
+    spec = service["spec"]
+    meta = service["metadata"]
+    if len(slices) != 1 or meta.get("deletionTimestamp") or meta["name"] != name:
+        return False
+    item = slices[0]
+    info = item["metadata"]
+    if (
+        spec.get("selector")
+        or spec["clusterIP"] != "None"
+        or info.get("deletionTimestamp")
+        or info["labels"]["kubernetes.io/service-name"] != name
+        or item["addressType"] != "IPv4"
+        or len(item["endpoints"] or []) != 1
+    ):
+        return False
+    for obj in (spec, item):
+        if [(p["protocol"], p["port"]) for p in obj["ports"]] != [("TCP", port)]:
+            return False
+    endpoint = item["endpoints"][0]
+    conditions = endpoint.get("conditions", {})
+    if (
+        endpoint["addresses"] != [address]
+        or conditions.get("ready") is False
+        or conditions.get("terminating")
+    ):
+        return False
+    if not gateway:
+        return info["labels"].get("endpointslice.kubernetes.io/managed-by") == "storage-ansible"
+    return (
+        info["name"] == name
+        and endpoint.get("nodeName") == "socrat-0"
+        and conditions.get("ready") is True
+        and info["labels"].get("endpointslice.kubernetes.io/managed-by") == "homelab"
+        and info.get("ownerReferences")
+        == [{"apiVersion": "v1", "kind": "Service", "name": name, "uid": meta["uid"]}]
+    )
+
+
+def address_audit(ready: set[str], *, gateway: bool) -> int:
+    """Check owner address, live headless mapping and successful same-scrape IP hashes."""
+    import yaml
+
+    root = Path(__file__).resolve().parents[1]
+    try:
+        if gateway:
+            config = yaml.safe_load((root / "charts/private-gateway/values.yaml").read_text())
+            (address,) = (n["wgIP"] for n in config["nodes"] if n["nodeName"] == "socrat-0")
+            name, ns, target, success = (
+                "private-gateway-health-socrat-0",
+                "syncthing",
+                GATEWAY,
+                GATEWAY_SELECTOR,
+            )
+        else:
+            plays = yaml.safe_load((root / "ansible/playbooks/storage-nfs.yml").read_text())
+            (address,) = (
+                p["vars"]["nfs_server_ip"] for p in plays if "nfs_server_ip" in p.get("vars", {})
+            )
+            name, ns, target, success = "nfs-server", "storage", TARGET, SELECTOR
+    except yaml.YAMLError:
+        msg = "invalid owner configuration"
+        raise ValueError(msg) from None
+    service = kube("get", "service", name, "-o", "json", namespace=ns)
+    slices = kube(
+        "get",
+        "endpointslice",
+        "-l",
+        f"kubernetes.io/service-name={name}",
+        "-o",
+        "json",
+        namespace=ns,
+    )
+    mapping = mapping_matches(
+        service, cast("list[dict]", slices["items"]), address, gateway=gateway
+    )
+    hashes = success.replace("probe_success", "probe_ip_addr_hash")
+    expr = (
+        f"({hashes} == {ip_hash(address)}) and ({success} == 1) "
+        f"and (timestamp({hashes}) == timestamp({success}))"
+    )
+    now = time.time()
+    stamps = query(f"timestamp({success})", now)
+    current = Counter(
+        key(row) for row in stamps if 0 <= now - float(row["value"][1]) <= MAX_SAMPLE_AGE_SECONDS
+    )
+    matches = [
+        row
+        for row in query(expr, now)
+        if key(row) in current and row["metric"]["instance"] == target
+    ]
+    passed = (
+        mapping
+        and len(ready) == EXPECTED_EXPORTERS
+        and current == Counter(key(row) for row in matches)
+        and {r["metric"]["pod"] for r in matches} == ready
+        and len(matches) == EXPECTED_EXPORTERS
+    )
+    print(f"owner_mapping={mapping} same_scrape_matches={len(matches)} accepted={passed}")
+    return 0 if passed else 1
+
+
 def main(target: str = TARGET) -> int:
     """Require fresh successful samples from both current pods on the selected instance."""
     pods = cast(
@@ -205,6 +318,8 @@ def main(target: str = TARGET) -> int:
             for c in p["status"].get("conditions", [])
         )
     }
+    if target in ("gateway-address", "nfs-address"):
+        return address_audit(ready, gateway=target == "gateway-address")
     if target == "catalog":
         return catalog(ready)
     gateway = target in (GATEWAY, GATEWAY_IP)
@@ -265,7 +380,16 @@ if __name__ == "__main__":
         action="store_true",
         help="Check all scheduled targets against Git (requires PyYAML)",
     )
+    parser.add_argument(
+        "--address-audit",
+        action="store_true",
+        help="Verify headless ownership and scheduled destination hashes (requires PyYAML)",
+    )
     args = parser.parse_args()
+    if args.address_audit:
+        if args.catalog or args.legacy_baseline:
+            parser.error("--address-audit requires a single DNS target")
+        sys.exit(cli("gateway-address" if args.gateway else "nfs-address"))
     if args.catalog:
         if args.gateway or args.legacy_baseline:
             parser.error("--catalog cannot be combined with single-target modes")
