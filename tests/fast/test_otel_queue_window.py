@@ -34,7 +34,7 @@ def test_expected_route(address):
     assert "sent_metric_points" not in scrape(address, None, None)
 
 
-@pytest.mark.parametrize("logs,metrics", [(IP, DNS), (DNS, IP), (DNS, None), (None, DNS)])
+@pytest.mark.parametrize(("logs", "metrics"), [(IP, DNS), (DNS, IP), (DNS, None), (None, DNS)])
 def test_partial_route_rejected(logs, metrics):
     with pytest.raises(ValueError):
         scrape(logs, metrics, DNS)
