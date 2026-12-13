@@ -25,8 +25,9 @@ For every failed push the upload ends at the moment the registry reports
 Successes finish in 9.8 s, 14.0 s, 16.1 s, 23.5 s and 31.4 s, and produce no disconnect
 line at all.
 
-The implied throughput spans a 12x range while the duration is pinned between 62.1 s and
-68.1 s. That is the signature of a fixed deadline, not of contention: if the uplink were
+The implied throughput spans a 12x range while every CI-measured push dies in a five-second
+band, 62.1 s to 63.8 s (a later registry-side measurement narrows it further, below). That is
+the signature of a fixed deadline, not of contention: if the uplink were
 saturated, elapsed time would spread and depth would be the stable quantity. Here the
 clock is stable and the depth is what varies, so the client dies on a timer at roughly 60 s
 wherever the byte stream happens to be. The build side is identical across these runs,
@@ -78,11 +79,15 @@ route is a plain networking `Ingress` with no Traefik CRD in the namespace, and 
 Traefik instance declares `forwardingTimeouts`, so the router timeout is the default of
 no limit. No server layer sets a body deadline between 1.2 s and 60 s.
 
-That leaves the client side. The likely mechanism is a slow-start stall rather than a
-steady trickle: 2.77 MB in 62 s and 1.49 MB in 63 s are not consistent with a 0.03 MB/s
-connection that then took 9.8 s to finish the same content. A few seconds of good throughput
-followed by a stall that lasts out the rest of the window fits both numbers. The stall itself
-is not in any log available here, so this stays a hypothesis.
+That leaves the client side. The measurement fixes the length of the cut but not its
+mechanism or its owner. Similar durations do not by themselves rule out variable bandwidth,
+and they do not identify which component cancels the request; the registry log only shows the
+connection Traefik holds to core closing. Successful pushes have no recorded byte count or
+per-blob timing here, so slow-throughout and stall-then-cut are not separated by this data.
+A plausible shape is a few seconds of good throughput followed by a stall that runs out the
+window, which fits 2.77 MB in 62 s and 1.49 MB in 63 s better than a flat 0.03 MB/s, but that
+is inference. The stall and the timer that fires are not in any log available here, so the
+mechanism and the owner both stay hypotheses until the client is measured directly.
 
 ## A removed timeout is not the same as no timeout
 
@@ -123,9 +128,10 @@ from the client side of Traefik rather than from anything in Harbor.
 
 ## Evidence against the OOMKill
 
-`traefik-edge` had ten restarts, last OOMKilled at 13:28:39 UTC. Fifteen of the sixteen
-observed registry disconnects happened between roughly 15:00 and 15:58 UTC, two to
-fourteen hours after that restart. Correlation is absent. The 00:00-09:00 UTC window is
+`traefik-edge` had ten restarts, last OOMKilled at 13:28:39 UTC on 2026-12-12. The disconnects
+recorded in the conclusion table run 13:22 to 18:27 UTC the same day: the first one is actually
+before that restart, so it cannot be caused by it, and the rest are one to five hours later.
+No disconnect lines up with a restart. Correlation is absent. The 00:00-09:00 UTC window is
 clean. The daytime clustering looked like contention when this was written; the duration
 table in the conclusion shows a fixed deadline instead, so what clusters is other people's
 pushes, not bandwidth.
@@ -135,17 +141,23 @@ pushes, not bandwidth.
 This record first said the repeated
 `middleware "identity-socrat-password-self-service@kubernetescrd" does not exist` line
 was only an informer/logger message and that nothing was wrong. That was wrong, and the
-cause was my own tooling: `kubectl get ingress identity/foo -o jsonpath=...` is
-malformed, kubectl rejects it, and I read the empty result as "annotation absent".
+cause was tooling, not the cluster: `kubectl get ingress identity/foo -o jsonpath=...` is
+malformed, kubectl rejects it, and the empty result was read as "annotation absent".
 Re-read namespace-scoped, the annotation is present and does reference that middleware.
 
-The reference is genuinely unresolvable. `Middleware` is namespaced, and this chart
-family resolves `identity-<name>@kubernetescrd` to a Middleware named `identity-<name>`
-rather than `<name>`, so `identity/socrat-password-self-service` is never matched.
-`allowcrossnamespace=false` rules out the cross-namespace spelling as a workaround.
-Three generated manifests share the bug:
+The reference is unresolvable as written, and the reason is cross-namespace, not a wrong
+name. `Middleware` is namespaced. The annotation `identity-socrat-password-self-service@
+kubernetescrd` on an Ingress in namespace `X` resolves to a Middleware literally named
+`identity-socrat-password-self-service` in namespace `X`. That object does not exist. The real
+object is `socrat-password-self-service` in namespace `identity` (verified present), which is
+not what the annotation names. So Traefik reports it as missing even though a same-suffix
+Middleware exists elsewhere, and `allowCrossNamespace=false` rules out spelling it across the
+namespace as a workaround.
+The generated manifests carrying the reference trace to these chart/source locations
+(the runtime `Ingress` objects are rendered from them, so name the source, not a manifest
+line a reviewer cannot open):
 
-- `ansible/roles/authentik/files/password_self_service.py:58`
+- `ansible/roles/authentik/files/password_self_service.py`
 - `charts/rustfs/templates/browser-routes.yaml:32`
 - `charts/traefik-edge/templates/vpn-transit.yaml:31`
 
@@ -157,9 +169,13 @@ A Middleware outside `argocd` with that label is never watched, so it is unavail
 whatever name a router asks for. That is the second reason the self-service reference is
 dead: the name is wrong and the object is out of scope.
 
-Its ClusterRole is narrower than the args imply. `traefik-edge-traefik-edge` grants only
-`ingressclasses` and `nodes`, so it can list no Middleware, IngressRoute or TCPRoute at
-all. The three `ERR` lines are the whole extent of what that provider can misbehave with.
+Its ClusterRole is narrower than the args imply and grants only `ingressclasses` and
+`nodes`, but that is not the whole permission set: `charts/traefik-edge/templates/crd-rbac.yaml`
+also binds a namespaced `Role` giving the service account `get`/`list`/`watch` on `middlewares`,
+`ingressroutes` and the other Traefik CRDs in each namespace the CRD provider watches (so
+`argocd`). The ClusterRole governs cluster-scoped types; the Role is what lets the provider
+read the CRDs inside its watched namespace. So the dead self-service reference is not an RBAC
+gap; the object simply is not in the namespace the router looks in.
 
 ### Why it is not a security gap, and what it does cost
 
@@ -185,8 +201,11 @@ answer. Both are traps here, and rendering the chart is what shows it:
   namespace those `identity`-host routes are reconciled from.
 - `traefik-edge-vpn-msk-only` is an `ipAllowList` that gates
   `/connect-4e15326936f20a7a4f2cac67` on `vpn.alchemmist.xyz` to `10.250.0.40/32` and
-  `127.0.0.1/32`. Today that router runs with no gate. Fixing the reference applies a
-  real restriction to a live VPN path, and the backend on port 32087 is a Trojan listener
+  `127.0.0.1/32`. Today the reference is unresolved, and a Traefik router whose middleware
+  is missing does not build its handler chain, so this is not a silently-open gate; what
+  reaches that path instead (a catch-all, or a connection reset) is a Traefik behaviour this
+  record does not claim to have pinned. Fixing the reference changes that path either way and
+  applies a real restriction, and the backend on port 32087 is a Trojan listener
   rather than HTTP, so a working gate may not behave the way an HTTP test suggests.
 
 Three tests assert the current references
@@ -247,15 +266,19 @@ Each was checked and produced nothing:
   series you would reach for first. It lives in `cattle-monitoring-system`, not
   `monitoring`; the fastest read is
   `kubectl -n cattle-monitoring-system port-forward svc/prometheus-operated 9090:9090`
-  then `curl localhost:9090/api/v1/query`; `exec` into the Prometheus pod fails because
+  then `curl -G localhost:9090/api/v1/query --data-urlencode 'query=up'` (the endpoint
+  returns a bad-data error with no `query` parameter); `exec` into the Prometheus pod fails because
   the distroless image has no shell. Three traps in the Traefik metrics there:
-  `traefik_entrypoint_requests_bytes_total` counts headers only, measured at 35 bytes per
-  request on `websecure`, so a rate of 0 does not mean an idle listener. `traefik_router_*`
+  `traefik_entrypoint_requests_bytes_total` is response-side and updates only when a request
+  completes, so an in-flight upload is not counted and `websecure` reads ~35 bytes per request
+  (headers); a rate of 0 therefore does not mean an idle listener. `traefik_router_*`
   series are absent, so nothing can be attributed to a host or service. And the histogram
-  `traefik_entrypoint_request_duration_seconds` records only `GET`, `POST`, `HEAD`,
-  `OPTIONS`, `DELETE` and `CONNECT`; it never records `PUT`, so the registry blob upload is
-  invisible to it. Read that histogram as requests Traefik finished, not traffic it carried.
-  The missing `PUT` is not a Traefik gap. A cluster-wide query for the `le=60` bucket returns
+  `traefik_entrypoint_request_duration_seconds`.bucket carries method labels `GET`, `POST`,
+  `HEAD`, `OPTIONS`, `DELETE`, `CONNECT` and `EXTENSION_METHOD`, and no `PUT` series exists on
+  any entrypoint over a 24 h window (this Traefik keeps `PUT` as a method label, so its absence
+  here is an observation worth noting, not a proven Traefik limitation). Either way the registry
+  blob upload is invisible to that histogram, which is the practical point. Read it as requests
+  Traefik finished, not traffic it carried. A cluster-wide query for the `le=60` bucket returns
   only apiserver and etcd families, and a query for any family whose `+Inf` count exceeds its
   300s count returns nothing at all. No HTTP histogram in this cluster spans 60 seconds, so a
   62 s request is not recorded anywhere and its absence from the Traefik metrics is expected,
