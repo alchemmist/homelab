@@ -10,7 +10,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
-from typing import NotRequired, Protocol, TypedDict
+from typing import NotRequired, Protocol, TypedDict, override
 from unittest.mock import patch
 
 import pytest
@@ -141,6 +141,7 @@ def _override_status(path: str, status: int, opener: _Opener) -> _Opener:
 class GatewayReadonly(unittest.TestCase):
     """Reject unauthorized reads without repair, fallback or credential disclosure."""
 
+    @override
     def setUp(self) -> None:
         """Keep the cluster DNS query local in every fixture."""
         dns = patch.object(g.subprocess, "check_output", return_value="10.43.1.2\n")
