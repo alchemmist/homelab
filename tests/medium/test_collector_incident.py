@@ -120,8 +120,13 @@ def test_scrape_identity() -> None:
     monitor = next(doc for doc in yaml.safe_load_all(rendered) if doc["kind"] == "ServiceMonitor")
     endpoints = monitor["spec"]["endpoints"]
     jobs = set()
+    targets = yaml.safe_load((CHART / "values.yaml").read_text())["serviceProbes"]["targets"]
+    ids = []
     for endpoint in endpoints:
         labels = {row["targetLabel"]: row for row in endpoint["relabelings"]}
         jobs.add(labels["job"]["replacement"])
+        if labels["job"]["replacement"] == "service-probes":
+            ids.append(labels["service_id"]["replacement"])
         assert labels["pod"]["sourceLabels"] == ["__meta_kubernetes_pod_name"]
+    assert sorted(ids) == sorted({row["id"] for row in targets})
     assert jobs == {"service-probes", "service-probes-exporter"}
