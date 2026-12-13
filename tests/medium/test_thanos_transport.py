@@ -1,6 +1,7 @@
 """Exercise the candidate TLS transport without real grants, files or sockets."""
 
 import base64
+import gc
 import hashlib
 import io
 from datetime import UTC, datetime
@@ -212,3 +213,17 @@ def test_put_timeout_closes_socket_without_retry() -> None:
         conn.close.assert_called_once()
         conn.send.assert_called_once_with(DATA)
         connect.assert_called_once()
+
+
+def test_abandoned_get_releases_owned_connection() -> None:
+    with patch("http.client.HTTPSConnection") as connect:
+        conn = connect.return_value
+        response = conn.getresponse.return_value
+        response.status = 200
+        response.getheader.side_effect = {"ETag": TAG, "Content-Length": str(len(DATA))}.get
+        result = client().get_object(Bucket=WORKSHOP_BUCKET, Key=KEY, IfMatch=TAG)
+        conn.close.assert_not_called()
+        del result
+        gc.collect()
+        response.close.assert_called_once()
+        conn.close.assert_called_once()
