@@ -1,10 +1,12 @@
 """Check the offline Helm render contract for the PR Agent chart."""
 
 import json
+import runpy
 import subprocess
 import unittest
 from pathlib import Path
 from typing import cast
+from unittest.mock import Mock, patch
 
 import pytest
 import yaml
@@ -43,10 +45,14 @@ class PrAgentChartTest(unittest.TestCase):
         assert '"0"' in rendered
         assert "CONFIG__FALLBACK_MODELS" in rendered
         fallback_at = next(
-            i for i, line in enumerate(rendered.splitlines()) if "CONFIG__FALLBACK_MODELS" in line
+            i
+            for i, line in enumerate(rendered.splitlines())
+            if "CONFIG__FALLBACK_MODELS" in line
         )
         fallback_value = rendered.splitlines()[fallback_at + 1]
-        assert fallback_value.count(EXPECTED_REVIEW_MODEL) == EXPECTED_FALLBACK_MODEL_COUNT
+        assert (
+            fallback_value.count(EXPECTED_REVIEW_MODEL) == EXPECTED_FALLBACK_MODEL_COUNT
+        )
         assert "CONFIG__MAX_MODEL_TOKENS" in rendered
         assert 'value: "24576"' in rendered
         assert 'value: "100"' in rendered
@@ -73,7 +79,9 @@ class PrAgentChartTest(unittest.TestCase):
         )
         assert '"false"' in rendered.splitlines()[check_at + 1]
         lines = rendered.splitlines()
-        push_at = next(i for i, line in enumerate(lines) if "GITHUB_APP__PUSH_COMMANDS" in line)
+        push_at = next(
+            i for i, line in enumerate(lines) if "GITHUB_APP__PUSH_COMMANDS" in line
+        )
         push_value = lines[push_at + 1]
         assert "/review" in push_value
         assert "/improve" not in push_value
@@ -135,7 +143,8 @@ def _review_model_contract(rendered: str) -> None:
         (
             "CONFIG__FALLBACK_MODELS",
             json.dumps(
-                [EXPECTED_REVIEW_MODEL] * EXPECTED_FALLBACK_MODEL_COUNT + ["openai/qwen3.8-27b"]
+                [EXPECTED_REVIEW_MODEL] * EXPECTED_FALLBACK_MODEL_COUNT
+                + ["openai/qwen3.8-27b"]
             ),
         ),
     ],
@@ -204,12 +213,15 @@ def test_release_selects_only_existing_webhook_owner() -> None:
     owner_spec = cast("dict[str, object]", owner["spec"])
     (rule,) = cast("list[dict[str, object]]", owner_spec["rules"])
     catalog = cast(
-        "dict[str, object]", yaml.safe_load((ROOT / "deploy/public-web/entrances.yaml").read_text())
+        "dict[str, object]",
+        yaml.safe_load((ROOT / "deploy/public-web/entrances.yaml").read_text()),
     )
     hosts = cast("dict[str, object]", catalog["hosts"])
     entrances = cast("dict[str, dict[str, object]]", hosts["pr-agent"])
     parameters = cast("list[dict[str, str]]", helm["parameters"])
-    assert [p["value"] for p in parameters if p["name"] == "publicWebHost"] == [rule["host"]]
+    assert [p["value"] for p in parameters if p["name"] == "publicWebHost"] == [
+        rule["host"]
+    ]
     assert entrances[cast("str", rule["host"])].get("route", "web") == "web"
     baseline_metadata = cast("dict[str, object]", ingress(baseline)["metadata"])
     labels = cast("dict[str, object]", baseline_metadata.setdefault("labels", {}))
@@ -219,9 +231,9 @@ def test_release_selects_only_existing_webhook_owner() -> None:
     mismatched = [s for s in settings if not s.startswith("host=")]
     replaced = ingress(render(*mismatched, "host=unreviewed.invalid"))
     replaced_spec = cast("dict[str, object]", replaced["spec"])
-    assert [r["host"] for r in cast("list[dict[str, object]]", replaced_spec["rules"])] == [
-        "unreviewed.invalid"
-    ]
+    assert [
+        r["host"] for r in cast("list[dict[str, object]]", replaced_spec["rules"])
+    ] == ["unreviewed.invalid"]
     replaced_metadata = cast("dict[str, object]", replaced["metadata"])
     replaced_labels = cast("dict[str, object]", replaced_metadata.get("labels", {}))
     assert "homelab.alchemmist.xyz/public-web" not in replaced_labels
@@ -235,7 +247,9 @@ def _assert_server_only_service(docs: list[dict[str, object]]) -> None:
     service = next(d for d in docs if d and d["kind"] == "Service")
     server = next(d for d in docs if d and d["kind"] == "Deployment")
     job = next(d for d in docs if d and d["kind"] == "CronJob")
-    selector = cast("dict[str, object]", cast("dict[str, object]", service["spec"])["selector"])
+    selector = cast(
+        "dict[str, object]", cast("dict[str, object]", service["spec"])["selector"]
+    )
     assert selector
 
     def selected(template: dict[str, object]) -> bool:
@@ -249,7 +263,8 @@ def _assert_server_only_service(docs: list[dict[str, object]]) -> None:
     job_spec = cast("dict[str, object]", job["spec"])
     job_job_template = cast("dict[str, object]", job_spec["jobTemplate"])
     job_pod_template = cast(
-        "dict[str, object]", cast("dict[str, object]", job_job_template["spec"])["template"]
+        "dict[str, object]",
+        cast("dict[str, object]", job_job_template["spec"])["template"],
     )
     assert selected(server_template)
     assert not selected(job_pod_template)
@@ -269,7 +284,8 @@ def test_service_selects_server_not_redelivery_pods() -> None:
     docs = list(
         yaml.safe_load_all(
             subprocess.check_output(
-                ["helm", "template", "pr-agent", str(CHART), "-n", "pr-agent"], text=True
+                ["helm", "template", "pr-agent", str(CHART), "-n", "pr-agent"],
+                text=True,
             )
         )
     )
@@ -277,8 +293,48 @@ def test_service_selects_server_not_redelivery_pods() -> None:
     job = next(d for d in docs if d and d["kind"] == "CronJob")
     job["metadata"]["labels"] = {"app": "pr-agent"}
     _assert_server_only_service(docs)
-    job["spec"]["jobTemplate"]["spec"]["template"].setdefault("metadata", {})["labels"] = {
-        "app": "pr-agent"
-    }
+    job["spec"]["jobTemplate"]["spec"]["template"].setdefault("metadata", {})[
+        "labels"
+    ] = {"app": "pr-agent"}
     with pytest.raises(AssertionError):
         _assert_server_only_service(docs)
+
+
+def test_redelivery_consumes_github_array_and_skips_successful_guids() -> None:
+    """Exercise the shipped script against synthetic REST responses without network access."""
+    failed = {
+        "id": 1,
+        "guid": "recovered",
+        "event": "pull_request",
+        "action": "opened",
+        "status": "Failed",
+        "delivered_at": "2020-01-01T00:00:00Z",
+    }
+    deliveries = [
+        failed,
+        {**failed, "id": 2, "status": "OK"},
+        {**failed, "id": 3, "guid": "lost"},
+    ]
+    response = Mock(status=200)
+    response.read.side_effect = [
+        json.dumps(deliveries).encode(),
+        b"",
+        b"[]",
+        b'{"data":[]}',
+    ]
+    with (
+        patch.dict("sys.modules", jwt=Mock()),
+        patch.dict(
+            "os.environ", GITHUB__APP_ID="fixture", GITHUB__PRIVATE_KEY="fixture"
+        ),
+        patch("http.client.HTTPSConnection") as connection,
+    ):
+        connection.return_value.getresponse.return_value = response
+        script = CHART / "files/redeliver_webhooks.py"
+        runpy.run_path(str(script), run_name="__main__")
+        runpy.run_path(str(script), run_name="__main__")
+        with pytest.raises(ValueError, match="delivery array"):
+            runpy.run_path(str(script), run_name="__main__")
+        calls = connection.return_value.request.call_args_list
+        assert [call.args[0] for call in calls] == ["GET", "POST", "GET", "GET"]
+        assert calls[1].args[1] == "/app/hook/deliveries/3/attempts"
