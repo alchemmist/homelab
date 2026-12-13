@@ -5,6 +5,7 @@ metadata:
   name: kosm-controller
   namespace: kosm-test
 spec:
+  replicas: 0
   template:
     spec:
       containers:
