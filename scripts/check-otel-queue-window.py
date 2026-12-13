@@ -79,11 +79,14 @@ def sample(opener, url, exporter, endpoint=None):
 def native_progress(rows, endpoint):
     """Require both counters to advance without a reset in the same window."""
     for key in ("sent_metric_points", "sent_log_records"):
-        if rows[-1][key] <= rows[0][key] or any(b[key] < a[key] for a, b in zip(rows, rows[1:])):
+        if rows[-1][key] <= rows[0][key] or any(
+            b[key] < a[key] for a, b in zip(rows, rows[1:])
+        ):
             raise ValueError("export counter stalled or reset; discard window")
     return {
         "server_address": endpoint,
-        "sent_metric_points_delta": rows[-1]["sent_metric_points"] - rows[0]["sent_metric_points"],
+        "sent_metric_points_delta": rows[-1]["sent_metric_points"]
+        - rows[0]["sent_metric_points"],
     }
 
 
@@ -117,7 +120,9 @@ def main():
     extra = {}
     if endpoint:
         extra = native_progress(rows, endpoint)
-    elif any(b["sent_log_records"] < a["sent_log_records"] for a, b in zip(rows, rows[1:])):
+    elif any(
+        b["sent_log_records"] < a["sent_log_records"] for a, b in zip(rows, rows[1:])
+    ):
         raise ValueError("export counter reset; discard window")
     failures = [r.get("enqueue_failed_log_records") for r in rows]
     visible = all(x is not None for x in failures)
@@ -130,9 +135,12 @@ def main():
                 "exporter": exporter,
                 "capacity_bytes": cap,
                 "queue_samples_bytes": [r["queue_size"] for r in rows],
-                "sent_records_delta": rows[-1]["sent_log_records"] - rows[0]["sent_log_records"],
+                "sent_records_delta": rows[-1]["sent_log_records"]
+                - rows[0]["sent_log_records"],
                 "enqueue_failure_counter_visible": visible,
-                "enqueue_failed_records_delta": failures[-1] - failures[0] if visible else None,
+                "enqueue_failed_records_delta": failures[-1] - failures[0]
+                if visible
+                else None,
             }
         )
     )

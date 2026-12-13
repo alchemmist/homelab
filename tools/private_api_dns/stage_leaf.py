@@ -6,7 +6,6 @@ import hashlib
 import os
 import stat
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
@@ -139,4 +138,4 @@ if __name__ == "__main__":
     parser.add_argument("expected", help="Previous bundle SHA256, or absent on first install")
     parser.add_argument("approved_sha256", help="SHA256 of PEM from the reviewed CSR readback")
     args = parser.parse_args()
-    sys.stdout.write(stage(args.root, args.region, args.expected, args.approved_sha256) + "\n")
+    print(stage(args.root, args.region, args.expected, args.approved_sha256))

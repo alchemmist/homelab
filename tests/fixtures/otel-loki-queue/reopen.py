@@ -56,9 +56,9 @@ def trial(before, after):
                 )
                 if batch:
                     q.update(
-                        yaml.safe_load(OVERLAY.read_text())["exporters"]["otlp_http/loki"][
-                            "sending_queue"
-                        ]
+                        yaml.safe_load(OVERLAY.read_text())["exporters"][
+                            "otlp_http/loki"
+                        ]["sending_queue"]
                     )
                 cfg = {
                     "extensions": {
@@ -69,7 +69,9 @@ def trial(before, after):
                         }
                     },
                     "receivers": {
-                        "otlp": {"protocols": {"http": {"endpoint": f"127.0.0.1:{port}"}}}
+                        "otlp": {
+                            "protocols": {"http": {"endpoint": f"127.0.0.1:{port}"}}
+                        }
                     },
                     "exporters": {
                         "otlp_http/loki": {
@@ -111,7 +113,9 @@ def trial(before, after):
                     else:
                         raise RuntimeError("receiver unavailable")
                     if i == 0:
-                        op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                        op = urllib.request.build_opener(
+                            urllib.request.ProxyHandler({})
+                        )
                         for n in range(128):
                             data = json.dumps(
                                 {

@@ -34,7 +34,9 @@ def test_expected_route(address):
     assert "sent_metric_points" not in scrape(address, None, None)
 
 
-@pytest.mark.parametrize("logs,metrics", [(IP, DNS), (DNS, IP), (DNS, None), (None, DNS)])
+@pytest.mark.parametrize(
+    "logs,metrics", [(IP, DNS), (DNS, IP), (DNS, None), (None, DNS)]
+)
 def test_partial_route_rejected(logs, metrics):
     with pytest.raises(ValueError):
         scrape(logs, metrics, DNS)
@@ -42,7 +44,9 @@ def test_partial_route_rejected(logs, metrics):
 
 @pytest.mark.parametrize("signal", ["sent_metric_points", "sent_log_records"])
 def test_progress(signal):
-    rows = [dict.fromkeys(("sent_metric_points", "sent_log_records"), n) for n in (1, 2, 3)]
+    rows = [
+        dict.fromkeys(("sent_metric_points", "sent_log_records"), n) for n in (1, 2, 3)
+    ]
     assert CHECK["native_progress"](rows, DNS)["sent_metric_points_delta"] == 2
     for values in ((1, 1, 1), (1, 0, 3)):
         for row, value in zip(rows, values, strict=True):
