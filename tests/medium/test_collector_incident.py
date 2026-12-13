@@ -1,5 +1,6 @@
 """Exercise the production collector and endpoint rules against isolated Prometheus samples."""
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -91,8 +92,14 @@ def test_collector_scope(tmp_path: Path) -> None:
     (tmp_path / "rules.yaml").write_text(yaml.safe_dump(yaml.safe_load(rendered)["spec"]))
     rules = yaml.safe_load(rendered)["spec"]["groups"][0]["rules"]
     expr = next(rule["expr"] for rule in rules if rule.get("alert") == COLLECTOR)
-    assert expr.endswith(f") >= {len(targets)}\n  )\n) or vector(0)) < 2")
-    coverage = expr.split("\nor\n")[1].removesuffix(" < 2")
+    assert re.search(rf">=\s*{len(targets)}\s*\)", expr), "Unexpected target threshold"
+    match = re.search(
+        r"(\(\s*count\s*\(.*?\)\s+or\s+vector\s*\(\s*0\s*\)\s*\))\s*<\s*2\b",
+        expr,
+        re.DOTALL,
+    )
+    assert match, "Expected a complete exporter count with zero fallback and threshold two"
+    coverage = match.group(1)
     cases = [
         _scenario(mode, targets, coverage)
         for mode in ("healthy", "fanout", "endpoint", "missing", "stale", "empty", "rollout")
