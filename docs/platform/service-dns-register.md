@@ -43,6 +43,76 @@ Read `/api/v1/endpoints/statuses` through the Kubernetes Service proxy for `upti
 
 **File sync A** passed through `syncthing-sync-0.syncthing/rest/noauth/health` with redirects disabled. The separate Blackbox `syncthing-0` probe on WG port 18444 checks the gateway, not this device. CoreDNS NodeHosts maps `socrat-0` to a LAN address, not the WG listener. Do not substitute that name. The historical SQLite writer `scripts/update-uptime-kuma-syncthing-group.py` is not a source for the live Gatus ConfigMap; it was not run.
 
+### Gatus status API latency
+
+The status API is a different check from the destinations above. A Ready
+listener does not prove that `/api/v1/endpoints/statuses` finishes within
+three seconds. On a [response cache miss](https://github.com/TwiN/gatus/blob/v5.38.0/api/endpoint_status.go),
+Gatus [reads endpoint statuses sequentially](https://github.com/TwiN/gatus/blob/v5.38.0/storage/store/sql/sql.go)
+inside one transaction. Repeated database round trips can dominate latency even
+when a single TCP connection is fast. SQLSTATE 53300 is separate evidence of
+connection rejection; neither a timeout nor a successful TCP probe proves it.
+
+Prefer the hostname of the current `postgres/pg-common` primary at scheduling
+only. The scheduler may choose another eligible HOME node. The preference
+neither moves PostgreSQL nor reschedules Gatus on promotion. A shared node
+failure can interrupt both; keep both external probe observations. Public
+proxies have separate placement. Do not restart the poller just to follow a
+role change.
+
+After a reviewed change, account for the singleton Recreate gap separately.
+Confirm the selected node, current primary and restart count. From Available,
+compare at least 15 minutes of per-exporter sample counts, success fractions,
+HTTP statuses and durations against the prior window. Count role-specific
+rejections on each primary serving that interval. Missing samples or a primary
+change require explicit accounting. Check the scheduled destinations as well.
+If service worsens, revert the preference through Git; this incurs another
+Recreate gap. Do not relax probe deadlines or database limits to pass the check.
+
+#### Check the rendered preference against live CNPG metadata
+
+Run this read-only check from the repository root before rollout and after a
+promotion settles. A nonzero exit means locality is **unverified**. Do not
+force a promotion or restart to test it. This complements offline Helm tests;
+it checks a stable observed primary name, not an atomic snapshot or placement.
+[CNPG 1.30.2 role reconciliation](https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.2/pkg/reconciler/instance/metadata.go#L166-L215)
+updates instance roles against the current primary, with special handling for
+the old primary during failover. Reject a changing target rather than trusting
+transitional labels.
+
+```bash
+(
+  set -euo pipefail
+  read -r ns selector < <(
+    helm template uptime-kuma charts/uptime-kuma -n uptime-kuma \
+      --set publicStatusHost=status.alchemmist.xyz \
+      --set publicEntry.kumaPolicyProxy.spreadAcrossEntrances=true |
+      .venv/bin/python -c '
+import sys, yaml
+pod, = (d["spec"]["template"]["spec"] for d in yaml.safe_load_all(sys.stdin)
+        if d and d["kind"] == "Deployment" and d["metadata"]["name"] == "gatus")
+rule, = pod["affinity"]["podAffinity"]["preferredDuringSchedulingIgnoredDuringExecution"]
+term = rule["podAffinityTerm"]
+ns, = term["namespaces"]
+print(ns, ",".join(k + "=" + v for k, v in term["labelSelector"]["matchLabels"].items()))'
+  )
+  k() { kubectl --context Socrat --request-timeout=8s -n "$ns" get "$@"; }
+  primary() {
+    k clusters.postgresql.cnpg.io pg-common -o json |
+      jq -er '.status | select(.targetPrimary == .currentPrimary)
+        | .currentPrimary | select(type == "string" and length > 0)'
+  }
+  before=$(primary)
+  matched=$(k pods -l "$selector" -o json | jq -er '
+    .items | select(length == 1) | .[0] | select(.metadata.deletionTimestamp == null)
+    | select(any(.status.conditions[]; .type == "Ready" and .status == "True"))
+    | .metadata.name')
+  after=$(primary)
+  test "$ns" = postgres && test "$before" = "$matched" && test "$matched" = "$after" || exit 1
+  printf 'Matched Ready primary: %s/%s\n' "$ns" "$matched"
+)
+```
+
 ### Node-specific gateway DNS and scheduled cutover accepted (December 13)
 
 `deploy/argocd/apps/private-gateway.yaml` opts into `socrat0HealthDNS` on the owner chart. `root` and `private-gateway` reconciled automatically. The headless Service `syncthing/private-gateway-health-socrat-0` has no selector: the hostNetwork Pod address is LAN, not the WG listener. The existing gateway ConfigMap, DaemonSet generation, gateway and exporter Pod UIDs, container IDs and restart counts stayed unchanged.
