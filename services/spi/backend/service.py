@@ -657,7 +657,10 @@ class Engine:
         if not intent:
             self.store.snapshot_guard(key)
             if name != "match":
+                previous = record.copy()
                 self._resume_catalog(record, event)
+                if name == "publish" and record != previous:
+                    self.store.save(key, stage, record)
         if name == "match":
             self._run_match(key, record, event, resolved=resolved)
         elif name == "collect":
