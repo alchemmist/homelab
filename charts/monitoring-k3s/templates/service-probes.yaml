@@ -135,6 +135,8 @@ spec:
       interval: 5s
       scrapeTimeout: 4s
       relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: pod
         - targetLabel: job
           replacement: service-probes-exporter
 {{- range $probes.targets }}
@@ -146,6 +148,8 @@ spec:
         target: [{{ required "service probe target url is required" .url | quote }}]
         module: [{{ .module | default "http_2xx" | quote }}]
       relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: pod
         - targetLabel: job
           replacement: service-probes
         - targetLabel: service_id
