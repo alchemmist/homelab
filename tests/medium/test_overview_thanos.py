@@ -1,0 +1,86 @@
+"""Check the deployed Overview query budget and stateless reader placement."""
+
+import json
+import subprocess
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def rendered(chart: str, template: str, name: str) -> dict:
+    """Render with the same values overlay as Argo CD."""
+    path = ROOT / "charts" / chart
+    output = subprocess.check_output(
+        [
+            "helm",
+            "template",
+            chart,
+            str(path),
+            "-n",
+            "cattle-monitoring-system",
+            "-f",
+            str(path / "alert-graphs.values.yaml"),
+            "--show-only",
+            f"templates/{template}.yaml",
+        ],
+        text=True,
+    )
+    return next(
+        doc
+        for doc in yaml.safe_load_all(output)
+        if doc and doc["kind"] != "Service" and doc["metadata"]["name"] == name
+    )
+
+
+def test_breakdown_query_budget() -> None:
+    """Reuse pod counts and fetch all HTTP classes with one selector."""
+    config = rendered("monitoring-k3s", "socrat-dashboard", "socrat-overview-dashboard")
+    dashboard = json.loads(config["data"]["socrat-overview.json"])
+    panels = {p["id"]: p for p in dashboard["panels"]}
+    assert dashboard["refresh"] == "30s"
+    pods, api = panels[335], panels[336]
+    assert pods["datasource"]["uid"] == "-- Dashboard --"
+    (source,) = pods["targets"]
+    (phase,) = panels[source["panelId"]]["targets"]
+    assert phase["legendFormat"] == "{{phase}}"
+    assert 'phase=~"Running|Pending|Failed|Unknown"' in phase["expr"]
+    join, organize = pods["transformations"]
+    assert join["id"] == "joinByField" and join["options"]["byField"] == "Time"
+    assert organize["options"]["indexByName"] == {
+        "Time": 0,
+        "Running": 1,
+        "Pending": 2,
+        "Unknown": 3,
+        "Failed": 4,
+    }
+    assert pods["fieldConfig"]["defaults"]["unit"] == "short"
+    (target,) = api["targets"]
+    assert target["expr"].count("apiserver_request_total") == 1
+    assert "sum by (class)" in target["expr"]
+    assert 'code=~"[1-5][0-9]{2}"' in target["expr"]
+    assert "or vector" not in target["expr"]
+    assert target["legendFormat"] == "{{class}}xx"
+    assert api["fieldConfig"]["defaults"]["unit"] == "reqps"
+    for panel in (pods, api):
+        assert (
+            panel["fieldConfig"]["defaults"]["custom"]["stacking"]["mode"] == "percent"
+        )
+
+
+def test_stateless_query_placement() -> None:
+    """Allow the rolling replacement without selecting the capacity-constrained host."""
+    spec = rendered("thanos", "components", "thanos-query")["spec"]
+    affinity = spec["template"]["spec"]["affinity"]["nodeAffinity"]
+    (term,) = affinity["requiredDuringSchedulingIgnoredDuringExecution"][
+        "nodeSelectorTerms"
+    ]
+    (selector,) = term["matchExpressions"]
+    assert selector["key"] == "kubernetes.io/hostname"
+    assert set(selector["values"]) == {"socrat-0", "socrat-5"}
+    assert spec["strategy"]["rollingUpdate"]["maxUnavailable"] == 0
+    (spread,) = spec["template"]["spec"]["topologySpreadConstraints"]
+    assert spread["nodeAffinityPolicy"] == "Honor"
+    assert spread["matchLabelKeys"] == ["pod-template-hash"]
+    assert spread["maxSkew"] == 1
