@@ -31,10 +31,12 @@ class Scenario:
                 continue
             minimum = 0 if name == "nontransfer_seconds" else 1
             if type(value) is not int or value < minimum:
-                raise ValueError(name)
+                flag = name.replace("_", "-")
+                message = f"--{flag} must be an integer of at least {minimum}"
+                raise ValueError(message)
         seconds = self.rto_seconds - self.nontransfer_seconds
         if seconds <= 0:
-            message = "no transfer window"
+            message = "--nontransfer-seconds must be less than --rto-seconds"
             raise ValueError(message)
         copies = _ceil(self.retention_days, self.base_interval_days) + 2
         bases = self.base_bytes * copies
