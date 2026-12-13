@@ -3,6 +3,10 @@
 import argparse
 import json
 import re
+from urllib.parse import urlsplit
+
+from .readback import ENDPOINT
+from .source import WARM_ENDPOINT
 
 NAMESPACE = "cattle-monitoring-system"
 IMAGE = "ghcr.io/alchemmist/homelab-thanos-check"
@@ -21,8 +25,8 @@ def _network(name: str) -> dict[str, object]:
             "egress": [
                 {
                     "to": [
-                        {"podSelector": {"matchLabels": {"app": app}}}
-                        for app in ("thanos-warm-api", "thanos-warm-s5-api")
+                        {"podSelector": {"matchLabels": {"app": urlsplit(endpoint).hostname}}}
+                        for endpoint in (WARM_ENDPOINT, ENDPOINT)
                     ],
                     "ports": [{"protocol": "TCP", "port": 9000}],
                 },
