@@ -2,6 +2,7 @@
 
 A flat input counter cannot exclude buffered senders or future late spans.
 The counter gap is a diagnostic difference, not a count of lost traces.
+A window needs a first and a second reading before any delta is meaningful.
 """
 
 import argparse
@@ -17,7 +18,6 @@ from itertools import pairwise
 DNS = "otel-tempo.cattle-monitoring-system.svc.cluster.local"
 UNIT = "homelab-otel-traces.service"
 PREFIX = "otelcol_processor_tail_sampling_"
-# A window needs a first and a second reading before any delta is meaningful.
 MINIMUM_SAMPLES = 2
 SERIES = {
     "accepted": 'otelcol_receiver_accepted_spans{receiver="otlp",transport="grpc"}',

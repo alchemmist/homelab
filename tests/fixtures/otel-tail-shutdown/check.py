@@ -127,7 +127,7 @@ def main() -> None:
                         time.sleep(0.1)
                 for phase in phases:
                     if args.reload and phase == "after":
-                        # Wait for the new pipeline, not just a still-open receiver socket.
+                        assert alternate.server_port != port
                         cast("dict[str, dict[str, object]]", cfg["exporters"])["otlp_http"][
                             "endpoint"
                         ] = f"http://127.0.0.1:{alternate.server_port}"

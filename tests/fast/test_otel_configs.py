@@ -85,7 +85,11 @@ class ObservabilityConfigTests(unittest.TestCase):
                     assert tls["reload_interval"] == "1m"
 
     def test_tempo_dns_candidate_only_overrides_destination_and_resolver(self) -> None:
-        """Keep the sampler's TLS name and queue independent of its dial address."""
+        """Keep the sampler's TLS name and queue independent of its dial address.
+
+        The override stays out of the deployment so applying it never restarts
+        the routinely managed agents.
+        """
         repo = ROOT.parents[2]
         files = repo / "ansible/files/otel"
         name = "otel-tempo.cattle-monitoring-system.svc.cluster.local"
@@ -100,7 +104,7 @@ class ObservabilityConfigTests(unittest.TestCase):
             "options timeout:2 attempts:2 ndots:1",
         ]
         playbook = (repo / "ansible/playbooks/otel-production-agents.yml").read_text()
-        assert override.name not in playbook  # No restart via routine agent deployment.
+        assert override.name not in playbook
         assert f"--set=exporters.otlp/tempo.tls.server_name_override={name}" in playbook
         exporters = _mapping(config("trace-gateway")["exporters"])
         assert _mapping(exporters["otlp/tempo"])["endpoint"] == "${env:OTEL_TEMPO_ENDPOINT}"

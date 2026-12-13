@@ -15,7 +15,7 @@ from typing import override
 
 
 def main() -> None:
-    # Refuse to run on the host network, even if invoked by mistake.
+    """Refuse to run on the host network, even if invoked by mistake."""
     if set(pathlib.Path("/sys/class/net").iterdir()) != {pathlib.Path("/sys/class/net/lo")}:
         raise RuntimeError("private loopback-only network required")
     parser = argparse.ArgumentParser(description=__doc__)
