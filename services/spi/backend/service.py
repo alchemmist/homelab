@@ -656,10 +656,11 @@ class Engine:
         intent = bool(job["intent"])
         if not intent:
             self.store.snapshot_guard(key)
-            if name != "match":
+            if name != "match" and self.catalog:
                 previous = record.copy()
                 self._resume_catalog(record, event)
-                if name == "publish" and record != previous:
+                # Persist the remap without claiming the next stage succeeded.
+                if record != previous:
                     self.store.save(key, stage, record)
         if name == "match":
             self._run_match(key, record, event, resolved=resolved)
