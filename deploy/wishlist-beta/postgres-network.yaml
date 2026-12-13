@@ -28,4 +28,6 @@ spec:
           podSelector:
             matchExpressions:
               - {key: platform.kosm.io/service-uid, operator: Exists}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kosm-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: wishlist-beta-controller}}
       ports: [{protocol: TCP, port: 5432}]
