@@ -11,6 +11,7 @@ import pytest
 
 from scripts.thanos_migration.readback import ENDPOINT
 from scripts.thanos_migration.source import WARM_ENDPOINT, WORKSHOP_BUCKET
+from scripts.thanos_migration.stage import CHUNK_BYTES
 from scripts.thanos_migration.transfer import PUT_BYTES_PER_SECOND, Transfer, Upload
 
 KEY = "01M9841ZC2K9EPK1WHACK9WMPX/index"
@@ -212,3 +213,15 @@ def test_resume_after_final_version_drift(tmp_path: Path, clients: tuple[Mock, M
     ]
     (receipt,) = (tmp_path / "destination-evidence").iterdir()
     assert json.loads(receipt.read_bytes())[3] == changed[1]
+
+
+def test_zero_and_negative_upload_reads() -> None:
+    gate = Mock()
+    stream = Upload(io.BytesIO(b"a" * (CHUNK_BYTES + 1)), gate)
+    with patch("scripts.thanos_migration.transfer.time.sleep") as sleep:
+        assert stream.read(0) == b""
+        gate.assert_called_once_with()
+        sleep.assert_not_called()
+        assert stream.read(-1) == b"a" * CHUNK_BYTES
+        sleep.assert_called_once_with(CHUNK_BYTES / PUT_BYTES_PER_SECOND)
+        assert stream.read() == b"a"
