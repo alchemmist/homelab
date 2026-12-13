@@ -351,3 +351,19 @@ lease, write permission or proof of payload equality. Independently review
 those bytes and bind their exact SHA-256 to the suspended Job. Do not log or
 commit them. The caller owns client shutdown, TLS and request restrictions;
 never substitute the passive preflight report for the independent gate.
+
+### Operator-only source image inventory
+
+On `socrat-1`, after reviewing `scripts/thanos_migration/image_inventory.py`,
+run `sudo -v && python3 -I -B scripts/thanos_migration/image_inventory.py`
+from a trusted checkout. Python runs as the operator. Only the fixed K3s CRI
+`images` and `ps -a` queries use noninteractive sudo. No new sudoers rule,
+privileged pod, credentials in chat or container runtime socket grant is needed.
+The report requires matching snapshots, considers stopped containers, and
+excludes images without an explicit false pinned flag from the unreferenced
+subtotal. Share only the aggregate JSON, never raw CRI responses.
+
+Nominal bytes do not measure unique layers, unpacked snapshots or recoverable
+space. A missing container reference says nothing about workload templates,
+rollback needs, sandbox images or future pulls. This report does not authorize
+image removal, policy changes or migration load.
