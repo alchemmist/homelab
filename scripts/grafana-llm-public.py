@@ -13,6 +13,8 @@ import urllib.request
 from pathlib import Path
 from typing import cast
 
+from controller_service import GRAFANA_HOST, grafana_transport
+
 UID = "socrat-llm-activity-public"
 STATE = Path.home() / ".local/state/homelab-grafana-llm-public"
 HTTP_OK = 200
@@ -47,23 +49,13 @@ def main() -> None:
             msg="Uncertain previous publication; inspect privately",
         )
         cmd = ["kubectl", "-n", "cattle-monitoring-system"]
+        origin, opener = grafana_transport(cmd)
         secret = json.loads(
             subprocess.check_output(
                 [*cmd, "get", "secret", "socrat-grafana-admin", "-o", "json"],
                 stderr=subprocess.DEVNULL,
             )
         )["data"]
-        ip = subprocess.check_output(
-            [
-                *cmd,
-                "get",
-                "svc",
-                "kube-prometheus-stack-grafana",
-                "-o",
-                "jsonpath={.spec.clusterIP}",
-            ],
-            text=True,
-        )
         auth = base64.b64encode(
             base64.b64decode(secret["admin-user"])
             + b":"
@@ -74,16 +66,17 @@ def main() -> None:
             method: str, path: str, data: dict[str, object] | None = None
         ) -> tuple[int, dict[str, object]]:
             req = urllib.request.Request(
-                "http://" + ip + path,
+                origin + path,
                 method=method,
                 headers={
+                    "Host": GRAFANA_HOST,
                     "Authorization": "Basic " + auth,
                     "Content-Type": "application/json",
                 },
                 data=None if data is None else json.dumps(data).encode(),
             )
             try:
-                with urllib.request.urlopen(req, timeout=20) as r:
+                with opener.open(req, timeout=20) as r:
                     return r.status, cast("dict[str, object]", json.load(r))
             except urllib.error.HTTPError as e:
                 return e.code, cast("dict[str, object]", json.load(e))

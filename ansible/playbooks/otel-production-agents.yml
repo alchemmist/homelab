@@ -1,5 +1,5 @@
 ---
-- name: Install persistent native host agents and trace gateway
+- name: Install persistent native host agents with separate trace gateway opt-in
   hosts: "{{ otel_production_hosts | default('socrat-0:socrat-1:socrat-2:socrat-3') }}"
   gather_facts: false
   serial: 1
@@ -14,7 +14,12 @@
         name: homelab-otel-agent.service
         daemon_reload: true
         state: restarted
+    # Restarting destroys in-memory decisions, even when the exporter queue is empty.
+    # Use the same explicit boolean guard for every legacy gateway task and its handler.
     - name: Restart native trace gateway
+      when: &trace_gateway_maintenance
+        - inventory_hostname == 'socrat-0'
+        - (otel_trace_gateway_maintenance_approved | default(false)) is sameas true
       ansible.builtin.systemd_service:
         name: homelab-otel-traces.service
         daemon_reload: true
@@ -285,13 +290,13 @@
       failed_when: >-
         trace_gateway_service.rc != 0 or not (trace_gateway_service.stdout is
         match('^[0-9]+(?:\.[0-9]+){3}$'))
-      when: inventory_hostname == 'socrat-0'
+      when: *trace_gateway_maintenance
     - name: Install trace gateway configuration on its planned host
       ansible.builtin.copy:
         src: "{{ otel_production_artifacts }}/trace.yaml"
         dest: /etc/homelab-otel/traces.yaml
         mode: "0644"
-      when: inventory_hostname == 'socrat-0'
+      when: *trace_gateway_maintenance
       notify: Restart native trace gateway
     - name: Install native tail sampling gateway
       ansible.builtin.copy:
@@ -361,7 +366,7 @@
           [Install]
 
           WantedBy=multi-user.target
-      when: inventory_hostname == 'socrat-0'
+      when: *trace_gateway_maintenance
       notify: Restart native trace gateway
     - name: Enable native trace gateway
       ansible.builtin.systemd_service:
@@ -369,5 +374,5 @@
         daemon_reload: true
         enabled: true
         state: started
-      when: inventory_hostname == 'socrat-0'
+      when: *trace_gateway_maintenance
 ...

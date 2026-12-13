@@ -105,6 +105,14 @@ It never uses the real owner's password, MFA secret or session.
 The private Grafana gateway intentionally clears Authorization headers. Browser
 session cookies still work. Test cleanup uses the internal Grafana API from the
 owner node rather than weakening that gateway setting or enabling insecure TLS.
+Keep `grafana_fixture.py` and `controller_service.py` beside both acceptance
+scripts. Before fixture creation and again before Grafana cleanup, the remote
+helper checks `kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local.`
+against the current Service. Run only the anonymous DNS and health preflight
+with `cd scripts && python3 -B -c 'from grafana_fixture import preflight; preflight()'`.
+Do not import either smoke script to test DNS. If the second check fails,
+reconcile the exact temporary profile separately; no IP fallback or general
+user cleanup is authorized.
 
 ## Linux and Kubernetes hardening — applied
 
