@@ -6,6 +6,14 @@ Open Terminal 0.17.22 runs as one CPU-only pod in namespace `llm`, pinned to `so
 
 The service is internal: `http://open-terminal.llm.svc.cluster.local:8000`. There is no ingress, NodePort, host filesystem mount, Docker socket, or Kubernetes service-account token. NetworkPolicy permits inbound traffic only from Open WebUI pods and outbound traffic to cluster DNS and public HTTP/HTTPS destinations, excluding private and link-local networks. The image's passwordless sudo applies inside the container only.
 
+For a read-only controller check, run `python3 -IB - --health-only < scripts/connect-open-terminal.py`
+with `dig`, namespace Service read access and direct cluster connectivity. The helper
+compares the `open-webui.llm.svc.cluster.local.` A answer with the current Service,
+then checks `/health` on TCP 8080 without a password, token or Secret. This does
+not verify an authenticated terminal session. The separate `--admin-email` mode
+changes configuration and still uses internal HTTP; use only on an approved
+trusted path. Neither mode follows redirects or uses environment proxies.
+
 This single-workspace deployment was initially administrator-only. At the operator’s request, its connection now has a `user:*` read grant and is visible to all authenticated Open WebUI users. All conversations that select it share the same workspace. Users share files and processes in this deployment. Use isolated workspaces or a suitable multi-user deployment for unrelated users.
 
 ## Git-owned deployment and native integration
