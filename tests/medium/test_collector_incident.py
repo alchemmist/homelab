@@ -21,7 +21,7 @@ def _check(alert: str, time: str, *, firing: bool) -> dict[str, object]:
     }
 
 
-def _scenario(mode: str, targets: list[str]) -> dict[str, object]:
+def _scenario(mode: str, targets: list[str], coverage: str) -> dict[str, object]:
     """One scrape per service per exporter. A zero probe result is valid telemetry."""
     series = []
     for pod in ("a", "b"):
@@ -49,6 +49,11 @@ def _scenario(mode: str, targets: list[str]) -> dict[str, object]:
         "interval": "30s",
         "input_series": series,
         "promql_expr_test": [
+            {
+                "expr": coverage,
+                "eval_time": "2m",
+                "exp_samples": [{"labels": "{}", "value": 2 if mode in {"healthy", "endpoint"} else 1}],
+            },
             _check(COLLECTOR, "1m30s", firing=False),
             _check(COLLECTOR, "2m", firing=mode in {"fanout", "missing"}),
             _check(BLOG, "2m", firing=mode in {"fanout", "endpoint"}),
@@ -81,8 +86,12 @@ def test_collector_scope(tmp_path: Path) -> None:
     ]
     assert "blog" in targets
     (tmp_path / "rules.yaml").write_text(yaml.safe_dump(yaml.safe_load(rendered)["spec"]))
+    rules = yaml.safe_load(rendered)["spec"]["groups"][0]["rules"]
+    expr = next(rule["expr"] for rule in rules if rule.get("alert") == COLLECTOR)
+    coverage = expr.split("\nor\n")[1].removesuffix(" < 2")
     cases = [
-        _scenario(mode, targets) for mode in ("healthy", "fanout", "endpoint", "missing", "stale")
+        _scenario(mode, targets, coverage)
+        for mode in ("healthy", "fanout", "endpoint", "missing", "stale")
     ]
     cases.append(
         {
