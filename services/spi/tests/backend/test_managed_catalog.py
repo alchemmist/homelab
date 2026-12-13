@@ -27,9 +27,9 @@ import test_triage as f
 from test_wait_integration import IntegrationTests
 
 if TYPE_CHECKING:
-    from services.spi.backend.core import Failure, Store
+    from services.spi.backend.core import MAX_FAILURES, Failure, Store
 else:
-    from core import Failure, Store
+    from core import MAX_FAILURES, Failure, Store
 if TYPE_CHECKING:
     from services.spi.backend.evidence_bundle import prepare_bundle
 else:
@@ -340,6 +340,9 @@ class ManagedFlowTests(IntegrationTests):
         record["publication_backend"] = "legacy"
         with self.store.db() as db:
             db.execute("UPDATE jobs SET result=? WHERE id=?", (json.dumps(record), self.key))
+            db.execute(
+                "INSERT INTO job_failure_budget VALUES(?, ?)", (self.key, MAX_FAILURES - 1)
+            )
         catalog = rotated_catalog()
         cast("ManagedEngine", self.engine).catalog = catalog
         row = self.github.request("GET", "/issues/999")
@@ -349,6 +352,8 @@ class ManagedFlowTests(IntegrationTests):
             self.engine.run_v1("publish", self.data)
         job = self.store.get(self.key)
         assert job["stage"] == 3
+        assert job["state"] == "dead"
+        assert job["error"] == "CATALOG_TARGET_FULL"
         assert not job["intent"]
         result = cast("Doc", job["result"])
         assert cast("Doc", result["catalog_route"])["issue"] == catalog.aliases[17]
