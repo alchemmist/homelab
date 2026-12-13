@@ -26,10 +26,10 @@ type voter struct {
 }
 
 type lab struct {
-	t      *testing.T
-	voters map[uint64]*voter
-	online []uint64
-	drop   func(uint64, uint64) bool
+	t           *testing.T
+	voters      map[uint64]*voter
+	online      []uint64
+	dropMessage func(pb.Message) bool
 }
 
 func (l *lab) check(err error) {
@@ -102,7 +102,7 @@ func (l *lab) drain() {
 			return
 		}
 		for _, m := range queue {
-			if !slices.Contains(l.online, m.To) || (l.drop != nil && l.drop(m.From, m.To)) {
+			if !slices.Contains(l.online, m.To) || (l.dropMessage != nil && l.dropMessage(m)) {
 				continue
 			}
 			l.check(l.voters[m.To].Step(m))
@@ -178,7 +178,8 @@ func TestRelayDependency(t *testing.T) {
 					l.commit("relay-preserved")
 					return
 				}
-				l.drop = func(from, to uint64) bool {
+				l.dropMessage = func(m pb.Message) bool {
+					from, to := m.From, m.To
 					switch fault {
 					case "home-to-nl":
 						return from == home && to == nl
@@ -210,7 +211,7 @@ func TestRelayDependency(t *testing.T) {
 				if l.leader() != 0 {
 					t.Fatal("leader retained without quorum")
 				}
-				l.drop = nil
+				l.dropMessage = nil
 				l.commit("transport-restored")
 				if !slices.Equal(l.voters[home].applied, l.voters[nl].applied) {
 					t.Fatal("divergent recovery")
