@@ -1,6 +1,7 @@
 """Persist ordered offline SPI experiments, never production queue or publication state."""
 
 import json
+import os
 import sqlite3
 from contextlib import closing
 from dataclasses import asdict
@@ -16,7 +17,11 @@ FORMAT = "offline-spi-episode-v1"
 def create(path: Path) -> str:
     """Reserve a new private file; never initialize or overwrite an existing database."""
     run_id = uuid4().hex
-    path.touch(mode=0o600, exist_ok=False)
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+    finally:
+        os.close(fd)
     with closing(_open(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("CREATE TABLE experiment (format TEXT, run_id TEXT, size INTEGER) STRICT")

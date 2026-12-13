@@ -1,5 +1,6 @@
 """Synthetic offline SPI receipts; no provider, Kubernetes or publication clients."""
 
+import os
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -148,6 +149,16 @@ def test_failed_second_insert_leaves_no_partial_receipt(tmp_path: Path) -> None:
     with pytest.raises(sqlite3.IntegrityError, match="interrupted"):
         record(path, run, 0, [FIRST, NEXT])
     assert record(path, run, 0, [NEXT]) == [Decision("f2", "analyze", "f2")]
+
+
+def test_restrictive_umask_preserves_owner_access(tmp_path: Path) -> None:
+    path = tmp_path / "review.db"
+    previous = os.umask(0o277)
+    try:
+        create(path)
+    finally:
+        os.umask(previous)
+    assert path.stat().st_mode & 0o777 == 0o600
 
 
 def test_private_file_required(tmp_path: Path) -> None:
