@@ -17,7 +17,7 @@ PROMTOOL = os.environ.get("PROMTOOL") or shutil.which("promtool")
 def queries() -> dict[int, str]:
     dashboard = json.loads((CHART / "dashboards/nodes.json").read_text())
     return {
-        p["id"]: p["targets"][0]["expr"] for p in dashboard["panels"] if p["id"] in range(241, 247)
+        p["id"]: p["targets"][0]["expr"] for p in dashboard["panels"] if p["id"] in range(241, 250)
     }
 
 
@@ -38,9 +38,9 @@ def test_rendered_cluster_panels() -> None:
     ]
     panels = json.loads(nodes["data"]["socrat-nodes.json"])["panels"]
     assert len({p["id"] for p in panels}) == len(panels)
-    assert [p["id"] for p in panels[-7:]] == list(range(240, 247))
+    assert [p["id"] for p in panels[-10:]] == list(range(240, 250))
     expected = queries()
-    for panel in panels[-6:]:
+    for panel in panels[-9:]:
         expr = panel["targets"][0]["expr"]
         assert expr == expected[panel["id"]]
         assert "$node" not in expr and "vector(0)" not in expr
@@ -71,6 +71,23 @@ def test_query_results(tmp_path: Path) -> None:
             data["etcd_request_duration_seconds_sum" + operation] = (
                 "0x5" if instance == "idle" else f"0+{total}x4"
             )
+    for instance in ("a", "down", "missing"):
+        prefix = f'job="apiserver",instance="{instance}"'
+        for resource, operation, threshold, values in [
+            ("configmaps", "list", "10", "0+2x4"),
+            ("secrets", "list", "10", "0 2 _ 6 8"),
+            ("leases", "update", "1", "0+3x4"),
+            ("leases", "get", "1", "0+4x4"),
+            ("leases", "list", "1", "0+2x4"),
+            ("pods", "list", "10", "0+2x4"),
+        ]:
+            labels = f'{prefix},resource="{resource}",operation="{operation}"'
+            for le, samples in [("+Inf", "0+4x4"), (threshold, values)]:
+                data[f'etcd_request_duration_seconds_bucket{{{labels},le="{le}"}}'] = samples
+        for status in ("success", "failure"):
+            data[
+                f'apiserver_storage_consistency_checks_total{{{prefix},resource="configmaps",status="{status}"}}'
+            ] = "0+1x4"
     expected = {
         241: [("etcd_server_is_leader" + voter, 1)],
         242: [('{instance="a"}', 250)],
@@ -78,6 +95,12 @@ def test_query_results(tmp_path: Path) -> None:
         244: [(voter, 43)],
         245: [(voter, 1)],
         246: [(api, 90)],
+        247: [('{instance="a",resource="configmaps"}', 8)],
+        248: [
+            (f'{{instance="a",resource="configmaps",status="{status}"}}', 4)
+            for status in ("success", "failure")
+        ],
+        249: [('{instance="a",operation="get"}', 0), ('{instance="a",operation="update"}', 4)],
     }
     rules = {
         "fuzzy_compare": True,
