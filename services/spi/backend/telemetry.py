@@ -950,18 +950,31 @@ class TelemetryCollector:
             "host",
             rejected,
         )
+        if labels.get("job_name"):
+            unit = None
         if unit:
             namespace = None
             pod = None
             container = None
             service = None
         elif labels.get("job_name"):
+            container = _one_label(
+                evidence, ("verified_workload_container",), CONTAINER_RE, "container", rejected
+            )
             pod = cast("str | None", evidence.get("verified_workload_pod"))
-            service = cast("str | None", evidence.get("verified_workload_service"))
+            service = None
             if pod and not POD_RE.fullmatch(pod):
                 pod = None
-            if service and not SERVICE_RE.fullmatch(service):
-                service = None
+            if pod and not container:
+                namespace = None
+                missing.append(
+                    _gap(
+                        "log_scope",
+                        "JOB_CONTAINER_NOT_VERIFIED",
+                        "No unique nonzero terminated container was observed. "
+                        "Pod-wide logs were not substituted.",
+                    )
+                )
             if not pod:
                 namespace = None
                 missing.append(
@@ -1073,7 +1086,12 @@ class TelemetryCollector:
             public=public,
             missing=missing,
         )
-        use_host = host_name and not host_blocked and (unit or not namespace)
+        use_host = (
+            host_name
+            and not host_blocked
+            and not labels.get("job_name")
+            and (unit or not namespace)
+        )
         if use_host:
             selector = _host_selector(cast("str", host_name), unit)
             note = (
@@ -1095,6 +1113,8 @@ class TelemetryCollector:
                     "scope_note": note,
                 }
             )
+        if labels.get("job_name"):
+            return plans, None
         if evidence.get("verified_workload_service") and not unit:
             candidate = evidence["verified_workload_service"]
             service = (
