@@ -148,3 +148,21 @@ evidence only; resume always repeats the destination GET and final checks. Reuse
 only for the same source version. Any later change or failed final check keeps
 the block pending. Even a successful batch does not authorize metadata
 publication, writer cutover, compaction, or source cleanup.
+
+### Independent grant issuer
+
+Run `BatchIssuer` only on the trusted side of an authenticated, run-scoped
+channel. The `ScopedDestination` callback in the worker must be a remote stub,
+not the issuer itself. Do not mount signing credentials, the approval manifest
+or the observer's write path in the worker. Use a candidate-only, path-style
+S3v4 signer. Build the scope from independently verified source versions and
+staging digests, never from requester-supplied headers or worker receipts alone.
+
+Each approval is read-only unless explicitly granted creation. Before signing,
+refresh both versions, reject new markers or changed eligibility, and treat
+only confirmed absence as a missing destination. An outage is not absence.
+Authorization requires independent health before refresh, before signing and
+before returning the grant. Return URLs via a private channel only; never log
+them. A grant expires after ten seconds but is not a revocable lease or a
+single-use token. Keep checking worker health through the transfer. On any
+uncertain write stop and re-inventory rather than issuing a replacement PUT.
