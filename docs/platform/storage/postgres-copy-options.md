@@ -81,10 +81,14 @@ is the latest base **at or before** the retention cutoff. At an exact daily
 boundary, day 0 anchors the window, days 1–7 are newer and day 8 is staging.
 No earlier base is required. Even when R is shorter than I, keep logs from
 the anchor through the present: a one-day window with weekly bases can need
-up to eight days of logs. Restore models
-one completed base plus up to I days of replay input. Assume no missed bases,
-no staging delay beyond the interval and a conservative envelope for any
-rolling day. Do not use this estimate as an expiration policy: failed bases,
+up to eight days of logs.
+
+Restore assumes the latest completed, verified base is always at most I days
+old, measured from its required replay start, not its upload completion.
+This bound includes staging and verification of the next base. If it cannot
+be guaranteed, budget additional replay bytes and time separately; the
+scheduled cadence alone is insufficient. Assume no missed bases, one staging
+copy and a conservative envelope for any rolling day. Do not use this estimate as an expiration policy: failed bases,
 object lock, overhead, bursts, retries and slow verification need extra space
 and throughput. Average upload does not bound peak archive delay.
 

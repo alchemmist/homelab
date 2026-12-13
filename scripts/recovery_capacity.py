@@ -1,4 +1,4 @@
-"""Estimate one isolated recovery stream from explicit byte and time scenarios."""
+"""Size one stream assuming verified base age from replay start never exceeds the interval."""
 
 import argparse
 import json
