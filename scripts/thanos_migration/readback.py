@@ -27,7 +27,7 @@ def _digest(body: Body, size: int, gate: Callable[[], None]) -> str:
     remaining = size
     while True:
         gate()
-        chunk = body.read(min(CHUNK_BYTES, remaining + 1))
+        chunk: object = body.read(min(CHUNK_BYTES, remaining + 1))
         if not isinstance(chunk, bytes) or len(chunk) > remaining:
             message = "invalid destination stream"
             raise ValueError(message)
