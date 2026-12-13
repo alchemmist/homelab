@@ -395,6 +395,10 @@ class ManagedFlowTests(IntegrationTests):
             record: Doc = {**prior, "resolved_issue": 17}
             assert new.resume(record, f.event("resolved"))["issue"] == new.aliases[17]
             assert record["resolved_issue"] == new.aliases[17]
+            checkpoint = json.dumps(record, sort_keys=True)
+            retry = json.loads(checkpoint)
+            new.resume(retry, f.event("resolved"))
+            assert json.dumps(retry, sort_keys=True) == checkpoint
         for bad in (
             {**old, "topic": "lms"},
             {**old, "issue": 12},
