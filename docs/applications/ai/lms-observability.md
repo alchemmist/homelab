@@ -24,7 +24,7 @@ No private keys, session cookies or student content are in that file.
 - Argo CD `lms` renders `charts/lms` with `deploy/lms/values.yaml`. A dashboard
   ConfigMap in namespace `lms` carries `grafana_dashboard=1`; the existing Grafana
   sidecar watches all namespaces and provisions it into the LMS folder.
-- LMS exports OTLP HTTP/protobuf to `https://10.250.0.3:44318/v1/traces` through the
+- LMS exports OTLP HTTP/protobuf to `https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces` through the
   existing private client-mTLS ingress and **single existing global sampler**.
   No second collector/sampler or public telemetry listener was introduced.
 - The SDK source rate is 1; the existing downstream policy retains errors/slow
