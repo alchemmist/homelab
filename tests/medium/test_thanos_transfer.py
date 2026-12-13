@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import io
+import json
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
@@ -165,3 +166,40 @@ def test_put_budget_uses_delivered_bytes(sizes: tuple[int, int]) -> None:
         assert stream.read() == b""
     assert b"".join(chunks) == b"abc"
     assert sleep.call_args_list == [call(len(chunk) / PUT_BYTES_PER_SECOND) for chunk in chunks]
+
+
+def test_create_etag_must_match_readback(tmp_path: Path, clients: tuple[Mock, Mock]) -> None:
+    source, dest = clients
+    created = '"created"'
+    dest.put_object.return_value = {"ETag": created}
+    worker = Transfer(tmp_path, dest, lambda: True, Mock(return_value=(SOURCE, None)))
+    with pytest.raises(ValueError, match="metadata mismatch"):
+        worker.run(source, APPROVED, create=True)
+    dest.get_object.assert_called_once_with(Key=KEY, Bucket=WORKSHOP_BUCKET, IfMatch=created)
+    assert dest.get_object.return_value["Body"].closed
+    assert not (tmp_path / "destination-evidence").exists()
+
+
+def test_resume_after_final_version_drift(tmp_path: Path, clients: tuple[Mock, Mock]) -> None:
+    source, dest = clients
+    changed = (SOURCE[0], '"changed"')
+    refresh = Mock(
+        side_effect=[(SOURCE, DEST), (SOURCE, changed), (SOURCE, changed), (SOURCE, changed)]
+    )
+    worker = Transfer(tmp_path, dest, lambda: True, refresh)
+    with pytest.raises(ValueError, match="destination changed"):
+        worker.run(source, APPROVED)
+    assert not (tmp_path / "destination-evidence").exists()
+    dest.get_object.return_value = {
+        "Body": io.BytesIO(b"abc"),
+        "ETag": changed[1],
+        "ContentLength": SOURCE[0],
+    }
+    assert worker.run(source, APPROVED) == SOURCE[0]
+    source.get_object.assert_called_once()
+    dest.put_object.assert_not_called()
+    assert dest.get_object.call_args_list == [
+        call(Key=KEY, Bucket=WORKSHOP_BUCKET, IfMatch=version) for version in (DEST[1], changed[1])
+    ]
+    (receipt,) = (tmp_path / "destination-evidence").iterdir()
+    assert json.loads(receipt.read_bytes())[3] == changed[1]
