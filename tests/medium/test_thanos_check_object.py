@@ -5,13 +5,14 @@ import io
 import json
 import os
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
 
 from scripts.thanos_migration import check_object as check
+from scripts.thanos_migration.prepare_review import prepare
 from scripts.thanos_migration.readback import ENDPOINT
 from scripts.thanos_migration.source import WARM_ENDPOINT, WORKSHOP_BUCKET
 
@@ -189,3 +190,52 @@ def test_job_binding_denied_before_lease_or_storage(tmp_path: Path, name: str) -
         check.run()
     reader_factory.assert_not_called()
     lease.assert_not_called()
+
+
+def metadata_reader() -> Mock:
+    source = reader(WARM_ENDPOINT)
+    raw = json.dumps(REVIEW.metadata).encode().ljust(420)
+    source.get_object.return_value = {
+        "Body": io.BytesIO(raw),
+        "ContentLength": 420,
+        "ETag": REVIEW.metadata_tag,
+    }
+    return source
+
+
+def test_prepare_reads_only_pinned_metadata() -> None:
+    source, candidate = metadata_reader(), reader(ENDPOINT)
+    raw = prepare(replace(REVIEW, metadata={}), source, candidate, lambda: True)
+    assert json.loads(raw) == asdict(REVIEW)
+    source.get_object.assert_called_once_with(
+        Bucket=WORKSHOP_BUCKET, Key=META, IfMatch=REVIEW.metadata_tag
+    )
+    candidate.get_object.assert_not_called()
+    assert source.list_objects_v2.call_count == candidate.list_objects_v2.call_count == 4
+
+
+@pytest.mark.parametrize("bad", [b"{}", b"x" * 421, b'{"ulid":"a","ulid":"b"}'.ljust(420)])
+def test_prepare_rejects_bad_metadata(bad: bytes) -> None:
+    source = metadata_reader()
+    stream = io.BytesIO(bad)
+    source.get_object.return_value["Body"] = stream
+    with pytest.raises(ValueError):
+        prepare(REVIEW, source, reader(ENDPOINT), lambda: True)
+    assert stream.closed
+
+
+def test_prepare_stops_on_health_loss() -> None:
+    source = metadata_reader()
+    with pytest.raises(RuntimeError):
+        prepare(REVIEW, source, reader(ENDPOINT), Mock(side_effect=[True] * 5 + [False]))
+    assert source.get_object.return_value["Body"].closed
+
+
+def test_prepare_rejects_late_candidate_drift() -> None:
+    candidate = reader(ENDPOINT)
+    page = candidate.list_objects_v2(Bucket=WORKSHOP_BUCKET, Prefix=f"{UID}/")
+    markers = candidate.list_objects_v2(Bucket=WORKSHOP_BUCKET, Prefix=f"markers/{UID}-")
+    changed = {**page, "Contents": [{**page["Contents"][0], "ETag": '"other"'}]}
+    candidate.list_objects_v2.side_effect = [page, markers, changed, markers]
+    with pytest.raises(ValueError):
+        prepare(REVIEW, metadata_reader(), candidate, lambda: True)

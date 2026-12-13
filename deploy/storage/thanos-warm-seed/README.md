@@ -336,3 +336,16 @@ floor is distinct from the 50 GiB workshop warning. A past successful CronJob
 does not cover a later failed run. An empty or incomplete observation cannot
 establish continuous health. This command deliberately has no lease output:
 all missing signals require independent checks before a live run.
+
+### Trusted comparison preparation
+
+`prepare_review.prepare` runs outside the worker with two independently
+configured read-only clients and an external health gate. Supply a proposed
+`Review` with the exact key, size and three previously observed ETags. The
+proposal's metadata is ignored. Preparation lists both block and marker
+prefixes twice, reads only the pinned source `meta.json` (512 KiB maximum),
+and rejects inventory drift. It returns private `object.json` bytes, not a
+lease, write permission or proof of payload equality. Independently review
+those bytes and bind their exact SHA-256 to the suspended Job. Do not log or
+commit them. The caller owns client shutdown, TLS and request restrictions;
+never substitute the passive preflight report for the independent gate.
