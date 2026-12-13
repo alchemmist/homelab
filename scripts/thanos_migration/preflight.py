@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 GIB = 1024**3
+PG_INSTANCES = 3
 SOURCE_FLOOR = 120 * GIB
 WATCHED = ("authentik-server-", "public-web-grafana-proxy-", "pg-critical-", "netbird-relay-")
 CRONS = ("thanos-cascade", "thanos-hour-inventory")
@@ -102,6 +103,66 @@ def scheduled_reads() -> bool:
     return True
 
 
+def _count(value: object, expected: int) -> bool:
+    return type(value) is int and value == expected
+
+
+def _deployed(expected: dict[str, int]) -> bool:
+    result = _get("deployments", *expected, "-n", "identity", "-o", "json")
+    rows = result.get("items", [result])
+    if not isinstance(rows, list) or len(rows) != len(expected):
+        return False
+    seen = set()
+    for row in rows:
+        meta, status = row["metadata"], row["status"]
+        name = meta["name"]
+        generation = meta["generation"]
+        if (
+            meta["namespace"] != "identity"
+            or meta.get("deletionTimestamp")
+            or name not in expected
+            or type(generation) is not int
+            or generation < 1
+            or not _count(status["observedGeneration"], generation)
+            or not _count(row["spec"]["replicas"], expected[name])
+            or not all(
+                _count(status[field], expected[name])
+                for field in ("replicas", "availableReplicas", "updatedReplicas", "readyReplicas")
+            )
+        ):
+            return False
+        seen.add(name)
+    return seen == expected.keys()
+
+
+def database_status() -> bool:
+    """Check CNPG topology and conditions, not SQL availability or replication lag."""
+    cluster = _get("clusters.postgresql.cnpg.io", "pg-critical", "-n", "postgres", "-o", "json")
+    meta = cast("dict[str,object]", cluster["metadata"])
+    spec = cast("dict[str,object]", cluster["spec"])
+    status = cast("dict[str,object]", cluster["status"])
+    groups = cast("dict[str,list[str]]", status["instancesStatus"])
+    conditions = cast("list[dict[str,str]]", status["conditions"])
+    required = {"Initialized", "ConsistentSystemID", "Ready", "ContinuousArchiving"}
+    healthy = groups["healthy"]
+    return (
+        meta["name"] == "pg-critical"
+        and meta["namespace"] == "postgres"
+        and not meta.get("deletionTimestamp")
+        and all(
+            _count(value, PG_INSTANCES)
+            for value in (spec["instances"], status["instances"], status["readyInstances"])
+        )
+        and groups.keys() == {"healthy"}
+        and isinstance(healthy, list)
+        and len(healthy) == len(set(healthy)) == PG_INSTANCES
+        and all(isinstance(name, str) and name.startswith("pg-critical-") for name in healthy)
+        and status["currentPrimary"] == status["targetPrimary"] in healthy
+        and required <= {item["type"] for item in conditions if item["status"] == "True"}
+        and all(item["status"] == "True" for item in conditions if item["type"] in required)
+    )
+
+
 def _sample(check: Callable[[], bool]) -> bool:
     started = time.monotonic()
     try:
@@ -120,7 +181,14 @@ def _sample(check: Callable[[], bool]) -> bool:
 
 def main() -> int:
     """Print redacted vetoes, never a lease or an affirmative authorization."""
-    checks = {"disk_budget": disk, "no_probe_failures": probes, "scheduled_reads": scheduled_reads}
+    checks = {
+        "disk_budget": disk,
+        "no_probe_failures": probes,
+        "scheduled_reads": scheduled_reads,
+        "cnpg_status": database_status,
+        "authentik_replicas": lambda: _deployed({"authentik-server": 3}),
+        "relay_replicas": lambda: _deployed({"netbird-relay-home": 1, "netbird-relay-vps": 1}),
+    }
     with ThreadPoolExecutor(max_workers=3) as pool:
         results = dict(zip(checks, pool.map(_sample, checks.values()), strict=True))
     print(
