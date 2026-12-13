@@ -116,6 +116,11 @@ orphan issue, reopens a closed one or automatically closes the incident issue.
   and private mapping `~/.config/n8n/spi-credentials.json`; no values in git.
 - `scripts/n8n/provision_spi_secrets.py --secrets-only` bootstraps runtime Secrets;
   full invocation creates native credentials after the extension is installed.
+  For a missing worker only, the SSH payload bundles `scripts/controller_service.py`
+  and requires `dig` on socrat-0. It verifies `litellm.llm.svc.cluster.local.`
+  against the current Service and TCP 4000 before any writes or master key read.
+  No proxy, redirects or fallback. Do not run provisioning as a DNS check;
+  use the anonymous mode of `scripts/check-litellm.py` instead.
 - Source: `charts/spi-triage/`, `charts/n8n/extensions/SocratAlert*`, workflow JSON
   here and in `docs/n8n/socrat-bot/workflow.json`; `scripts/n8n/sync_spi.py` only
   updates inactive workflows. Preserve original workflow and Telegram credential.

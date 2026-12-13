@@ -15,7 +15,7 @@ from unittest.mock import Mock
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
-TRANSPORT = runpy.run_path(str(SCRIPTS / "grafana_service.py"))
+TRANSPORT = runpy.run_path(str(SCRIPTS / "controller_service.py"))
 HOST = "kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local"
 VIP = "10.43.5.123"
 CMD = ["kubectl", "-n", "cattle-monitoring-system"]

@@ -13,7 +13,7 @@ import urllib.request
 from pathlib import Path
 from typing import cast
 
-from grafana_service import GRAFANA_HOST, grafana_transport
+from controller_service import GRAFANA_HOST, grafana_transport
 
 UID = "socrat-llm-activity-public"
 STATE = Path.home() / ".local/state/homelab-grafana-llm-public"

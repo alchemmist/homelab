@@ -222,7 +222,7 @@ are operator-private (0700) in `~/.local/state/homelab-grafana-llm-public/`. Tim
 allowed; annotations are disabled. The public URL is shareable read-only access.
 Do not publish the existing full LLM dashboard or relax datasource/API gates.
 
-Keep `scripts/grafana_service.py` beside the publisher. Both this client and
+Keep `scripts/controller_service.py` beside the publisher. Both this client and
 `scripts/n8n/provision_yandex_alerts.py` (helper bundled over SSH) require `dig`
 on socrat-0. Before reading admin credentials they check the single private
 `kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local.`
