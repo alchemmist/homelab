@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -87,4 +88,4 @@ if __name__ == "__main__":
     parser.add_argument("region", choices=REGIONS)
     parser.add_argument("public_leaf", type=Path)
     args = parser.parse_args()
-    print(expiry_metric(args.region, args.public_leaf.read_bytes()))
+    sys.stdout.write(expiry_metric(args.region, args.public_leaf.read_bytes()) + "\n")

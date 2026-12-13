@@ -24,9 +24,7 @@ def render(*flags: str) -> dict:
         timeout=15,
         text=True,
     )
-    return {
-        (r["kind"], r["metadata"]["name"]): r for r in yaml.safe_load_all(output) if r
-    }
+    return {(r["kind"], r["metadata"]["name"]): r for r in yaml.safe_load_all(output) if r}
 
 
 def test_wishlist_stages() -> None:
@@ -47,9 +45,7 @@ def test_wishlist_stages() -> None:
         "host all pgadmin_wishlist_reader all reject",
     ]
     assert [
-        name
-        for kind, name in active
-        if kind == "Deployment" and name.startswith("pgadmin")
+        name for kind, name in active if kind == "Deployment" and name.startswith("pgadmin")
     ] == ["pgadmin"]
     deployment = active["Deployment", "pgadmin"]
     assert "pgadmin-reader-access" in str(deployment)

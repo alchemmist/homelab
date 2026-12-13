@@ -2,6 +2,10 @@
 
 A flat input counter cannot exclude buffered senders or future late spans.
 The counter gap is a diagnostic difference, not a count of lost traces.
+
+Constant semantics: MINIMUM_SAMPLES is the smallest number of readings that makes
+a delta meaningful, because a window needs a first and a second reading before any
+difference between them can be compared.
 """
 
 import argparse
@@ -16,17 +20,14 @@ from decimal import Decimal
 DNS = "otel-tempo.cattle-monitoring-system.svc.cluster.local"
 UNIT = "homelab-otel-traces.service"
 PREFIX = "otelcol_processor_tail_sampling_"
-# A window needs a first and a second reading before any delta is meaningful.
 MINIMUM_SAMPLES = 2
 SERIES = {
     "accepted": 'otelcol_receiver_accepted_spans{receiver="otlp",transport="grpc"}',
     "refused": 'otelcol_receiver_refused_spans{receiver="otlp",transport="grpc"}',
     "queue": 'otelcol_exporter_queue_size{data_type="traces",exporter="otlp/tempo"}',
     "new": PREFIX + "new_trace_id_received",
-    "sampled": PREFIX
-    + 'global_count_traces_sampled{decision="sampled",sampled="true"}',
-    "skipped": PREFIX
-    + 'global_count_traces_sampled{decision="not_sampled",sampled="false"}',
+    "sampled": PREFIX + 'global_count_traces_sampled{decision="sampled",sampled="true"}',
+    "skipped": PREFIX + 'global_count_traces_sampled{decision="not_sampled",sampled="false"}',
     "early": PREFIX + "sampling_trace_dropped_too_early",
     "errors": PREFIX + "sampling_policy_evaluation_error",
 }

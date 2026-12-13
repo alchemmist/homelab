@@ -185,15 +185,14 @@ def main() -> None:
             drain,
             apply=args.apply_revision is not None,
         )
-        print(json.dumps(result))
+        sys.stdout.write(json.dumps(result) + "\n")
 
 
 if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        print(
-            f"Stopped ({type(exc).__name__}); inspect readback before any new attempt.",
-            file=sys.stderr,
+        sys.stderr.write(
+            f"Stopped ({type(exc).__name__}); inspect readback before any new attempt.\n"
         )
         sys.exit(1)
