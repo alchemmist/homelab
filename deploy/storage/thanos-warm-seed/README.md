@@ -228,3 +228,31 @@ request bodies, responses or exceptions containing capabilities. Use one
 request per connection, no retries. A denied or lost exchange stops the batch;
 a timeout does not establish that no grant was issued. A grant is still valid
 until expiry. Never retry an uncertain create.
+
+### Single-object read-only check
+
+`python -m scripts.thanos_migration.check_object` is a one-shot verifier for
+an independently reviewed existing pair, not a transfer or a deployed Job.
+Use an isolated runtime with a reviewed boto3/botocore installation (tested
+with boto3 1.44.23). Never install packages at Job startup. No arguments,
+ambient AWS credentials, metadata service, TLS key logging or automatic Job
+retries. Restrict egress to DNS and the two workshop endpoints.
+
+Mount these inputs read-only, with separate reader identities:
+
+- `/source/objstore.yml` and `/candidate/objstore.yml`: JSON object-store
+  configs for the exact TLS endpoints, with access only to LIST and GET.
+- `/trust/ca.crt`: workshop CA bundle.
+- `/review/object.json`: operator-owned JSON containing `run_id`, `key`,
+  `size`, `source_tag`, `candidate_tag`, `metadata_tag` (quoted ETags), and
+  `metadata` (the complete source meta document fetched at `metadata_tag`).
+  Never derive this review from worker output alone.
+- `/observer/health.json`: the live run lease, renewed independently through
+  a directory mount that observes replacement, not a frozen subPath.
+
+Only `/evidence` is writable, private and unique to the run. The verifier
+accepts one complete list page per block and marker prefix. Truncation,
+repeated requests, missing data or version drift stop the run. It performs
+three inventory checks and one pinned data read per store. A successful exit
+prints the verified byte count; failure must not trigger automatic resubmission.
+The recovery and capacity vetoes still apply, including to read-only checks.
