@@ -48,4 +48,4 @@ def manifest(region: str, pem: bytes) -> "dict[str, object]":
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("region", choices=REGIONS)
-    sys.stdout.write(json.dumps(manifest(parser.parse_args().region, sys.stdin.buffer.read(4097))) + "\n")
+    print(json.dumps(manifest(parser.parse_args().region, sys.stdin.buffer.read(4097))))

@@ -10,7 +10,6 @@ import base64
 import json
 import os
 import re
-import sys
 import tempfile
 import urllib.parse
 import urllib.request
@@ -89,9 +88,7 @@ def configure(repository: str) -> None:
         json.dump({"auths": {HOST: {"auth": auth}}}, stream)
     with Path(os.environ["GITHUB_ENV"]).open("a") as stream:
         stream.write("DOCKER_CONFIG=" + str(directory) + "\n")
-    sys.stdout.write(
-        "Verified scoped robot pull/push grant; configured private ephemeral Docker credentials.\n"
-    )
+    print("Verified scoped robot pull/push grant; configured private ephemeral Docker credentials.")
 
 
 if __name__ == "__main__":
@@ -101,5 +98,5 @@ if __name__ == "__main__":
     try:
         configure(args.repository)
     except Exception as error:
-        sys.stderr.write("Harbor authentication preflight failed: " + type(error).__name__ + "\n")
+        print("Harbor authentication preflight failed: " + type(error).__name__)
         raise SystemExit(1) from None

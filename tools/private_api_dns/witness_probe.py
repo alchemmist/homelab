@@ -7,7 +7,6 @@ import json
 import socket
 import ssl
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
@@ -90,4 +89,4 @@ if __name__ == "__main__":
     p.add_argument("generation", type=int)
     p.add_argument("nonce")
     a = p.parse_args()
-    sys.stdout.write(json.dumps(answer(a.root, a.witness, a.generation, a.nonce)) + "\n")
+    print(json.dumps(answer(a.root, a.witness, a.generation, a.nonce)))

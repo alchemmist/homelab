@@ -42,7 +42,9 @@ def test_catalog_pairs_and_new_project() -> None:
     expected = set()
     for cluster, names in databases.items():
         (resource,) = [
-            r for r in resources if r["kind"] == "Cluster" and r["metadata"]["name"] == cluster
+            r
+            for r in resources
+            if r["kind"] == "Cluster" and r["metadata"]["name"] == cluster
         ]
         roles = resource["spec"]["managed"]["roles"]
         assert len({r["name"] for r in roles}) == len(roles)
@@ -59,7 +61,8 @@ def test_catalog_pairs_and_new_project() -> None:
     (cm,) = [
         r
         for r in identity
-        if r["kind"] == "ConfigMap" and r["metadata"]["name"] == "authentik-pgadmin-groups"
+        if r["kind"] == "ConfigMap"
+        and r["metadata"]["name"] == "authentik-pgadmin-groups"
     ]
     groups = yaml.safe_load(cm["data"]["pgadmin-groups.yaml"])["entries"]
     assert {g["identifiers"]["name"] for g in groups} == expected

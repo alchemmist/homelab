@@ -45,10 +45,14 @@ class PrAgentChartTest(unittest.TestCase):
         assert '"0"' in rendered
         assert "CONFIG__FALLBACK_MODELS" in rendered
         fallback_at = next(
-            i for i, line in enumerate(rendered.splitlines()) if "CONFIG__FALLBACK_MODELS" in line
+            i
+            for i, line in enumerate(rendered.splitlines())
+            if "CONFIG__FALLBACK_MODELS" in line
         )
         fallback_value = rendered.splitlines()[fallback_at + 1]
-        assert fallback_value.count(EXPECTED_REVIEW_MODEL) == EXPECTED_FALLBACK_MODEL_COUNT
+        assert (
+            fallback_value.count(EXPECTED_REVIEW_MODEL) == EXPECTED_FALLBACK_MODEL_COUNT
+        )
         assert "CONFIG__MAX_MODEL_TOKENS" in rendered
         assert 'value: "24576"' in rendered
         assert 'value: "100"' in rendered
@@ -75,7 +79,9 @@ class PrAgentChartTest(unittest.TestCase):
         )
         assert '"false"' in rendered.splitlines()[check_at + 1]
         lines = rendered.splitlines()
-        push_at = next(i for i, line in enumerate(lines) if "GITHUB_APP__PUSH_COMMANDS" in line)
+        push_at = next(
+            i for i, line in enumerate(lines) if "GITHUB_APP__PUSH_COMMANDS" in line
+        )
         push_value = lines[push_at + 1]
         assert "/review" in push_value
         assert "/improve" not in push_value
@@ -137,7 +143,8 @@ def _review_model_contract(rendered: str) -> None:
         (
             "CONFIG__FALLBACK_MODELS",
             json.dumps(
-                [EXPECTED_REVIEW_MODEL] * EXPECTED_FALLBACK_MODEL_COUNT + ["openai/qwen3.8-27b"]
+                [EXPECTED_REVIEW_MODEL] * EXPECTED_FALLBACK_MODEL_COUNT
+                + ["openai/qwen3.8-27b"]
             ),
         ),
     ],
@@ -212,7 +219,9 @@ def test_release_selects_only_existing_webhook_owner() -> None:
     hosts = cast("dict[str, object]", catalog["hosts"])
     entrances = cast("dict[str, dict[str, object]]", hosts["pr-agent"])
     parameters = cast("list[dict[str, str]]", helm["parameters"])
-    assert [p["value"] for p in parameters if p["name"] == "publicWebHost"] == [rule["host"]]
+    assert [p["value"] for p in parameters if p["name"] == "publicWebHost"] == [
+        rule["host"]
+    ]
     assert entrances[cast("str", rule["host"])].get("route", "web") == "web"
     baseline_metadata = cast("dict[str, object]", ingress(baseline)["metadata"])
     labels = cast("dict[str, object]", baseline_metadata.setdefault("labels", {}))
@@ -222,9 +231,9 @@ def test_release_selects_only_existing_webhook_owner() -> None:
     mismatched = [s for s in settings if not s.startswith("host=")]
     replaced = ingress(render(*mismatched, "host=unreviewed.invalid"))
     replaced_spec = cast("dict[str, object]", replaced["spec"])
-    assert [r["host"] for r in cast("list[dict[str, object]]", replaced_spec["rules"])] == [
-        "unreviewed.invalid"
-    ]
+    assert [
+        r["host"] for r in cast("list[dict[str, object]]", replaced_spec["rules"])
+    ] == ["unreviewed.invalid"]
     replaced_metadata = cast("dict[str, object]", replaced["metadata"])
     replaced_labels = cast("dict[str, object]", replaced_metadata.get("labels", {}))
     assert "homelab.alchemmist.xyz/public-web" not in replaced_labels
@@ -238,7 +247,9 @@ def _assert_server_only_service(docs: list[dict[str, object]]) -> None:
     service = next(d for d in docs if d and d["kind"] == "Service")
     server = next(d for d in docs if d and d["kind"] == "Deployment")
     job = next(d for d in docs if d and d["kind"] == "CronJob")
-    selector = cast("dict[str, object]", cast("dict[str, object]", service["spec"])["selector"])
+    selector = cast(
+        "dict[str, object]", cast("dict[str, object]", service["spec"])["selector"]
+    )
     assert selector
 
     def selected(template: dict[str, object]) -> bool:
@@ -282,9 +293,9 @@ def test_service_selects_server_not_redelivery_pods() -> None:
     job = next(d for d in docs if d and d["kind"] == "CronJob")
     job["metadata"]["labels"] = {"app": "pr-agent"}
     _assert_server_only_service(docs)
-    job["spec"]["jobTemplate"]["spec"]["template"].setdefault("metadata", {})["labels"] = {
-        "app": "pr-agent"
-    }
+    job["spec"]["jobTemplate"]["spec"]["template"].setdefault("metadata", {})[
+        "labels"
+    ] = {"app": "pr-agent"}
     with pytest.raises(AssertionError):
         _assert_server_only_service(docs)
 
@@ -313,7 +324,9 @@ def test_redelivery_consumes_github_array_and_skips_successful_guids() -> None:
     ]
     with (
         patch.dict("sys.modules", jwt=Mock()),
-        patch.dict("os.environ", GITHUB__APP_ID="fixture", GITHUB__PRIVATE_KEY="fixture"),
+        patch.dict(
+            "os.environ", GITHUB__APP_ID="fixture", GITHUB__PRIVATE_KEY="fixture"
+        ),
         patch("http.client.HTTPSConnection") as connection,
     ):
         connection.return_value.getresponse.return_value = response

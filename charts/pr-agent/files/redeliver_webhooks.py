@@ -81,13 +81,17 @@ def main() -> None:
     deliveries: object = None
     for delay in (1, 3, 7, None):
         try:
-            deliveries = request("GET", f"/app/hook/deliveries?per_page={LOOKBACK}", bearer)
+            deliveries = request(
+                "GET", f"/app/hook/deliveries?per_page={LOOKBACK}", bearer
+            )
             break
         except socket.gaierror as exc:
             if exc.errno != socket.EAI_AGAIN or delay is None:
                 raise
             time.sleep(cast("float", delay))
-    if not isinstance(deliveries, list) or not all(isinstance(item, dict) for item in deliveries):
+    if not isinstance(deliveries, list) or not all(
+        isinstance(item, dict) for item in deliveries
+    ):
         message = "Expected a GitHub webhook delivery array"
         raise ValueError(message)
     grouped: dict[str, list[dict[str, object]]] = {}
@@ -100,7 +104,9 @@ def main() -> None:
     for guid, attempts in grouped.items():
         if any(item.get("status") == "OK" for item in attempts):
             continue
-        latest = max(attempts, key=lambda item: cast("str", item.get("delivered_at") or ""))
+        latest = max(
+            attempts, key=lambda item: cast("str", item.get("delivered_at") or "")
+        )
         kind = (latest.get("event"), latest.get("action"))
         if kind not in INTERESTING or len(attempts) >= MAX_ATTEMPTS:
             continue
