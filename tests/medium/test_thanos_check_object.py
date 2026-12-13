@@ -1,7 +1,9 @@
 """Exercise the single-object command without access to any real bucket or lease."""
 
+import hashlib
 import io
 import json
+import os
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -65,6 +67,13 @@ def reader(endpoint: str) -> Mock:
 
     client.list_objects_v2.side_effect = page
     return client
+
+
+@pytest.fixture(autouse=True)
+def bind_review(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = json.dumps(asdict(REVIEW)).encode()
+    monkeypatch.setenv("CHECK_REVIEW_SHA256", hashlib.sha256(raw).hexdigest())
+    monkeypatch.setenv("CHECK_RUN_ID", REVIEW.run_id)
 
 
 def test_read_only_command(tmp_path: Path) -> None:
@@ -163,3 +172,20 @@ def test_denied_lease_never_opens_clients(tmp_path: Path) -> None:
     ):
         check.run()
     open_reader.assert_not_called()
+
+
+@pytest.mark.parametrize("name", ["CHECK_RUN_ID", "CHECK_REVIEW_SHA256"])
+def test_job_binding_denied_before_lease_or_storage(tmp_path: Path, name: str) -> None:
+    path = tmp_path / "object.json"
+    path.write_text(json.dumps(asdict(REVIEW)))
+    with (
+        patch.dict(os.environ, {name: "wrong"}),
+        patch.object(check, "Path", return_value=path),
+        patch.object(check, "HealthLease") as lease,
+        patch.object(check, "_reader") as reader_factory,
+        patch.object(sys, "argv", ["verify"]),
+        pytest.raises(ValueError, match="block inventory"),
+    ):
+        check.run()
+    reader_factory.assert_not_called()
+    lease.assert_not_called()

@@ -256,3 +256,40 @@ repeated requests, missing data or version drift stop the run. It performs
 three inventory checks and one pinned data read per store. A successful exit
 prints the verified byte count; failure must not trigger automatic resubmission.
 The recovery and capacity vetoes still apply, including to read-only checks.
+
+### Suspended Kubernetes comparison
+
+`python -m scripts.thanos_migration.check_job RUN IMAGE_SHA256 REVIEW_SHA256`
+only renders a Kubernetes List. Both digests are 64 lowercase hex characters;
+the review digest covers the exact bytes of `object.json`, including any final
+newline. Use a unique lowercase run ID for each attempt. The renderer does not
+contact the cluster. It cannot unsuspend the Job, create storage, mint a lease
+or authorize writes. Keep it outside automated reconciliation and pruning.
+
+The image reference is a reserved build target, not a published release. Require
+a reviewed image digest, Python 3.12+ with the verifier installed in system
+site-packages for isolated mode, locked SDK dependencies, a non-root smoke test
+and independent image verification before any real submission. Do not mount
+executable scripts, an approval signer or a Kubernetes API token. The two
+existing store ingress labels admit traffic, not write permission. Review all
+additive NetworkPolicies and enforce the run policy before admitting a pod.
+
+Provision an immutable `s5-check-RUN-review` Secret and two distinct private
+claims `s5-check-RUN-observer` and `s5-check-RUN-evidence` on socrat-5. Verify
+UIDs, filesystem ownership, available space and isolation before release. Never
+reuse a storage, compactor or archive volume. Only evidence is writable by UID
+65532. The lease directory must allow that identity to traverse and read but
+not write. Use a different trusted publisher UID and a dedicated directory
+with setgid group 65532 for atomic 0640 lease files. Both pods must see atomic
+replacement on the same filesystem. Do not use a Secret refresh as a clock.
+
+`publication.LeasePublisher` belongs only in the trusted observer. A new
+instance writes a denial and discards all prior history. Supply independently
+collected `Observation` values to `update`; pass an empty sample on collection
+failure and call `deny` before shutdown. Stop on any publication failure and
+require a fresh recovery window after restart. A positive lease ages from the
+oldest evidence, not publication time. Loss of the observer leaves at most the
+remaining ten-second lease lifetime. This is not a collector or an automatic
+start signal. Never reuse synthetic signals, override the capacity veto or
+unsuspend without independent operational approval. The worker checks both
+`CHECK_RUN_ID` and `CHECK_REVIEW_SHA256` before opening either store.
