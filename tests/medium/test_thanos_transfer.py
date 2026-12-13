@@ -129,7 +129,10 @@ def test_same_size_staging_change_before_put(tmp_path: Path, clients: tuple[Mock
     source, dest = clients
 
     def observe(key: str) -> tuple[tuple[int, str], None]:
-        (tmp_path / "objects" / key).write_bytes(b"xyz")
+        """Change the staged payload before creation, preserving its three-byte size."""
+        path = tmp_path / "objects" / key
+        assert path.read_bytes() == b"abc"
+        assert path.write_bytes(b"xyz") == SOURCE[0]
         return SOURCE, None
 
     with pytest.raises(ValueError, match="staged content changed"):
