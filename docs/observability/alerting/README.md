@@ -1,3 +1,30 @@
 # Alert delivery
 
 Alertmanager sends the alert to n8n. The workflow calls the internal Socrat Bot API, and the bot delivers the Telegram card to approved subscribers. See [Socrat Bot](../../socrat-bot/README.md) for subscriptions, the API reference and the delivery runbook.
+
+## Service probe collection
+
+`SocratServiceProbeCollectorUnavailable` identifies one degraded collection
+pipeline per rule evaluator. It does not identify a failed application. During
+one continuous degradation, failed targets may change without opening another
+collector alert. Inspect the raw series even if the notification is unchanged.
+
+1. Query local Prometheus, not just Grafana or historical Thanos. A failed
+   query is unknown, not an empty result or proof that Prometheus is down.
+2. Check `up{job="service-probes-exporter"} == 0` for exporter scrape errors
+   and `up{job="service-probes"} == 0` for per-target scrape failures. Inspect
+   the `pod` and `service_id` labels. A failed scrape is not a negative probe.
+3. Compare `count by (pod) (probe_success{job="service-probes"})` with the
+   configured target list. Check `time() - timestamp(probe_success{job="service-probes"})`
+   for stale samples. The rule expects two distinct fresh exporter pods, each
+   with the configured number of distinct IDs and results less than 60 seconds
+   old. This count cannot detect an unexpected ID replacing an expected one.
+4. Check `probe_success{job="service-probes"} == 0` separately. A fresh zero
+   is a negative observation from that vantage point, even when the other
+   exporter is missing. Compare independent witnesses before claiming global
+   impact. Do not silence service alerts because of a collector warning.
+
+The warning waits two minutes after degradation is detected. Recovery means
+collection resumed, not that every endpoint works. A stopped evaluator cannot
+raise this warning. An external missing-heartbeat receiver and independent
+notification receipt remain outstanding under [#965](https://github.com/alchemmist/homelab/issues/965).
