@@ -8,7 +8,7 @@
   "timezone": "browser",
   "schemaVersion": 39,
   "version": 4,
-  "refresh": "5s",
+  "refresh": "30s",
   "time": {
     "from": "now-3h",
     "to": "now"
@@ -4174,7 +4174,9 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "maxDataPoints": 480,
+      "interval": "30s"
     },
     {
       "id": 23,
@@ -4310,7 +4312,9 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "maxDataPoints": 480,
+      "interval": "30s"
     },
     {
       "id": 334,
@@ -4337,42 +4341,22 @@
       },
       "description": "Share of pods excluding Succeeded. Running does not imply Ready. Failed includes retained pods from previous jobs. See Pods by phase for counts.",
       "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
+        "type": "datasource",
+        "uid": "-- Dashboard --"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "100 * (sum(kube_pod_status_phase{phase=~\"Running\"}) or vector(0)) / (sum(kube_pod_status_phase{phase=~\"Running|Pending|Unknown|Failed\"}) > 0)",
-          "legendFormat": "Running",
-          "instant": false,
-          "format": "time_series"
-        },
-        {
-          "refId": "B",
-          "expr": "100 * (sum(kube_pod_status_phase{phase=~\"Pending\"}) or vector(0)) / (sum(kube_pod_status_phase{phase=~\"Running|Pending|Unknown|Failed\"}) > 0)",
-          "legendFormat": "Pending",
-          "instant": false,
-          "format": "time_series"
-        },
-        {
-          "refId": "C",
-          "expr": "100 * (sum(kube_pod_status_phase{phase=~\"Unknown\"}) or vector(0)) / (sum(kube_pod_status_phase{phase=~\"Running|Pending|Unknown|Failed\"}) > 0)",
-          "legendFormat": "Unknown",
-          "instant": false,
-          "format": "time_series"
-        },
-        {
-          "refId": "D",
-          "expr": "100 * (sum(kube_pod_status_phase{phase=~\"Failed\"}) or vector(0)) / (sum(kube_pod_status_phase{phase=~\"Running|Pending|Unknown|Failed\"}) > 0)",
-          "legendFormat": "Failed",
-          "instant": false,
-          "format": "time_series"
+          "panelId": 22,
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          }
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percent",
+          "unit": "short",
           "color": {
             "mode": "palette-classic"
           },
@@ -4385,13 +4369,10 @@
             "showPoints": "never",
             "gradientMode": "none",
             "stacking": {
-              "mode": "normal",
+              "mode": "percent",
               "group": "A"
             }
-          },
-          "min": 0,
-          "max": 100,
-          "decimals": 2
+          }
         },
         "overrides": [
           {
@@ -4467,7 +4448,28 @@
           "mode": "multi",
           "sort": "none"
         }
-      }
+      },
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "mode": "outer",
+            "byField": "Time"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "Time": 0,
+              "Running": 1,
+              "Pending": 2,
+              "Unknown": 3,
+              "Failed": 4
+            }
+          }
+        }
+      ]
     },
     {
       "id": 336,
@@ -4487,43 +4489,15 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "100 * (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"2[0-9]{2}\"}[$__rate_interval])) or vector(0)) / (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"[1-5][0-9]{2}\"}[$__rate_interval])) > 0)",
-          "legendFormat": "2xx",
-          "instant": false,
-          "format": "time_series"
-        },
-        {
-          "refId": "B",
-          "expr": "100 * (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"1[0-9]{2}\"}[$__rate_interval])) or vector(0)) / (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"[1-5][0-9]{2}\"}[$__rate_interval])) > 0)",
-          "legendFormat": "1xx",
-          "instant": false,
-          "format": "time_series"
-        },
-        {
-          "refId": "C",
-          "expr": "100 * (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"3[0-9]{2}\"}[$__rate_interval])) or vector(0)) / (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"[1-5][0-9]{2}\"}[$__rate_interval])) > 0)",
-          "legendFormat": "3xx",
-          "instant": false,
-          "format": "time_series"
-        },
-        {
-          "refId": "D",
-          "expr": "100 * (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"4[0-9]{2}\"}[$__rate_interval])) or vector(0)) / (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"[1-5][0-9]{2}\"}[$__rate_interval])) > 0)",
-          "legendFormat": "4xx",
-          "instant": false,
-          "format": "time_series"
-        },
-        {
-          "refId": "E",
-          "expr": "100 * (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"5[0-9]{2}\"}[$__rate_interval])) or vector(0)) / (sum(rate(apiserver_request_total{job=\"apiserver\",code=~\"[1-5][0-9]{2}\"}[$__rate_interval])) > 0)",
-          "legendFormat": "5xx",
+          "expr": "sum by (class) (label_replace(rate(apiserver_request_total{job=\"apiserver\",code=~\"[1-5][0-9]{2}\"}[$__rate_interval]), \"class\", \"$1\", \"code\", \"([1-5])[0-9]{2}\"))",
+          "legendFormat": "{{class}}xx",
           "instant": false,
           "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percent",
+          "unit": "reqps",
           "color": {
             "mode": "palette-classic"
           },
@@ -4536,13 +4510,10 @@
             "showPoints": "never",
             "gradientMode": "none",
             "stacking": {
-              "mode": "normal",
+              "mode": "percent",
               "group": "A"
             }
-          },
-          "min": 0,
-          "max": 100,
-          "decimals": 2
+          }
         },
         "overrides": [
           {
@@ -4633,7 +4604,31 @@
           "mode": "multi",
           "sort": "none"
         }
-      }
+      },
+      "maxDataPoints": 480,
+      "interval": "30s",
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "mode": "outer",
+            "byField": "Time"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "Time": 0,
+              "2xx": 1,
+              "1xx": 2,
+              "3xx": 3,
+              "4xx": 4,
+              "5xx": 5
+            }
+          }
+        }
+      ]
     }
   ],
   "links": [
