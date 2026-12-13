@@ -4,7 +4,9 @@ import ipaddress
 import json
 import os
 import subprocess
+import urllib.error
 import urllib.request
+from http import HTTPStatus
 
 HTTP_PORT = 80
 GRAFANA_SERVICE = "kube-prometheus-stack-grafana"
@@ -33,6 +35,20 @@ def litellm_transport(cmd: list[str]) -> tuple[str, urllib.request.OpenerDirecto
     return _transport(
         [*cmd, "-n", "llm"], "litellm", LITELLM_HOST.split(":", 1)[0], 4000, "LiteLLM"
     )
+
+
+def check_litellm_route(origin: str, opener: urllib.request.OpenerDirector) -> None:
+    """Verify anonymous rejection without accessing a Secret or generating a key."""
+    request = urllib.request.Request(origin + "/v1/models", headers={"Host": LITELLM_HOST})
+    try:
+        with opener.open(request, timeout=8):
+            pass
+    except urllib.error.HTTPError as error:
+        error.close()
+        if error.code == HTTPStatus.UNAUTHORIZED:
+            return
+    msg = "Expected LiteLLM to reject the anonymous models request with HTTP 401"
+    raise RuntimeError(msg)
 
 
 def _transport(

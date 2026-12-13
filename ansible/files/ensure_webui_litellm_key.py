@@ -8,8 +8,15 @@ import subprocess
 import urllib.request
 from typing import cast
 
+from controller_service import LITELLM_HOST, check_litellm_route, litellm_transport
+
 parser = argparse.ArgumentParser()
 parser.add_argument("--model", action="append")
+parser.add_argument(
+    "--check-route",
+    action="store_true",
+    help="Check only DNS and anonymous rejection; do not read credentials or change state",
+)
 args = parser.parse_args()
 desired_models = args.model or ["qwen3.8-27b"]
 
@@ -21,18 +28,26 @@ def kubectl(*argv: str, data: str | None = None) -> str:
     ).stdout
 
 
+base, opener = litellm_transport(["kubectl"])
+if args.check_route:
+    check_litellm_route(base, opener)
+    print("LiteLLM Service DNS verified; anonymous models request rejected with 401")
+    raise SystemExit(0)
+
 secret = json.loads(kubectl("get", "secret", "litellm-env", "-o", "json"))
 master = base64.b64decode(secret["data"]["LITELLM_MASTER_KEY"]).decode()
-ip = kubectl("get", "svc", "litellm", "-o", "jsonpath={.spec.clusterIP}")
-opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def request(path: str, data: "dict[str, object] | None" = None) -> "dict[str, object]":
     """Call the internal LiteLLM endpoint once and return parsed JSON."""
     req = urllib.request.Request(
-        "http://" + ip + ":4000" + path,
+        base + path,
         data=None if data is None else json.dumps(data).encode(),
-        headers={"Authorization": "Bearer " + master, "Content-Type": "application/json"},
+        headers={
+            "Host": LITELLM_HOST,
+            "Authorization": "Bearer " + master,
+            "Content-Type": "application/json",
+        },
     )
     with opener.open(req, timeout=30) as response:
         return cast("dict[str, object]", json.load(response))

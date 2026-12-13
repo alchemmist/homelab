@@ -97,6 +97,17 @@ Upstream reference: https://docs.litellm.ai/docs/proxy/deploy
 
 The local Qwen deployment uses 7200-second request and streaming timeouts to accommodate long single-GPU requests and queueing. vLLM still has one active sequence; queue saturation can still exceed that deadline.
 
+### Maintenance clients
+
+For `ansible/files/configure_litellm_branding.py` and
+`ansible/files/ensure_webui_litellm_key.py`, use `--check-route` **only** for
+DNS testing. Without that option they can change configuration or keys.
+Run from a trusted checkout or stage `scripts/controller_service.py` as a
+regular file beside each script (dereference the repository symlink).
+The probe checks the internal Service DNS answer and anonymous `/v1/models`
+401 before any Secret access; it does not fetch public assets or run inference.
+A mismatch stops administrative mode too. Public branding URLs are unchanged.
+
 ## Socrat branding
 
 The admin dashboard uses the supplied Socrat portrait with a vector wordmark in light/dark variants and the supplied circular image as the favicon. Assets are versioned under `deploy/litellm/branding/` and served over HTTPS at `/branding/` by a small nginx deployment in the infrastructure chart, backed by a dedicated PVC. No external image host is required. Original raster images remain unchanged.
