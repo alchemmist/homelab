@@ -133,6 +133,8 @@ historical and are not used for this stage.
 
 ### What is prepared, and what is NOT installed
 
+> **Historical two-host proposal.** The December 13 [namespace readback](../../../platform/service-dns-register.md#renderer-ips-versus-deployed-routes-december-13) found five machine Deployments but no optional Grafana frontend. The fixed upstream below is not a dependency of those peer Pods. Do not install the example as a DNS migration. See [independent access](netbird-independent-access.md) for the later topology.
+
 The renderer produces a separate namespace `netbird-host-peers`, a 64Mi PVC per
 host, Recreate Deployments, pinned NetBird 0.82.0, hostNetwork, **only**
 NET_ADMIN/NET_RAW/BPF + the CharDevice `/dev/net/tun`. No Docker daemon,
