@@ -4670,6 +4670,12 @@
       "url": "/d/socrat-traffic-light",
       "type": "link",
       "keepTime": true
+    },
+    {
+      "title": "Live · Pods and API (3h)",
+      "url": "/d/socrat-live-breakdown",
+      "type": "link",
+      "keepTime": false
     }
   ],
   "templating": {
