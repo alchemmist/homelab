@@ -69,6 +69,45 @@ change require explicit accounting. Check the scheduled destinations as well.
 If service worsens, revert the preference through Git; this incurs another
 Recreate gap. Do not relax probe deadlines or database limits to pass the check.
 
+#### Check the rendered preference against live CNPG metadata
+
+Run this read-only check from the repository root before rollout and after a
+promotion settles. A nonzero exit means locality is **unverified**. Do not
+force a promotion or restart to test it. This complements offline Helm tests;
+it checks a stable observed primary name, not an atomic snapshot or placement.
+
+```bash
+(
+  set -euo pipefail
+  read -r ns selector < <(
+    helm template uptime-kuma charts/uptime-kuma -n uptime-kuma \
+      --set publicStatusHost=status.alchemmist.xyz \
+      --set publicEntry.kumaPolicyProxy.spreadAcrossEntrances=true |
+      .venv/bin/python -c '
+import sys, yaml
+pod, = (d["spec"]["template"]["spec"] for d in yaml.safe_load_all(sys.stdin)
+        if d and d["kind"] == "Deployment" and d["metadata"]["name"] == "gatus")
+rule, = pod["affinity"]["podAffinity"]["preferredDuringSchedulingIgnoredDuringExecution"]
+term = rule["podAffinityTerm"]
+ns, = term["namespaces"]
+print(ns, ",".join(k + "=" + v for k, v in term["labelSelector"]["matchLabels"].items()))'
+  )
+  k() { kubectl --context Socrat --request-timeout=8s -n "$ns" get "$@"; }
+  primary() {
+    k clusters.postgresql.cnpg.io pg-common -o json |
+      jq -er '.status | .currentPrimary | select(type == "string" and length > 0)'
+  }
+  before=$(primary)
+  matched=$(k pods -l "$selector" -o json | jq -er '
+    .items | select(length == 1) | .[0] | select(.metadata.deletionTimestamp == null)
+    | select(any(.status.conditions[]; .type == "Ready" and .status == "True"))
+    | .metadata.name')
+  after=$(primary)
+  test "$ns" = postgres && test "$before" = "$matched" && test "$matched" = "$after" || exit 1
+  printf 'Matched Ready primary: %s/%s\n' "$ns" "$matched"
+)
+```
+
 ### Node-specific gateway DNS and scheduled cutover accepted (December 13)
 
 `deploy/argocd/apps/private-gateway.yaml` opts into `socrat0HealthDNS` on the owner chart. `root` and `private-gateway` reconciled automatically. The headless Service `syncthing/private-gateway-health-socrat-0` has no selector: the hostNetwork Pod address is LAN, not the WG listener. The existing gateway ConfigMap, DaemonSet generation, gateway and exporter Pod UIDs, container IDs and restart counts stayed unchanged.
