@@ -6,15 +6,32 @@ import math
 import re
 import socket
 import time
-import urllib.request
+from http.client import OK, HTTPConnection
+
+VOTERS = frozenset({"socrat-0", "socrat-2", "socrat-4"})
+PROGRESS = ("etcd_server_proposals_committed_total", "etcd_server_proposals_applied_total")
+
+
+def local_metrics() -> list[str]:
+    """Use only loopback, without proxies, redirects or host discovery."""
+    if socket.gethostname() not in VOTERS:
+        msg = "not a current Socrat voter"
+        raise ValueError(msg)
+    connection = HTTPConnection("127.0.0.1", 2381, timeout=5)
+    try:
+        connection.request("GET", "/metrics")
+        with connection.getresponse() as response:
+            if response.status != OK:
+                msg = "local metrics unavailable"
+                raise ValueError(msg)
+            return response.read().decode().splitlines()
+    finally:
+        connection.close()
 
 
 def sample() -> "tuple[dict[float, int], dict[str, float]]":
     """Sample one member's WAL fsync histogram and its process scalars."""
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
-        "http://127.0.0.1:2381/metrics", timeout=5
-    ) as response:
-        lines = response.read().decode().splitlines()
+    lines = local_metrics()
     prefix = "etcd_disk_wal_fsync_duration_seconds"
     buckets = {}
     scalars = {}
@@ -27,6 +44,7 @@ def sample() -> "tuple[dict[float, int], dict[str, float]]":
             "process_start_time_seconds",
             "etcd_server_has_leader",
             "etcd_server_leader_changes_seen_total",
+            *PROGRESS,
             prefix + "_count",
         ):
             if line.startswith(key + " "):
@@ -46,6 +64,10 @@ def summarize(
     if x.keys() != y.keys() or t["process_start_time_seconds"] != s["process_start_time_seconds"]:
         drifted = "changed process or bucket schema"
         raise ValueError(drifted)
+    counters = (*PROGRESS, "etcd_server_leader_changes_seen_total")
+    if any(not (0 <= s[key] <= t[key] < math.inf) for key in counters):
+        msg = "counter reset or invalid progress sample"
+        raise ValueError(msg)
     delta = {k: y[k] - x[k] for k in sorted(x)}
     values = list(delta.values())
     n = delta[math.inf]
@@ -60,6 +82,8 @@ def summarize(
 
     return {
         "observations": n,
+        "committed_delta": int(t[PROGRESS[0]] - s[PROGRESS[0]]),
+        "applied_delta": int(t[PROGRESS[1]] - s[PROGRESS[1]]),
         "p95_upper_ms": bound(0.95),
         "p99_upper_ms": bound(0.99),
         "max_upper_ms": bound(1),
@@ -71,12 +95,18 @@ def summarize(
 
 if __name__ == "__main__":
     host = socket.gethostname()
-    assert host in ("socrat-0", "socrat-1", "socrat-2")
+    started_at = int(time.time())
     start = time.monotonic()
     a = sample()
     time.sleep(60)
     b = sample()
     print(
         host,
-        json.dumps({**summarize(a, b), "elapsed_s": round(time.monotonic() - start, 1)}),
+        json.dumps(
+            {
+                "start_unix": started_at,
+                **summarize(a, b),
+                "elapsed_s": round(time.monotonic() - start, 1),
+            }
+        ),
     )
