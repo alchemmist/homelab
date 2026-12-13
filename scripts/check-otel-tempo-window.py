@@ -12,6 +12,7 @@ import subprocess
 import time
 import urllib.request
 from decimal import Decimal
+from itertools import pairwise
 
 DNS = "otel-tempo.cattle-monitoring-system.svc.cluster.local"
 UNIT = "homelab-otel-traces.service"
@@ -30,7 +31,7 @@ SERIES = {
 }
 
 
-def invocation():
+def invocation() -> str:
     """Require the same active sampler before and after each read."""
     state = subprocess.check_output(
         ["systemctl", "show", UNIT, "-p", "ActiveState,InvocationID"],
@@ -44,11 +45,12 @@ def invocation():
         or not re.fullmatch("[0-9a-f]{32}", ident)
         or not int(ident, 16)
     ):
-        raise ValueError("sampler not active or missing invocation")
+        msg = "sampler not active or missing invocation"
+        raise ValueError(msg)
     return ident
 
 
-def parse(lines, address):
+def parse(lines: list[bytes], address: str) -> dict[str, int]:
     """Fail closed on unknown route, missing series or ambiguous samples."""
     keys = {value: key for key, value in SERIES.items()}
     sent = (
@@ -57,7 +59,7 @@ def parse(lines, address):
         + '",server_port="4317"}'
     )
     keys[sent] = "sent"
-    row = {}
+    row: dict[str, int] = {}
     for raw in lines:
         name, _, value = raw.decode().strip().partition(" ")
         if (
@@ -65,29 +67,34 @@ def parse(lines, address):
             and 'exporter="otlp/tempo"' in name
             and name != sent
         ):
-            raise ValueError("unexpected Tempo destination")
+            msg = "unexpected Tempo destination"
+            raise ValueError(msg)
         if name not in keys:
             continue
         number = Decimal(value)
         key = keys[name]
         if key in row or not number.is_finite() or number < 0 or number != int(number):
-            raise ValueError(f"invalid or duplicate {key}")
+            msg = f"invalid or duplicate {key}"
+            raise ValueError(msg)
         row[key] = int(number)
     if len(row) != len(keys):
-        raise ValueError("incomplete sampler metrics")
+        msg = "incomplete sampler metrics"
+        raise ValueError(msg)
     return row
 
 
-def summarize(rows):
+def summarize(rows: list[dict[str, int]]) -> dict[str, object]:
     """Keep decision, input, and exporter evidence separate."""
     if len(rows) < MINIMUM_SAMPLES:
-        raise ValueError("short window")
+        msg = "short window"
+        raise ValueError(msg)
     counters = [*SERIES, "sent"]
     counters.remove("queue")
-    increments = [b["accepted"] - a["accepted"] for a, b in zip(rows, rows[1:])]
-    for a, b in zip(rows, rows[1:]):
+    increments = [b["accepted"] - a["accepted"] for a, b in pairwise(rows)]
+    for a, b in pairwise(rows):
         if any(b[key] < a[key] for key in counters):
-            raise ValueError("counter reset")
+            msg = "counter reset"
+            raise ValueError(msg)
     gaps = [r["new"] - r["sampled"] - r["skipped"] for r in rows]
     delta = {key: rows[-1][key] - rows[0][key] for key in counters}
     return {
@@ -99,7 +106,8 @@ def summarize(rows):
     }
 
 
-def main():
+def main() -> None:
+    """Summarize the sampler window and emit the verdict."""
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--dns", action="store_true")
@@ -108,7 +116,7 @@ def main():
     address = DNS if args.dns else str(args.legacy_ip)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     initial = invocation()
-    rows = []
+    rows: list[dict[str, int]] = []
     start = time.monotonic()
     for i in range(15):
         if i:
@@ -116,7 +124,8 @@ def main():
         with opener.open("http://10.250.0.1:8888/metrics", timeout=4) as response:
             rows.append(parse(response, address))
         if invocation() != initial:
-            raise ValueError("sampler restarted")
+            msg = "sampler restarted"
+            raise ValueError(msg)
     print(
         json.dumps(
             {

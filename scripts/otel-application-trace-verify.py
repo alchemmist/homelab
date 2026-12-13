@@ -19,6 +19,7 @@ import json
 import os
 import re
 import ssl
+import sys
 import urllib.request
 from pathlib import Path
 from typing import cast
@@ -301,7 +302,8 @@ def summarize_production_open_webui(document: object, trace_id: str, parent_id: 
 def fetch_trace(trace_id: str) -> dict[str, object]:
     """Fetch only an exact trace ID over verified native client TLS."""
     if os.geteuid() != 0 or not re.fullmatch("[0-9a-f]{32}", trace_id):
-        raise ValueError("Protected valid trace ID required")
+        msg = "Protected valid trace ID required"
+        raise ValueError(msg)
     tls = Path("/var/lib/homelab-otel/tls")
     context = ssl.create_default_context(cafile=str(tls / "ca.crt"))
     context.load_cert_chain(str(tls / "client.crt"), str(tls / "client.key"))
@@ -389,7 +391,7 @@ def run(
     else:
         report = summarize(document, trace_id, parent_id)
     (output / "result.json").write_text(json.dumps(report, indent=2) + "\n")
-    print(json.dumps(report))
+    sys.stdout.write(json.dumps(report) + "\n")
     if not report["success"]:
         msg = "Internal SDK child or negative privacy proof did not pass"
         raise ValueError(msg)

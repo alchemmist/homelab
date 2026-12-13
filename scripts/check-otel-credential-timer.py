@@ -9,7 +9,8 @@ UNIT = "homelab-otel-credentials"
 RECENT_COMPLETION_US = 300_000_000
 
 
-def show(suffix, keys):
+def show(suffix: str, keys: list[str]) -> dict[str, str]:
+    """Read one systemd unit's requested properties into a field map."""
     out = subprocess.check_output(
         ["systemctl", "show", UNIT + "." + suffix, "--property=" + ",".join(keys)],
         text=True,
@@ -17,12 +18,13 @@ def show(suffix, keys):
     )
     fields = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
     if not set(keys) <= fields.keys():
-        raise ValueError("incomplete systemd metadata")
+        msg = "incomplete systemd metadata"
+        raise ValueError(msg)
     return fields
 
 
-def assess(timer, service, now_us):
-    """A positive receipt needs a waiting timer and a recent successful completion."""
+def assess(timer: dict[str, str], service: dict[str, str], now_us: int) -> tuple[int, str]:
+    """Return the exit code and reason for the credential-timer headroom."""
     if timer["ActiveState"] != "active" or timer["SubState"] == "elapsed":
         return 1, "timer_not_scheduled"
     if service["ActiveState"] == "failed" or service["Result"] not in ("", "success"):
@@ -42,7 +44,8 @@ def assess(timer, service, now_us):
     return 0, "waiting_recent_success"
 
 
-def main():
+def main() -> tuple[int, str]:
+    """Report the credential-timer headroom verdict."""
     timer = show("timer", ["ActiveState", "SubState"])
     service = show(
         "service",
@@ -56,5 +59,5 @@ if __name__ == "__main__":
         rc, reason = main()
     except (OSError, ValueError, subprocess.SubprocessError):
         rc, reason = 2, "observation_unavailable"
-    print(json.dumps({"timer": UNIT, "status": reason}))
+    sys.stdout.write(json.dumps({"timer": UNIT, "status": reason}) + "\n")
     sys.exit(rc)
