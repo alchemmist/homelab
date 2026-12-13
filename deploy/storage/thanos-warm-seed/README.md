@@ -259,17 +259,19 @@ The recovery and capacity vetoes still apply, including to read-only checks.
 
 ### Suspended Kubernetes comparison
 
-`python -m scripts.thanos_migration.check_job RUN IMAGE_SHA256 REVIEW_SHA256`
-only renders a Kubernetes List. Both digests are 64 lowercase hex characters;
+`python -m scripts.thanos_migration.check_job RUN REVIEW_SHA256`
+only renders a Kubernetes List. The review digest is 64 lowercase hex characters;
 the review digest covers the exact bytes of `object.json`, including any final
 newline. Use a unique lowercase run ID for each attempt. The renderer does not
 contact the cluster. It cannot unsuspend the Job, create storage, mint a lease
 or authorize writes. Keep it outside automated reconciliation and pruning.
 
-The image reference is a reserved build target, not a published release. Require
-a reviewed image digest, Python 3.12+ with the verifier installed in system
-site-packages for isolated mode, locked SDK dependencies, a non-root smoke test
-and independent image verification before any real submission. Do not mount
+The Linux amd64 verifier from `afd206ecbd9ac608ab3c2b682d791b7cf76aea20`
+was published to private Harbor as `homelab/thanos-check`. The renderer pins
+the registry manifest digest, not a local ID or mutable tag. Require the
+namespace-local, dedicated pull-only `thanos-check-harbor-pull` Secret before
+admission. Do not copy another workload's credentials. Review the registry
+scan, recheck the digest and verify the actual pull before release. Do not mount
 executable scripts, an approval signer or a Kubernetes API token. The two
 existing store ingress labels admit traffic, not write permission. Review all
 additive NetworkPolicies and enforce the run policy before admitting a pod.
@@ -323,3 +325,14 @@ inputs. Without a review or a lease the command must exit 1 with only
 `comparison stopped` on stderr. A successful synthetic check is not production
 approval. Do not pass a local image ID as the Kubernetes registry manifest
 digest. Publishing, pinning and admitting an image remain separate steps.
+
+### Passive preflight
+
+`python -m scripts.thanos_migration.preflight` reads only Socrat kubelet
+filesystem statistics, aggregated failure events and both CronJob statuses.
+It emits no Secret contents, never reads S3 and always exits nonzero. A false
+check means a veto or unavailable evidence. The 120 GiB conservative observer
+floor is distinct from the 50 GiB workshop warning. A past successful CronJob
+does not cover a later failed run. An empty or incomplete observation cannot
+establish continuous health. This command deliberately has no lease output:
+all missing signals require independent checks before a live run.
