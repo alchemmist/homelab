@@ -81,11 +81,16 @@ def _write_host_resolver_atomically(folder: Path, p: Path, body: bytes) -> None:
             tmp_path.unlink()
 
 
-def apply() -> None:
-    """Install the rendered resolver file under explicit macOS root authorization."""
+def _require_macos_root() -> None:
+    """Reject non-macOS or unprivileged execution before any filesystem access."""
     if sys.platform != "darwin" or os.geteuid() != 0:
         msg = "Explicit macOS root authorization required"
         raise RuntimeError(msg)
+
+
+def apply() -> None:
+    """Install the rendered resolver file under explicit macOS root authorization."""
+    _require_macos_root()
     folder = _require_resolver_folder()
     backup = Path("/var/root/.local/state/netbird-bootstrap-dns")
     backup.mkdir(parents=True, exist_ok=True, mode=0o700)
