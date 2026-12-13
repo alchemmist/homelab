@@ -120,6 +120,9 @@ def test_cnpg_primary_transition_or_archiving_failure_veto() -> None:
     }
     with patch.object(preflight, "_get", return_value=cluster):
         assert preflight.database_status()
+        status["instancesStatus"] = {"healthy": [names[0], names[1], []]}
+        assert not preflight.database_status()
+        status["instancesStatus"] = {"healthy": names}
         status["targetPrimary"] = names[1]
         assert not preflight.database_status()
         status["targetPrimary"] = names[0]

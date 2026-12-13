@@ -141,10 +141,12 @@ def database_status() -> bool:
     meta = cast("dict[str,object]", cluster["metadata"])
     spec = cast("dict[str,object]", cluster["spec"])
     status = cast("dict[str,object]", cluster["status"])
-    groups = cast("dict[str,list[str]]", status["instancesStatus"])
+    groups = status["instancesStatus"]
+    if not isinstance(groups, dict):
+        return False
     conditions = cast("list[dict[str,str]]", status["conditions"])
     required = {"Initialized", "ConsistentSystemID", "Ready", "ContinuousArchiving"}
-    healthy = groups["healthy"]
+    healthy: object = groups["healthy"]
     return (
         meta["name"] == "pg-critical"
         and meta["namespace"] == "postgres"
@@ -155,8 +157,8 @@ def database_status() -> bool:
         )
         and groups.keys() == {"healthy"}
         and isinstance(healthy, list)
-        and len(healthy) == len(set(healthy)) == PG_INSTANCES
         and all(isinstance(name, str) and name.startswith("pg-critical-") for name in healthy)
+        and len(healthy) == len(set(healthy)) == PG_INSTANCES
         and status["currentPrimary"] == status["targetPrimary"] in healthy
         and required <= {item["type"] for item in conditions if item["status"] == "True"}
         and all(item["status"] == "True" for item in conditions if item["type"] in required)
