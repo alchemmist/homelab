@@ -179,7 +179,7 @@
   "internalSdkCoverageComplete": false,
   "productionApplicationDeploymentsModified": true,
   "sharedNativeHttpTransport": {
-    "endpoint": "https://10.250.0.3:44318/v1/traces",
+    "endpoint": "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces",
     "clientCertificateRequired": true,
     "tlsMinimumVersion": "1.3",
     "newMetricOrLogOwnership": false,

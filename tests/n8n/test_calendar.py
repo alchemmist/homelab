@@ -151,3 +151,62 @@ class CalendarTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_private_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Use a changed private answer even when one resolver is unavailable."""
+    from unittest.mock import Mock
+
+    monkeypatch.delenv("N8N_API_RESOLVE_ADDRESS", raising=False)
+    answer = subprocess.CompletedProcess([], 0, "10.250.0.41\n")
+    run = Mock(side_effect=[answer, subprocess.TimeoutExpired("dig", 4), answer])
+    monkeypatch.setattr(subprocess, "run", run)
+    args = sync.transport()
+    assert args[:4] == ["curl", "-q", "--noproxy", "*"]
+    assert args[-2:] == ["--resolve", "n8n.socrat.alchemmist.xyz:443:10.250.0.41"]
+    assert not {"--insecure", "--location", "--retry"}.intersection(args)
+    assert [c.args[0][-3:] for c in run.call_args_list] == [
+        ["@" + server, "n8n.socrat.alchemmist.xyz.", "A"] for server in sync.PRIVATE_RESOLVERS
+    ]
+
+
+@pytest.mark.parametrize(
+    "bad", ["", "10.250.0.3", "192.0.2.1", "10.250.0.1\n10.250.0.3", "alias.example."]
+)
+def test_private_mismatch_never_calls_api(bad: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Even two matching answers must not mask a conflicting third one."""
+    from unittest.mock import Mock
+
+    monkeypatch.delenv("N8N_API_RESOLVE_ADDRESS", raising=False)
+    run = Mock(
+        side_effect=[
+            subprocess.CompletedProcess([], 0, row) for row in ["10.250.0.1", "10.250.0.1", bad]
+        ]
+    )
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(Path, "read_text", Mock(side_effect=AssertionError("unexpected key read")))
+    with pytest.raises((RuntimeError, ValueError)):
+        sync.api("GET", "example")
+    assert all(c.args[0][0] == "dig" for c in run.call_args_list)
+
+
+def test_no_implicit_public_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Insufficient replies require explicit operator action, not retrying a mutation."""
+    from unittest.mock import Mock
+
+    monkeypatch.delenv("N8N_API_RESOLVE_ADDRESS", raising=False)
+    run = Mock(
+        side_effect=[
+            subprocess.CompletedProcess([], 0, "10.250.0.1"),
+            subprocess.CompletedProcess([], 9),
+            subprocess.CompletedProcess([], 9),
+        ]
+    )
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(RuntimeError, match="unavailable"):
+        sync.transport()
+    monkeypatch.setenv("N8N_API_RESOLVE_ADDRESS", "192.0.2.1")
+    assert sync.transport()[-1] == "n8n.socrat.alchemmist.xyz:443:192.0.2.1"
+    monkeypatch.setenv("N8N_API_RESOLVE_ADDRESS", "192.0.2.1,192.0.2.2")
+    with pytest.raises(ValueError):
+        sync.transport()

@@ -43,6 +43,14 @@ class Observation(TypedDict):
     count: float
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Keep the native client certificate scoped to the selected Service."""
+
+    def redirect_request(self, *args: object, **kwargs: object) -> None:
+        """Reject redirects, including POST-to-GET rewrites."""
+        return None
+
+
 def _mapping(value: object) -> dict[str, object]:
     """Narrow one JSON value to its mapping."""
     return cast("dict[str, object]", value)
@@ -298,7 +306,7 @@ def fetch(
     """Bound the entire logical query, including all optional partitions."""
     timestamp = time.time() if at is None else at
     opener = urllib.request.build_opener(
-        urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
+        NoRedirect(), urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
     )
     remaining = BODY_BUDGET
     rows: list[Observation] = []

@@ -102,9 +102,17 @@ Source: `docs/n8n/calendar-voice-reminder.json` and
 - Both use native credential references, reject ambiguous names/active changes,
   and preserve the existing records. Raw internal URLs in HTTP nodes remain
   forbidden; only the scoped custom node implements the approved exception.
-- `N8N_API_RESOLVE_ADDRESS` optionally selects an existing public ingress if WG
-  is down (e.g. 176.98.185.59). TLS hostname validation and API auth stay enabled;
-  connect/request timeouts are bounded. Mutations are not blindly retried.
+- The shared operator API client requires `dig` and curl. Before reading the
+  key, it queries `n8n.socrat.alchemmist.xyz.` at the three private WG resolvers
+  (`10.250.0.{1,3,2}`). At least two must return the same single WG IPv4 address;
+  conflicting, empty or public answers stop the request. The checked address
+  is passed to curl for this request only. No system DNS fallback, proxy,
+  redirects, TLS bypass or automatic mutation retries.
+- To roll back routing for one invocation, explicitly set `N8N_API_RESOLVE_ADDRESS`
+  to the independently verified former gateway IPv4 address. This bypasses DNS;
+  public ingress requires separate approval. Validate `/healthz` without a key
+  from the actual operator network first. A healthy gateway does not authorize
+  management API access or workflow execution.
 
 Private local files (0600, parent 0700), never commit:
 

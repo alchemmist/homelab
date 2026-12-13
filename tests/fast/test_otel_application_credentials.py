@@ -94,6 +94,27 @@ class ApplicationCredentialTests(unittest.TestCase):
                     and rule["resourceNames"] == [role["metadata"]["namespace"]]
                 )
 
+    def test_sdk_scope_matches_service_dns_not_the_receiver_bind(self) -> None:
+        """Keep the shared client contract aligned with both defaults and SDK overlays."""
+        monitoring = ROOT / "deploy/monitoring"
+        scope = json.loads((monitoring / "otel-application-scope.json").read_text())
+        endpoint = scope["sharedNativeHttpTransport"]["endpoint"]
+        assert endpoint == (
+            "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces"
+        )
+        for path, section, field in (
+            ("charts/lms/values.yaml", "tracing", "endpoint"),
+            ("deploy/lms/values.yaml", "tracing", "endpoint"),
+            ("charts/wishlist/values.yaml", "observability", "tracesEndpoint"),
+            ("charts/vllm/values.yaml", "otel", "endpoint"),
+        ):
+            assert yaml.safe_load((ROOT / path).read_text())[section][field] == endpoint
+        for app in ("open-webui", "vllm"):
+            values = yaml.safe_load((monitoring / f"otel-{app}-sdk-values.yaml").read_text())
+            env = values["otel"]["environment"]
+            assert env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] == endpoint
+            assert env["OTEL_EXPORTER_OTLP_INSECURE"] == "false"
+
     def test_native_ingress_has_no_second_sampler_or_other_signal_owner(self) -> None:
         """The native ingress has no second sampler or other signal owner."""
         config = yaml.safe_load(

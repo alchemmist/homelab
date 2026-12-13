@@ -6,6 +6,7 @@ import ipaddress
 import socket
 import ssl
 
+SERVICE = "traefik-moscow.traefik-moscow.svc.cluster.local."
 HOSTS = ("alchemmist.xyz", "www.alchemmist.xyz")
 TITLE = b"<title>Personal blog of Anton Grishin</title>"
 
@@ -17,6 +18,15 @@ def service_ip(value: str) -> str:
         msg = "Expected the private Moscow Service ClusterIP"
         raise ValueError(msg)
     return str(address)
+
+
+def resolve_service() -> str:
+    """Validate the entire absolute DNS answer before dialing a numeric address."""
+    answers = socket.getaddrinfo(SERVICE, 443, type=socket.SOCK_STREAM)
+    addresses = {service_ip(str(row[4][0])) for row in answers}
+    if len(addresses) != 1:
+        raise ValueError("Expected one private Service address")
+    return addresses.pop()
 
 
 def probe(host: str, address: str) -> bool:
@@ -37,12 +47,19 @@ def probe(host: str, address: str) -> bool:
 def main() -> int:
     """Return failure for either hostname without logging response bodies or secrets."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("service_ip", type=service_ip)
+    parser.add_argument(
+        "service_ip", type=service_ip, nargs="?", help="Explicit legacy baseline only"
+    )
     args = parser.parse_args()
+    try:
+        address = args.service_ip if args.service_ip is not None else resolve_service()
+    except (OSError, ValueError) as error:
+        print(f"Private Service resolution failed ({type(error).__name__})")
+        return 1
     ok = True
     for host in HOSTS:
         try:
-            passed = probe(host, args.service_ip)
+            passed = probe(host, address)
         except (OSError, http.client.HTTPException) as error:
             print(f"{host}: failed ({type(error).__name__})")
             ok = False

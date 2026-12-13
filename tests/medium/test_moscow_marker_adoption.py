@@ -14,6 +14,7 @@ import pytest
 from ci.quality import moscow_marker_adoption as m
 from ci.quality import moscow_marker_wire as wire
 
+FIXTURE_PEER = "10.43.1.23"
 WIRE_CYCLE_CALLS = 4
 SAMPLE_TIMEOUT_SECONDS = 5
 
@@ -259,7 +260,7 @@ def test_blog_control_reads_real_tls_response(
             conn.sendall(reply_ok.encode() + wire.TITLE)
 
     def connect(peer: tuple[str, int], timeout: float) -> socket.socket:
-        assert peer == (wire.PEER, 443)
+        assert peer == (FIXTURE_PEER, 443)
         assert timeout == SAMPLE_TIMEOUT_SECONDS
         return local
 
@@ -267,7 +268,7 @@ def test_blog_control_reads_real_tls_response(
     monkeypatch.setattr(ssl, "create_default_context", lambda: client)
     with ThreadPoolExecutor(max_workers=1) as pool:
         reply = pool.submit(respond)
-        assert wire.sample(wire.BLOG, "/", tls=True, limit=wire.BLOG_LIMIT) == (
+        assert wire.sample(FIXTURE_PEER, wire.BLOG, "/", tls=True, limit=wire.BLOG_LIMIT) == (
             wire.BLOG_STATUS,
             wire.TITLE,
         )
@@ -325,7 +326,9 @@ def test_truncated_404_is_not_a_valid_off_response(monkeypatch: pytest.MonkeyPat
         remote.shutdown(socket.SHUT_WR)
         monkeypatch.setattr(socket, "create_connection", lambda *_args, sock=local, **_kwargs: sock)
         with pytest.raises(ValueError, match="incomplete"):
-            wire.sample(wire.MARKER, "/ingress-check", tls=False, limit=wire.MARKER_LIMIT)
+            wire.sample(
+                FIXTURE_PEER, wire.MARKER, "/ingress-check", tls=False, limit=wire.MARKER_LIMIT
+            )
 
 
 def test_oversized_close_delimited_http_reply_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -342,7 +345,9 @@ def test_oversized_close_delimited_http_reply_rejected(monkeypatch: pytest.Monke
         remote.shutdown(socket.SHUT_WR)
         monkeypatch.setattr(socket, "create_connection", lambda *_args, sock=local, **_kwargs: sock)
         with pytest.raises(ValueError, match="oversized"):
-            wire.sample(wire.MARKER, "/ingress-check", tls=False, limit=wire.MARKER_LIMIT)
+            wire.sample(
+                FIXTURE_PEER, wire.MARKER, "/ingress-check", tls=False, limit=wire.MARKER_LIMIT
+            )
 
 
 def test_marker_wire_requires_unambiguous_complete_framing(
@@ -375,7 +380,7 @@ def test_marker_wire_requires_unambiguous_complete_framing(
             )
             if accepted:
                 assert wire.sample(
-                    wire.MARKER, "/ingress-check", tls=False, limit=wire.MARKER_LIMIT
+                    FIXTURE_PEER, wire.MARKER, "/ingress-check", tls=False, limit=wire.MARKER_LIMIT
                 ) == (
                     wire.OFF_STATUS,
                     wire.DEFAULT_404,
@@ -383,8 +388,52 @@ def test_marker_wire_requires_unambiguous_complete_framing(
             else:
                 with pytest.raises(ValueError, match="framing"):
                     wire.sample(
+                        FIXTURE_PEER,
                         wire.MARKER,
                         "/ingress-check",
                         tls=False,
                         limit=wire.MARKER_LIMIT,
                     )
+
+
+def test_verified_cycle_uses_one_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never re-resolve between the TLS controls and the private HTTP requests."""
+    from unittest.mock import Mock
+
+    dns = Mock(return_value=[(2, 1, 6, "", (FIXTURE_PEER, 443))])
+    sample = Mock(
+        side_effect=[
+            (200, wire.TITLE),
+            (404, wire.DEFAULT_404),
+            (404, wire.DEFAULT_404),
+            (200, wire.TITLE),
+        ]
+    )
+    monkeypatch.setattr(wire.socket, "getaddrinfo", dns)
+    monkeypatch.setattr(wire, "sample", sample)
+    assert wire.verified_cycle(FIXTURE_PEER) == "private-off-responses-observed"
+    dns.assert_called_once_with(
+        "traefik-moscow.traefik-moscow.svc.cluster.local.", 443, type=wire.socket.SOCK_STREAM
+    )
+    assert [c.args[0] for c in sample.call_args_list] == [FIXTURE_PEER] * WIRE_CYCLE_CALLS
+
+
+@pytest.mark.parametrize(
+    "answers", [[], ["10.43.1.24"], [FIXTURE_PEER, "::1"], [FIXTURE_PEER, "192.0.2.1"]]
+)
+def test_mismatch_never_dials(answers: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """A supplied ClusterIP is never a fallback when DNS disagrees."""
+    from unittest.mock import Mock
+
+    dns = Mock(return_value=[(2, 1, 6, "", (ip, 443)) for ip in answers])
+    dial = Mock()
+    monkeypatch.setattr(wire.socket, "getaddrinfo", dns)
+    monkeypatch.setattr(wire.socket, "create_connection", dial)
+    with pytest.raises(ValueError, match="DNS answer"):
+        wire.verified_cycle(FIXTURE_PEER)
+    dns.side_effect = wire.socket.gaierror()
+    with pytest.raises(OSError):
+        wire.verified_cycle(FIXTURE_PEER)
+    with pytest.raises(ValueError, match="private Service"):
+        wire.verified_cycle("192.0.2.1")
+    dial.assert_not_called()
