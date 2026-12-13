@@ -164,6 +164,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 "scripts/n8n-otel-log-bridge.py" = ["BLE001"]
 "scripts/netbird-internal-activate.py" = ["BLE001"]
 "scripts/run-official-mcp.py" = ["S606"]
+# prometheus-memory-repair reassigns its module-level RECEIPT path to a
+# -retry sibling on re-run so a prior attempt is never replayed; the reviewed
+# receipt seam is a single module-global (PLW0603) like the reviewed
+# operational tools that reassign their audit-destination global.
+"scripts/prometheus-memory-repair.py" = ["PLW0603"]
 "scripts/render_topology.py" = ["S314", "C901", "PLR0912", "E501"]
 "scripts/check-otel-credential-timer.py" = ["PLR0911"]
 "scripts/otel-scrape-config.py" = ["C901"]
