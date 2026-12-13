@@ -182,6 +182,9 @@ The active overlay stages a second Deployment at zero replicas in `kosm-system`.
 The existing controller remains authoritative. Never mount provisioner credentials
 in `kosm-test`: developers can read Secrets there. The system controller watches
 `kosm-test` and inherits the promoted image digest, not a second release pin.
+Keep the `kosm-test` Deployment in Git at zero replicas after cutover: it is
+still the Kustomize image source. Removing it breaks the overlay build. Require
+both rendered controller images to match the promoted `@sha256:` reference.
 The admission policy applies only to its service account. It cannot change a
 CNPG Cluster or request deletion of a retained Database. This does not confine
 SQL `CREATEROLE` to a prefix; the provisioner is a trusted platform identity.
