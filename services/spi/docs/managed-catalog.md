@@ -78,3 +78,58 @@ execution, historical replay, terminal retry, quota reset or alert muting is use
 - #146 Image proxy upstream network and IPv6 failures
 - #174 Cluster observer membership reconciliation
 - #176 Kubernetes aggregated Metrics API availability
+
+## Capacity and controlled rotation (#959)
+
+Treat 2,500 comments as a **local safety ceiling**, not evidence that every
+HTTP 403 is a capacity failure. Check all registered targets, not just review.
+Run this read-only preflight from the repository root with `gh` and `jq`.
+It prints only topic, number, count and status. Start planning at 2,000 or
+sooner if the recent daily rate leaves less time than a reviewed cutover.
+Missing, locked or invalid targets require investigation, not an automatic POST.
+
+```bash
+set -o pipefail
+gh api --paginate --slurp 'repos/alchemmist/homelab/issues?state=open&per_page=100' |
+  jq --slurpfile policy services/spi/backend/managed_catalog.json '
+    (add | INDEX(.number | tostring)) as $rows |
+    $policy[0].topics | to_entries[] | .key as $topic | .value.issue as $n |
+    $rows[$n|tostring] as $r |
+    [$topic, $n, $r.comments,
+      (if ($r == null or $r.pull_request or $r.locked or $r.state != "open" or
+           ($r.comments|type) != "number" or $r.comments < 0 or
+           (($r.title // "") | startswith("[SPI]") | not) or
+           (($r.body // "") | contains("<!-- socrat-spi-catalog:v1:"+$topic+" -->") | not))
+       then "invalid" elif $r.comments >= 2500 then "full"
+       elif $r.comments >= 2000 then "rotate" else "ok" end)] | @tsv' -r
+```
+
+This preflight is not a continuous monitor or a write permission test. Compare
+worker `queue_health`, `stage_failed` and `publication_ok` timestamps with the
+last accepted marker. Check broker permissions and throttling separately. Never
+copy evidence or credential-bearing error bodies into an issue.
+
+1. Record a private reconciliation ledger by event marker, original target,
+   stage, intent and outcome. Separate never attempted, definitive rejection,
+   ambiguous, primary confirmed and complete. Stop if any rows are unaccounted
+   for. Do not retry dead jobs as a batch.
+2. Before changing the catalog, drain or fence old writers under an approved
+   maintenance plan. Preserve intake, receipts and the database. A config
+   change does not fence another running process. Confirm a free slot first:
+   **do not create a 21st anchor**. If archival approval is pending, leave the
+   old issue open and escalate the blocked route out of band.
+3. After human approval, validate the successor title and exact topic marker.
+   Change `issue` in the same topic and retain both numbers in `members`.
+   Review the registry, fixture expectations and image together. Never deploy
+   a guessed issue number. Confirm all 20 targets and the active revision.
+4. Without a write intent, the next stage refreshes the destination using
+   same-topic aliases, including pending resolutions, without rewriting match
+   evidence or the paid report. With an intent, reconcile the original marker
+   on the **original** issue, even after closure. An absent marker on an
+   ambiguous write requires review; never send a second POST to the successor.
+5. Verify the first natural publication and late recovery, reconcile all ledger
+   rows and monitor age and errors. A route change does not requeue dead jobs.
+   On mismatched markers, unexpected writes or rising backlog, fence publication
+   again. Roll back only to a validated writable target retaining both aliases;
+   otherwise hold the route for review. Never roll back the database or erase
+   evidence to make counters match.
