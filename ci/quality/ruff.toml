@@ -20,7 +20,9 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # carries the reviewed test-idiom ground this file already records for
 # INP001/PLC0415/S603/S607 (not an importable package, in-test module loads and
 # fixed-argv real-CLI invocation) and D102/D103 docstrings and per-file
-# scenario complexity. Fixtures and harness
+# scenario complexity. D103 stays enforced tree-wide except for the reviewed
+# operational fixture programs listed below (test modules keep the existing
+# "tests/**/test_*.py" waiver). Fixtures and harness
 # programs under tests/ are the operational CLIs and golden generators they
 # stand in for, and tests exercise code paths through the internals they pin
 # (SLF001 private access, FBT001/FBT002/FBT003 boolean-shaped calls).
@@ -85,8 +87,15 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
     "T201",
     "ARG001",
     "ARG005",
-    "D103",
 ]
+# Operational reproduction fixtures and harness programs: their one top-level
+# entry point (pytest test, OTLP retry probe, CLI main) is the fixture itself,
+# matching the reviewed D103 waiver these files already carry for their
+# module-, class- and method-level names via "tests/**/test_*.py". D103 stays
+# enforced for every other tests/ module (e.g. the tests/support harnesses).
+"tests/fixtures/alertmanager-dns-fallback/bot_lost_ack.py" = ["D103"]
+"tests/fixtures/otel-loki-queue/reopen.py" = ["D103"]
+"tests/fixtures/otel-tail-shutdown/check.py" = ["D103"]
 # CI console tools print their machine-readable progress to stdout.
 "ci/**" = ["INP001", "T201"]
 # The audited subprocess dispatcher itself: this module is the single reviewed
