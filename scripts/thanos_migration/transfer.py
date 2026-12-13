@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Protocol, TypedDict, Unpack
 
 from .readback import ENDPOINT, ETAG, verify
 from .source import WARM_ENDPOINT, WORKSHOP_BUCKET, Client, conditional_body
-from .stage import CHUNK_BYTES, DEFAULT_RATE_BYTES, KEY_PATTERN, PAUSED, stage
+from .stage import CHUNK_BYTES, KEY_PATTERN, PAUSED, stage
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -23,6 +23,8 @@ if TYPE_CHECKING:
     from typing import BinaryIO
 
     from .stage import Response
+
+PUT_BYTES_PER_SECOND = 2 * 1024**2
 
 type Version = tuple[int, str]
 type Row = tuple[str, int, str, str]
@@ -41,7 +43,7 @@ class Upload:
         self.gate()
         chunk = self.stream.read(CHUNK_BYTES if amount < 0 else min(amount, CHUNK_BYTES))
         if chunk:
-            time.sleep(len(chunk) / DEFAULT_RATE_BYTES)
+            time.sleep(len(chunk) / PUT_BYTES_PER_SECOND)
             self.gate()
         return chunk
 
