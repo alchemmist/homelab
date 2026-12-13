@@ -574,6 +574,7 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
         "observer-policy": ["graph"],
         "ingress-parity": ["graph"],
         "tests-cluster": ["graph"],
+        "python": ["graph"],
         "python-scopes": ["graph"],
         "scripts-q000": ["python-scopes"],
         "deploy-i001": ["python-scopes"],
@@ -628,7 +629,9 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     )
     assert graph["ansible"]["policy"]["blocking"] is True
     local = json.loads((ROOT / "ci/quality/local-checks.json").read_text())
-    assert set(local) == {"python", "tests-fast", "manifests"}
+    assert set(local) == {"tests-fast", "manifests"}
+    assert graph["python"]["results"] == {"native": "reports/python.json"}
+    assert recipe("python") == "uv run --locked python -m ci.quality.check_python"
 
 
 def test_shell_policy_finds_extensionless_scripts_and_inline_steps(
