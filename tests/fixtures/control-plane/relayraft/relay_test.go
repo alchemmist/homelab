@@ -190,7 +190,7 @@ func TestRelayDependency(t *testing.T) {
 				}
 				for _, id := range l.online {
 					err := l.voters[id].Propose([]byte("uncertain"))
-					if !errors.Is(err, raft.ErrProposalDropped) {
+					if err != nil && !errors.Is(err, raft.ErrProposalDropped) {
 						l.check(err)
 					}
 				}
