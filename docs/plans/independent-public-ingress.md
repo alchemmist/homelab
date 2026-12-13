@@ -1292,13 +1292,22 @@ not evidence of an in-place rollback. Neither mode sends a marker request.
 After `--backend` reports the reviewed off state, use an **already authorized**
 private probe in `traefik-moscow` (label `homelab.alchemmist.xyz/moscow-probe=true`,
 Python 3 and a trusted CA bundle). Confirm the current `traefik-moscow` Service
-still owns `10.43.141.219`, TCP 80/443. Stop on mismatch or absent probe; do not
+has TCP 80/443 and a single private IPv4 ClusterIP. The probe must already have
+cluster DNS access. Stop on mismatch or absent probe; do not
 relabel a workload, use the public relay or port-forward as a substitute.
 
 ```sh
+vip=$(kubectl --context=Socrat --request-timeout=10s -n traefik-moscow \
+  get service traefik-moscow -o jsonpath='{.spec.clusterIP}') &&
 kubectl --context=Socrat --request-timeout=30s -n traefik-moscow exec -i "$PROBE" \
-  -c "$CONTAINER" -- python3 - < ci/quality/moscow_marker_wire.py
+  -c "$CONTAINER" -- python3 - "$vip" < ci/quality/moscow_marker_wire.py
 ```
+
+Inside the 24-second deadline, the client resolves only the absolute
+`traefik-moscow.traefik-moscow.svc.cluster.local.` name. The Kubernetes value
+is a cross-check, not an optional destination. Empty, mixed or mismatched
+answers stop the cycle before any connection. The DNS-isolated disposable
+Job is a separate client and its policy must not be relaxed for this check.
 
 This samples the exact HTTP marker path and trailing slash between two trusted
 HTTPS `www` title checks on the same numeric private Service. Require the exact
