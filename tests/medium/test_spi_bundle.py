@@ -77,6 +77,30 @@ class FullServiceBundleTests(unittest.TestCase):
             for doc in documents
         }
 
+    def test_worker_api_egress_matches_reviewed_kubernetes_backends(self) -> None:
+        """Keep the Service VIP and all four reviewed post-DNAT addresses distinct."""
+        policy = self.render(bundled=True)["NetworkPolicy", "automation", "spi-triage"]
+        rules = [_g(rule) for rule in _l(_g(policy["spec"])["egress"])]
+        api_port = 6443
+        assert [
+            rule for rule in rules
+            if any(_g(port)["port"] == api_port for port in _l(rule["ports"]))
+        ] == [
+            {
+                "to": [
+                    {"ipBlock": {"cidr": "10.250.0.1/32"}},
+                    {"ipBlock": {"cidr": "10.250.0.3/32"}},
+                    {"ipBlock": {"cidr": "10.250.0.41/32"}},
+                    {"ipBlock": {"cidr": "192.168.0.23/32"}},
+                ],
+                "ports": [{"port": api_port}],
+            }
+        ]
+        assert {
+            "to": [{"ipBlock": {"cidr": "10.43.0.1/32"}}],
+            "ports": [{"port": 443}],
+        } in rules
+
     def test_same_release_image_for_backend_frontend_and_scoped_broker(self) -> None:
         docs = self.render(bundled=True)
         image = "harbor.socrat.alchemmist.xyz/homelab/spi-triage@sha256:" + "a" * 64
