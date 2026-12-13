@@ -3,6 +3,7 @@
 import runpy
 import sqlite3
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -11,7 +12,7 @@ RESTORE = runpy.run_path(str(ROOT / "scripts/identity-restore-check.py"))
 GROUPS = runpy.run_path(str(ROOT / "ansible/roles/authentik/files/app_iam.py"))["LEGACY_GROUPS"]
 
 
-def check(change: str):
+def check(change: str) -> dict[str, object]:
     db = sqlite3.connect(":memory:")
     try:
         db.execute("CREATE TABLE authentik_core_group(name TEXT, is_superuser BOOLEAN)")
@@ -21,12 +22,12 @@ def check(change: str):
         )
         db.execute(change)
         count = db.execute(RESTORE["AUTHENTIK_GROUP_CHECK"]).fetchone()[0]
-        return RESTORE["_check_identity_rows"]("authentik", count)
+        return cast("dict[str, object]", RESTORE["_check_identity_rows"]("authentik", count))
     finally:
         db.close()
 
 
-def test_other_groups_do_not_substitute_for_access_review():
+def test_other_groups_do_not_substitute_for_access_review() -> None:
     result = check("INSERT INTO authentik_core_group VALUES ('homelab-other',true)")
     assert result["verifiedIdentityRows"] == len(GROUPS)
     assert result["effectiveAccessVerified"] is False
@@ -41,6 +42,6 @@ def test_other_groups_do_not_substitute_for_access_review():
         "INSERT INTO authentik_core_group VALUES ('lms-students',false)",
     ],
 )
-def test_wrong_group_contract(change):
+def test_wrong_group_contract(change: str) -> None:
     with pytest.raises(RuntimeError):
         check(change)

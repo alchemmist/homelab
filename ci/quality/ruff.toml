@@ -77,6 +77,15 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
     "S701",
     "B009",
     "C408",
+    # Operational test fixtures print their diagnostic stdout and reproduction
+    # scripts carry no docstrings; pytest fixture factories conventionally take
+    # the unused request/args/kwargs they declare. Same reviewed operational-
+    # stdout and pytest-idiom rationale as the codes above and the scripts/**
+    # operational-module block; the tests keep their assertions and coverage.
+    "T201",
+    "ARG001",
+    "ARG005",
+    "D103",
 ]
 # CI console tools print their machine-readable progress to stdout.
 "ci/**" = ["INP001", "T201"]
