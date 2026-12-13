@@ -51,7 +51,7 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # exhaustive guard chain by design (every branch pins a reviewed contract and
 # cannot move behind a shared helper without weakening the review), and its
 # fixed-argv helm render is the reviewed execution site like the drivers above.
-"ci/quality/closed_root_owners.py" = ["S603", "C901", "PLR0911", "PLR0912", "PLR0913"]
+"ci/quality/closed_root_owners.py" = ["S603", "C901", "PLR0911", "PLR0912", "PLR0913", "PLR2004", "S104"]
 # Copy-deployed VPN operational programs (persist() ships these single files
 # to hosts without a repo checkout): reviewed fixed-operand subprocess calls
 # are their documented function, and routing them through ci.quality.common
@@ -308,6 +308,27 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # of that reviewed invocation contract, so the file is never imported and N999
 # is a false positive that a rename would answer by breaking the skill.
 ".agents/skills/harbor-api/scripts/accept-robot.py" = ["N999"]
+# The reviewed CI probe and rehearsal drivers invoke reviewed fixed-argv
+# system binaries (curl on constant https origins, kubectl --context, ssh, and
+# sys.executable -u -c <fixed body>) to run their purpose: no shell, so no
+# operator string is interpreted, exactly the reviewed S603 ground recorded for
+# ci/quality/{tests,ruff_scope,common,install_tools,install_collections,npm_smoke}.py.
+# The closed-root admission compiler additionally compares against the pinned
+# two-owner count (PLR2004) and matches the uvicorn container's "0.0.0.0"
+# command literal it is auditing (S104); both are parsed comparisons, not the
+# magic-value/bind cases the rules target.
+"ci/quality/blog_fixed_tuple.py" = ["S603", "S607"]
+"ci/quality/moscow_marker_adoption.py" = ["S603", "S607"]
+"ci/quality/openhands_public_auth.py" = ["S603"]
+"ci/quality/production_witness.py" = ["S603", "S607"]
+"ci/quality/public_advertised_routes.py" = ["S603"]
+"ci/quality/socrat_bot_delivery.py" = ["S603"]
+"ci/quality/syncthing_browser_wire.py" = ["S603", "S607"]
+# The relay-controller rehearsal drives the fixture's reviewed private
+# collaborator API (_sandbox_owner, _cold_handoff) the way the reviewed
+# scripts/spi-pg/handoff.py bridge drives its shared adapter, and runs the
+# fixed helper / coordinator argv above.
+"ci/rehearsal/worker-relay-controller.py" = ["S603", "SLF001"]
 
 # The public-edge resolver patches mirror the exact typeshed socket.getaddrinfo
 # signature, whose fourth parameter is legitimately named "type".
