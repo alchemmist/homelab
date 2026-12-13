@@ -345,5 +345,5 @@ def test_gatus_checks_use_local_database_paths() -> None:
                     },
                 }
             ],
-        }
+        },
     }
