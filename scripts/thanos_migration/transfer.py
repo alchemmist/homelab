@@ -115,6 +115,9 @@ class Transfer:
                 raise ValueError(message)
             stream.seek(0)
             self._gate()
+            if not os.path.samestat(info, path.lstat()):
+                message = "staged path replaced before PUT"
+                raise ValueError(message)
             result = self.destination.put_object(
                 Bucket=WORKSHOP_BUCKET,
                 Key=key,
