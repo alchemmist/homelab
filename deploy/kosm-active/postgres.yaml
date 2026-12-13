@@ -35,18 +35,22 @@ spec:
       expression: "request.operation == 'DELETE' ? oldObject : object"
   validations:
     - expression: >-
-        request.namespace == 'postgres' && variables.db.spec.cluster.name == 'pg-internal' &&
+        request.namespace == 'postgres' && variables.db != null &&
+        variables.db.spec.cluster.name == 'pg-internal' &&
         variables.db.spec.name.matches('^kosm_[0-9a-f]{32}$') &&
         variables.db.spec.owner == variables.db.spec.name &&
         variables.db.metadata.name == variables.db.spec.name.replace('_', '-') &&
-        variables.db.spec.ensure == 'present'
+        has(variables.db.spec.ensure) && variables.db.spec.ensure == 'present'
       message: Only matching Kosm preview databases on pg-internal are allowed.
     - expression: >-
-        request.operation != 'DELETE' || variables.db.spec.databaseReclaimPolicy == 'delete'
+        request.operation != 'DELETE' ||
+        (oldObject != null && has(oldObject.spec.databaseReclaimPolicy) &&
+        oldObject.spec.databaseReclaimPolicy == 'delete')
       message: Retained databases require operator intervention.
     - expression: >-
         request.operation != 'CREATE' ||
-        (!has(object.spec.template) && !has(object.spec.extensions) && !has(object.spec.schemas) &&
+        (object != null && !has(object.spec.template) && !has(object.spec.extensions) &&
+        !has(object.spec.schemas) &&
         !has(object.spec.fdws) && !has(object.spec.servers) && !has(object.spec.tablespace) &&
         !has(object.spec.isTemplate) && !has(object.metadata.ownerReferences))
       message: Provision only empty databases without dependent objects.
