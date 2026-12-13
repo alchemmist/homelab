@@ -1,5 +1,7 @@
 # Blackbox exporter dependency sample
 
+**Historical snapshot.** The later NFS and `syncthing-0` scheduled targets now use Service DNS; see the [current rollout register](service-dns-register.md).
+
 Socrat snapshot: 2026-12-11 19:37 UTC. Consumer: monitoring-service-probes pods. Configuration: `charts/monitoring-k3s/values.yaml` and the live `cattle-monitoring-system/monitoring-service-probes` ServiceMonitor. Values below are observed Prometheus `probe_success` samples grouped by service_id (not application transactions). HTTP paths omitted. No scheduled probes changed.
 
 | ID | Target authority | Module | Address role | Sample values |
