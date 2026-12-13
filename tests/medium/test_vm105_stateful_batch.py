@@ -257,6 +257,14 @@ def expect_spi_cutover(
     rule = _mapping(_sequence(policy["ingress"])[0])
     assert rule["ports"] == [{"port": 8080, "protocol": "TCP"}]
     rule["from"] = [*_sequence(rule["from"]), {"ipBlock": {"cidr": "10.42.0.0/32"}}]
+    worker = _mapping(expected["NetworkPolicy", "spi-triage"]["spec"])
+    (api_rule,) = [
+        _mapping(entry)
+        for entry in _sequence(worker["egress"])
+        if _mapping(entry).get("ports") == [{"port": 6443}]
+    ]
+    peers = _sequence(api_rule["to"])
+    api_rule["to"] = [*peers[:2], {"ipBlock": {"cidr": "10.250.0.41/32"}}, *peers[2:]]
     deployment = _mapping(expected["Deployment", "spi-triage"]["spec"])
     pod = _mapping(_mapping(deployment["template"])["spec"])
     pod["terminationGracePeriodSeconds"] = 1860
