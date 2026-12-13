@@ -121,6 +121,9 @@ class Transfer:
                 ChecksumSHA256=base64.b64encode(bytes.fromhex(digest)).decode("ascii"),
                 Body=Upload(stream, self._gate),
             )
+            if not os.path.samestat(info, path.lstat()):
+                message = "staged path replaced during PUT; refresh inventory"
+                raise ValueError(message)
         version = result.get("ETag")
         if not isinstance(version, str) or not re.fullmatch(ETAG, version):
             message = "uncertain create; refresh inventory"

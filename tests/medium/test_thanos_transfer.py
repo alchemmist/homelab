@@ -134,3 +134,24 @@ def test_same_size_staging_change_before_put(tmp_path: Path, clients: tuple[Mock
     with pytest.raises(ValueError, match="staged content changed"):
         Transfer(tmp_path, dest, lambda: True, observe).run(source, APPROVED, create=True)
     dest.put_object.assert_not_called()
+
+
+def test_rename_during_put_aborts_without_retry(tmp_path: Path, clients: tuple[Mock, Mock]) -> None:
+    source, dest = clients
+
+    def upload(**request: object) -> dict[str, str]:
+        stream = request["Body"]
+        assert isinstance(stream, Upload)
+        replacement = tmp_path / "replacement"
+        replacement.write_bytes(b"xyz")
+        replacement.replace(tmp_path / "objects" / KEY)
+        assert stream.read() == b"abc"
+        return {"ETag": DEST[1]}
+
+    dest.put_object.side_effect = upload
+    worker = Transfer(tmp_path, dest, lambda: True, Mock(return_value=(SOURCE, None)))
+    with pytest.raises(ValueError, match="staged path replaced"):
+        worker.run(source, APPROVED, create=True)
+    dest.put_object.assert_called_once()
+    dest.get_object.assert_not_called()
+    assert not (tmp_path / "destination-evidence").exists()
