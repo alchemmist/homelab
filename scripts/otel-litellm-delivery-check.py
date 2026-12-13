@@ -75,12 +75,14 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         """Refuse the redirect so the query never leaves the selected Service."""
 
 
-MEMFD_LOOKUP = "memfd_create"
-
-
 def _memfd_create(name: str, flags: int) -> int:
-    """Open an anonymous in-memory descriptor on the Linux sidecar host."""
-    return cast("Callable[[str, int], int]", getattr(os, MEMFD_LOOKUP))(name, flags)
+    """Open an anonymous in-memory descriptor on the Linux sidecar host.
+
+    memfd_create is a guarded optional syscall, reached through cast(getattr(...))
+    so a kernel without it fails at the call rather than at import, exactly like the
+    tools/private_api_dns/source_guard.py precedent this reader mirrors.
+    """
+    return cast("Callable[[str, int], int]", getattr(os, "memfd_create"))(name, flags)
 
 
 def _provisioned_source() -> dict[str, dict[str, object]]:
@@ -117,9 +119,9 @@ def sidecar_context() -> ssl.SSLContext:
                     handle.write(cast("str", secrets[field]).encode())
                 files.append(f"/proc/self/fd/{descriptor}")
             context.load_cert_chain(files[0], files[1])
-    except (yaml.YAMLError, KeyError, TypeError, AttributeError, OSError, ValueError) as error:
+    except (yaml.YAMLError, KeyError, TypeError, AttributeError, OSError, ValueError):
         msg = SIDECAR_IDENTITY_FAILURE
-        raise ValueError(msg) from error
+        raise ValueError(msg) from None
     else:
         return context
 
@@ -148,7 +150,8 @@ def _sample_values(rows: list[dict[str, object]]) -> list[float]:
 
 def run(pod: str, application: str = "litellm", *, grafana_sidecar: bool = False) -> None:
     """Count delivered native telemetry for one allowlisted pod without reading bodies."""
-    if application not in APPLICATIONS or not re.fullmatch(application + r"-[a-z0-9-]+", pod):
+    guard = re.compile(rf"{re.escape(application)}-[a-z0-9-]+")
+    if application not in APPLICATIONS or not guard.fullmatch(pod):
         raise ValueError(POD_IDENTITY_FAILURE)
     if grafana_sidecar:
         context = sidecar_context()

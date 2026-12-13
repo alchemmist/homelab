@@ -64,18 +64,14 @@ def test_breakdown_query_budget() -> None:
     assert target["legendFormat"] == "{{class}}xx"
     assert api["fieldConfig"]["defaults"]["unit"] == "reqps"
     for panel in (pods, api):
-        assert (
-            panel["fieldConfig"]["defaults"]["custom"]["stacking"]["mode"] == "percent"
-        )
+        assert panel["fieldConfig"]["defaults"]["custom"]["stacking"]["mode"] == "percent"
 
 
 def test_stateless_query_placement() -> None:
     """Allow the rolling replacement without selecting the capacity-constrained host."""
     spec = rendered("thanos", "components", "thanos-query")["spec"]
     affinity = spec["template"]["spec"]["affinity"]["nodeAffinity"]
-    (term,) = affinity["requiredDuringSchedulingIgnoredDuringExecution"][
-        "nodeSelectorTerms"
-    ]
+    (term,) = affinity["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
     (selector,) = term["matchExpressions"]
     assert selector["key"] == "kubernetes.io/hostname"
     assert set(selector["values"]) == {"socrat-0", "socrat-5"}
