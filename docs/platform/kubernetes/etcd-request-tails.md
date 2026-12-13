@@ -61,3 +61,30 @@ entirely absent totals, equal counts with different timestamps or shared gaps.
 Verify expected instances, traffic and fresh successful scrapes independently;
 unknown coverage is not a clean result. Use the [HA runbook](k3s-ha.md) for
 native checks. No request bodies, object names or secret values are required.
+
+## Is the watch cache checker contributing to LIST latency?
+
+In Grafana **Nodes → Control plane**, compare the ConfigMap and Secret LIST
+panel with consistency checks for the same API instance and resource. Compare
+Lease GET and update separately. Use the `apiserver` job only: K3s can expose
+similar counters on a kubelet scrape. These are rolling two-minute estimates,
+not distinct incidents. Do not sum successive chart points. An idle counter
+can produce zero. A missing bucket, unequal sample counts or a failed scrape
+can remove data. Check coverage and traffic before drawing conclusions.
+
+The [K3s Kubernetes fork](https://github.com/k3s-io/kubernetes/blob/v1.36.5-k3s1/staging/src/k8s.io/apiserver/pkg/storage/cacher/delegator.go#L319-L394)
+schedules jittered checks with a five-minute base interval. The checker reads
+cache and storage at a matching revision and compares digests. A successful
+check can still involve slow storage reads. A checker error is not the same
+as a digest mismatch. Investigate either independently of request latency.
+
+For time attribution, use the same end times on a 30-second grid and shorten
+both chart windows to one minute. Require two samples per counter. Compare
+**positive steps**, not extrapolated magnitudes. In the 13 December 2026
+18:48–20:21 UTC replay (excluding the first evaluation), all 29 positive
+(instance 5, resource, time) steps for these slow LISTs coincided with successful
+checks of that resource. The reverse also held in this sample. This is a lead
+for investigation, not a request trace: other callers can share a scrape,
+checks may page, and separate counters can cross scrape boundaries. It does
+not explain the underlying transfer time or establish a cause of lease loss.
+Do not disable consistency checking or change election settings on this basis.
