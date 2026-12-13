@@ -104,7 +104,7 @@ def main():
                     break
                 except OSError:
                     time.sleep(0.1)
-            end = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5)
+            end = datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=5)
             body = json.dumps(
                 [{"labels": {"alertname": "SyntheticOnly"}, "endsAt": end.isoformat()}]
             ).encode()

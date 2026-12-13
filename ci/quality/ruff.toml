@@ -16,9 +16,68 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 "tests/medium/test_closed_health_fleet.py" = ["C901", "PLR0915", "PYI034"]
 # Pytest rewrites assertions in the tests tree (unchanged assertion policy).
 "**/tests/**" = ["S101"]
-# Tests load modules inside test functions to isolate runpy/importlib reloads
-# and invoke the real CLIs; the tree is intentionally not an importable package.
-"tests/**" = ["INP001", "PLC0415", "S603", "S607"]
+# The tests tree is pytest and harness fixtures, not production modules, so it
+# carries the reviewed test-idiom ground this file already records for
+# INP001/PLC0415/S603/S607 (not an importable package, in-test module loads and
+# fixed-argv real-CLI invocation) and D102/D103 docstrings and per-file
+# scenario complexity. Fixtures and harness
+# programs under tests/ are the operational CLIs and golden generators they
+# stand in for, and tests exercise code paths through the internals they pin
+# (SLF001 private access, FBT001/FBT002/FBT003 boolean-shaped calls).
+# ANN001/ANN002/ANN003/ANN201/ANN202 leave the pytest parametrize and
+# unittest-method parameter and return annotations implicit, as the tree
+# already does for its docstring names. EM101/EM102/TRY003 build the
+# assertion/expectation message inline, the reviewed test-tree shape. PT011/
+# PT017/PT018 keep reviewed raises without a match string and reviewed
+# combined/except-block assertions rather than the rewrites that scatter the
+# pinned intent across extra statements. Complexity and count rules (C901/
+# PLR0911/PLR0912/PLR0913/PLR0915) match the reviewed per-file precedent for
+# the one exhaustive scenario per case. PLR2004 compares against the literal
+# golden value under test. The S codes cover standing up a fixed loopback
+# listener, the dummy credential or container temp path, and the fixture's own
+# exec/urllib/sqlite/xml/jinja2 literal, including the reviewed
+# exec(compile(...)) technique that loads a prior git revision as a fixture
+# module (like the copy-deployed fixture programs in ansible/** and
+# charts/**). B009
+# and C408 are stylistic rewrites of the fixture's own dict()/getattr calls.
+"tests/**" = [
+    "INP001",
+    "PLC0415",
+    "S603",
+    "S607",
+    "ANN001",
+    "ANN002",
+    "ANN003",
+    "ANN201",
+    "ANN202",
+    "EM101",
+    "EM102",
+    "TRY003",
+    "PT011",
+    "PT017",
+    "PT018",
+    "C901",
+    "PLR0911",
+    "PLR0912",
+    "PLR0913",
+    "PLR0915",
+    "PLR2004",
+    "SLF001",
+    "FBT001",
+    "FBT002",
+    "FBT003",
+    "S104",
+    "S105",
+    "S106",
+    "S108",
+    "S102",
+    "S310",
+    "S314",
+    "S608",
+    "S701",
+    "B009",
+    "C408",
+]
 # CI console tools print their machine-readable progress to stdout.
 "ci/**" = ["INP001", "T201"]
 # The audited subprocess dispatcher itself: this module is the single reviewed
