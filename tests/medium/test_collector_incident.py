@@ -91,6 +91,7 @@ def test_collector_scope(tmp_path: Path) -> None:
     (tmp_path / "rules.yaml").write_text(yaml.safe_dump(yaml.safe_load(rendered)["spec"]))
     rules = yaml.safe_load(rendered)["spec"]["groups"][0]["rules"]
     expr = next(rule["expr"] for rule in rules if rule.get("alert") == COLLECTOR)
+    assert expr.endswith(f") >= {len(targets)}\n  )\n) or vector(0)) < 2")
     coverage = expr.split("\nor\n")[1].removesuffix(" < 2")
     cases = [
         _scenario(mode, targets, coverage)
@@ -117,7 +118,9 @@ def test_scrape_identity() -> None:
         ["helm", "template", "monitoring", str(CHART), "-s", "templates/service-probes.yaml"],
         text=True,
     )
-    monitor = next(doc for doc in yaml.safe_load_all(rendered) if doc["kind"] == "ServiceMonitor")
+    resources = {doc["kind"]: doc for doc in yaml.safe_load_all(rendered)}
+    assert resources["Deployment"]["spec"]["replicas"] == 2
+    monitor = resources["ServiceMonitor"]
     endpoints = monitor["spec"]["endpoints"]
     jobs = set()
     targets = yaml.safe_load((CHART / "values.yaml").read_text())["serviceProbes"]["targets"]
