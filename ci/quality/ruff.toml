@@ -69,9 +69,20 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # Operational single-file programs below are deployed by copy (no package
 # layout makes sense): stdout is their CLI contract, subprocess/urllib calls on
 # reviewed fixed operands are their purpose, sys.path or bootstrap code can
-# precede imports, and one cohesive procedure is the documented interface.
+# precede imports, and one cohesive procedure is the documented interface. The
+# ansible tree additionally carries the copy-deployed VPN/watchdog failover
+# state machine (vpn_failover.py / vpn-transit-failover.py), reviewed per-file
+# as its in-repo twins under tools/watchdog/runtime: guarded fixed-argv exec
+# (S606), the ident()-quoted sqlite_master census (S608), the app's own password
+# hash digest (S324), fixed container /tmp and /var/tmp literals (S108), the
+# parsed literal interface/port address it audits (S104, never a bind argument),
+# the guarded optional-stdlib syscall lookup behind getattr+cast (B009), the
+# reviewed fail-closed raise placement (TRY300/TRY301) and non-TypeError gates
+# (TRY004), one reviewed top-level error shape (BLE001), a reviewed CLI
+# positional boolean (FBT001), and one cohesive guard-chain procedure per mode
+# (C901/PLR0911/PLR0912/PLR0915) whose reviewed pinned bounds are PLR2004.
 "scripts/**" = ["INP001", "T201", "S603", "S607", "S310", "PLC0415", "E402", "PLR0913", "PLR0915"]
-"ansible/**" = ["INP001", "T201", "S603", "S607", "S310", "PLC0415", "E402", "PLR0913", "PLR0915"]
+"ansible/**" = ["INP001", "T201", "S603", "S606", "S607", "S104", "S108", "S310", "S314", "S324", "S608", "TRY004", "TRY300", "TRY301", "BLE001", "B009", "FBT001", "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR2004", "PLC0415", "E402"]
 "charts/**" = ["INP001", "T201", "S603", "S607", "S310", "PLC0415", "E402", "PLR0913", "PLR0915"]
 # The cold backup probe writes its sqlite staging copies into the container's
 # fixed /tmp spawn directory (never extracted, single-purpose container) and
