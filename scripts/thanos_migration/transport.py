@@ -7,6 +7,7 @@ import hashlib
 import http.client
 import re
 import ssl
+import weakref
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -81,21 +82,29 @@ class _Endpoint:
     endpoint_url: str = ENDPOINT
 
 
-@dataclass
+def _release(response: http.client.HTTPResponse, connection: http.client.HTTPSConnection) -> None:
+    try:
+        response.close()
+    finally:
+        connection.close()
+
+
 class _Stream:
-    response: http.client.HTTPResponse
-    connection: http.client.HTTPSConnection
+    """Own the GET socket until explicit close, with fallback for abandoned readers."""
+
+    def __init__(
+        self, response: http.client.HTTPResponse, connection: http.client.HTTPSConnection
+    ) -> None:
+        self.response = response
+        self._release = weakref.finalize(self, _release, response, connection)
 
     def read(self, amount: int) -> bytes:
         """Read a bounded portion of the verified response."""
         return self.response.read(amount)
 
     def close(self) -> None:
-        """Release the socket even on partial readback."""
-        try:
-            self.response.close()
-        finally:
-            self.connection.close()
+        """Release response and socket exactly once even on partial readback."""
+        self._release()
 
 
 class ScopedDestination:
