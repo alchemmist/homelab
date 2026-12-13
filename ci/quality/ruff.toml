@@ -141,6 +141,33 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # positional boolean (FBT001), and one cohesive guard-chain procedure per mode
 # (C901/PLR0911/PLR0912/PLR0915) whose reviewed pinned bounds are PLR2004.
 "scripts/**" = ["INP001", "T201", "S603", "S607", "S310", "PLC0415", "E402", "PLR0913", "PLR0915"]
+# A handful of scripts carry the reviewed operational single-exception shapes,
+# fixed container literals and reviewed single-procedure bodies this file
+# records tree-wide for ansible/** and charts/**, on the specific modules that
+# own them: a single-purpose container's /tmp (S108: build-xui-auth-gateway,
+# lms-ha-copy, netbird-stun, test-public-syncthing-paths); the reviewed
+# ident()-quoted sqlite / fixed-predicate SQL census (S608: lms-cpu-profile-verify,
+# the two lms_certify seeders); one reviewed top-level error shape (BLE001:
+# n8n-otel-log-bridge, netbird-internal-activate); the reviewed fixed-argv exec
+# of its own child process (S606: run-official-mcp); the hardened
+# entity/doctype-disabled signed document the drill itself fetches (S314:
+# render_topology, like charts/thanos/files/hour_copy.py); the reviewed
+# single cohesive procedure per mode (C901 / PLR0911 / PLR0912:
+# check-otel-credential-timer, otel-scrape-config, render_topology); a Caddy /
+# render route expression with no breakable whitespace (E501: render_topology);
+# and a reviewed CLI positional boolean (FBT001: logging-coverage).
+"scripts/build-xui-auth-gateway.py" = ["S108"]
+"scripts/lms-ha-copy.py" = ["S108"]
+"scripts/netbird-stun.py" = ["S108"]
+"scripts/test-public-syncthing-paths.py" = ["S108"]
+"scripts/lms-cpu-profile-verify.py" = ["S608"]
+"scripts/n8n-otel-log-bridge.py" = ["BLE001"]
+"scripts/netbird-internal-activate.py" = ["BLE001"]
+"scripts/run-official-mcp.py" = ["S606"]
+"scripts/render_topology.py" = ["S314", "C901", "PLR0912", "E501"]
+"scripts/check-otel-credential-timer.py" = ["PLR0911"]
+"scripts/otel-scrape-config.py" = ["C901"]
+"scripts/logging-coverage.py" = ["FBT001"]
 "ansible/**" = ["INP001", "T201", "S603", "S606", "S607", "S104", "S108", "S310", "S314", "S324", "S608", "TRY004", "TRY300", "TRY301", "BLE001", "B009", "FBT001", "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR2004", "PLC0415", "E402"]
 "charts/**" = ["INP001", "T201", "S603", "S607", "S310", "PLC0415", "E402", "PLR0913", "PLR0915", "BLE001", "C901", "TRY004", "S104", "S108", "S314", "B009"]
 # Copy-deployed helm file-mode / prepare / sidecar programs: the reviewed
@@ -230,8 +257,8 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # a correct answer into a wrong one. RUF001 would "fix" those bytes into
 # incorrect ones, exactly as it would in the builder above.
 "scripts/n8n/lms_certify/lms_reviewed_batch.py" = ["RUF001"]
-"scripts/n8n/lms_certify/seed_lms_certify_batch.py" = ["RUF001"]
-"scripts/n8n/lms_certify/seed_lms_certify_queue.py" = ["RUF001"]
+"scripts/n8n/lms_certify/seed_lms_certify_batch.py" = ["RUF001", "S608"]
+"scripts/n8n/lms_certify/seed_lms_certify_queue.py" = ["RUF001", "S608"]
 # public_auth mirrors the socket.getaddrinfo signature (including the
 # builtin-shadowing "type" argument) so it can replace it process-locally.
 # Same reviewed mirror as identity-argocd-refresh-smoke.py.
