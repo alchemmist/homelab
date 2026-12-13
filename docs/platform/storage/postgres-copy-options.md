@@ -79,7 +79,9 @@ require 32,128,453,161 bytes in this example. Base-only transfer requires
 reserve `ceil(R/I) + 2` slots and `R + I` days of log coverage. The predecessor
 is the latest base **at or before** the retention cutoff. At an exact daily
 boundary, day 0 anchors the window, days 1–7 are newer and day 8 is staging.
-No extra day −1 base is required. Restore models
+No earlier base is required. Even when R is shorter than I, keep logs from
+the anchor through the present: a one-day window with weekly bases can need
+up to eight days of logs. Restore models
 one completed base plus up to I days of replay input. Assume no missed bases,
 no staging delay beyond the interval and a conservative envelope for any
 rolling day. Do not use this estimate as an expiration policy: failed bases,
