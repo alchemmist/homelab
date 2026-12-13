@@ -290,3 +290,46 @@ def test_new_clients_do_not_reinstall_private_dns_by_default() -> None:
     task = (ROOT / "ansible/roles/wiki_editor_client/tasks/main.yml").read_text()
     assert "wiki_editor_client_private_dns_legacy | default(false)" in task
     assert "include_tasks: legacy-resolver.yml" in task
+
+
+def test_gatus_checks_use_local_database_paths() -> None:
+    """Keep the internal poller near pg-common, without pinning public proxies."""
+    docs = render_status(
+        "--namespace",
+        "uptime-kuma",
+        "--set",
+        "publicStatusHost=status.alchemmist.xyz",
+        "--set",
+        "publicEntry.kumaPolicyProxy.spreadAcrossEntrances=true",
+    )
+    (gatus,) = [
+        item
+        for item in docs
+        if item["kind"] == "Deployment"
+        and cast("dict[str,object]", item["metadata"])["name"] == "gatus"
+    ]
+    spec = cast("dict[str,object]", gatus["spec"])
+    assert spec["replicas"] == 1
+    assert spec["strategy"] == {"type": "Recreate"}
+    template = cast("dict[str,object]", spec["template"])
+    pod = cast("dict[str,object]", template["spec"])
+    assert "nodeName" not in pod
+    assert "nodeSelector" not in pod
+
+    def hosts(*names: str) -> dict[str, object]:
+        return {
+            "matchExpressions": [
+                {"key": "kubernetes.io/hostname", "operator": "In", "values": list(names)}
+            ]
+        }
+
+    assert pod["affinity"] == {
+        "nodeAffinity": {
+            "requiredDuringSchedulingIgnoredDuringExecution": {
+                "nodeSelectorTerms": [hosts("socrat-0", "socrat-1", "socrat-5")]
+            },
+            "preferredDuringSchedulingIgnoredDuringExecution": [
+                {"weight": 100, "preference": hosts("socrat-1")}
+            ],
+        }
+    }
