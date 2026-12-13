@@ -317,6 +317,20 @@ class ManagedFlowTests(IntegrationTests):
             upload.assert_not_called()
         assert not self.store.get(self.key)["intent"]
 
+    def test_rotation_checkpoint_precedes_collection(self) -> None:
+        """A failed collection must not lose the remap or advance the stage."""
+        self.managed()
+        self.data = self.engine.run_v1("match", self.data)
+        catalog = rotated_catalog()
+        cast("ManagedEngine", self.engine).catalog = catalog
+        self.evidence.collect.side_effect = Failure("COLLECT_FAILED")
+        with pytest.raises(Failure, match="COLLECT_FAILED"):
+            self.engine.run_v1("collect", self.data)
+        job = self.store.get(self.key)
+        assert job["stage"] == 1
+        result = cast("Doc", job["result"])
+        assert cast("Doc", result["catalog_route"])["issue"] == catalog.aliases[17]
+
     def test_rotation_checkpoint_survives_full_successor(self) -> None:
         """Keep the new destination without advancing a failed publication."""
         self.managed()
