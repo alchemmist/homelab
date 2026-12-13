@@ -26,10 +26,10 @@ def _scenario(mode: str, targets: list[str], collector_expr: str) -> dict[str, o
     expected = []
     if mode == "fanout":
         expected = [{"labels": "{}", "value": 0}]
-    elif mode in {"missing", "stale", "empty"}:
+    elif mode in {"missing", "stale", "empty", "rollout_short"}:
         expected = [{"labels": "{}", "value": 1}]
     series = []
-    pods = ("a", "b", "c") if mode == "rollout" else ("a", "b")
+    pods = ("a", "b", "c") if mode in {"rollout", "rollout_short"} else ("a", "b")
     for pod in pods:
         failed = mode == "fanout" and pod == "a"
         series.append(
@@ -38,14 +38,20 @@ def _scenario(mode: str, targets: list[str], collector_expr: str) -> dict[str, o
                 "values": "0x4 1x3" if failed else "1x8",
             }
         )
+        if mode == "rollout_short" and pod in {"a", "b"}:
+            continue
         if mode in {"empty", "rollout"} and pod == "a":
             continue
         for target in targets:
             labels = f'{{job="service-probes",pod="{pod}",service_id="{target}"}}'
             if mode == "missing" and pod == "a" and target == "blog":
                 continue
-            series.append({"series": "up" + labels, "values": "0x4 1x3" if failed else "1x8"})
-            negative = mode in {"fanout", "endpoint"} and pod == "b" and target == "blog"
+            series.append(
+                {"series": "up" + labels, "values": "0x4 1x3" if failed else "1x8"}
+            )
+            negative = (
+                mode in {"fanout", "endpoint"} and pod == "b" and target == "blog"
+            )
             values = "0x4 1x3" if negative else "1x8"
             if failed:
                 values = "_x4 1x3"
@@ -63,16 +69,25 @@ def _scenario(mode: str, targets: list[str], collector_expr: str) -> dict[str, o
                 "exp_samples": expected,
             },
             _check(COLLECTOR, "1m30s", firing=False),
-            _check(COLLECTOR, "2m", firing=mode in {"fanout", "missing", "empty"}),
+            _check(
+                COLLECTOR,
+                "2m",
+                firing=mode in {"fanout", "missing", "empty", "rollout_short"},
+            ),
             _check(BLOG, "2m", firing=mode in {"fanout", "endpoint"}),
-            _check(COLLECTOR, "3m", firing=mode in {"stale", "missing", "empty"}),
+            _check(
+                COLLECTOR,
+                "3m",
+                firing=mode in {"stale", "missing", "empty", "rollout_short"},
+            ),
             _check(BLOG, "3m", firing=False),
         ],
     }
 
 
 @pytest.mark.skipif(
-    not shutil.which("helm") or not shutil.which("promtool"), reason="Native Helm/promtool required"
+    not shutil.which("helm") or not shutil.which("promtool"),
+    reason="Native Helm/promtool required",
 )
 def test_collector_scope(tmp_path: Path) -> None:
     rendered = subprocess.check_output(
@@ -90,28 +105,47 @@ def test_collector_scope(tmp_path: Path) -> None:
     )
     targets = [
         row["id"]
-        for row in yaml.safe_load((CHART / "values.yaml").read_text())["serviceProbes"]["targets"]
+        for row in yaml.safe_load((CHART / "values.yaml").read_text())["serviceProbes"][
+            "targets"
+        ]
     ]
     assert "blog" in targets
-    (tmp_path / "rules.yaml").write_text(yaml.safe_dump(yaml.safe_load(rendered)["spec"]))
+    (tmp_path / "rules.yaml").write_text(
+        yaml.safe_dump(yaml.safe_load(rendered)["spec"])
+    )
     rules = yaml.safe_load(rendered)["spec"]["groups"][0]["rules"]
     expr = next(rule["expr"] for rule in rules if rule.get("alert") == COLLECTOR)
     cases = [
         _scenario(mode, targets, expr)
-        for mode in ("healthy", "fanout", "endpoint", "missing", "stale", "empty", "rollout")
+        for mode in (
+            "healthy",
+            "fanout",
+            "endpoint",
+            "missing",
+            "stale",
+            "empty",
+            "rollout",
+            "rollout_short",
+        )
     ]
     cases.append(
         {
             "name": "no telemetry",
             "promql_expr_test": [
-                {"expr": expr, "eval_time": "2m", "exp_samples": [{"labels": "{}", "value": 0}]},
+                {
+                    "expr": expr,
+                    "eval_time": "2m",
+                    "exp_samples": [{"labels": "{}", "value": 0}],
+                },
                 _check(COLLECTOR, "2m", firing=True),
                 _check(BLOG, "2m", firing=False),
             ],
         }
     )
     (tmp_path / "test.yaml").write_text(
-        yaml.safe_dump({"rule_files": ["rules.yaml"], "evaluation_interval": "30s", "tests": cases})
+        yaml.safe_dump(
+            {"rule_files": ["rules.yaml"], "evaluation_interval": "30s", "tests": cases}
+        )
     )
     subprocess.run(["promtool", "test", "rules", "test.yaml"], cwd=tmp_path, check=True)
 
@@ -119,7 +153,14 @@ def test_collector_scope(tmp_path: Path) -> None:
 @pytest.mark.skipif(not shutil.which("helm"), reason="Native Helm required")
 def test_scrape_identity() -> None:
     rendered = subprocess.check_output(
-        ["helm", "template", "monitoring", str(CHART), "-s", "templates/service-probes.yaml"],
+        [
+            "helm",
+            "template",
+            "monitoring",
+            str(CHART),
+            "-s",
+            "templates/service-probes.yaml",
+        ],
         text=True,
     )
     documents = [doc for doc in yaml.safe_load_all(rendered) if doc]
@@ -130,7 +171,9 @@ def test_scrape_identity() -> None:
     monitor = monitors[0]
     endpoints = monitor["spec"]["endpoints"]
     jobs = set()
-    targets = yaml.safe_load((CHART / "values.yaml").read_text())["serviceProbes"]["targets"]
+    targets = yaml.safe_load((CHART / "values.yaml").read_text())["serviceProbes"][
+        "targets"
+    ]
     ids = []
     for endpoint in endpoints:
         labels = {row["targetLabel"]: row for row in endpoint["relabelings"]}
