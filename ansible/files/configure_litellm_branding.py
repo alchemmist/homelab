@@ -1,10 +1,21 @@
 """Configure LiteLLM branding (logo/favicon URLs) via its admin API."""
 
+import argparse
 import base64
 import json
 import subprocess
 import urllib.request
 from typing import cast
+
+from controller_service import LITELLM_HOST, check_litellm_route, litellm_transport
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument(
+    "--check-route",
+    action="store_true",
+    help="Check only DNS and anonymous rejection; do not read credentials or change state",
+)
+args = parser.parse_args()
 
 
 def kubectl(*args: str) -> str:
@@ -12,11 +23,19 @@ def kubectl(*args: str) -> str:
     return subprocess.check_output(["kubectl", "-n", "llm", *args], text=True)
 
 
+base, opener = litellm_transport(["kubectl"])
+if args.check_route:
+    check_litellm_route(base, opener)
+    print("LiteLLM Service DNS verified; anonymous models request rejected with 401")
+    raise SystemExit(0)
+
 secret = json.loads(kubectl("get", "secret", "litellm-env", "-o", "json"))
 key = base64.b64decode(secret["data"]["LITELLM_MASTER_KEY"]).decode()
-address = kubectl("get", "svc", "litellm", "-o", "jsonpath={.spec.clusterIP}")
-base = "http://" + address + ":4000"
-headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
+headers = {
+    "Host": LITELLM_HOST,
+    "Authorization": "Bearer " + key,
+    "Content-Type": "application/json",
+}
 urls = {
     "logo_url": "https://llm.alchemmist.xyz/branding/socrat-logo-light-v1.svg",
     "logo_url_dark": "https://llm.alchemmist.xyz/branding/socrat-logo-dark-v1.svg",
@@ -36,7 +55,7 @@ def request(
         method=method or ("GET" if payload is None else "PATCH"),
         data=None if payload is None else json.dumps(payload).encode(),
     )
-    with urllib.request.urlopen(req, timeout=30) as response:
+    with opener.open(req, timeout=30) as response:
         return cast("dict[str, object]", json.load(response))
 
 
