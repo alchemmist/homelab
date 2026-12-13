@@ -97,3 +97,19 @@ def test_collector_scope(tmp_path: Path) -> None:
         yaml.safe_dump({"rule_files": ["rules.yaml"], "evaluation_interval": "30s", "tests": cases})
     )
     subprocess.run(["promtool", "test", "rules", "test.yaml"], cwd=tmp_path, check=True)
+
+
+@pytest.mark.skipif(not shutil.which("helm"), reason="Native Helm required")
+def test_scrape_identity() -> None:
+    rendered = subprocess.check_output(
+        ["helm", "template", "monitoring", str(CHART), "-s", "templates/service-probes.yaml"],
+        text=True,
+    )
+    monitor = next(doc for doc in yaml.safe_load_all(rendered) if doc["kind"] == "ServiceMonitor")
+    endpoints = monitor["spec"]["endpoints"]
+    jobs = set()
+    for endpoint in endpoints:
+        labels = {row["targetLabel"]: row for row in endpoint["relabelings"]}
+        jobs.add(labels["job"]["replacement"])
+        assert labels["pod"]["sourceLabels"] == ["__meta_kubernetes_pod_name"]
+    assert jobs == {"service-probes", "service-probes-exporter"}
