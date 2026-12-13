@@ -329,7 +329,9 @@ digest. Publishing, pinning and admitting an image remain separate steps.
 ### Passive preflight
 
 `python -m scripts.thanos_migration.preflight` reads only Socrat kubelet
-filesystem statistics, aggregated failure events and both CronJob statuses.
+filesystem statistics, aggregated failure events, CronJob statuses, identity
+Deployment counts and CNPG status. Current replicas and an aligned primary
+are not end-to-end authentication, VPN or SQL checks; those remain missing.
 It emits no Secret contents, never reads S3 and always exits nonzero. A false
 check means a veto or unavailable evidence. The 120 GiB conservative observer
 floor is distinct from the 50 GiB workshop warning. A past successful CronJob
