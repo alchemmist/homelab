@@ -11,7 +11,9 @@ import json
 import math
 import re
 import ssl
+import sys
 import tempfile
+import time
 import tomllib
 import zlib
 from pathlib import Path
@@ -67,6 +69,24 @@ _OSV_TIMEOUT_SECONDS = 30
 
 
 _OSV_SUCCESS_STATUS = 200
+_OSV_TRANSIENT_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
+_OSV_BACKOFF_SECONDS = (1, 3)
+
+
+class TransientOsvError(ValueError):
+    """The read-only query can be repeated on a fresh TLS connection."""
+
+
+class OsvTransportError(ValueError):
+    """The transport failed outside the explicitly retryable cases."""
+
+
+class OsvResponseError(ValueError):
+    """The OSV response was rejected without disclosing its contents."""
+
+
+class PythonAuditPayloadError(ValueError):
+    """The Python auditor did not emit a valid unambiguous JSON document."""
 
 
 _SHA512_DIGEST_BYTES = 64
@@ -273,7 +293,7 @@ def _python_audit_payload(text: str) -> object:
             parse_float=_finite_audit_float,
         )
     except ValueError:
-        raise ValueError(_DEPENDENCY_PROTOCOL_FAILURE) from None
+        raise PythonAuditPayloadError(_DEPENDENCY_PROTOCOL_FAILURE) from None
     return payload
 
 
@@ -771,12 +791,17 @@ def post_node_advisory_batch(packages: Sequence[tuple[str, str]]) -> object:
         response = connection.getresponse()
         status = response.status
         raw = response.read(_MAX_ADVISORY_RESPONSE_BYTES + 1)
+    except (TimeoutError, ConnectionError, http.client.IncompleteRead):
+        raise TransientOsvError(_DEPENDENCY_PROTOCOL_FAILURE) from None
     except (http.client.HTTPException, OSError):
-        raise ValueError(_DEPENDENCY_PROTOCOL_FAILURE) from None
+        raise OsvTransportError(_DEPENDENCY_PROTOCOL_FAILURE) from None
     finally:
         connection.close()
+    if status in _OSV_TRANSIENT_STATUSES:
+        sys.stderr.write(f"dependencies: OSV returned HTTP {status}\n")
+        raise TransientOsvError(_DEPENDENCY_PROTOCOL_FAILURE)
     if status != _OSV_SUCCESS_STATUS or not raw or len(raw) > _MAX_ADVISORY_RESPONSE_BYTES:
-        raise ValueError(_DEPENDENCY_PROTOCOL_FAILURE)
+        raise OsvResponseError(_DEPENDENCY_PROTOCOL_FAILURE)
     try:
         decoded: object = json.loads(
             raw,
@@ -784,8 +809,19 @@ def post_node_advisory_batch(packages: Sequence[tuple[str, str]]) -> object:
             parse_constant=_reject_nonfinite_json,
         )
     except ValueError:
-        raise ValueError(_DEPENDENCY_PROTOCOL_FAILURE) from None
+        raise OsvResponseError(_DEPENDENCY_PROTOCOL_FAILURE) from None
     return decoded
+
+
+def _query_osv(packages: Sequence[tuple[str, str]]) -> object:
+    """Retry only transient transport failures; never retry a report or a finding."""
+    for delay in _OSV_BACKOFF_SECONDS:
+        try:
+            return post_node_advisory_batch(packages)
+        except TransientOsvError:
+            sys.stderr.write(f"dependencies: retrying OSV batch in {delay}s\n")
+            time.sleep(delay)
+    return post_node_advisory_batch(packages)
 
 
 def _npm_lock_audit(path: Path, source: str) -> tuple[list[Finding], int] | None:
@@ -805,7 +841,8 @@ def _npm_lock_audit(path: Path, source: str) -> tuple[list[Finding], int] | None
         ], 0
     if packages is None:
         return None
-    payload = post_node_advisory_batch(packages)
+    sys.stderr.write("dependencies: querying OSV for npm lock\n")
+    payload = _query_osv(packages)
     return node_advisory_report(payload, packages, source)
 
 
@@ -895,8 +932,10 @@ def _audit_owned_lock(
 ) -> tuple[list[Finding], int] | None:
     """Leave unknown lock formats explicitly unaudited rather than silently skipping them."""
     if source == _AUTHWALL_LOCK:
+        sys.stderr.write("dependencies: auditing Authwall lock\n")
         return audit_authwall_lock(path)
     if npm_lock:
+        sys.stderr.write("dependencies: validating npm lock\n")
         return _npm_lock_audit(path, source)
     return None
 
@@ -907,6 +946,7 @@ def check_dependencies(names: Sequence[str]) -> tuple[list[Finding], int]:
     Requirement hashes and pip-audit exit binding stay in place. Other lock
     ecosystems still produce blocking coverage findings.
     """
+    sys.stderr.write("dependencies: auditing Python environment\n")
     findings, count = _audit_python_source(
         ["pip-audit", "--local", "--strict", "--format", "json"], "uv.lock"
     )
@@ -952,6 +992,7 @@ def check_dependencies(names: Sequence[str]) -> tuple[list[Finding], int]:
         if actual.is_symlink() or not actual.is_file():
             raise ValueError(_DEPENDENCY_PATH_FAILURE)
         if requirement:
+            sys.stderr.write("dependencies: auditing Python requirements\n")
             try:
                 validate_requirement_hashes(actual)
             except ValueError:
