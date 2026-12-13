@@ -1,5 +1,13 @@
 # Blackbox exporter dependency sample
 
+## December 13 scheduled readback
+
+Run `python3 scripts/check-nfs-probe-dns.py --catalog` from the reviewed checkout with PyYAML and the explicit Socrat context. The check reads Kubernetes and Prometheus only. It compares `(service_id, target, module)` with both the live ServiceMonitor and frozen `otel-cluster-config/scrape.yaml`, then requires one successful sample per target per Ready exporter, no more than 30 seconds old. It rejects fresh duplicates, unexpected instances and stale-only pairs. Exit 0 means accepted; 1 means a measured mismatch; 2 means the observation or contract could not be validated. No probe requests are initiated.
+
+Two checks matched all 38 targets and 76 fresh results. 34 targets use Service FQDNs, LMS uses a public HTTPS identity, and `edge-home`, `edge-vps`, `edge-moscow` deliberately check distinct public IPv4 addresses on TCP 443. Replacing those three with a shared domain could check the same entrance multiple times. Their TCP success does not attest DNS, TLS or application health. Historical IP samples for the socrat-0 gateway aged out of the acceptance window. These counts apply only to this probe catalog.
+
+## December 11 snapshot
+
 **Historical snapshot.** The later NFS and `syncthing-0` scheduled targets now use Service DNS; see the [current rollout register](service-dns-register.md).
 
 Socrat snapshot: 2026-12-11 19:37 UTC. Consumer: monitoring-service-probes pods. Configuration: `charts/monitoring-k3s/values.yaml` and the live `cattle-monitoring-system/monitoring-service-probes` ServiceMonitor. Values below are observed Prometheus `probe_success` samples grouped by service_id (not application transactions). HTTP paths omitted. No scheduled probes changed.
