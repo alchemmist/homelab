@@ -317,6 +317,28 @@ class ManagedFlowTests(IntegrationTests):
             upload.assert_not_called()
         assert not self.store.get(self.key)["intent"]
 
+    def test_rotation_checkpoint_survives_full_successor(self) -> None:
+        """Keep the new destination without advancing a failed publication."""
+        self.managed()
+        for stage in ("match", "collect", "analyze"):
+            self.data = self.engine.run_v1(stage, self.data)
+        record = cast("Doc", self.store.get(self.key)["result"])
+        record["publication_backend"] = "legacy"
+        with self.store.db() as db:
+            db.execute("UPDATE jobs SET result=? WHERE id=?", (json.dumps(record), self.key))
+        catalog = rotated_catalog()
+        cast("ManagedEngine", self.engine).catalog = catalog
+        row = self.github.request("GET", "/issues/999")
+        self.github.request.side_effect = None
+        self.github.request.return_value = {**row, "comments": 2500}
+        with pytest.raises(Failure, match="CATALOG_TARGET_FULL"):
+            self.engine.run_v1("publish", self.data)
+        job = self.store.get(self.key)
+        assert job["stage"] == 3
+        assert not job["intent"]
+        result = cast("Doc", job["result"])
+        assert cast("Doc", result["catalog_route"])["issue"] == catalog.aliases[17]
+
     def test_rotation_after_analysis_preserves_report_and_writes_once(self) -> None:
         """A queued report can migrate before the first POST, without re-analysis."""
         self.managed()
