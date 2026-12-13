@@ -21,4 +21,11 @@ metadata:
   namespace: kosm-test
 spec:
   replicas: 1
+  template:
+    spec:
+      containers:
+        - name: api
+          env:
+            - name: KOSM_POSTGRES_CLUSTERS
+              value: pg-internal
 ...
