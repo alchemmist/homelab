@@ -108,3 +108,13 @@ def test_duplicate_boundary() -> None:
         pytest.raises(ValueError, match="duplicate histogram"),
     ):
         WAL.sample()
+
+
+def test_cli_rejects_non_voter_before_timing() -> None:
+    with (
+        patch.object(WAL.socket, "gethostname", return_value="socrat-1"),
+        patch.object(WAL.time, "time") as clock,
+        pytest.raises(SystemExit, match="not a current"),
+    ):
+        WAL.main()
+    clock.assert_not_called()
