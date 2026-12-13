@@ -11,8 +11,8 @@ The rendered container is a single `lms` container that already carries a readin
 probe on `/healthz`, an `fsGroup: 10001` pod security context with
 `OnRootMismatch`, per-key `secretKeyRef` credentials (`LMS_DATABASE_URL` from
 `lms-pg-common`, the OIDC client id and secret from `socrat-authentik-lms`, all read as
-file paths for the OTel client material), and an OTLP trace endpoint pinned to
-`10.250.0.3:44318`. Those contracts are rendered facts, are intentional, and are not
+file paths for the OTel client material), and an OTLP trace endpoint using the private Service
+`https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces`. Those contracts are rendered facts, are intentional, and are not
 lint targets.
 
 Per-rule counts, re-derived from the current gate report for
