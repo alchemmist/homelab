@@ -7,6 +7,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
@@ -139,7 +140,7 @@ def main() -> int:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
-    print("Verified and saved " + str(len(files)) + " evidence artifacts.")
+    sys.stdout.write("Verified and saved " + str(len(files)) + " evidence artifacts.\n")
     return 0
 
 

@@ -40,9 +40,7 @@ def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
                 name: {
                     "loadBalancer": {
                         "passHostHeader": True,
-                        "servers": [
-                            {"url": f"http://{service}.wishlist.svc.cluster.local:80"}
-                        ],
+                        "servers": [{"url": f"http://{service}.wishlist.svc.cluster.local:80"}],
                     }
                 }
                 for name, (_, service) in routes.items()

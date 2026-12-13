@@ -22,9 +22,7 @@ def test_first_card_lost_ack(monkeypatch, request):
     request.addfinalizer(engine.dispose)
     Base.metadata.create_all(engine)
     monkeypatch.setattr(database, "_engine", engine)
-    monkeypatch.setattr(
-        database, "_Session", sessionmaker(engine, expire_on_commit=False)
-    )
+    monkeypatch.setattr(database, "_Session", sessionmaker(engine, expire_on_commit=False))
     for key, value in {
         "TELEGRAM_BOT_TOKEN": "fixture-only",
         "TELEGRAM_OWNER_ID": "1",
@@ -46,9 +44,7 @@ def test_first_card_lost_ack(monkeypatch, request):
         messages.append(len(messages) + 101)
         if len(messages) == 1:
             raise httpx.ReadTimeout("synthetic acknowledgement lost after acceptance")
-        return httpx.Response(
-            200, json={"ok": True, "result": {"message_id": messages[-1]}}
-        )
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": messages[-1]}})
 
     monkeypatch.setattr(escalation, "post_primary", remote_accept)
 
