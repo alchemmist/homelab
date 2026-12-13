@@ -10,6 +10,7 @@ import stat
 import time
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Protocol, TypedDict, Unpack
 
 from .readback import ENDPOINT, ETAG, verify
@@ -90,6 +91,11 @@ class Transfer:
             raise ValueError(message)
         return candidate
 
+    def _confirm(self, row: Row, version: str) -> None:
+        if self._observe(row) != (row[1], version):
+            message = "destination changed; refresh inventory"
+            raise ValueError(message)
+
     def _create(self, row: Row) -> str:
         key, size, _, digest = row
         path = self.root / "objects" / key
@@ -153,9 +159,13 @@ class Transfer:
                     message = "missing destination in verification-only mode"
                     raise FileNotFoundError(message)
                 version = self._create(row) if existing is None else existing[1]
-                verify(self.destination, row, version, self.healthy, self.root)
-                if self._observe(row) != (row[1], version):
-                    message = "destination changed; refresh inventory"
-                    raise ValueError(message)
+                verify(
+                    self.destination,
+                    row,
+                    version,
+                    self.healthy,
+                    self.root,
+                    before_receipt=partial(self._confirm, row, version),
+                )
                 total += row[1]
         return total

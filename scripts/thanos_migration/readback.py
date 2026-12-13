@@ -65,6 +65,8 @@ def verify(
     version: str,
     healthy: Callable[[], bool],
     root: Path,
+    *,
+    before_receipt: Callable[[], None] | None = None,
 ) -> None:
     """Record both versions only after a complete read and a final health check."""
     key, size, source, expected = staged
@@ -89,6 +91,9 @@ def verify(
     if _read(result, size, version, gate) != expected:
         message = "destination digest mismatch"
         raise ValueError(message)
+    if before_receipt is not None:
+        gate()
+        before_receipt()
     directory = root / "destination-evidence"
     directory.mkdir(mode=0o700, exist_ok=True)
     if directory.is_symlink():
