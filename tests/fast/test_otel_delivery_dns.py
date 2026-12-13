@@ -4,7 +4,9 @@ import io
 import json
 import runpy
 import urllib.error
+from collections.abc import Iterator
 from pathlib import Path
+from typing import cast
 from unittest.mock import Mock, patch
 
 import pytest
@@ -14,14 +16,14 @@ CHECK = runpy.run_path(
 )
 
 
-def response(count):
+def response(count: int) -> io.BytesIO:
     return io.BytesIO(
         json.dumps({"status": "success", "data": {"result": [{"value": [1, str(count)]}]}}).encode()
     )
 
 
 @pytest.fixture
-def reader():
+def reader() -> Iterator[tuple[Mock, Mock]]:
     opener = Mock()
     with (
         patch("ssl.create_default_context") as context,
@@ -31,11 +33,13 @@ def reader():
         yield opener.open, context.return_value
 
 
-def refused():
+def refused() -> urllib.error.URLError:
     return urllib.error.URLError(ConnectionRefusedError())
 
 
-def test_dns_counts_and_observable_retries(reader, capsys):
+def test_dns_counts_and_observable_retries(
+    reader: tuple[Mock, Mock], capsys: pytest.CaptureFixture[str]
+) -> None:
     request, context = reader
     request.side_effect = [refused(), refused(), response(1), response(9), response(0)]
     CHECK["run"]("litellm-test")
@@ -50,9 +54,9 @@ def test_dns_counts_and_observable_retries(reader, capsys):
 
 
 @pytest.mark.parametrize("which", ["exhausted", "tls", "loki", "dns"])
-def test_does_not_fall_back_to_ip(reader, which):
+def test_does_not_fall_back_to_ip(reader: tuple[Mock, Mock], which: str) -> None:
     request, _ = reader
-    errors = {
+    errors: dict[str, list[object]] = {
         "exhausted": [refused() for _ in range(3)],
         "tls": [
             response(1),
@@ -67,7 +71,7 @@ def test_does_not_fall_back_to_ip(reader, which):
     assert request.call_count == len(errors[which])
 
 
-def provisioning():
+def provisioning() -> dict[str, object]:
     return {
         "uid": "loki",
         "url": "https://otel-loki.cattle-monitoring-system.svc.cluster.local:3100",
@@ -85,10 +89,10 @@ def provisioning():
 
 
 @pytest.mark.parametrize("bad", ["skip", "wrong-host", "duplicate", "malformed"])
-def test_reject_unsafe_sidecar_source(bad, reader):
+def test_reject_unsafe_sidecar_source(bad: str, reader: tuple[Mock, Mock]) -> None:
     source = provisioning()
     if bad == "skip":
-        source["jsonData"]["tlsSkipVerify"] = True
+        cast("dict[str, object]", source["jsonData"])["tlsSkipVerify"] = True
     if bad == "wrong-host":
         source["url"] = "https://unrelated.example"
     text = json.dumps({"datasources": [source] * (2 if bad == "duplicate" else 1)})
@@ -104,7 +108,7 @@ def test_reject_unsafe_sidecar_source(bad, reader):
     reader[0].assert_not_called()
 
 
-def test_sidecar_no_retry_and_no_credential_files_left(reader):
+def test_sidecar_no_retry_and_no_credential_files_left(reader: tuple[Mock, Mock]) -> None:
     request, context = reader
     request.side_effect = [refused()]
     text = json.dumps({"datasources": [provisioning()]})
