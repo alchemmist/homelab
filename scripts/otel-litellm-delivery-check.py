@@ -170,11 +170,11 @@ def run(pod: str, application: str = "litellm", *, grafana_sidecar: bool = False
             urllib.request.ProxyHandler({}),
             urllib.request.HTTPSHandler(context=tls),
         )
-        payload: dict[str, object] | None = None
-        while payload is None:
+        while True:
             try:
                 with opener.open(url, timeout=QUERY_TIMEOUT_SECONDS) as response:
-                    payload = json.load(response)
+                    payload: object = json.load(response)
+                break
             except urllib.error.URLError as exc:
                 if (
                     grafana_sidecar
@@ -185,7 +185,11 @@ def run(pod: str, application: str = "litellm", *, grafana_sidecar: bool = False
                     raise
                 refusals += 1
                 time.sleep(THANOS_RETRY_STEP_SECONDS * refusals)
-        if payload.get("status") != "success" or payload.get("warnings"):
+        if (
+            not isinstance(payload, dict)
+            or payload.get("status") != "success"
+            or payload.get("warnings")
+        ):
             raise ValueError(QUERY_FAILURE)
         data = cast("dict[str, object]", payload["data"])
         return cast("list[dict[str, object]]", data["result"])
