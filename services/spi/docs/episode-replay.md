@@ -68,7 +68,10 @@ credentials, alert bodies, model outputs or journal lines in these fields.
 1. `create(path)` exclusively creates a 0600 SQLite file and returns a random
    run ID. Retain the ID and ordered source offsets outside the ledger. Never
    regenerate a missing ledger automatically. Use a new experiment for a new
-   source, changed policy or reordered input.
+   source, changed policy or reordered input. If creation fails or stops before
+   returning an ID, treat any reserved file as incomplete. Leave it in place
+   for inspection and choose a fresh path. Creation never unlinks a path that
+   might now belong to another run.
 2. `record(path, run_id, offset, batch)` uses zero-based source positions.
    Assign positions before worker dispatch, **not** by completion order or
    timestamp. A gap fails; wait for its predecessor. Two writers serialize
