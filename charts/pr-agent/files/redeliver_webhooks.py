@@ -34,13 +34,17 @@ def token() -> str:
     """Mint one short-lived GitHub App JSON Web Token bound to the app id."""
     now = int(time.time())
     return jwt.encode(
-        {"iat": now - 60, "exp": now + 540, "iss": os.environ["GITHUB__APP_ID"].strip()},
+        {
+            "iat": now - 60,
+            "exp": now + 540,
+            "iss": os.environ["GITHUB__APP_ID"].strip(),
+        },
         os.environ["GITHUB__PRIVATE_KEY"],
         algorithm="RS256",
     )
 
 
-def request(method: str, path: str, bearer: str) -> dict[str, object]:
+def request(method: str, path: str, bearer: str) -> object:
     """Deliver one GitHub App request, TLS-verified, never redirecting with the bearer."""
     if not path.startswith("/app/hook/deliveries") or "\r" in path or "\n" in path:
         message = "Only GitHub App delivery paths are allowed"
@@ -62,7 +66,7 @@ def request(method: str, path: str, bearer: str) -> dict[str, object]:
             message = f"GitHub delivery request failed: HTTP {response.status}"
             raise RuntimeError(message)
         raw = response.read()
-        return cast("dict[str, object]", json.loads(raw)) if raw else {}
+        return json.loads(raw) if raw else None
     finally:
         connection.close()
 
@@ -74,18 +78,25 @@ def main() -> None:
     failures; a POST is never replayed.
     """
     bearer = token()
-    deliveries: dict[str, object] = {}
+    deliveries: object = None
     for delay in (1, 3, 7, None):
         try:
-            deliveries = request("GET", f"/app/hook/deliveries?per_page={LOOKBACK}", bearer)
+            deliveries = request(
+                "GET", f"/app/hook/deliveries?per_page={LOOKBACK}", bearer
+            )
             break
         except socket.gaierror as exc:
             if exc.errno != socket.EAI_AGAIN or delay is None:
                 raise
             time.sleep(cast("float", delay))
+    if not isinstance(deliveries, list) or not all(
+        isinstance(item, dict) for item in deliveries
+    ):
+        message = "Expected a GitHub webhook delivery array"
+        raise ValueError(message)
     grouped: dict[str, list[dict[str, object]]] = {}
-    for delivery in cast("list[dict[str, object]]", deliveries["data"]):
-        guid = cast("str", delivery["guid"]) or str(delivery["id"])
+    for delivery in cast("list[dict[str, object]]", deliveries):
+        guid = cast("str", delivery.get("guid")) or str(delivery["id"])
         grouped.setdefault(guid, []).append(delivery)
 
     now = datetime.now(UTC)
@@ -93,7 +104,9 @@ def main() -> None:
     for guid, attempts in grouped.items():
         if any(item.get("status") == "OK" for item in attempts):
             continue
-        latest = max(attempts, key=lambda item: cast("str", item.get("delivered_at") or ""))
+        latest = max(
+            attempts, key=lambda item: cast("str", item.get("delivered_at") or "")
+        )
         kind = (latest.get("event"), latest.get("action"))
         if kind not in INTERESTING or len(attempts) >= MAX_ATTEMPTS:
             continue
