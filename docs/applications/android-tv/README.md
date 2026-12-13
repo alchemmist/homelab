@@ -82,6 +82,7 @@ The user verified a real power cycle: the server picture on HDMI 1 comes up, the
 
 ## Public traffic-light closeout (2026-11-06)
 
+- For a credential-free controller check on socrat-0, run `python3 -IB - --health-only < ansible/scripts/grafana-tv-public.py` with `dig` and Kubernetes Service read access. The helper verifies the private Grafana Service DNS answer against Kubernetes before any admin Secret read. Health mode only calls `/api/health`; it does not audit the dashboard, publish a share or change the TV URL.
 - Native share creation/audit: `public-web-maintenance.yml -e public_web_maintenance_task=grafana-tv-public`; apply requires a fresh exact hash. Ownership, unchanged dashboard content, private receipts and uncertain-write stop are enforced. The old TV account/password are not used, changed or removed.
 - The temporary `tv.alchemmist.xyz` alias is retired. Its DNS records and alias-specific Kubernetes resources were removed; TV provisioning uses the canonical Grafana hostname.
 - Native public scenes ignore the previous kiosk/autofit behavior. The **server-side** public policy asset `deploy/platform/grafana/public-entry/files/traffic-light-inset.js` restores the five-CSS-pixel inset, hides public header/footer and fits the compacted 24-column layout to the viewport. It validates the shared dashboard UID; it does not modify dashboard JSON or React internals. Raw gridPos can overlap: do not use it as the final rendered layout. Keep Fully JS injection empty (Plus watermark).
