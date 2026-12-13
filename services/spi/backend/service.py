@@ -12,6 +12,7 @@ import sqlite3
 import threading
 import time
 from contextlib import suppress
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -657,10 +658,14 @@ class Engine:
         if not intent:
             self.store.snapshot_guard(key)
             if name != "match" and self.catalog:
-                previous = record.copy()
+                prior_route = deepcopy(record.get("catalog_route"))
+                prior_issue = record.get("resolved_issue")
                 self._resume_catalog(record, event)
                 # Persist the remap without claiming the next stage succeeded.
-                if record != previous:
+                if (
+                    prior_route != record.get("catalog_route")
+                    or prior_issue != record.get("resolved_issue")
+                ):
                     self.store.save(key, stage, record)
         if name == "match":
             self._run_match(key, record, event, resolved=resolved)
