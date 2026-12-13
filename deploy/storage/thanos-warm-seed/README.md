@@ -210,3 +210,49 @@ Only matching SHA-256 values yield a receipt. A receipt proves byte equality
 for those versions only, not healthy TSDB chunks or safe metadata publication.
 It is not a trusted source for issuing write grants. Do not compare quarantined
 blocks or start a bulk read while the capacity or recovery veto is active.
+
+### Private grant channel
+
+`channel.RemoteGrant` implements the worker callback for `ScopedDestination`.
+On the trusted side, pass each accepted connection to `serve_one` with the
+worker peer and a run-specific `BatchIssuer`. Never place the issuer in the
+worker. The channel is a library, not a deployed listener or authorization to
+run. Use a private, bounded listener with no public ingress. Keep admission,
+lease renewal, approval and signing outside the worker's control.
+
+Provision separate short-lived TLS identities per role and run. Require CA
+validation on both sides, server hostname validation on the worker, and the
+other role's independently provisioned SHA-256 DER leaf fingerprint. Do not
+reuse peer certificates or run IDs. Do not enable TLS key logging or log
+request bodies, responses or exceptions containing capabilities. Use one
+request per connection, no retries. A denied or lost exchange stops the batch;
+a timeout does not establish that no grant was issued. A grant is still valid
+until expiry. Never retry an uncertain create.
+
+### Single-object read-only check
+
+`python -m scripts.thanos_migration.check_object` is a one-shot verifier for
+an independently reviewed existing pair, not a transfer or a deployed Job.
+Use an isolated runtime with a reviewed boto3/botocore installation (tested
+with boto3 1.44.23). Never install packages at Job startup. No arguments,
+ambient AWS credentials, metadata service, TLS key logging or automatic Job
+retries. Restrict egress to DNS and the two workshop endpoints.
+
+Mount these inputs read-only, with separate reader identities:
+
+- `/source/objstore.yml` and `/candidate/objstore.yml`: JSON object-store
+  configs for the exact TLS endpoints, with access only to LIST and GET.
+- `/trust/ca.crt`: workshop CA bundle.
+- `/review/object.json`: operator-owned JSON containing `run_id`, `key`,
+  `size`, `source_tag`, `candidate_tag`, `metadata_tag` (quoted ETags), and
+  `metadata` (the complete source meta document fetched at `metadata_tag`).
+  Never derive this review from worker output alone.
+- `/observer/health.json`: the live run lease, renewed independently through
+  a directory mount that observes replacement, not a frozen subPath.
+
+Only `/evidence` is writable, private and unique to the run. The verifier
+accepts one complete list page per block and marker prefix. Truncation,
+repeated requests, missing data or version drift stop the run. It performs
+three inventory checks and one pinned data read per store. A successful exit
+prints the verified byte count; failure must not trigger automatic resubmission.
+The recovery and capacity vetoes still apply, including to read-only checks.

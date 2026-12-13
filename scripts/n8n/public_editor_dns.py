@@ -76,11 +76,16 @@ def _write_resolver_atomically(folder: Path, p: Path, old: bytes | None) -> None
             tmp_path.unlink()
 
 
-def apply() -> None:
-    """Install the reviewed public n8n resolver file after backing up any previous one."""
+def _require_macos_root() -> None:
+    """Reject non-macOS or unprivileged execution before any filesystem access."""
     if sys.platform != "darwin" or os.geteuid() != 0:
         msg = "Native macOS administrator authorization required"
         raise RuntimeError(msg)
+
+
+def apply() -> None:
+    """Install the reviewed public n8n resolver file after backing up any previous one."""
+    _require_macos_root()
     folder = _require_resolver_folder()
     p = folder / HOST
     if p.is_symlink():

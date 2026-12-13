@@ -61,15 +61,10 @@ Harbor image and invokes deploy-to-socrat in the same publish job. Production
 approval requires natural owner/paid-work drain, not a backup. Owner explicitly
 waived backups for this extraction; do not recreate that gate or delete archives.
 
-`bundleEnabled=false` temporarily renders the legacy running resources identically.
-Legacy source mirrors are frozen by `LEGACY-SOURCE-MANIFEST.json`, not a second
-active development source. First activation requires a built/verified full image,
-namespace pull Secrets for both automation/pr-agent, safe SPI-only drain and exact
-render/reconciliation checks. With `bundleEnabled=true`, all three roles use the
-same digest and `/app`/`/ui` are image-backed, not ConfigMap shadowed. Existing PVC,
-queue, webhook/workflow/node IDs, credentials and finite budgets are not recreated.
+All three roles use the same release digest; `/app` and `/ui` come from the image.
+Preserve PVC, queue, webhook/workflow/node IDs, credentials and finite budgets.
+Rollback requires a compatible verified image and a safe SPI-only drain.
 
-Publication remains disabled while Harbor/private cluster access is unavailable.
 Do not claim image build, runtime migration or authenticated browser acceptance
 from source/unit-test success. The empty mistaken spi-queue-ui Application had no
 finalizer and rendered zero resources; only its source files were retired. Existing

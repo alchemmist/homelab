@@ -15,9 +15,6 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Sequence
 
 ROOT = Path(__file__).resolve().parents[2]
-FROZEN_COMPATIBILITY_COUNT = 17
-SHA256_HEX_LENGTH = 64
-MAX_FROZEN_MANIFEST_BYTES = 1_048_576
 _COMMAND_FAILURE_DETAIL = (
     "Quality tool/setup/protocol failed. " + "No debt baseline or approval can hide it."
 )
@@ -164,114 +161,10 @@ def vendor_prefixes() -> tuple[str, ...]:
     return tuple(prefixes)
 
 
-def frozen_source_files() -> frozenset[str]:
-    """Verify exact preexisting third-party compatibility inputs before exclusion.
-
-    No unlisted path or whole directory becomes exempt. Any manifest, path or
-    frozen-byte drift is an error rather than an opportunity to hide new code.
-    The whole compatibility snapshot is verified, but the locally patched
-    Homelab renovation modules are linted under the shared per-file review
-    policies instead: core.py, durable_wait.py, service.py, s3_evidence.py,
-    dispatcher.py, integrations.py, telemetry.py, local_token_counter.py,
-    card_correlation.py, grafana_links.py, storage_runtime.py,
-    github_broker.py, queue_admin.py, evidence_bundle.py and provenance.py
-    are fully strict-gate clean.
-    """
-    policy = json.loads((ROOT / "ci/quality/strict-policy.json").read_text())
-    record = policy.get("frozenCompatibility")
-    if not isinstance(record, dict) or set(record) != {
-        "manifest",
-        "sha256",
-        "canonicalRepository",
-        "directory",
-        "count",
-    }:
-        message = "Frozen compatibility ownership contract missing or malformed"
-        raise ValueError(message)
-    if (
-        record["manifest"] != "charts/spi-triage/LEGACY-SOURCE-MANIFEST.json"
-        or record["directory"] != "charts/spi-triage/files"
-        or record["canonicalRepository"] != "https://github.com/alchemmist/spi-triage"
-        or record["count"] != FROZEN_COMPATIBILITY_COUNT
-        or not isinstance(record["sha256"], str)
-        or len(record["sha256"]) != SHA256_HEX_LENGTH
-    ):
-        message = "Frozen compatibility ownership scope drift"
-        raise ValueError(message)
-    manifest_path = ROOT / record["manifest"]
-    if (
-        manifest_path.is_symlink()
-        or not manifest_path.is_file()
-        or not manifest_path.resolve().is_relative_to(ROOT.resolve())
-        or manifest_path.stat().st_size > MAX_FROZEN_MANIFEST_BYTES
-    ):
-        message = "Unsafe frozen compatibility manifest path"
-        raise ValueError(message)
-    raw = manifest_path.read_bytes()
-    if hashlib.sha256(raw).hexdigest() != record["sha256"]:
-        message = "Frozen compatibility manifest drift; reviewed source update required"
-        raise ValueError(message)
-    manifest = json.loads(raw)
-    if manifest.get("canonical_repository") != record["canonicalRepository"]:
-        message = "Frozen compatibility canonical repository drift"
-        raise ValueError(message)
-    files = manifest.get("backend_sha256")
-    if not isinstance(files, dict) or len(files) != record["count"]:
-        message = "Frozen compatibility input count drift"
-        raise ValueError(message)
-    verified: set[str] = set()
-    for name, expected in files.items():
-        if (
-            not isinstance(name, str)
-            or Path(name).name != name
-            or not name.endswith(".py")
-            or name in {".py", "..py"}
-            or not isinstance(expected, str)
-            or len(expected) != SHA256_HEX_LENGTH
-        ):
-            message = "Unsafe frozen compatibility input"
-            raise ValueError(message)
-        relative = record["directory"] + "/" + name
-        path = ROOT / relative
-        if (
-            path.is_symlink()
-            or not path.is_file()
-            or not path.resolve().is_relative_to(ROOT.resolve())
-            or hashlib.sha256(path.read_bytes()).hexdigest() != expected
-        ):
-            message = "Frozen compatibility bytes drift: " + relative
-            raise ValueError(message)
-        verified.add(relative)
-    return frozenset(verified) - {
-        "charts/spi-triage/files/telegram_delivery.py",
-        "charts/spi-triage/files/telegram_links.py",
-        "charts/spi-triage/files/core.py",
-        "charts/spi-triage/files/durable_wait.py",
-        "charts/spi-triage/files/service.py",
-        "charts/spi-triage/files/s3_evidence.py",
-        "charts/spi-triage/files/dispatcher.py",
-        "charts/spi-triage/files/integrations.py",
-        "charts/spi-triage/files/telemetry.py",
-        "charts/spi-triage/files/local_token_counter.py",
-        "charts/spi-triage/files/card_correlation.py",
-        "charts/spi-triage/files/grafana_links.py",
-        "charts/spi-triage/files/storage_runtime.py",
-        "charts/spi-triage/files/github_broker.py",
-        "charts/spi-triage/files/queue_admin.py",
-        "charts/spi-triage/files/evidence_bundle.py",
-        "charts/spi-triage/files/provenance.py",
-    }
-
-
 def owned(names: Iterable[str]) -> list[str]:
-    """Select owned inputs only after immutable third-party provenance is checked."""
+    """Keep all tracked inputs except explicitly verified vendor trees."""
     prefixes = vendor_prefixes()
-    frozen = frozen_source_files()
-    return [
-        path
-        for path in names
-        if path not in frozen and not any(path.startswith(prefix) for prefix in prefixes)
-    ]
+    return [path for path in names if not any(path.startswith(prefix) for prefix in prefixes)]
 
 
 def digest(value: str) -> str:
