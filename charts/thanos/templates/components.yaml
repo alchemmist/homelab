@@ -120,6 +120,9 @@ metadata:
     app: {{ $name }}
     app.kubernetes.io/part-of: thanos
 spec:
+  {{- if $component.spreadQuery }}
+  trafficDistribution: PreferSameNode
+  {{- end }}
   selector:
     app: {{ $name }}
   ports:
