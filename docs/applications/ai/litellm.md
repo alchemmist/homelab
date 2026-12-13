@@ -78,7 +78,20 @@ not inferred from the dated baseline below.
 
 ### Historical validation and capabilities
 
-Validation on 2026-10-15: migration completed, both pods Ready, unauthenticated models request rejected with 401, temporary restricted virtual key generated, model listing and real completion passed, temporary key revoked, HTTPS redirect and browser admin login passed, public route returned 404. The vLLM pod was not restarted. `scripts/check-litellm.py` repeats the API check from a controller with kubectl access without printing credentials.
+Validation on 2026-10-15: migration completed, both pods Ready, unauthenticated models request rejected with 401, temporary restricted virtual key generated, model listing and real completion passed, temporary key revoked, HTTPS redirect and browser admin login passed, public route returned 404. The vLLM pod was not restarted.
+
+### Current operator check
+
+On a trusted controller with Service read access, `dig`, and direct cluster
+connectivity, run `python3 -IB - < scripts/check-litellm.py`. It checks the
+absolute `litellm.llm.svc.cluster.local.` A answer against the current Service
+and TCP port, then requires anonymous `/v1/models` to return 401. It does not
+read Secrets or run inference. No proxy, redirects or fallback to a numeric
+Service obtained only from kubectl. A 401 is not model delivery evidence.
+
+Only with separate approval, `--inference` enables the historical key creation,
+model listing, real completion and revocation path. The internal transport
+remains HTTP; never run it from an untrusted network.
 
 Upstream reference: https://docs.litellm.ai/docs/proxy/deploy
 
