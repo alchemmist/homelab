@@ -14,7 +14,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
-from typing import NamedTuple
+from typing import NamedTuple, override
 
 WEBUI_PORT = 8080
 
@@ -33,6 +33,7 @@ class Service(NamedTuple):
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Keep credentials and model changes on the verified Service."""
 
+    @override
     def redirect_request(self, *_args: object, **_kwargs: object) -> None:
         """Do not follow a second destination."""
 

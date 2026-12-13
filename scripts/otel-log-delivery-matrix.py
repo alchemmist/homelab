@@ -13,11 +13,12 @@ import math
 import os
 import re
 import ssl
+import sys
 import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import cast
+from typing import cast, override
 
 QUERIES = {
     "podContainers": (
@@ -34,9 +35,9 @@ MAX_SERIES = 3000
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Keep the native client certificate scoped to the selected Service."""
 
-    def redirect_request(self, *args: object, **kwargs: object) -> None:
+    @override
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
         """Reject redirects, including POST-to-GET rewrites."""
-        return None
 
 
 def select_counts(document: object) -> list[object]:
@@ -112,24 +113,30 @@ def run(output: Path) -> None:
     opener = urllib.request.build_opener(
         NoRedirect(), urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
     )
-    endpoint = "https://otel-loki.cattle-monitoring-system.svc.cluster.local:3100/loki/api/v1/query?"
+    endpoint = (
+        "https://otel-loki.cattle-monitoring-system.svc.cluster.local:3100/loki/api/v1/query?"
+    )
     for name in QUERIES:
         remaining = 4 * 1024**2
         rows: list[object] = []
         for query in partitions(name):
-            url = endpoint + urllib.parse.urlencode({"query": query, "time": result["observedAtUnix"]})
+            url = endpoint + urllib.parse.urlencode(
+                {"query": query, "time": result["observedAtUnix"]}
+            )
             with opener.open(url, timeout=4) as response:
                 data = response.read(remaining + 1)
             remaining -= len(data)
             if remaining < 0:
-                raise ValueError("Metadata response exceeded budget")
+                msg = "Metadata response exceeded budget"
+                raise ValueError(msg)
             rows.extend(select_counts(json.loads(data)))
             if len(rows) > MAX_SERIES:
-                raise ValueError("Combined delivery matrix exceeds source budget")
+                msg = "Combined delivery matrix exceeds source budget"
+                raise ValueError(msg)
         result[name] = rows
     with output.open("x") as target:
         target.write(json.dumps(result, indent=2) + "\n")
-    print(json.dumps(result))
+    sys.stdout.write(json.dumps(result) + "\n")
 
 
 if __name__ == "__main__":

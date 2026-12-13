@@ -7,6 +7,7 @@ import subprocess
 import urllib.error
 import urllib.request
 from http import HTTPStatus
+from typing import override
 
 HTTP_PORT = 80
 GRAFANA_SERVICE = "kube-prometheus-stack-grafana"
@@ -19,6 +20,7 @@ LITELLM_HOST = "litellm.llm.svc.cluster.local:4000"
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Never pass an authenticated request to a second destination."""
 
+    @override
     def redirect_request(self, *_args: object, **_kwargs: object) -> None:
         """Refuse redirects for both reads and writes."""
 

@@ -3,6 +3,7 @@
 import importlib.util
 import unittest
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -200,7 +201,9 @@ class CoverageTests(unittest.TestCase):
             assert not M.canonical_identity(source, {k: v for k, v in labels.items() if k != key})
 
 
-def test_dns_partitions_preserve_selector_time_and_remainder(monkeypatch):
+def test_dns_partitions_preserve_selector_time_and_remainder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """One fixed evaluation instant and no dropped hosts outside the current six."""
     import io
     import urllib.parse
@@ -208,13 +211,21 @@ def test_dns_partitions_preserve_selector_time_and_remainder(monkeypatch):
 
     opener = Mock()
     monkeypatch.setattr(M.urllib.request, "build_opener", lambda *args: opener)
-    payload = b'{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1,"1"]}]}}'
+    payload = b"".join(
+        (
+            b'{"status":"success","data":{"resultType":"vector",',
+            b'"result":[{"metric":{},"value":[1,"1"]}]}}',
+        )
+    )
     opener.open.side_effect = lambda *a, **k: io.BytesIO(payload)
     selector = '{k8s_namespace_name!=""}'
     assert M.selectors(selector, False) == [selector]
 
-    def collect():
-        return M.fetch(M.LOKI, Mock(), selector, 3600, at=12345, partition=True)
+    def collect() -> list[object]:
+        return cast(
+            "list[object]",
+            M.fetch(M.LOKI, Mock(), selector, 3600, at=12345, partition=True),
+        )
 
     assert len(collect()) == 7
     urls = [urllib.parse.urlsplit(call.args[0]) for call in opener.open.call_args_list]
