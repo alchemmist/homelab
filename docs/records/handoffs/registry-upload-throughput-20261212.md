@@ -145,14 +145,19 @@ cause was tooling, not the cluster: `kubectl get ingress identity/foo -o jsonpat
 malformed, kubectl rejects it, and the empty result was read as "annotation absent".
 Re-read namespace-scoped, the annotation is present and does reference that middleware.
 
-The reference is unresolvable as written, and the reason is cross-namespace, not a wrong
-name. `Middleware` is namespaced. The annotation `identity-socrat-password-self-service@
-kubernetescrd` on an Ingress in namespace `X` resolves to a Middleware literally named
-`identity-socrat-password-self-service` in namespace `X`. That object does not exist. The real
-object is `socrat-password-self-service` in namespace `identity` (verified present), which is
-not what the annotation names. So Traefik reports it as missing even though a same-suffix
-Middleware exists elsewhere, and `allowCrossNamespace=false` rules out spelling it across the
-namespace as a workaround.
+The reference is unresolvable as written, and there are two distinct problems, not one.
+`Middleware` is namespaced. The annotation `identity-socrat-password-self-service@kubernetescrd`
+on an Ingress in namespace `X` names a Middleware literally called
+`identity-socrat-password-self-service` in namespace `X`. The real object is `socrat-password
+-self-service` in namespace `identity` (verified present). So the reference misses on two
+counts: the leading `identity-` is not stripped, and the namespace it resolves into is the
+Ingress namespace, not `identity`. The two fixes are therefore not equivalent. Moving or
+copying the Middleware into the Ingress namespace does not help on its own, because the object
+is still named `socrat-password-self-service`, not the `identity-`-prefixed name the annotation
+asks for; and relabelling it `identity-`-prefixed without moving it into the Ingress namespace
+still leaves it in `identity`, which a non-cross-namespace reference cannot read. With
+`allowCrossNamespace=false`, a working reference needs the correct name in the Ingress's own
+namespace.
 The generated manifests carrying the reference trace to these chart/source locations
 (the runtime `Ingress` objects are rendered from them, so name the source, not a manifest
 line a reviewer cannot open):
@@ -171,11 +176,13 @@ dead: the name is wrong and the object is out of scope.
 
 Its ClusterRole is narrower than the args imply and grants only `ingressclasses` and
 `nodes`, but that is not the whole permission set: `charts/traefik-edge/templates/crd-rbac.yaml`
-also binds a namespaced `Role` giving the service account `get`/`list`/`watch` on `middlewares`,
-`ingressroutes` and the other Traefik CRDs in each namespace the CRD provider watches (so
-`argocd`). The ClusterRole governs cluster-scoped types; the Role is what lets the provider
-read the CRDs inside its watched namespace. So the dead self-service reference is not an RBAC
-gap; the object simply is not in the namespace the router looks in.
+renders one `Role` per entry in `kubernetesCRD.namespaces`, and that list is exactly `[argocd]`
+in `charts/traefik-edge/values.yaml`. The live cluster confirms it: a single Role
+`traefik-edge-crd` and its RoleBinding exist in namespace `argocd` and nowhere else. That Role
+gives the service account `get`/`list`/`watch` on `middlewares`, `ingressroutes` and the other
+Traefik CRDs, but only inside `argocd`. The ClusterRole governs cluster-scoped types; the Role is
+what lets the provider read the CRDs inside its one watched namespace. So the dead self-service
+reference is not an RBAC gap; the object is in `identity`, which is outside the watched set.
 
 ### Why it is not a security gap, and what it does cost
 
@@ -269,9 +276,12 @@ Each was checked and produced nothing:
   then `curl -G localhost:9090/api/v1/query --data-urlencode 'query=up'` (the endpoint
   returns a bad-data error with no `query` parameter); `exec` into the Prometheus pod fails because
   the distroless image has no shell. Three traps in the Traefik metrics there:
-  `traefik_entrypoint_requests_bytes_total` is response-side and updates only when a request
-  completes, so an in-flight upload is not counted and `websecure` reads ~35 bytes per request
-  (headers); a rate of 0 therefore does not mean an idle listener. `traefik_router_*`
+  `traefik_entrypoint_requests_bytes_total` is the request-side counter, distinct from
+  `traefik_entrypoint_responses_bytes_total`. On this entrypoint it reads ~35 bytes per request
+  with 100-plus requests completing while its 30-minute increase is 0, which means it does not
+  reflect in-flight or cut-off upload bodies; query the responses counter if you meant response
+  volume, and neither one shows an interrupted request body, so a rate of 0 does not mean an
+  idle listener. `traefik_router_*`
   series are absent, so nothing can be attributed to a host or service. And the histogram
   `traefik_entrypoint_request_duration_seconds`.bucket carries method labels `GET`, `POST`,
   `HEAD`, `OPTIONS`, `DELETE`, `CONNECT` and `EXTENSION_METHOD`, and no `PUT` series exists on
