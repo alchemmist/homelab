@@ -301,6 +301,22 @@ class ManagedFlowTests(IntegrationTests):
         assert cast("Doc", job["result"])["report"]
         self.model.analyze.assert_called_once()
 
+    def test_full_anchor_blocks_s3_upload(self) -> None:
+        """Recheck capacity after analysis before spending on evidence storage."""
+        self.managed()
+        engine = cast("ManagedEngine", self.engine)
+        engine.storage_backend = "s3"
+        for stage in ("match", "collect", "analyze"):
+            self.data = self.engine.run_v1(stage, self.data)
+        row = self.github.request("GET", "/issues/17")
+        self.github.request.side_effect = None
+        self.github.request.return_value = {**row, "comments": 2500}
+        with patch.object(self.engine, "upload_evidence") as upload:
+            with pytest.raises(Failure, match="CATALOG_TARGET_FULL"):
+                self.engine.run_v1("publish", self.data)
+            upload.assert_not_called()
+        assert not self.store.get(self.key)["intent"]
+
     def test_rotation_after_analysis_preserves_report_and_writes_once(self) -> None:
         """A queued report can migrate before the first POST, without re-analysis."""
         self.managed()
