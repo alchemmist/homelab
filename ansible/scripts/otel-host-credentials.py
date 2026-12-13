@@ -63,10 +63,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def api_origin(cfg: "dict[str, object]") -> str:
     """Use exactly the configured origin; never fail over to another authority."""
     origin = cfg.get("apiServer")
-    if not isinstance(origin, str) or origin not in (
+    if not isinstance(origin, str) or origin not in {
         "https://10.250.0.1:6443",
         "https://api.socrat.alchemmist.xyz:16443",
-    ):
+    }:
         msg = "Unreviewed Kubernetes API origin"
         raise ValueError(msg)
     return origin
