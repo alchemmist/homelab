@@ -1,0 +1,117 @@
+# Socrat control-plane failure matrix
+
+Decision owner: homelab operator. Keep API 0/1/5, voters 0/2/4 and the cordon
+on 4. **Do not approve loss of machine 4 on the strength of a process-only
+rehearsal.** Two remaining processes are insufficient without a working peer
+path. No fault was injected. This is a conservative dependency review for
+[#964](https://github.com/alchemmist/homelab/issues/964), not a live health check.
+
+## Transport evidence
+
+The [mesh inventory](../../../ansible/inventory/group_vars/Socrat/cluster.yml)
+selects the Moscow management relay on 4 for the path from 0 to 2. The
+[relay configuration](../../../deploy/vpn-hardening/moscow-management.json)
+forwards that traffic over the 4–2 mesh. This service is separate from the
+[user VPN workload](../../network/README.md). Neither the three-member vote
+count nor distinct VPS locations prove that Raft has independent paths.
+
+The 13 December 2026 read-only check found the management relay running on 4
+and its UDP and TCP listeners present. On 0 both the 1–5 and 3–5 relays were
+running. Host routes on 0, 1 and 4 selected the mesh for 2. These checks do
+not identify the live outer endpoint of every encrypted peer, prove reverse
+routing, or rule out an independently learned fallback. The [November audit](../../records/handoffs/network-dependency-audit-20261112.md)
+also observed the 0–2 relay; its 5–2 observation predates the current override.
+
+All 15 distinct pairs require checks in **both** directions. The table counts
+a path only if both directions work. A dash means no extra relay assumed here,
+not verified physical independence. A failed relay removes credit for its
+listed paths, not proof that every alternative transport failed.
+
+| Additional dependency | Pairs |
+| --- | --- |
+| 4 management relay and onward 4-2 path | 02 12 23 25 |
+| 0 peer relays | 15 35 |
+| — | 01 03 04 05 13 14 24 34 45 |
+
+## Structural expectations, not measured failover
+
+Digits denote node suffixes. Pairs are possible two-vote sets, not simultaneous
+leaders. Count each pair only with a usable round trip. API candidates have a
+local member in a pair or a possible client connection to at least one member
+of a pair. This is an upper bound: local proxy discovery, registration,
+readiness, credentials, lease renewal and request deadlines can all remove
+candidates. Pinned means the client needs API 0; `possible` still requires a
+working route. No transitive routing through arbitrary peers is assumed.
+
+| Scenario | Voter pairs | API candidates | Pinned | Residual risk |
+| --- | --- | --- | --- | --- |
+| Baseline | 02 04 24 | 015 | possible | Three API scrapes do not certify a client transaction |
+| Host 0 | 24 | 15 | blocked | Loss of 1–5 and 3–5 relays; client pin and workload paths at risk |
+| Host 1 | 02 04 24 | 05 | possible | HOME ingress and workflow worker exposure |
+| Host 2 | 04 | 015 | possible | No spare vote; NL dependencies affected |
+| Host 3 | 02 04 24 | 015 | possible | Worker loss still needs workload capacity |
+| Host 4 | — | — | blocked | Cannot credit 02 without independent transport |
+| Host 5 | 02 04 24 | 01 | possible | Single application controller, dashboard and local volumes at risk |
+| Voter 4 process only | 02 | 015 | possible | Requires management relay and host 4 networking to remain operational |
+| Slow voter 2 excluded | 04 | 015 | possible | Only if 0 and 4 make progress within budget; elections may still stall |
+| Moscow to NL transport lost | 04 | 015 | possible | Loss of 24 can also remove relay-dependent 02, 12, 23 and 25 |
+| One-way 0 to 2 loss | 04 24 | 015 | possible | Do not count the reverse path as sufficient |
+| Voter 4 stopped and 02 impaired | — | — | blocked | Combined fault, two voters but no confirmed round trip |
+| External voters isolated together | 24 | — | blocked | Majority separated from all APIs |
+| HOME loss | 24 | — | blocked | Assume 0/1/3/5 unavailable, not a single machine test |
+| APIs 0 and 1 unavailable | 02 04 24 | 5 | blocked | API process layer only; keeps all voters in the model |
+| Operator path lost | 02 04 24 | 015 | blocked | Client outage can coexist with serving APIs |
+
+The model is checked against Git by `tests/medium/test_control_plane_matrix.py`.
+The Moscow-to-NL case removes the onward link itself. A one-way 0 to 2
+fault instead affects only that logical peer. Host 4 and its relay are a **single shared failure domain**, not two statistically
+independent faults. HOME is a conservative common-site envelope, not a verified
+UPS/circuit map. Map actual power, WAN and provider dependencies under
+[#967](https://github.com/alchemmist/homelab/issues/967). No new roles proposed.
+
+## Incident counterexample, 13 December 2026 UTC
+
+Local Prometheus, 201 evaluations every 15 seconds from 15:06 through 15:56.
+A missing series is not a failed request. Windows below are first matching
+and first subsequent nonmatching evaluations, not precise outage durations.
+
+- Voter 2 reported leadership throughout. Voters 2 and 4 had fresh positive
+  leader samples throughout (under 30 seconds). All 30 mesh directions reported
+  reachable and all six sources reported a check within 180 seconds at each
+  evaluation. This does not exclude short stalls, loss on another protocol or
+  delayed Service rule programming.
+- API 5 had a separate scrape gap at 15:09:30–15:11. At 15:21:45 the API 0 and
+  1 scrape series disappeared until 15:49:15 and 15:37:45 respectively. API 5
+  continued reporting a positive one-minute rate of successful PUT/PATCH/POST
+  responses during their shared gap. That does not prove a specific client or
+  an uninterrupted durable write. Node Ready was **Unknown** for 0 and 1 from
+  15:22:45 until 15:48:45 and 15:37:45 respectively. The [service timeline](https://github.com/alchemmist/homelab/issues/964#issuecomment-7675371154)
+  includes a lease failure on 1. Host boot times did not change in the check.
+- Firing `KubePodNotReady` instances rose from one to 109 at 15:43:30. Authentik
+  redundancy and Redis redundancy warnings coincided with the event. An
+  Authentik endpoint alert fired 15:41:30–15:52:30. Neither 109 individual
+  outages nor a specific authentication failure follows from those counts.
+- Around 16:02 all three authenticated API readiness reads succeeded from the
+  operator path. Each returned matching node Lease renewals for 0/1/5 on a
+  separate read, all less than ten seconds old at comparison. All six nodes
+  were Ready. No write canary, integration replay or restart was performed.
+
+## Acceptance still required
+
+For every row record expected versus observed vote progress, each API's
+readiness, a real client read and Lease age, EndpointSlice versus backend
+and Service observations, and an independent application outcome. Unmeasured
+columns remain unknown, including Service propagation for the incident above.
+Use [the HA runbook](k3s-ha.md) and [placement register](workload-placement.md).
+
+First reproduce with disposable identities and storage, identical roles and
+relay dependencies. Compare stopping only the voter with withdrawing the
+whole simulated relay host. Test asymmetric loss and a slow peer independently.
+Capture an independent clock, observe recovery after restoring only the lab
+fault and discard the lab. Stop on missing evidence, unexpected membership,
+production reachability or ambiguous isolation. No production trial until an
+independent restore is verified and a separate maintenance plan is approved.
+Track relay independence under [#966](https://github.com/alchemmist/homelab/issues/966),
+slow storage under [#552](https://github.com/alchemmist/homelab/issues/552),
+client access under [#900](https://github.com/alchemmist/homelab/issues/900)
+and Service convergence under [#404](https://github.com/alchemmist/homelab/issues/404).

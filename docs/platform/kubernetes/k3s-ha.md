@@ -19,6 +19,10 @@ communicate; peer interruptions on that link have been observed. This is
 not a guarantee of application, VPN or site-level failover. Client endpoint
 resilience is tracked in [issue #900](https://github.com/alchemmist/homelab/issues/900).
 
+See the [failure matrix](control-plane-failure-matrix.md) before maintenance:
+losing the entire host 4 can also remove the configured 0–2 transport relay.
+A process restart with the relay intact is not a host-loss test.
+
 On December 7, after verifying an off-node snapshot and transferring leadership
 to 0, only `k3s.service` on 4 was restarted with `disable-apiserver`,
 `disable-controller-manager` and `disable-scheduler`. The voter kept its member
