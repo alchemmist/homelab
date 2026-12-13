@@ -2,6 +2,7 @@
 
 A flat input counter cannot exclude buffered senders or future late spans.
 The counter gap is a diagnostic difference, not a count of lost traces.
+A window needs a first and a second reading before any delta is meaningful.
 """
 
 import argparse
@@ -12,11 +13,12 @@ import subprocess
 import time
 import urllib.request
 from decimal import Decimal
+from itertools import pairwise
+from typing import cast
 
 DNS = "otel-tempo.cattle-monitoring-system.svc.cluster.local"
 UNIT = "homelab-otel-traces.service"
 PREFIX = "otelcol_processor_tail_sampling_"
-# A window needs a first and a second reading before any delta is meaningful.
 MINIMUM_SAMPLES = 2
 LATE_PREFIX = PREFIX + "sampling_late_span_age"
 LATE_SERIES = {
@@ -32,16 +34,14 @@ SERIES = {
     "refused": 'otelcol_receiver_refused_spans{receiver="otlp",transport="grpc"}',
     "queue": 'otelcol_exporter_queue_size{data_type="traces",exporter="otlp/tempo"}',
     "new": PREFIX + "new_trace_id_received",
-    "sampled": PREFIX
-    + 'global_count_traces_sampled{decision="sampled",sampled="true"}',
-    "skipped": PREFIX
-    + 'global_count_traces_sampled{decision="not_sampled",sampled="false"}',
+    "sampled": PREFIX + 'global_count_traces_sampled{decision="sampled",sampled="true"}',
+    "skipped": PREFIX + 'global_count_traces_sampled{decision="not_sampled",sampled="false"}',
     "early": PREFIX + "sampling_trace_dropped_too_early",
     "errors": PREFIX + "sampling_policy_evaluation_error",
 }
 
 
-def invocation():
+def invocation() -> str:
     """Require the same active sampler before and after each read."""
     state = subprocess.check_output(
         ["systemctl", "show", UNIT, "-p", "ActiveState,InvocationID"],
@@ -55,11 +55,12 @@ def invocation():
         or not re.fullmatch("[0-9a-f]{32}", ident)
         or not int(ident, 16)
     ):
-        raise ValueError("sampler not active or missing invocation")
+        msg = "sampler not active or missing invocation"
+        raise ValueError(msg)
     return ident
 
 
-def parse(lines, address):
+def parse(lines: list[bytes], address: str) -> dict[str, object]:
     """Fail closed on unknown route, missing series or ambiguous samples."""
     keys = {value: key for key, value in SERIES.items()}
     sent = (
@@ -69,7 +70,7 @@ def parse(lines, address):
     )
     keys[sent] = "sent"
     keys.update({value: key for key, value in LATE_SERIES.items()})
-    row = {}
+    row: dict[str, object] = {}
     for raw in lines:
         name, _, value = raw.decode().strip().partition(" ")
         if (
@@ -77,80 +78,98 @@ def parse(lines, address):
             and 'exporter="otlp/tempo"' in name
             and name != sent
         ):
-            raise ValueError("unexpected Tempo destination")
+            msg = "unexpected Tempo destination"
+            raise ValueError(msg)
         if name not in keys:
             continue
         number = Decimal(value)
         key = keys[name]
         if key in row or not number.is_finite() or number < 0 or number != int(number):
-            raise ValueError(f"invalid or duplicate {key}")
+            msg = f"invalid or duplicate {key}"
+            raise ValueError(msg)
         row[key] = int(number)
     late = {key: row.pop(key) for key in LATE_SERIES if key in row}
     if len(row) != len(SERIES) + 1:
-        raise ValueError("incomplete sampler metrics")
+        msg = "incomplete sampler metrics"
+        raise ValueError(msg)
     if late:
-        late_summary(late)
+        late_summary(cast("dict[str, int]", late))
         row["late"] = late
     return row
 
 
-def late_summary(values):
+def late_summary(values: dict[str, int]) -> dict[str, object]:
     """0.164.0 records integer seconds per late arrival, not a count of lost spans."""
     if set(values) != set(LATE_SERIES) or min(values.values()) < 0:
-        raise ValueError("incomplete or decreasing late-arrival histogram")
+        msg = "incomplete or decreasing late-arrival histogram"
+        raise ValueError(msg)
     zero, short, long, total, count, seconds = (values[key] for key in LATE_SERIES)
     if not zero <= short <= long <= total == count:
-        raise ValueError("inconsistent late-arrival buckets")
+        msg = "inconsistent late-arrival buckets"
+        raise ValueError(msg)
     small = short - zero
     medium = long - short
     large = count - long
     minimum = small + 6 * medium + 1001 * large
     maximum_without_large = 5 * small + 1000 * medium
     if seconds < minimum or (not large and seconds > maximum_without_large):
-        raise ValueError("inconsistent late-arrival sum")
-    result = {"observations": count, "over_1000s": large}
+        msg = "inconsistent late-arrival sum"
+        raise ValueError(msg)
+    result: dict[str, object] = {"observations": count, "over_1000s": large}
     if large == 1:
         result["single_over_1000s_recorded_range"] = [
-            max(1001, seconds - maximum_without_large), seconds - small - 6 * medium
+            max(1001, seconds - maximum_without_large),
+            seconds - small - 6 * medium,
         ]
     return result
 
 
-def late_window(rows):
+def late_window(rows: list[dict[str, object]]) -> "dict[str, object] | None":
     """Separate the invocation's history from activity within the sampled window."""
     if any("late" not in row for row in rows):
         return None
-    for a, b in zip(rows, rows[1:]):
-        late_summary({key: b["late"][key] - a["late"][key] for key in LATE_SERIES})
+    for first, second in pairwise(rows):
+        first_late = cast("dict[str, int]", first["late"])
+        second_late = cast("dict[str, int]", second["late"])
+        late_summary({key: second_late[key] - first_late[key] for key in LATE_SERIES})
+    last = cast("dict[str, int]", rows[-1]["late"])
+    first_row = cast("dict[str, int]", rows[0]["late"])
     return {
-        "invocation": late_summary(rows[-1]["late"]),
-        "window": late_summary({key: rows[-1]["late"][key] - rows[0]["late"][key] for key in LATE_SERIES}),
+        "invocation": late_summary(dict(last)),
+        "window": late_summary({key: last[key] - first_row[key] for key in LATE_SERIES}),
     }
 
 
-def summarize(rows):
+def summarize(rows: list[dict[str, object]]) -> dict[str, object]:
     """Keep decision, input, and exporter evidence separate."""
     if len(rows) < MINIMUM_SAMPLES:
-        raise ValueError("short window")
+        msg = "short window"
+        raise ValueError(msg)
     counters = [*SERIES, "sent"]
     counters.remove("queue")
-    increments = [b["accepted"] - a["accepted"] for a, b in zip(rows, rows[1:])]
-    for a, b in zip(rows, rows[1:]):
-        if any(b[key] < a[key] for key in counters):
-            raise ValueError("counter reset")
-    gaps = [r["new"] - r["sampled"] - r["skipped"] for r in rows]
-    delta = {key: rows[-1][key] - rows[0][key] for key in counters}
+    increments = [
+        cast("int", b["accepted"]) - cast("int", a["accepted"]) for a, b in pairwise(rows)
+    ]
+    for a, b in pairwise(rows):
+        if any(cast("int", b[key]) < cast("int", a[key]) for key in counters):
+            msg = "counter reset"
+            raise ValueError(msg)
+    gaps = [
+        cast("int", r["new"]) - cast("int", r["sampled"]) - cast("int", r["skipped"]) for r in rows
+    ]
+    delta = {key: cast("int", rows[-1][key]) - cast("int", rows[0][key]) for key in counters}
     return {
         "delta": delta,
         "late_arrivals": late_window(rows),
         "accepted_per_interval": increments,
-        "peak_sampled_queue_bytes": max(r["queue"] for r in rows),
+        "peak_sampled_queue_bytes": max(cast("int", r["queue"]) for r in rows),
         "new_minus_decisions_range": [min(gaps), max(gaps)],
-        "export_progress": delta["sent"] > 0,
+        "export_progress": bool(delta["sent"]),
     }
 
 
-def main():
+def main() -> None:
+    """Summarize the sampler window and emit the verdict."""
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--dns", action="store_true")
@@ -159,7 +178,7 @@ def main():
     address = DNS if args.dns else str(args.legacy_ip)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     initial = invocation()
-    rows = []
+    rows: list[dict[str, object]] = []
     start = time.monotonic()
     for i in range(15):
         if i:
@@ -167,7 +186,8 @@ def main():
         with opener.open("http://10.250.0.1:8888/metrics", timeout=4) as response:
             rows.append(parse(response, address))
         if invocation() != initial:
-            raise ValueError("sampler restarted")
+            msg = "sampler restarted"
+            raise ValueError(msg)
     print(
         json.dumps(
             {

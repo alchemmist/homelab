@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory(dir=root) as work:
         if f.read(5) != b"PGDMP" or current_primary() != primary:
             msg = "Invalid registry dump or changed primary"
             raise RuntimeError(msg)
-    with (p / "registry.tar").open("wb") as f:
+    with (p / "registry.tar").open("wb") as tar_stream:
         subprocess.run(
             [
                 *k,
@@ -104,7 +104,7 @@ with tempfile.TemporaryDirectory(dir=root) as work:
                 "-",
                 ".",
             ],
-            stdout=f,
+            stdout=tar_stream,
             check=True,
         )
     with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as tar:

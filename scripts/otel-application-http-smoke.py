@@ -12,6 +12,7 @@ import subprocess
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import override
 
 INGRESS = "otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318"
 HTTP_OK = 200
@@ -21,9 +22,9 @@ REROUTE_STATUS = 404
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Keep the native client certificate scoped to the selected Service."""
 
-    def redirect_request(self, *args: object, **kwargs: object) -> None:
+    @override
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
         """Reject redirects, including POST-to-GET rewrites."""
-        return None
 
 
 def run(output: Path) -> None:
@@ -47,7 +48,9 @@ def run(output: Path) -> None:
             method="POST",
         )
         opener = urllib.request.build_opener(
-            NoRedirect(), urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
+            NoRedirect(),
+            urllib.request.ProxyHandler({}),
+            urllib.request.HTTPSHandler(context=context),
         )
         with opener.open(request, timeout=10) as response:
             status: int = response.status

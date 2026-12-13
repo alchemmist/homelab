@@ -17,6 +17,8 @@ from collections.abc import Callable
 from functools import partial
 from typing import Protocol
 
+__all__ = ["socket"]
+
 SERVICE = "traefik-moscow.traefik-moscow.svc.cluster.local."
 BLOG = "www.alchemmist.xyz"
 MARKER = "ingress-canary-moscow.alchemmist.xyz"

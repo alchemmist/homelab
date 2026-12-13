@@ -21,7 +21,7 @@ def main() -> int:
     )
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     if os.environ.get("SPI_REQUIRE_NATIVE_TESTS") == "true" and result.skipped:
-        print("Native image test run must not skip tests.", file=sys.stderr)
+        sys.stderr.write("Native image test run must not skip tests.\n")
         return 1
     return 0 if result.wasSuccessful() else 1
 

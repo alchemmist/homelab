@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit
 
+MIN_PRIVATE_ANSWERS = 2
+
 BASE = Path(__file__).resolve().parents[2]
 CONFIG = Path.home() / ".config/n8n"
 
@@ -50,13 +52,16 @@ def api_address() -> str:
             continue
         rows = reply.stdout.split()
         if len(rows) != 1:
-            raise RuntimeError("Expected one private n8n DNS address")
+            msg = "Expected one private n8n DNS address"
+            raise RuntimeError(msg)
         address = ipaddress.IPv4Address(rows[0])
         if address not in ipaddress.IPv4Network("10.250.0.0/24"):
-            raise RuntimeError("Unexpected n8n DNS network")
+            msg = "Unexpected n8n DNS network"
+            raise RuntimeError(msg)
         answers.append(str(address))
-    if len(answers) < 2 or len(set(answers)) != 1:
-        raise RuntimeError("Private n8n DNS unavailable or inconsistent")
+    if len(answers) < MIN_PRIVATE_ANSWERS or len(set(answers)) != 1:
+        msg = "Private n8n DNS unavailable or inconsistent"
+        raise RuntimeError(msg)
     return answers[0]
 
 

@@ -14,7 +14,7 @@ RESTORE = runpy.run_path(
 
 
 @pytest.mark.parametrize("case", ["ok", "missing", "duplicate", "linked", "wrong-format"])
-def test_archive_contract(case):
+def test_archive_contract(case: str) -> None:
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w") as archive:
         names = ["deployment.json", "config.json", "secrets.json", "database.dump"]
@@ -43,7 +43,9 @@ def test_archive_contract(case):
 @pytest.mark.parametrize(
     "args", [["--service", "litellm"], ["--service", "harbor", "--local-pg-bin", "/tmp"]]
 )
-def test_ambiguous_route_rejected_before_decryption(monkeypatch, args):
+def test_ambiguous_route_rejected_before_decryption(
+    monkeypatch: pytest.MonkeyPatch, args: list[str]
+) -> None:
     monkeypatch.setattr(sys, "argv", ["restore", "--backup", "missing", *args])
     with pytest.raises(SystemExit) as error:
         RESTORE["main"]()

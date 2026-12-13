@@ -1,9 +1,9 @@
 # Typed surface of the sqlalchemy URL helpers and engine target the transfer
-# gate relies on; the pinned Canvas runtime image installs SQLAlchemy itself.
+# gate and the socrat-bot fixture rely on; the pinned Canvas runtime image
+# installs SQLAlchemy itself. The Engine surface tracks exactly the members the
+# in-repo consumers touch (dispose, url); widen it when a consumer needs more.
 
 from collections.abc import Iterable, Mapping
-from typing import Protocol
-
 
 class URL:
     @property
@@ -16,8 +16,9 @@ class URL:
     def set(self, **kw: object) -> URL: ...
     def render_as_string(self, hide_password: bool = ...) -> str: ...
 
-
-class Engine: ...
-
+class Engine:
+    def dispose(self) -> None: ...
+    @property
+    def url(self) -> URL: ...
 
 def make_url(url: str) -> URL: ...
