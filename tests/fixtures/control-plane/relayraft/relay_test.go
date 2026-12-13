@@ -184,8 +184,11 @@ func TestRelayDependency(t *testing.T) {
 						return from == home && to == nl
 					case "nl-to-home":
 						return from == nl && to == home
-					default:
+					case "host-and-relay":
 						return true
+					default:
+						t.Fatalf("unknown fault %q", fault)
+						return false
 					}
 				}
 				for _, id := range l.online {
