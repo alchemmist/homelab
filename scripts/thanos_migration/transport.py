@@ -38,7 +38,9 @@ FIELDS = {
 BAD_GRANT = "invalid destination grant"
 
 
-def _target(url: str, path: str, headers: dict[str, str]) -> str:
+def validated_target(
+    url: str, path: str, headers: dict[str, str], *, ttl_limit: int = MAX_TTL
+) -> str:
     """Keep the signature byte-exact and reject ambiguous or unbound requests."""
     if not url.isascii() or not url.isprintable() or " " in url:
         raise ValueError(BAD_GRANT)
@@ -56,7 +58,7 @@ def _target(url: str, path: str, headers: dict[str, str]) -> str:
     if (
         query.get("X-Amz-Algorithm") != ["AWS4-HMAC-SHA256"]
         or query.get("X-Amz-SignedHeaders") != [required]
-        or not 0 <= age < int(query["X-Amz-Expires"][0]) <= MAX_TTL
+        or not 0 <= age < int(query["X-Amz-Expires"][0]) <= min(ttl_limit, MAX_TTL)
         or not re.fullmatch(r"[0-9a-f]{64}", query["X-Amz-Signature"][0])
     ):
         raise ValueError(BAD_GRANT)
@@ -134,7 +136,9 @@ class ScopedDestination:
             raise ValueError(BAD_GRANT)
         self._gate()
         try:
-            target = _target(self._grant(method, key, headers.copy()), f"/{bucket}/{key}", headers)
+            target = validated_target(
+                self._grant(method, key, headers.copy()), f"/{bucket}/{key}", headers
+            )
         except (ValueError, KeyError, TypeError, OSError, RuntimeError, http.client.HTTPException):
             raise ValueError(BAD_GRANT) from None
         conn = http.client.HTTPSConnection(HOST, context=self._tls, timeout=30)
