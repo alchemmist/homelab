@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from services.spi.backend.episode_policy import Decision, Observation, simulate
 
+BUSY_TIMEOUT = 5.0
 FORMAT = "offline-spi-episode-v1"
 
 
@@ -32,7 +33,7 @@ def _open(path: Path) -> sqlite3.Connection:
     if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
         msg = "PRIVATE_LEDGER_REQUIRED"
         raise ValueError(msg)
-    return sqlite3.connect(path.absolute().as_uri() + "?mode=rw", uri=True, timeout=5)
+    return sqlite3.connect(path.absolute().as_uri() + "?mode=rw", uri=True, timeout=BUSY_TIMEOUT)
 
 
 def _encode(item: Decision | Observation) -> str:

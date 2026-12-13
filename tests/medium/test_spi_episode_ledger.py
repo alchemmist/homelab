@@ -63,6 +63,18 @@ def test_fence_changed_run_and_gaps(tmp_path: Path) -> None:
     assert record(path, run, 0, [FIRST]) == simulate([FIRST])
 
 
+def test_busy_writer_stops_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "review.db"
+    run = create(path)
+    monkeypatch.setattr("services.spi.scripts.episode_ledger.BUSY_TIMEOUT", 0.0)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        with pytest.raises(sqlite3.OperationalError) as error:
+            record(path, run, 0, [FIRST])
+        assert error.value.sqlite_errorcode == sqlite3.SQLITE_BUSY
+    assert record(path, run, 0, [NEXT]) == simulate([NEXT])
+
+
 @pytest.mark.parametrize("same", [True, False])
 def test_concurrent_retries(tmp_path: Path, *, same: bool) -> None:
     path = tmp_path / "review.db"
