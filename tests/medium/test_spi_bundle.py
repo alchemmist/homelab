@@ -1,6 +1,5 @@
 """Offline source/Helm invariants for the full-service extraction; no live calls."""
 
-import json
 import subprocess
 import unittest
 from pathlib import Path
@@ -36,8 +35,8 @@ def _pod_spec(doc: "dict[str, object]") -> "dict[str, object]":
 class FullServiceBundleTests(unittest.TestCase):
     """Render the SPI full-service bundle chart for inspection."""
 
-    def render(self, *, bundled: bool = False) -> "dict[tuple[str, str, str], dict[str, object]]":
-        """Render the bundle chart either full-service or split into subsidiaries."""
+    def render(self, *, candidate: bool = False) -> "dict[tuple[str, str, str], dict[str, object]]":
+        """Render the pinned release or a candidate digest with identical feature settings."""
         args = [
             "helm",
             "template",
@@ -48,16 +47,10 @@ class FullServiceBundleTests(unittest.TestCase):
             "-f",
             str(ROOT / "deploy/spi-triage/values.yaml"),
             "--set",
-            "bundleEnabled=false",
-            "--set",
-            "queueUI.oidc.enabled=false",
-            "--set",
             "graphs.enabled=false",
         ]
-        if bundled:
+        if candidate:
             args += [
-                "--set",
-                "bundleEnabled=true",
                 "--set",
                 "image.tag=" + "b" * 40,
                 "--set",
@@ -79,7 +72,7 @@ class FullServiceBundleTests(unittest.TestCase):
 
     def test_worker_api_egress_matches_reviewed_kubernetes_backends(self) -> None:
         """Keep the Service VIP and all four reviewed post-DNAT addresses distinct."""
-        policy = self.render(bundled=True)["NetworkPolicy", "automation", "spi-triage"]
+        policy = self.render(candidate=True)["NetworkPolicy", "automation", "spi-triage"]
         rules = [_g(rule) for rule in _l(_g(policy["spec"])["egress"])]
         api_port = 6443
         assert [
@@ -103,7 +96,7 @@ class FullServiceBundleTests(unittest.TestCase):
         } in rules
 
     def test_same_release_image_for_backend_frontend_and_scoped_broker(self) -> None:
-        docs = self.render(bundled=True)
+        docs = self.render(candidate=True)
         image = "harbor.socrat.alchemmist.xyz/homelab/spi-triage@sha256:" + "a" * 64
         for name in ("spi-triage", "spi-queue-ui"):
             pod = _pod_spec(docs["Deployment", "automation", name])
@@ -119,7 +112,7 @@ class FullServiceBundleTests(unittest.TestCase):
         assert ("ConfigMap", "automation", "spi-queue-ui") not in docs
 
     def test_queue_identity_is_not_replaced_or_exposed_to_web(self) -> None:
-        docs = self.render(bundled=True)
+        docs = self.render(candidate=True)
         dep = docs["Deployment", "automation", "spi-triage"]
         assert _g(dep["spec"])["replicas"] == 1
         assert _g(dep["spec"])["strategy"] == {"type": "Recreate"}
@@ -132,10 +125,11 @@ class FullServiceBundleTests(unittest.TestCase):
         assert not frontend["automountServiceAccountToken"]
         assert "envFrom" not in _g(_l(frontend["containers"])[0])
         assert frontend["volumes"] == [
+            {"name": "oidc-client", "secret": {"secretName": "spi-queue-oidc", "defaultMode": 288}},
             {
                 "name": "queue-control",
                 "secret": {"secretName": "spi-queue-control", "defaultMode": 288},
-            }
+            },
         ]
         pvc = docs["PersistentVolumeClaim", "automation", "spi-triage-data"]
         sync_options = str(
@@ -146,9 +140,9 @@ class FullServiceBundleTests(unittest.TestCase):
     def test_bundle_does_not_change_resources_credentials_fences_or_quotas(
         self,
     ) -> None:
-        legacy = self.render()
-        bundled = self.render(bundled=True)
-        a = _l(_pod_spec(legacy["Deployment", "automation", "spi-triage"])["containers"])[0]
+        current = self.render()
+        bundled = self.render(candidate=True)
+        a = _l(_pod_spec(current["Deployment", "automation", "spi-triage"])["containers"])[0]
         b = _l(_pod_spec(bundled["Deployment", "automation", "spi-triage"])["containers"])[0]
         for field in (
             "env",
@@ -168,22 +162,34 @@ class FullServiceBundleTests(unittest.TestCase):
             "Role",
             "RoleBinding",
         ):
-            assert {k: v for k, v in legacy.items() if k[0] == kind} == {
+            assert {k: v for k, v in current.items() if k[0] == kind} == {
                 k: v for k, v in bundled.items() if k[0] == kind
             }
 
-    def test_legacy_code_is_frozen_and_no_second_argo_publisher_exists(self) -> None:
-        import hashlib
+    def test_release_requires_a_pinned_image_and_rejects_split_mode(self) -> None:
+        for setting, reason in (
+            ("bundleEnabled=false", "bundleEnabled was removed"),
+            ("image.digest=", "immutable release digest"),
+            ("image.tag=latest", "full source commit SHA"),
+        ):
+            trial = subprocess.run(
+                [
+                    "helm",
+                    "template",
+                    "spi-triage",
+                    str(ROOT / "charts/spi-triage"),
+                    "--set",
+                    setting,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+            assert trial.returncode != 0
+            assert reason in trial.stderr
 
-        manifest = cast(
-            "dict[str, object]",
-            json.loads((ROOT / "charts/spi-triage/LEGACY-SOURCE-MANIFEST.json").read_text()),
-        )
-        for name, digest in cast("dict[str, str]", manifest["backend_sha256"]).items():
-            assert (
-                hashlib.sha256((ROOT / "charts/spi-triage/files" / name).read_bytes()).hexdigest()
-                == digest
-            ), name
+    def test_no_second_argo_publisher_exists(self) -> None:
         assert not (ROOT / "deploy/argocd/apps/spi-queue-ui.yaml").exists()
         app = cast(
             "dict[str, object]",

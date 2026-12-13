@@ -175,3 +175,30 @@ tests:
         exp_samples: []
 """)
     subprocess.run(["promtool", "test", "rules", "test.yaml"], cwd=tmp_path, check=True)
+
+
+def test_live_breakdown_reuses_panels_without_changing_historical_queries() -> None:
+    """Keep the phase source visible next to its consumer and isolate the short recording."""
+    config = rendered(
+        "monitoring-k3s", "live-breakdown", "socrat-live-breakdown-dashboard", "ConfigMap"
+    )
+    live = json.loads(cast("dict[str, str]", config["data"])["socrat-live-breakdown.json"])
+    overview = json.loads((ROOT / "charts/monitoring-k3s/dashboards/overview.json").read_text())
+    (link,) = [item for item in overview["links"] if item["url"] == f"/d/{live['uid']}"]
+    assert link["keepTime"] is False
+    assert live["links"][0]["url"] == f"/d/{overview['uid']}"
+    assert live["time"] == {"from": "now-3h", "to": "now"}
+    assert live["timepicker"]["hidden"] is True
+    assert live["refresh"] == "30s"
+    originals = {panel["id"]: panel for panel in overview["panels"]}
+    pods, share, api, responses = live["panels"]
+    assert [pods["id"], share["id"], api["id"], responses["id"]] == [22, 335, 25, 336]
+    assert pods["gridPos"]["y"] == share["gridPos"]["y"] == 0
+    assert share["targets"][0]["panelId"] == pods["id"]
+    assert pods["targets"][0]["expr"] == "socrat:kube_pod_status_phase:sum"
+    assert "kube_pod_status_phase{" not in json.dumps(live)
+    for panel in live["panels"]:
+        original = originals[panel["id"]]
+        assert panel["fieldConfig"] == original["fieldConfig"]
+        if panel["id"] != PHASE_PANEL_ID:
+            assert panel["targets"] == original["targets"]

@@ -2,7 +2,7 @@
 
 Edit `backend/` (worker, storage, broker) and `frontend/` (web UI and Python web server). `integrations/`, `build/`, `tests/` and `scripts/` accompany the same release. Initial import matches production source `d91f72f269030d620c2cc2b21a546cb017da01ce`. Build from the homelab root with `docker build --target release services/spi`.
 
-`legacy/` holds the different, pinned pre-bundle implementation referenced by the Helm compatibility mode. Do not edit it to change the production site. `tokenizer/` preserves its standalone build recipe.
+`tokenizer/` builds an offline smoke test for the same counter used by the backend, not a second service image.
 
 ## Production release ownership
 
@@ -130,7 +130,7 @@ The owner explicitly said backups are not a prerequisite for this extraction.
 Full-service image activation completed on2026-11-09 after natural drain and
 verified idle checkpoint. `PUBLISH_ENABLED=true`; canonical Harbor publication
 succeeded using existing credentials and bounded isolated BuildKit TLS
-compatibility. Homelab `bundleEnabled=true` uses source `b70462d` at immutable
+compatibility. The initial release used source `b70462d` at immutable
 digest `sha256:eb830c98ccd6d19ef8535fcb5be003d783cb4aeb98d18fe64e66c1f51a37f64a`.
 Worker/frontend/broker no longer mount legacy source ConfigMaps. Graph gateway
 and both consumers are enabled; native private2-PNG storage/Reader integrity
@@ -138,20 +138,11 @@ and natural Telegram photo receipts passed. Original workflow is active again
 with additive `GRAPH_CAPTURE_DEFERRED`, historical state retained. See
 `docs/alert-graphs.md` for proof and the explicit positive browser-SSO test limit.
 
-The following compatibility instructions remain relevant only for rollback:
-
-Homelab `bundleEnabled=false` is a transitional compatibility gate: its render
-must match every existing worker/frontend/broker/PVC/RBAC resource. Existing
-ConfigMap mounts stay active until a real full-service image is built and a safe
-activation window is available. They are temporary frozen legacy snapshots, NOT
-a second development source. Never activate without the pinned digest and pull
-Secret available in both `automation` and `pr-agent`.
-
-At activation set `bundleEnabled=true`, disable no queue API, reuse the same
-worker/PVC/Service/CronJob/SSO identities, and remove legacy ConfigMap mounts so
-`/app` and `/ui` come from the same release image. Remove legacy code mirrors only
-after image-backed acceptance; retain historical private artifacts. No second
-backend Deployment, new database or paid consumer is created.
+The worker, frontend and broker always share a release image. Roll back only to a
+reviewed compatible image by restoring its full source tag and immutable digest
+in both values files. Verify pull access in both namespaces, schema compatibility,
+queue drain and retained private artifacts before a reviewed GitOps promotion.
+Never recreate queue identities, replay work or reset spent allowances.
 
 The mistakenly bootstrapped `spi-queue-ui` Application was empty/disabled; its
 source is retired, not adopted as a separate service. The former repository URL

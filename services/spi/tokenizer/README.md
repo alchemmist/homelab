@@ -45,9 +45,8 @@ uncertainty is retained (not universally N/A). No demonstrated newly introduced/
 reachable High in current SPI; adding imports or package-install paths requires
 re-review. No pin suppression, upgrade or zero-CVE claim is implied.
 
-`values-off-live.yaml` prepares the private image/local counter; default chart
-still uses original Python/byte-bound-v1. No production activation or job retry
-has occurred. Operator CLI `scripts/n8n/spi_operator_retry.py` is dry-run unless
+The standalone image is an offline counter smoke test only. Service releases
+use the full SPI Dockerfile and pinned release digest. Operator CLI `scripts/n8n/spi_operator_retry.py` is dry-run unless
 `--execute`, restricted to two exact approved job IDs, transactionally audited,
 and preserves spent failure allowances. It requires separate independent review
 before execution. Other dead/cancelled/completed jobs are not authorized.

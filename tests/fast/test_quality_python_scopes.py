@@ -21,7 +21,6 @@ def registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (tmp_path / "ci/quality/ruff.toml").write_bytes(config)
     monkeypatch.setattr(common, "ROOT", tmp_path)
     monkeypatch.setattr(common, "vendor_prefixes", lambda: ("tests/vendor/",))
-    monkeypatch.setattr(common, "frozen_source_files", lambda: {"tests/frozen.py"})
     common.command(["git", "init", "--quiet"])
     return directory
 
@@ -37,7 +36,6 @@ def test_scopes_check_union_without_widening(
         name,
         "tests/nested/helper.py",
         "tests/vendor/v.py",
-        "tests/frozen.py",
         "tests/log.txt",
     ]:
         (root / path).parent.mkdir(parents=True, exist_ok=True)

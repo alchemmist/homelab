@@ -17,7 +17,7 @@ from pathlib import Path
 import yaml
 
 from ci.quality import boundaries
-from ci.quality.common import ROOT, frozen_source_files, tracked
+from ci.quality.common import ROOT, tracked
 
 MSG_QUALITY_INTEGRITY = "Quality integrity contract failed"
 MSG_MISSING_CHECKER = "Missing architecture checker"
@@ -115,7 +115,6 @@ RETAINED_PUSH_TESTS = frozenset(
 
 def require_policy_files() -> None:
     """Require every quality policy json to stay inside its frozen tree."""
-    frozen_source_files()
     for policy in (ROOT / "ci/quality").rglob("*.json"):
         require(policy.resolve().is_relative_to(ROOT / "ci/quality"), "Quality policy path escape")
         json.loads(policy.read_text(), object_pairs_hook=unique_json)

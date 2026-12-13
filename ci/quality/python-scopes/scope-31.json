@@ -1,4 +1,4 @@
 {
-  "include": ["tests/spi_triage/*.py"],
+  "include": ["services/spi/tests/backend/*.py"],
   "rules": ["ANN201", "ANN202"]
 }

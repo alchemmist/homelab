@@ -25,7 +25,7 @@ identity = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(identity)
 
 
-def render(*, native: bool = True) -> dict[tuple[str, str, str], dict[str, object]]:
+def render(*, client: str = "spi-queue-oidc") -> dict[tuple[str, str, str], dict[str, object]]:
     raw = subprocess.check_output(
         [
             "helm",
@@ -37,7 +37,7 @@ def render(*, native: bool = True) -> dict[tuple[str, str, str], dict[str, objec
             "-f",
             str(ROOT / "deploy/spi-triage/values.yaml"),
             "--set",
-            "queueUI.oidc.enabled=" + str(native).lower(),
+            "queueUI.oidc.existingSecret=" + client,
         ],
         text=True,
     )
@@ -101,8 +101,8 @@ class NativeQueueChartTests(unittest.TestCase):
         assert "spi-queue-oidc" not in str(docs["CronJob", "pr-agent", "spi-github-broker"])
         assert not any(k[0] == "Secret" for k in docs)
 
-    def test_native_entry_does_not_change_backend_pvc_rbac_jobs_or_limits(self) -> None:
-        old, new = render(native=False), render(native=True)
+    def test_oidc_rotation_does_not_change_backend_pvc_rbac_jobs_or_limits(self) -> None:
+        old, new = render(), render(client="rotated-oidc-client")
         for k in set(old) & set(new):
             if k in [
                 ("Deployment", "automation", "spi-queue-ui"),
@@ -114,6 +114,8 @@ class NativeQueueChartTests(unittest.TestCase):
 
         old_pod = queue_ui_pod_spec(old)
         new_pod = queue_ui_pod_spec(new)
+        assert "rotated-oidc-client" in str(new_pod)
+        assert "rotated-oidc-client" not in str(old_pod)
         old_container = view(entries(old_pod["containers"])[0])
         new_container = view(entries(new_pod["containers"])[0])
         assert old_container["resources"] == new_container["resources"]
@@ -253,7 +255,7 @@ class NativeOIDCDefaultTests(unittest.TestCase):
             )
 
     def test_invalid_oidc_enabled_types_are_rejected_not_defaulted(self) -> None:
-        for value in ("0", "null", '"false"'):
+        for value in ("0", "null", "false", '"false"'):
             result = subprocess.run(
                 [
                     "helm",
