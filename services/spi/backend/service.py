@@ -106,7 +106,11 @@ if TYPE_CHECKING:
     from socket import socket
     from types import FrameType
 
-    from services.spi.backend.managed_catalog import ManagedCatalog
+
+if TYPE_CHECKING:
+    from services.spi.backend.managed_catalog import TOPIC_NAMES, ManagedCatalog
+else:
+    from managed_catalog import TOPIC_NAMES, ManagedCatalog
 
 RUN_DEADLINE_SECONDS = 1800.0
 MAX_BODY_BYTES = 512_000
@@ -140,6 +144,7 @@ LOG_ALLOWED_FIELDS = frozenset(
         "recovered_jobs",
         "oldest_pending_seconds",
         "dead_jobs",
+        "topic",
         "telegram_links_pending",
         "n8n_execution_id",
     )
@@ -381,6 +386,9 @@ def log_event(event: str, level: str = "info", **fields: object) -> None:
                 valid = True
             if not valid:
                 record[key] = "REDACTED"
+    topic = record.get("topic")
+    if not isinstance(topic, str) or topic not in TOPIC_NAMES:
+        record.pop("topic", None)
     execution_id = record.get("n8n_execution_id")
     if not isinstance(execution_id, str) or not re.fullmatch("[1-9][0-9]{0,14}", execution_id):
         record.pop("n8n_execution_id", None)
@@ -985,6 +993,24 @@ class Engine:
         existing = cast("GitHubApi", self.github).request("GET", "/issues/" + str(number))
         return bool(existing.get("state") == "open")
 
+    def _primary_observation(self, number: object, failure: Failure | None = None) -> None:
+        """Record only the current managed topic and a bounded primary request outcome."""
+        if self.catalog is None or type(number) is not int:
+            return
+        topic = self.catalog.by_issue.get(number)
+        if topic is None:
+            return
+        with suppress(OSError, ValueError):
+            if failure is None:
+                log_event("primary_post_returned", topic=topic)
+            else:
+                code = (
+                    failure.code
+                    if re.fullmatch(r"HTTP_[45][0-9]{2}", failure.code)
+                    else "OTHER_FAILURE"
+                )
+                log_event("primary_post_failed", "error", topic=topic, code=code)
+
     def _publish_post(
         self,
         key: str,
@@ -1015,7 +1041,9 @@ class Engine:
         except Failure as e:
             if e.code.startswith("HTTP_4") and e.code != "HTTP_408":
                 self.store.save(key, 3, record, intent=None)
+            self._primary_observation(targets[2], e)
             raise
+        self._primary_observation(targets[2])
         if self.delivery is not None:
             publication = {
                 "kind": kind,
@@ -1558,10 +1586,6 @@ def serve() -> None:
     )
     delivery_factory = cast("DeliveryApi", delivery)
     token_file = os.environ.get("GITHUB_TOKEN_FILE", "/github/token")
-    if TYPE_CHECKING:
-        from services.spi.backend.managed_catalog import ManagedCatalog
-    else:
-        from managed_catalog import ManagedCatalog
 
     engine = Engine(
         store,
