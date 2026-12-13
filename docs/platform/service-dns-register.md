@@ -43,6 +43,32 @@ Read `/api/v1/endpoints/statuses` through the Kubernetes Service proxy for `upti
 
 **File sync A** passed through `syncthing-sync-0.syncthing/rest/noauth/health` with redirects disabled. The separate Blackbox `syncthing-0` probe on WG port 18444 checks the gateway, not this device. CoreDNS NodeHosts maps `socrat-0` to a LAN address, not the WG listener. Do not substitute that name. The historical SQLite writer `scripts/update-uptime-kuma-syncthing-group.py` is not a source for the live Gatus ConfigMap; it was not run.
 
+### Gatus status API latency
+
+The status API is a different check from the destinations above. A Ready
+listener does not prove that `/api/v1/endpoints/statuses` finishes within
+three seconds. On a [response cache miss](https://github.com/TwiN/gatus/blob/v5.38.0/api/endpoint_status.go),
+Gatus [reads endpoint statuses sequentially](https://github.com/TwiN/gatus/blob/v5.38.0/storage/store/sql/sql.go)
+inside one transaction. Repeated database round trips can dominate latency even
+when a single TCP connection is fast. SQLSTATE 53300 is separate evidence of
+connection rejection; neither a timeout nor a successful TCP probe proves it.
+
+Prefer the hostname of the current `postgres/pg-common` primary at scheduling
+only. The scheduler may choose another eligible HOME node. The preference
+neither moves PostgreSQL nor reschedules Gatus on promotion. A shared node
+failure can interrupt both; keep both external probe observations. Public
+proxies have separate placement. Do not restart the poller just to follow a
+role change.
+
+After a reviewed change, account for the singleton Recreate gap separately.
+Confirm the selected node, current primary and restart count. From Available,
+compare at least 15 minutes of per-exporter sample counts, success fractions,
+HTTP statuses and durations against the prior window. Count role-specific
+rejections on each primary serving that interval. Missing samples or a primary
+change require explicit accounting. Check the scheduled destinations as well.
+If service worsens, revert the preference through Git; this incurs another
+Recreate gap. Do not relax probe deadlines or database limits to pass the check.
+
 ### Node-specific gateway DNS and scheduled cutover accepted (December 13)
 
 `deploy/argocd/apps/private-gateway.yaml` opts into `socrat0HealthDNS` on the owner chart. `root` and `private-gateway` reconciled automatically. The headless Service `syncthing/private-gateway-health-socrat-0` has no selector: the hostNetwork Pod address is LAN, not the WG listener. The existing gateway ConfigMap, DaemonSet generation, gateway and exporter Pod UIDs, container IDs and restart counts stayed unchanged.
