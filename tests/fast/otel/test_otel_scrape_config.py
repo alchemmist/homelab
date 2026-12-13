@@ -121,6 +121,28 @@ class ScrapeConfigTests(unittest.TestCase):
         ][2]["relabel_configs"]
         assert SCRAPE.refresh_public_edge_probe(result) == result
 
+    def test_gateway_probe_keeps_node_and_health_contract(self) -> None:
+        """Refresh only the gateway URL; never substitute device readiness."""
+        job = {
+            "job_name": "serviceMonitor/cattle-monitoring-system/monitoring-service-probes/32",
+            "params": {"module": ["http_2xx"], "target": ["http://10.250.0.1:18444/healthz"]},
+            "relabel_configs": [
+                {"target_label": "service_id", "replacement": "syncthing-0"},
+                {"target_label": "node", "replacement": "socrat-0"},
+            ],
+        }
+        source = {"scrape_configs": [job]}
+        result = SCRAPE.refresh_public_edge_probe(source)
+        updated = result["scrape_configs"][0]
+        assert updated["params"]["target"] == [
+            "http://private-gateway-health-socrat-0.syncthing.svc.cluster.local:18444/healthz"
+        ]
+        assert updated["relabel_configs"] == job["relabel_configs"]
+        assert SCRAPE.refresh_public_edge_probe(result) == result
+        job["params"]["target"] = ["http://syncthing-sync-0.syncthing/rest/noauth/health"]
+        with pytest.raises(ValueError, match="Unrecognized socrat-0 gateway probe"):
+            SCRAPE.refresh_public_edge_probe(source)
+
     def test_nfs_probe_refresh_rejects_unreviewed_target(self) -> None:
         """Preserve the probe contract and reject unrelated server changes."""
         job = {
