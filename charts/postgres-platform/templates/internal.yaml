@@ -6,8 +6,28 @@ metadata:
 spec:
   instances: 1
   imageName: {{ .Values.imageName | quote }}
+  postgresql:
+    pg_hba:
+      - 'hostssl sameuser /^kosm_[0-9a-f]{32}$ all scram-sha-256'
+      - 'host all /^kosm_[0-9a-f]{32}$ all reject'
+      {{- if .Values.kosmProvisioner }}
+      - 'hostssl postgres kosm_provisioner all scram-sha-256'
+      - 'host all kosm_provisioner all reject'
+      {{- end }}
   managed:
     roles:
+      {{- if .Values.kosmProvisioner }}
+      - name: kosm_provisioner
+        ensure: present
+        login: true
+        inherit: true
+        createrole: true
+        createdb: false
+        superuser: false
+        replication: false
+        bypassrls: false
+        passwordSecret: {name: kosm-provisioner-internal}
+      {{- end }}
       - name: pgadmin_browser
         ensure: present
         login: true

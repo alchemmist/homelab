@@ -259,17 +259,19 @@ The recovery and capacity vetoes still apply, including to read-only checks.
 
 ### Suspended Kubernetes comparison
 
-`python -m scripts.thanos_migration.check_job RUN IMAGE_SHA256 REVIEW_SHA256`
-only renders a Kubernetes List. Both digests are 64 lowercase hex characters;
+`python -m scripts.thanos_migration.check_job RUN REVIEW_SHA256`
+only renders a Kubernetes List. The review digest is 64 lowercase hex characters;
 the review digest covers the exact bytes of `object.json`, including any final
 newline. Use a unique lowercase run ID for each attempt. The renderer does not
 contact the cluster. It cannot unsuspend the Job, create storage, mint a lease
 or authorize writes. Keep it outside automated reconciliation and pruning.
 
-The image reference is a reserved build target, not a published release. Require
-a reviewed image digest, Python 3.12+ with the verifier installed in system
-site-packages for isolated mode, locked SDK dependencies, a non-root smoke test
-and independent image verification before any real submission. Do not mount
+The Linux amd64 verifier from `afd206ecbd9ac608ab3c2b682d791b7cf76aea20`
+was published to private Harbor as `homelab/thanos-check`. The renderer pins
+the registry manifest digest, not a local ID or mutable tag. Require the
+namespace-local, dedicated pull-only `thanos-check-harbor-pull` Secret before
+admission. Do not copy another workload's credentials. Review the registry
+scan, recheck the digest and verify the actual pull before release. Do not mount
 executable scripts, an approval signer or a Kubernetes API token. The two
 existing store ingress labels admit traffic, not write permission. Review all
 additive NetworkPolicies and enforce the run policy before admitting a pod.
@@ -293,3 +295,93 @@ remaining ten-second lease lifetime. This is not a collector or an automatic
 start signal. Never reuse synthetic signals, override the capacity veto or
 unsuspend without independent operational approval. The worker checks both
 `CHECK_RUN_ID` and `CHECK_REVIEW_SHA256` before opening either store.
+
+### Local verifier image build
+
+Use a clean checkout and a local copy of the exact `linux/amd64` Python base
+in `check-image/Dockerfile`. The build context must contain **only** the
+listed source modules, the recipe, the lock and verified wheels, never this
+whole checkout, cluster material, review inputs or evidence. From the repo
+root with Bash and pip available:
+
+```bash
+set -euo pipefail
+image=deploy/storage/thanos-warm-seed/check-image
+context=$(mktemp -d)
+mkdir -p "$context/$image" "$context/scripts/thanos_migration"
+cp "$image"/{Dockerfile,requirements.txt} "$context/$image/"
+cp scripts/thanos_migration/{check_object,health,inventory,readback,receipt,source,stage}.py "$context/scripts/thanos_migration/"
+python3 -m pip download --only-binary=:all: --require-hashes --no-deps \
+  -r "$image/requirements.txt" -d "$context/wheels"
+docker build --platform linux/amd64 --network=none --pull=false \
+  -t localhost/socrat-check:local -f "$context/$image/Dockerfile" "$context"
+```
+
+Only wheel retrieval needs access to a package index. Re-lock reviewed version
+changes with `uv pip compile --generate-hashes --no-header --no-annotate` and
+rerun the dependency audit. Test the final image under UID 65532, with a
+read-only root, no capabilities, no external network and disposable synthetic
+inputs. Without a review or a lease the command must exit 1 with only
+`comparison stopped` on stderr. A successful synthetic check is not production
+approval. Do not pass a local image ID as the Kubernetes registry manifest
+digest. Publishing, pinning and admitting an image remain separate steps.
+
+### Passive preflight
+
+`python -m scripts.thanos_migration.preflight` reads only Socrat kubelet
+filesystem statistics, aggregated failure events, CronJob statuses, identity
+Deployment counts and CNPG status. Current replicas and an aligned primary
+are not end-to-end authentication, VPN or SQL checks; those remain missing.
+It emits no Secret contents, never reads S3 and always exits nonzero. A false
+check means a veto or unavailable evidence. The 120 GiB conservative observer
+floor is distinct from the 50 GiB workshop warning. A past successful CronJob
+does not cover a later failed run. An empty or incomplete observation cannot
+establish continuous health. This command deliberately has no lease output:
+all missing signals require independent checks before a live run.
+
+### Trusted comparison preparation
+
+`prepare_review.prepare` runs outside the worker with two independently
+configured read-only clients and an external health gate. Supply a proposed
+`Review` with the exact key, size and three previously observed ETags. The
+proposal's metadata is ignored. Preparation lists both block and marker
+prefixes twice, reads only the pinned source `meta.json` (512 KiB maximum),
+and rejects inventory drift. It returns private `object.json` bytes, not a
+lease, write permission or proof of payload equality. Independently review
+those bytes and bind their exact SHA-256 to the suspended Job. Do not log or
+commit them. The caller owns client shutdown, TLS and request restrictions;
+never substitute the passive preflight report for the independent gate.
+
+### Operator-only source image inventory
+
+On `socrat-1`, after reviewing `scripts/thanos_migration/image_inventory.py`,
+run `sudo -v && python3 -I -B scripts/thanos_migration/image_inventory.py`
+from a trusted checkout. Python runs as the operator. Only the fixed K3s CRI
+`images` and `ps -a` queries use noninteractive sudo. No new sudoers rule,
+privileged pod, credentials in chat or container runtime socket grant is needed.
+The report requires matching snapshots, considers stopped containers, and
+excludes images without an explicit false pinned flag from the unreferenced
+subtotal. Share only the aggregate JSON, never raw CRI responses.
+
+Nominal bytes do not measure unique layers, unpacked snapshots or recoverable
+space. A missing container reference says nothing about workload templates,
+rollback needs, sandbox images or future pulls. This report does not authorize
+image removal, policy changes or migration load.
+
+### Final unpublished block comparison
+
+`block_check.compare_block` is a read-only library for a separately approved
+complete block, not part of the one-object image. Supply the reviewed block ID,
+source metadata ETag and an exact mapping of index/chunk keys to `DataVersion`
+(size, both ETags and an independently trusted SHA-256). Never derive approval
+from worker receipts alone. Use separate endpoint-restricted, TLS-verified,
+read-only clients without retries and an independent live gate. The caller
+owns client shutdown. All capacity and recovery vetoes still apply.
+
+The check reads the pinned source manifest and streams both bodies for every
+approved key serially at the existing rate limit. It repeats both block and
+marker listings after every pair. A returned byte count counts data once,
+not network traffic; any exception invalidates the entire attempt. There is
+no metadata publication, persisted success or implicit resume. Listings are
+not an atomic snapshot. A passing comparison does not establish TSDB chunk
+integrity, historical query parity or permission to switch or delete stores.

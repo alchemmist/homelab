@@ -157,3 +157,44 @@ preflight reads, intent reconciliation and artifact uploads are not primary
 POSTs. No primary records may mean no traffic, earlier failure, unavailable
 logs or an old worker. Never infer a green route from silence. Reconcile
 ambiguous writes on the original issue even if today's topic maps elsewhere.
+
+## Offline reconciliation before rollover
+
+Use [publication_audit.py](../scripts/publication_audit.py) locally, never in the
+worker. It does not open a database, read credentials, contact GitHub, invoke a
+provider, retry or authorize a write. Keep projections and findings private
+(0700 directory, 0600 files). A snapshot without a job export verifies only
+receipt uniqueness, **not** queue coverage.
+
+1. Record the repository, database generation, deployed digest, catalog
+   revision, observation window and authorized snapshot boundaries privately.
+   Use an approved consistent read-only projection of `jobs`. Construct
+   `Job(id, state, stage, issue, intent_number, primary_done)` per distinct row.
+   Only SQL NULL intent maps to `None, False`. Otherwise require a JSON object
+   with a positive integer `number` and optional boolean `primary_done` (default
+   false). Stop on malformed or duplicate fields or legacy create intents.
+   Never export payloads, result bodies, error text, execution IDs or tokens.
+2. Include original targets, closed aliases and successors. Independently
+   verify full pagination, object identity, repository and the worker's
+   `trusted_comment` author check. Require one exact primary marker per primary
+   object, not an evidence part, quote or substring. Stop on ambiguous objects.
+   Construct `Receipt(key, issue_number, kind, object_id)` using `issue` or
+   `comment` and the GitHub object ID, not a page index or issue number as ID.
+3. Run `audit(jobs, receipts)` from `services.spi.scripts.publication_audit`.
+   Compare the returned distinct keys with the union of both input sets and
+   the receipt total with the sum of finding receipt counts. Overlapping pages
+   and duplicate job IDs invalidate the projection. Refresh both sides after
+   concurrent changes. Empty inputs do not establish an empty queue.
+
+| Finding | Interpretation and hold point |
+| --- | --- |
+| `complete_confirmed` | Complete row plus one matching original primary. Does not verify artifacts, notification or recovery. |
+| `primary_pending_artifacts` | Persisted primary completion and matching receipt. Check artifact progress; do not repost the primary. |
+| `primary_found_for_intent` | Ambiguous local intent has a unique matching receipt. Preserve original target and review completion. |
+| `ambiguous_write`, `missing_confirmation` | No receipt seen. Check coverage and original target, including closed issues. Absence never permits another POST. |
+| `no_persisted_intent` | No primary observed. Could be pre-publication or a cleared rejection; distinguish only with independent attempt evidence. |
+| `multiple_primaries`, `target_conflict`, `unexpected_primary` | Stop and reconcile all objects. Do not select one by recency or alias. |
+| `outside_job_snapshot`, `inconsistent_job` | Resolve history coverage or invalid local state before sign-off. |
+
+A dead job can have a published primary. Count job states separately from
+findings. No finding mutates the source, clears an intent or permits analysis.

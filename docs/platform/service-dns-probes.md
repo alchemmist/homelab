@@ -56,3 +56,82 @@ Socrat snapshot: 2026-12-11 19:37 UTC. Consumer: monitoring-service-probes pods.
 | argocd | argo-cd-argocd-server.argocd.svc.cluster.local:80 | http_3xx | Service DNS | 1, 1 |
 | socrat-bot | socrat-bot.socrat-bot.svc.cluster.local:8080 | http_2xx | Service DNS | 1, 1 |
 | edge-moscow | 91.189.82.238:443 | tcp_connect | specific entrance TCP check | 1, 1 |
+
+## Service probe resolver order
+
+The two `monitoring-service-probes` Pods retain `ClusterFirst` and set
+`ndots:4`. The 34 current Service hosts have four dots. A resolver using the
+usual `ndots:5` tries search suffixes before these names. Four lets the
+exporter try the complete Service name first without changing the HTTP Host,
+TLS name, redirects, target labels, IP controls or three-second probe budget.
+This changes lookup order, not the nameserver. Search fallback remains possible
+on a miss. Redirect destinations with four dots also use the new order. The
+separate public-IP exporter and CoreDNS configuration are unchanged.
+
+### Evidence and limits
+
+On 13 December 2026 from 20:03 to 20:08 UTC, join raw scheduled samples on
+exporter Pod, service ID, target and scrape timestamp. Of 80 negative results
+outside Gatus and the three IP controls, 60 spent over 2.5 seconds in
+`probe_dns_lookup_time_seconds`. All 361 sampled IP controls succeeded. For
+Gatus, 43 of 44 failures had `probe_http_status_code` 200 near the probe
+deadline. Headers alone do not prove a complete response. Do not attribute
+these failures solely to DNS. Client lookup time includes transport and retry
+time; it does not measure CoreDNS processing in isolation.
+
+In a network-disabled Linux container, the pinned v0.29.0 amd64 exporter
+binary queried a synthetic loopback DNS server with three search suffixes
+(`demo.svc.cluster.local`, `svc.cluster.local`, `cluster.local`). It answered
+A for `test.demo.svc.cluster.local`, returned no AAAA records for that name
+and NXDOMAIN for suffix-expanded candidates. Both HTTP and TCP probes went
+from four candidate names (eight queries) to one (two queries) for this
+successful lookup. A two-dot control retained four candidates, literal IPv4
+used none, and a nonexistent Service still failed under both settings. This
+is not a packet capture of the live Pods or a production latency guarantee.
+
+### Rollout and rollback
+
+Use the reviewed GitOps rollout with zero unavailable and one surge replica.
+Allow temporary extra series during overlap. Require both replacement Pods
+Ready on distinct hosts and a fresh `--catalog` result after convergence.
+Compare at least 15 minutes per exporter before and after: sample counts,
+negative results, lookup times above 2.5 seconds and HTTP transfer times.
+Use matching service IDs rather than assuming old Pod names survive. Check
+LMS, the three IP controls and Gatus separately. A gap is not a success.
+If target identity, resolution or delivery regresses, revert the Pod DNS
+change through Git. Do not change global DNS, deadlines or alert routing.
+
+## Compare two scheduled probe windows
+
+Run this from a reviewed checkout for each settled 15-minute window. Use an
+integer UTC end time in seconds, after the last scrape has been ingested. Use
+an instant query with a range selector, not `query_range`: resampling can
+repeat an old gauge or match measurements from different scrapes. No requests
+to the monitored targets are needed.
+
+```bash
+end=1797197100
+query='{job="service-probes",__name__=~"probe_success|probe_dns_lookup_time_seconds|probe_http_status_code|probe_http_duration_seconds",phase=~"|transfer"}[15m]'
+encoded=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$query")
+proxy=/api/v1/namespaces/cattle-monitoring-system/services/http:kube-prometheus-stack-prometheus:9090/proxy
+kubectl --context Socrat --request-timeout=25s get --raw "$proxy/api/v1/query?query=$encoded&time=$end" |
+  uv run --locked python scripts/probe_window.py "$end"
+```
+
+Exit 2 means invalid input or unverified coverage, 1 means complete coverage
+with observed failures, and 0 means no observed failures with complete
+coverage. Require two stable exporter Pod names, 180 samples per catalog
+entry per Pod, spacing of 2.5–7.5 seconds and no boundary gap above 7.5
+seconds. Even benign jitter or rollout overlap can invalidate a comparison.
+The report does not verify historical Pod readiness, module identity or node
+placement. Check those separately and use `--catalog` for current identity.
+Do not compare counts across catalog changes or count a rejected window as
+healthy. Missing raw history is not recoverable from a downsampled graph.
+
+The join uses Pod, service ID, exact configured target and exact sample time.
+A failed HTTP request with status zero can lack a transfer phase. Other HTTP
+samples require it. `internal` excludes Gatus (`status`), LMS and literal IP
+controls (`edge`). Absent counter keys mean zero within a covered group.
+Failure counters overlap: a probe can receive 200 and fail while reading the
+body. Lookup above 2.5 seconds and transfer above one second are diagnostic
+cuts, not alert thresholds. Neither proves which component caused a timeout.
