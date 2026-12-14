@@ -95,6 +95,26 @@ class FullServiceBundleTests(unittest.TestCase):
             "ports": [{"port": 443}],
         } in rules
 
+    def test_broker_prefers_one_with_zero_as_fallback(self) -> None:
+        """Keep renewal schedulable on either authorized host without touching the worker."""
+        spec = _g(self.render()["CronJob", "pr-agent", "spi-github-broker"]["spec"])
+        assert spec["schedule"] == "*/20 * * * *"
+        assert spec["concurrencyPolicy"] == "Forbid"
+        job = _g(_g(spec["jobTemplate"])["spec"])
+        assert job["activeDeadlineSeconds"] == 120
+        pod = _g(_g(job["template"])["spec"])
+        assert "nodeName" not in pod and "nodeSelector" not in pod
+        affinity = _g(_g(pod["affinity"])["nodeAffinity"])
+        hostname = {"key": "kubernetes.io/hostname", "operator": "In"}
+        allowed = {**hostname, "values": ["socrat-0", "socrat-1"]}
+        preferred = {**hostname, "values": ["socrat-1"]}
+        assert affinity["requiredDuringSchedulingIgnoredDuringExecution"] == {
+            "nodeSelectorTerms": [{"matchExpressions": [allowed]}]
+        }
+        assert affinity["preferredDuringSchedulingIgnoredDuringExecution"] == [
+            {"weight": 100, "preference": {"matchExpressions": [preferred]}}
+        ]
+
     def test_same_release_image_for_backend_frontend_and_scoped_broker(self) -> None:
         docs = self.render(candidate=True)
         image = "harbor.socrat.alchemmist.xyz/homelab/spi-triage@sha256:" + "a" * 64
