@@ -330,7 +330,7 @@ digest. Publishing, pinning and admitting an image remain separate steps.
 
 `python -m scripts.thanos_migration.preflight` reads only Socrat kubelet
 filesystem statistics, aggregated failure events, CronJob statuses, identity
-Deployment counts and CNPG status. Current replicas and an aligned primary
+Deployment counts, CNPG status and Prometheus peer histograms. Current replicas and an aligned primary
 are not end-to-end authentication, VPN or SQL checks; those remain missing.
 It emits no Secret contents, never reads S3 and always exits nonzero. A false
 check means a veto or unavailable evidence. The 120 GiB conservative observer
@@ -385,3 +385,15 @@ not network traffic; any exception invalidates the entire attempt. There is
 no metadata publication, persisted success or implicit resume. Listings are
 not an atomic snapshot. A passing comparison does not establish TSDB chunk
 integrity, historical query parity or permission to switch or delete stores.
+
+
+### Passive etcd latency veto
+
+`etcd_peer_latency` uses the current server IDs on voters 0, 2 and 4, not
+historical peer IDs. Require six directed paths, fresh input samples and a
+finite five-minute p99 estimate below 250 ms on each path. The limit is a
+conservative migration diagnostic, not an etcd service objective. A missing
+path, duplicate identity, NaN on a current path or query warning vetoes the
+check. Ignore retired peer IDs only after matching all current pairs. Do not
+infer a healthy quorum, write availability or migration permission from a
+passing latency check. Independent etcd evidence is still required.
