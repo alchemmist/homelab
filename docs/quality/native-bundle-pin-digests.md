@@ -8,6 +8,12 @@ reference or object set changed unless the text says otherwise.
 
 ## spi-triage
 
+The broker CronJob changes its preferred hostname from `socrat-0` to
+`socrat-1` after four missed refreshes on a Ready but frozen host. Restoring
+only that preference in the production render reproduces all 15 prior
+objects and digest `27d1963b0d72`. The required host set, HTTP routes and
+worker are unchanged. The new digest starts with `aea495ae4c11`.
+
 The worker NetworkPolicy adds `10.250.0.41/32` (socrat-5) to the existing
 Kubernetes API egress rule on TCP 6443 for evidence reads. Removing just
 that peer from the rendered manifests reproduces the previous digest
