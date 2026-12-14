@@ -11,14 +11,20 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 GENERATED = {"quality-graph.yml", "quality-graph-push.yml", "quality-graph-publish.yml"}
+RELEASE_PUSH = {
+    "spi-release.yml": {"branches": ["main"]},
+    "moex-release.yml": {
+        "branches": ["main"],
+        "paths": ["services/moex/**", ".github/workflows/moex-release.yml"],
+    },
+}
 LEGACY = {
     "entrance-renewal-wire.yml",
     "issued-entrance-wire.yml",
     "public-route-witness.yml",
     "runner-entrance-loss.yml",
     "syncthing-browser-wire.yml",
-    "spi-release.yml",
-    "moex-release.yml",
+    *RELEASE_PUSH,
 }
 
 
@@ -56,19 +62,10 @@ def main() -> None:
         expected = {"workflow_dispatch"}
         if name == "entrance-renewal-wire.yml":
             expected.add("schedule")
-        if name == "spi-release.yml":
+        if name in RELEASE_PUSH:
             expected.add("push")
-            if not isinstance(triggers, dict) or triggers.get("push") != {"branches": ["main"]}:
-                msg = "SPI release must only publish from pushes to main"
-                raise SystemExit(msg)
-        if name == "moex-release.yml":
-            expected.add("push")
-            push = {
-                "branches": ["main"],
-                "paths": ["services/moex/**", ".github/workflows/moex-release.yml"],
-            }
-            if not isinstance(triggers, dict) or triggers.get("push") != push:
-                msg = "MOEX release must only publish from relevant pushes to main"
+            if not isinstance(triggers, dict) or triggers.get("push") != RELEASE_PUSH[name]:
+                msg = f"Release push trigger drift in {name}"
                 raise SystemExit(msg)
         if events != expected:
             msg = f"Non-QG event trigger drift in {name}: {sorted(events)}"
