@@ -1,0 +1,70 @@
+{{- if .Values.digest }}
+{{- if not (regexMatch "^sha256:[a-f0-9]{64}$" .Values.digest) }}
+{{- fail "A published Harbor digest is required" }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: moex
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: moex}
+  template:
+    metadata:
+      labels: {app: moex}
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets: [{name: moex-harbor-pull}]
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: moex
+          image: harbor.socrat.alchemmist.xyz/homelab/moex@{{ .Values.digest }}
+          ports: [{name: http, containerPort: 8080}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 250m, memory: 64Mi}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: moex
+spec:
+  selector: {app: moex}
+  ports: [{port: 80, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: moex
+  labels:
+    homelab.alchemmist.xyz/public-web: 'true'
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-http01
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [moex.socrat.alchemmist.xyz]
+      secretName: moex-tls
+  rules:
+    - host: moex.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /quotes
+            pathType: Prefix
+            backend:
+              service:
+                name: moex
+                port: {number: 80}
+{{- end }}
