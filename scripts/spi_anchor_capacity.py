@@ -81,7 +81,7 @@ def report(catalog: ManagedCatalog, response: object) -> tuple[int, list[Capacit
         inspect_anchor(topic, n, repo.get(f"a{n}")) for n, topic in sorted(catalog.by_issue.items())
     ]
     levels = {"ok": 0, "rotate": 1, "invalid": 2, "locked": 2, "full": 2}
-    return max(levels[r.status] for r in rows), rows
+    return max((levels[r.status] for r in rows), default=2), rows
 
 
 def main() -> int:
