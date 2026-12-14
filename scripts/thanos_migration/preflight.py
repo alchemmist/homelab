@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import TYPE_CHECKING, cast
+from urllib.parse import urlencode
 
 from .check_job import NAMESPACE
 from .observer import MAX_GAP_SECONDS, RECOVERY_SECONDS, REQUIRED
@@ -165,6 +167,74 @@ def database_status() -> bool:
     )
 
 
+VOTERS = frozenset({"socrat-0", "socrat-2", "socrat-4"})
+MAX_PEER_SECONDS = 0.25
+PROM_API = (
+    f"/api/v1/namespaces/{NAMESPACE}/services/"
+    "http:kube-prometheus-stack-prometheus:9090/proxy/api/v1/query?"
+)
+PEER_QUERY = """
+(timestamp(etcd_server_id{job="kube-etcd"}) and (etcd_server_id{job="kube-etcd"} == 1))
+or
+(
+ histogram_quantile(0.99,
+   sum by(node,To,le)(rate(etcd_network_peer_round_trip_time_seconds_bucket{job="kube-etcd"}[5m]))
+ )
+ and on(node,To)
+ (min by(node,To)(
+    timestamp(etcd_network_peer_round_trip_time_seconds_bucket{job="kube-etcd"})
+ ) >= time()-8)
+)
+"""
+
+
+def peer_latency() -> bool:
+    """Require fresh identities and bounded p99 on every directed current voter path."""
+    result = _get("--raw", PROM_API + urlencode({"query": PEER_QUERY}))
+    if result.get("status") != "success" or result.get("warnings") or result.get("infos"):
+        return False
+    data = cast("dict[str,object]", result["data"])
+    rows = data["result"]
+    if data["resultType"] != "vector" or not isinstance(rows, list):
+        return False
+    now = time.time()
+    ids: dict[str, str] = {}
+    paths: dict[tuple[str, str], float] = {}
+    for row in rows:
+        labels = row["metric"]
+        node = labels["node"]
+        stamp, value = row["value"]
+        if (
+            node not in VOTERS
+            or not 0 <= now - float(stamp) <= MAX_GAP_SECONDS
+            or not isinstance(value, str)
+        ):
+            return False
+        if "server_id" in labels:
+            if (
+                node in ids
+                or not re.fullmatch("[a-f0-9]{1,16}", labels["server_id"])
+                or not 0 <= now - float(value) <= MAX_GAP_SECONDS
+            ):
+                return False
+            ids[node] = labels["server_id"]
+        else:
+            pair = (node, labels["To"])
+            if pair in paths:
+                return False
+            paths[pair] = float(value)
+    return (
+        ids.keys() == VOTERS
+        and len(set(ids.values())) == len(VOTERS)
+        and all(
+            0 <= paths.get((src, ids[dst]), -1) < MAX_PEER_SECONDS
+            for src in VOTERS
+            for dst in VOTERS
+            if src != dst
+        )
+    )
+
+
 def _sample(check: Callable[[], bool]) -> bool:
     started = time.monotonic()
     try:
@@ -188,6 +258,7 @@ def main() -> int:
         "no_probe_failures": probes,
         "scheduled_reads": scheduled_reads,
         "cnpg_status": database_status,
+        "etcd_peer_latency": peer_latency,
         "authentik_replicas": lambda: _deployed({"authentik-server": 3}),
         "relay_replicas": lambda: _deployed({"netbird-relay-home": 1, "netbird-relay-vps": 1}),
     }
