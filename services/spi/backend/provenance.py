@@ -3,11 +3,13 @@
 import base64
 import json
 import re
+import socket
 import ssl
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
@@ -201,6 +203,49 @@ def _require_fragment_payload(data: dict[str, object]) -> None:
         raise Failure(CODE_SOURCE_FILE_BUDGET_EXCEEDED)
 
 
+def _read_error(error: OSError) -> str:
+    """Report a bounded transport class without returning endpoint or exception text."""
+    reason = error.reason if isinstance(error, urllib.error.URLError) else error
+    if isinstance(reason, TimeoutError):
+        return "KUBERNETES_READ_TIMEOUT"
+    if isinstance(reason, socket.gaierror):
+        return "KUBERNETES_READ_DNS"
+    if isinstance(reason, ssl.SSLError):
+        return "KUBERNETES_READ_TLS"
+    if isinstance(reason, ConnectionError):
+        return "KUBERNETES_READ_CONNECTION"
+    return CODE_READ_FAILED
+
+
+def _controller(meta: dict[str, object]) -> dict[str, object]:
+    """Only a single controller reference can establish ownership."""
+    refs = cast("list[dict[str, object]]", meta.get("ownerReferences", []))
+    active = [ref for ref in refs if ref.get("controller") is True]
+    return active[0] if len(active) == 1 else {}
+
+
+def _observed_by(created: object, started: object) -> bool:
+    """Reject a same-name Job created after the firing episode started."""
+    try:
+        return datetime.fromisoformat(str(created)) <= datetime.fromisoformat(str(started))
+    except (TypeError, ValueError):
+        return False
+
+
+def _owned_attempt(meta: dict[str, object], namespace: str, job: str, uid: str) -> bool:
+    """Require a controller UID match, not just a matching selector."""
+    owner = _controller(meta)
+    return bool(
+        meta.get("namespace") == namespace
+        and SAFE.fullmatch(str(meta.get("name", "")))
+        and re.fullmatch(HEX37_PATTERN, str(meta.get("uid", "")))
+        and owner.get("apiVersion") == "batch/v1"
+        and owner.get("kind") == "Job"
+        and owner.get("name") == job
+        and owner.get("uid") == uid
+    )
+
+
 class DeploymentCollector:
     """Read-only allowlisted collector for the deployed workload behind an alert."""
 
@@ -247,8 +292,11 @@ class DeploymentCollector:
                 return json.loads(raw)
         except urllib.error.HTTPError as exc:
             raise Failure(CODE_KUBERNETES_HTTP_PREFIX + str(exc.code)) from None
-        except (OSError, ValueError):
-            raise Failure(CODE_READ_FAILED) from None
+        except OSError as exc:
+            raise Failure(_read_error(exc)) from None
+        except ValueError:
+            msg = "KUBERNETES_READ_INVALID_JSON"
+            raise Failure(msg) from None
 
     def _pods_for(
         self,
@@ -281,6 +329,83 @@ class DeploymentCollector:
             return [self.get(root + "/pods/" + pod)]
         missing.append({"source": "deployed_source", "reason": REASON_AFFECTED_POD_UNKNOWN})
         return None
+
+    def _job_records(
+        self, namespace: str, job: str, event: dict[str, object], result: dict[str, object]
+    ) -> list[dict[str, object]]:
+        """Read the Job once and retain only attempts bound to that exact incarnation."""
+        path = "/apis/batch/v1/namespaces/" + namespace + "/jobs/" + job
+        raw = cast("dict[str, object]", self.get(path))
+        meta = cast("dict[str, object]", raw.get("metadata", {}))
+        labels = cast("dict[str, object]", event["labels"])
+        uid = str(meta.get("uid", ""))
+        if (
+            raw.get("kind") != "Job"
+            or meta.get("namespace") != namespace
+            or meta.get("name") != job
+            or not re.fullmatch(HEX37_PATTERN, uid)
+            or labels.get("job_uid", uid) != uid
+            or not _observed_by(meta.get("creationTimestamp"), event.get("startsAt"))
+        ):
+            msg = "JOB_IDENTITY_NOT_VERIFIED"
+            raise Failure(msg)
+        root = "/api/v1/namespaces/" + namespace
+        pods = self._pods_for(root, None, job, result) or []
+        return self._attempt_records(raw, pods, result)
+
+    def _attempt_records(
+        self, raw: dict[str, object], pods: list[object], result: dict[str, object]
+    ) -> list[dict[str, object]]:
+        """Preserve all verified attempts; prioritize the newest failure for telemetry."""
+        meta = cast("dict[str, object]", raw["metadata"])
+        namespace = str(meta["namespace"])
+        missing = cast("list[dict[str, object]]", result["missing"])
+        records: list[dict[str, object]] = []
+        chain = [self.project(raw)]
+        for item in pods:
+            pod = cast("dict[str, object]", item)
+            info = cast("dict[str, object]", pod.get("metadata", {}))
+            if not _owned_attempt(info, namespace, str(meta["name"]), str(meta["uid"])):
+                missing.append({"source": "job_attempt", "reason": "JOB_POD_OWNER_MISMATCH"})
+                continue
+            record = self.project(pod)
+            record["owner_chain"] = chain
+            records.append(record)
+        if pods and not records:
+            msg = "JOB_NO_VERIFIED_ATTEMPTS"
+            raise Failure(msg)
+        if records:
+            self._cronjob_owner(namespace, meta, chain, missing)
+        return sorted(records, key=lambda x: (str(x["created_at"]), str(x["name"])), reverse=True)
+
+    def _cronjob_owner(
+        self,
+        namespace: str,
+        meta: dict[str, object],
+        chain: list[dict[str, object]],
+        missing: list[dict[str, object]],
+    ) -> None:
+        """Keep verified pod evidence even when its optional ancestor expired."""
+        owner = _controller(meta)
+        name = str(owner.get("name", ""))
+        if owner.get("kind") != "CronJob" or not SAFE.fullmatch(name):
+            return
+        path = "/apis/batch/v1/namespaces/" + namespace + "/cronjobs/" + name
+        try:
+            raw = cast("dict[str, object]", self.get(path))
+        except Failure as exc:
+            missing.append({"source": "cronjob_owner", "reason": exc.code})
+            return
+        identity = cast("dict[str, object]", raw.get("metadata", {}))
+        if (
+            identity.get("namespace") == namespace
+            and identity.get("name") == name
+            and identity.get("uid")
+            and identity.get("uid") == owner.get("uid")
+        ):
+            chain.append(self.project(raw))
+        else:
+            missing.append({"source": "cronjob_owner", "reason": "CRONJOB_UID_MISMATCH"})
 
     def _owner_records(self, namespace: str, pods: list[object]) -> list[dict[str, object]]:
         """Project each pod and walk up to three reviewed owner references."""
@@ -394,10 +519,13 @@ class DeploymentCollector:
             return result
         try:
             root = "/api/v1/namespaces/" + namespace_name
-            pods = self._pods_for(root, cast("str | None", pod), cast("str | None", job), result)
-            if pods is None:
-                return result
-            records = self._owner_records(namespace_name, pods)
+            if job:
+                records = self._job_records(namespace_name, cast("str", job), event_map, result)
+            else:
+                pods = self._pods_for(root, cast("str | None", pod), None, result)
+                if pods is None:
+                    return result
+                records = self._owner_records(namespace_name, pods)
             artifacts.append(
                 {
                     "id": "deployment",
@@ -412,7 +540,7 @@ class DeploymentCollector:
                     "source": {
                         "kind": "Kubernetes read-only API",
                         "namespace": namespace_name,
-                        "pod": pod,
+                        "pod": None if job else pod,
                         "job_name": job,
                     },
                 }

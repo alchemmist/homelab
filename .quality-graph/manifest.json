@@ -6,7 +6,7 @@
     ]
   },
   "defaultBranch": "main",
-  "graphDigest": "edcfd41980257a8a98aadb9b0e6bb68e8e58e124e5a4a7a36bbb3629cf45909b",
+  "graphDigest": "3f933da79c7ab259272c690da5826e3e7c3117f3f48e8471f9207198bda9f727",
   "graphVersion": 0,
   "labels": {
     "enabled": false
@@ -229,6 +229,34 @@
       },
       "timeoutMinutes": 5,
       "title": "YAML structure"
+    },
+    {
+      "env": {},
+      "id": "python",
+      "needs": [
+        "graph"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "native",
+        "path": "reports/python.json"
+      },
+      "step": {
+        "run": "make python"
+      },
+      "timeoutMinutes": 5,
+      "title": "Python correctness"
     },
     {
       "env": {},

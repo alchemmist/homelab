@@ -1,16 +1,4 @@
 {{- if .Values.queueUI.enabled }}
-{{- if not .Values.bundleEnabled }}
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: spi-queue-ui
-  labels: {app: spi-queue-ui}
-data:
-{{ range $path, $_ := .Files.Glob "ui/*" }}
-  {{ base $path }}: |-
-{{ $.Files.Get $path | indent 4 }}
-{{ end }}
-{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -21,17 +9,12 @@ spec:
   template:
     metadata:
       labels: {app: spi-queue-ui}
-      {{- if not .Values.bundleEnabled }}
-      annotations:
-        checksum/ui: {{ (.Files.Glob "ui/*").AsConfig | sha256sum }}
-      {{- end }}
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       nodeSelector:
         kubernetes.io/hostname: {{ .Values.queueUI.nodeName | quote }}
-      {{- $pull := ternary .Values.imagePullSecrets .Values.legacyImagePullSecrets .Values.bundleEnabled }}
-      {{- with $pull }}
+      {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -46,10 +29,8 @@ spec:
           image: {{ include "spi-triage.image" . | quote }}
           command: [python, -B, /ui/queue_web.py]
           ports: [{name: http, containerPort: 8080}]
-          {{- if .Values.queueUI.oidc.enabled }}
           env:
             - {name: SPI_QUEUE_OIDC_ENABLED, value: "true"}
-          {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -66,24 +47,13 @@ spec:
           livenessProbe:
             tcpSocket: {port: http}
           volumeMounts:
-            {{- if not .Values.bundleEnabled }}
-            - {name: ui, mountPath: /ui, readOnly: true}
-            {{- end }}
             - {name: queue-control, mountPath: /queue-control, readOnly: true}
-            {{- if .Values.queueUI.oidc.enabled }}
             - {name: oidc-client, mountPath: /oidc-client, readOnly: true}
-            {{- end }}
       volumes:
-        {{- if not .Values.bundleEnabled }}
-        - name: ui
-          configMap: {name: spi-queue-ui}
-        {{- end }}
-        {{- if .Values.queueUI.oidc.enabled }}
         - name: oidc-client
           secret:
             secretName: {{ required "queueUI.oidc.existingSecret required" .Values.queueUI.oidc.existingSecret }}
             defaultMode: 0440
-        {{- end }}
         - name: queue-control
           secret:
             secretName: spi-queue-control
@@ -96,25 +66,6 @@ spec:
   selector: {app: spi-queue-ui}
   ports: [{name: http, port: 8080, targetPort: http}]
 ---
-{{- if not .Values.queueUI.oidc.enabled }}
-apiVersion: traefik.io/v1alpha1
-kind: Middleware
-metadata: {name: spi-queue-clean-identity}
-spec:
-  headers:
-    customRequestHeaders:
-      X-authentik-groups: ""
----
-apiVersion: traefik.io/v1alpha1
-kind: Middleware
-metadata: {name: spi-queue-auth}
-spec:
-  forwardAuth:
-    address: https://rustfs.socrat.alchemmist.xyz/outpost.goauthentik.io/auth/traefik
-    trustForwardHeader: false
-    authResponseHeaders: [X-authentik-groups]
----
-{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -124,23 +75,19 @@ metadata:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
     traefik.ingress.kubernetes.io/router.tls: 'true'
     traefik.ingress.kubernetes.io/router.priority: '160'
-    {{- if .Values.queueUI.oidc.enabled }}
     cert-manager.io/cluster-issuer: letsencrypt-http01
     traefik.ingress.kubernetes.io/router.observability.accesslogs: "false"
     traefik.ingress.kubernetes.io/router.observability.tracing: "false"
-    {{- end }}
 spec:
   ingressClassName: traefik
-  {{- if .Values.queueUI.oidc.enabled }}
   tls:
     - hosts: [spi.socrat.alchemmist.xyz]
       secretName: spi-queue-tls
-  {{- end }}
   rules:
-    - host: {{ ternary "spi.socrat.alchemmist.xyz" "rustfs.socrat.alchemmist.xyz" .Values.queueUI.oidc.enabled }}
+    - host: spi.socrat.alchemmist.xyz
       http:
         paths:
-          - path: {{ ternary "/" "/queue" .Values.queueUI.oidc.enabled }}
+          - path: /
             pathType: Prefix
             backend:
               service: {name: spi-queue-ui, port: {number: 8080}}
@@ -161,7 +108,6 @@ spec:
         {{- end }}
       ports: [{port: 8080, protocol: TCP}]
   egress:
-    {{- if .Values.queueUI.oidc.enabled }}
     # Same verified HTTPS origin; admit the actual post-DNAT ingress hops.
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
@@ -171,7 +117,6 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
           podSelector: {matchLabels: {svccontroller.k3s.cattle.io/svcname: traefik, svccontroller.k3s.cattle.io/svcnamespace: kube-system}}
       ports: [{port: 443, protocol: TCP}]
-    {{- end }}
     {{- range .Values.queueUI.authEgressCIDRs }}
     - to: [{ipBlock: {cidr: {{ . | quote }}}}]
       ports: [{port: 443, protocol: TCP}]

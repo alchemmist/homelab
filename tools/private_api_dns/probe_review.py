@@ -12,7 +12,8 @@ from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 
 from tools.private_api_dns.probe_csr import REGIONS
-from tools.private_api_dns.probe_journal import kube, resume
+from tools.private_api_dns.probe_journal import read_slot, resume
+from tools.private_api_dns.stage_leaf import BACKENDS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -57,7 +58,8 @@ def pending_set(root: Path, get: "Callable[[str], Mapping[str, object]]") -> lis
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
+    parser.add_argument("--backend", choices=BACKENDS, default="10.250.0.1")
     args = parser.parse_args()
-    rows = pending_set(args.root, lambda name: kube("get", "csr", name))
+    rows = pending_set(args.root, lambda name: read_slot(name, args.backend))
     json.dump(rows, sys.stdout, indent=2)
     sys.stdout.write("\n")

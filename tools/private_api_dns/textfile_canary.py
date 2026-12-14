@@ -49,7 +49,7 @@ def publish(directory: Path, token: str, hold: "Callable[[float], None]" = time.
         try:
             hold(HOLD_SECONDS)
         finally:
-            if not os.path.samefile(tmp.name, name):
+            if not name.samefile(tmp.name):
                 msg = "CANARY_FILE_REPLACED"
                 raise ValueError(msg)
             name.unlink()

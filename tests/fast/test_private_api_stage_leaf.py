@@ -1,6 +1,7 @@
 """Exercise the filesystem transaction separately from the live mTLS gate."""
 
 import hashlib
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -92,13 +93,13 @@ def test_first_install_exclusive_at_publication(
     key = tmp_path / "candidate.key"
     key.write_bytes(b"key")
     key.chmod(0o600)
-    link = stage_leaf.os.link
+    link = os.link
 
     def race(src: Path, dst: Path) -> None:
         dst.write_bytes(b"other")
         link(src, dst)
 
-    monkeypatch.setattr(stage_leaf.os, "link", race)
+    monkeypatch.setattr(os, "link", race)
     monkeypatch.setattr(stage_leaf, "check", lambda *_: None)
     with pytest.raises(FileExistsError):
         stage_leaf.stage(tmp_path, "home", "absent", digest(b"leaf"))
@@ -109,7 +110,7 @@ def test_expiry_margin_consumed_during_checks(
     tmp_path: Path, monkeypatch: "pytest.MonkeyPatch"
 ) -> None:
     """The last backend returning ok does not override the certificate lifetime gate."""
-    calls = []
+    calls: list[str | Path] = []
 
     def run(args: list[str | Path]) -> bytes:
         if "-subject" in args:
