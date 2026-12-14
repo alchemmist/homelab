@@ -39,7 +39,8 @@ func TestQuotes(t *testing.T) {
 		var calls atomic.Int32
 		clock := now
 		h := newHandler(&http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
-			if calls.Add(1) > 2 {
+			n := calls.Add(1)
+			if n > 4 {
 				return nil, io.EOF
 			}
 			body := fmt.Sprintf(`<document><data id="boards"><rows><row secid="TMOS" boardid="%s" engine="stock" market="shares" is_primary="1" is_traded="1" currencyid="RUB"/></rows></data></document>`, tc.board)
@@ -47,7 +48,11 @@ func TestQuotes(t *testing.T) {
 				if !strings.Contains(r.URL.Path, "/boards/"+tc.board+"/securities/TMOS.xml") {
 					t.Error(r.URL)
 				}
-				body = fmt.Sprintf(`<document><data id="securities"><rows><row SECID="TMOS" BOARDID="%s" SECNAME="Fund" CURRENCYID="%s" PREVLEGALCLOSEPRICE="8" PREVDATE="%s"/></rows></data><data id="marketdata"><rows><row SECID="TMOS" BOARDID="%s" LAST="%s" SYSTIME="%s" UPDATETIME="%s"/></rows></data></document>`, tc.board, tc.currency, now.Add(-24*time.Hour).Format(time.DateOnly), tc.board, tc.last, now.Format(time.DateTime), now.Format(time.TimeOnly))
+				last := tc.last
+				if n == 4 {
+					last = "14.75"
+				}
+				body = fmt.Sprintf(`<document><data id="securities"><rows><row SECID="TMOS" BOARDID="%s" SECNAME="Fund" CURRENCYID="%s" PREVLEGALCLOSEPRICE="8" PREVDATE="%s"/></rows></data><data id="marketdata"><rows><row SECID="TMOS" BOARDID="%s" LAST="%s" SYSTIME="%s" UPDATETIME="%s"/></rows></data></document>`, tc.board, tc.currency, now.Add(-24*time.Hour).Format(time.DateOnly), tc.board, last, now.Format(time.DateTime), now.Format(time.TimeOnly))
 			}
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 		})}, func() time.Time { return clock })
@@ -70,6 +75,10 @@ func TestQuotes(t *testing.T) {
 			t.Error("duplicate fetch")
 		}
 		if tc.status == 200 {
+			clock = clock.Add(5 * time.Minute)
+			if w := request(h, "/quotes/TMOS.xml"); w.Code != 200 || !strings.Contains(w.Body.String(), `price="14.75"`) || calls.Load() != 4 {
+				t.Fatal("expected refreshed quote")
+			}
 			clock = clock.Add(5 * time.Minute)
 			if w := request(h, "/quotes/TMOS.xml"); w.Code != 503 || strings.Contains(w.Body.String(), "price=") {
 				t.Fatal("served stale price")
