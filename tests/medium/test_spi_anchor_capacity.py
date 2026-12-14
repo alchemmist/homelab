@@ -96,7 +96,8 @@ def test_boundaries(tmp_path: Path, count: int, status: str, code: int) -> None:
         (
             "read",
             {
-                "body": "<!-- socrat-spi-catalog:v1:review -->\n<!-- socrat-spi-catalog:v1:probes -->"
+                "body": "<!-- socrat-spi-catalog:v1:review -->\n"
+                "<!-- socrat-spi-catalog:v1:probes -->"
             },
         ),
         ("read", {"number": 7}),
