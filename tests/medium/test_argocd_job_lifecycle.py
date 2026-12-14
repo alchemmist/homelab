@@ -31,7 +31,9 @@ def test_self_healing_applications_do_not_recreate_expiring_jobs() -> None:
     checked: set[str] = set()
     conflicts: list[tuple[str, object]] = []
     for target in argocd_targets()[0]:
-        app = view(yaml.safe_load((ROOT / target["source"]).read_text()))
+        assert {"id", "source", "release"} <= target.keys(), target.keys()
+        app = yaml.safe_load((ROOT / target["source"]).read_text())
+        assert isinstance(app, dict) and isinstance(app.get("spec"), dict), target["source"]
         policy = view(view(app["spec"]).get("syncPolicy") or {})
         automated = view(policy.get("automated") or {})
         if automated.get("enabled") is False or not automated.get("selfHeal"):
