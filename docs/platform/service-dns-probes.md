@@ -135,3 +135,25 @@ controls (`edge`). Absent counter keys mean zero within a covered group.
 Failure counters overlap: a probe can receive 200 and fail while reading the
 body. Lookup above 2.5 seconds and transfer above one second are diagnostic
 cuts, not alert thresholds. Neither proves which component caused a timeout.
+
+## Gatus read cache acceptance (#965)
+
+The singleton uses PostgreSQL, not memory-only storage. The pinned
+[Gatus SQL store](https://github.com/TwiN/gatus/blob/d255d0cd4d69ce818574cfdb3a7e82407e6559d7/storage/store/sql/sql.go)
+loads keys in a transaction and looks up each status in turn. Write-through
+caching can reduce repeated reads across the relay when the writer moves.
+Cold reads still need SQL. Refresh adds work on writes and happens before
+commit; a failed commit can leave an uncommitted observation visible in
+memory. The cache TTL is ten minutes, not a freshness guarantee. Never use
+HTTP 200 alone to infer that observations were saved.
+
+After an approved merge expect a monitoring gap during singleton Recreate.
+Record placement and writer before and after; a move to the writer host
+confounds a latency comparison. Separate warm-up, then compare two complete
+15-minute windows with the same check cadence and placement. Count 53300 by
+API versus watchdog, negative status probes, transfer time, memory and restarts.
+Check that every configured endpoint advances across polls and compare latest
+sample times against persisted results privately. Missing or stale results,
+divergence, OOM or increased watchdog failures veto acceptance. Revert the
+cache change via Git and verify fresh results after the next Recreate. Do not
+raise connection limits or suppress checks to make the comparison pass.

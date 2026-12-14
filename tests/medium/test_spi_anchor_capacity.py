@@ -24,7 +24,7 @@ def run(
             "state": "OPEN",
             "locked": False,
             "title": "[SPI] fixture",
-            "body": f"PRIVATE <!-- socrat-spi-catalog:v1:{key} -->",
+            "body": f"PRIVATE\r\n<!-- socrat-spi-catalog:v1:{key} -->",
             "comments": {"totalCount": 0},
         }
         if key == "review":
@@ -92,6 +92,13 @@ def test_boundaries(tmp_path: Path, count: int, status: str, code: int) -> None:
         ("read", {"state": "CLOSED"}),
         ("read", {"locked": True}),
         ("read", {"body": "PRIVATE"}),
+        ("read", {"body": "> <!-- socrat-spi-catalog:v1:review -->"}),
+        (
+            "read",
+            {
+                "body": "<!-- socrat-spi-catalog:v1:review -->\n<!-- socrat-spi-catalog:v1:probes -->"
+            },
+        ),
         ("read", {"number": 7}),
     ],
 )

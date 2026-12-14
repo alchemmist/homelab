@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from services.spi.scripts.publication_audit import Job, Receipt, audit
+from services.spi.scripts.publication_audit import Job, Receipt, audit, project_job
 
 KEY = "a" * 64
 OLD = Receipt(KEY, 17, "comment", 12)
@@ -76,3 +76,45 @@ def test_cutover_and_rollback_preserve_every_key() -> None:
 def test_inconsistent_projection_stops(jobs: list[Job], receipts: list[Receipt]) -> None:
     with pytest.raises(ValueError):
         audit(jobs, receipts)
+
+
+@pytest.mark.parametrize(
+    "intent",
+    [
+        "",
+        "null",
+        "[]",
+        "{}",
+        "not-json",
+        '{"number":false}',
+        '{"number":0}',
+        '{"number":17.0}',
+        '{"number":"17"}',
+        '{"number":17,"number":50}',
+        '{"number":17,"primary_done":1}',
+        '{"number":17,"private":"hidden"}',
+        '{"number":17,"primary_done":true,"primary_done":false}',
+    ],
+)
+def test_ambiguous_intent_projection(intent: str) -> None:
+    with pytest.raises(ValueError, match=r"^INVALID_INTENT_PROJECTION$"):
+        project_job(KEY, "dead", 3, 0, intent)
+
+
+def test_original_intent_projection() -> None:
+    assert project_job(KEY, "retry", 3, 0, None) == NO_INTENT
+    assert project_job(KEY, "dead", 3, 0, '{"number":17}') == WAIT
+    assert project_job(KEY, "dead", 3, 0, '{"primary_done":true,"number":17}') == SAVED
+
+
+@pytest.mark.parametrize(
+    ("job", "hold"),
+    [
+        (Job(KEY, "cancelled", 2), "verify_cancellation"),
+        (Job(KEY, "complete", 4), "verify_no_publication"),
+    ],
+)
+def test_terminal_rows_without_destination_still_require_evidence(job: Job, hold: str) -> None:
+    assert audit([job], [])[0].outcome == hold
+    assert audit([job], [OLD])[0].outcome == "unexpected_primary"
+    assert audit([replace(job, intent_number=17)], [])[0].outcome == "inconsistent_job"

@@ -7,9 +7,13 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from services.spi.backend.managed_catalog import ANCHOR_COMMENT_CEILING, ManagedCatalog
+    from services.spi.backend.managed_catalog import (
+        ANCHOR_COMMENT_CEILING,
+        ManagedCatalog,
+        valid_topic_marker,
+    )
 else:
-    from managed_catalog import ANCHOR_COMMENT_CEILING, ManagedCatalog
+    from managed_catalog import ANCHOR_COMMENT_CEILING, ManagedCatalog, valid_topic_marker
 
 PREPARE = 2000
 
@@ -51,8 +55,7 @@ def inspect_anchor(topic: str, number: int, row: object) -> Capacity:
         or type(row.get("locked")) is not bool
         or not isinstance(title, str)
         or not title.startswith("[SPI]")
-        or not isinstance(body, str)
-        or f"<!-- socrat-spi-catalog:v1:{topic} -->" not in body
+        or not valid_topic_marker(body, topic)
         or not isinstance(comments, dict)
     ):
         return invalid
