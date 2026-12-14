@@ -218,3 +218,36 @@ def test_live_breakdown_reuses_panels_without_changing_historical_queries() -> N
         assert panel["fieldConfig"] == original["fieldConfig"]
         if panel["id"] != PHASE_PANEL_ID:
             assert panel["targets"] == original["targets"]
+
+
+def test_cpu_share_excludes_cores_without_rates(tmp_path: Path) -> None:
+    """A returning host adds capacity before it has enough samples for a CPU rate."""
+    dashboard = json.loads((ROOT / "charts/monitoring-k3s/dashboards/overview.json").read_text())
+    panels = {p["id"]: p for p in dashboard["panels"]}
+    cluster = panels[13]["targets"][1]["expr"]
+    card = panels[27]["targets"][0]["expr"]
+    assert cluster in card
+    cases = []
+    for expr, labels, value in [
+        (cluster, "{}", 50),
+        (card, '{resource="CPU"}', 50),
+        (panels[27]["targets"][2]["expr"], "{}", 2),
+    ]:
+        cases.append(
+            {
+                "expr": expr.replace("$__rate_interval", "1m"),
+                "eval_time": "45s",
+                "exp_samples": [{"labels": labels, "value": value}],
+            }
+        )
+    series = 'node_cpu_seconds_total{job="node-exporter",mode="idle",cpu="0",instance="%s"}'
+    inputs = [
+        {"series": series % "steady", "values": "100 107.5 115 122.5"},
+        {"series": series % "returning", "values": "_ _ _ 10"},
+    ]
+    suite = {
+        "evaluation_interval": "15s",
+        "tests": [{"interval": "15s", "input_series": inputs, "promql_expr_test": cases}],
+    }
+    (tmp_path / "cpu.yaml").write_text(yaml.safe_dump(suite))
+    subprocess.run(["promtool", "test", "rules", "cpu.yaml"], cwd=tmp_path, check=True)

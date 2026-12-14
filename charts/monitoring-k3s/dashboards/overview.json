@@ -334,7 +334,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Non-idle logical CPU cores and total logical cores observed by node-exporter. CPU usage is averaged over the rate interval; capacity is host CPU capacity, not Kubernetes allocatable CPU. Duplicate exporter identities are averaged per node and CPU. Missing measurements are not replaced with zero. Offline nodes can remain visible until their last series becomes stale.",
+      "description": "Non-idle logical CPU cores and total logical cores observed by node-exporter. CPU usage is averaged over the rate interval; capacity is host CPU capacity, not Kubernetes allocatable CPU. Duplicate exporter identities are averaged per node and CPU. Missing measurements are not replaced with zero. Offline nodes can remain visible until their last series becomes stale. The cluster percentage includes only cores with a measurable idle rate. Newly observed cores can appear in capacity before their second sample.",
       "id": 27,
       "title": "CPU utilization",
       "type": "gauge",
@@ -348,7 +348,7 @@
         {
           "refId": "A",
           "interval": "15s",
-          "expr": "label_replace((100 * (sum(1 - avg by(instance,cpu)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))) / (count(avg by(instance,cpu)(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"})))), \"resource\", \"CPU\", \"\", \"\")",
+          "expr": "label_replace((100 * avg(1 - avg by(instance,cpu)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))), \"resource\", \"CPU\", \"\", \"\")",
           "instant": true,
           "format": "table",
           "legendFormat": "Percent"
@@ -825,7 +825,7 @@
         "w": 8,
         "h": 8
       },
-      "description": "Non-idle CPU time as a percentage of all logical CPU capacity on each node, averaged over the automatic rate interval. Includes I/O wait. Near 100% means little idle CPU time remains; it does not distinguish computation from waiting for I/O. Cluster is weighted by logical CPU count or total physical memory rather than giving equally weighted nodes.",
+      "description": "Non-idle CPU time as a percentage of all logical CPU capacity on each node, averaged over the automatic rate interval. Includes I/O wait. Near 100% means little idle CPU time remains; it does not distinguish computation from waiting for I/O. Cluster is weighted by logical CPU count or total physical memory rather than giving equally weighted nodes. The cluster percentage includes only cores with a measurable idle rate. Newly observed cores can appear in capacity before their second sample.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -842,7 +842,7 @@
         {
           "refId": "B",
           "interval": "15s",
-          "expr": "100 * (sum(1 - avg by(instance,cpu)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))) / (count(avg by(instance,cpu)(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"})))",
+          "expr": "100 * avg(1 - avg by(instance,cpu)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))",
           "instant": false,
           "format": "time_series",
           "legendFormat": "Cluster"
