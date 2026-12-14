@@ -242,3 +242,22 @@ installation.
 For another existing cluster repeat the checks with its own HBA, role, key,
 CA, writer and system identifier. Extend the Cluster read list, admission
 policy and ingress before allowing its name. Never adopt existing databases.
+
+### ACME DNS worker budget and restart acceptance
+
+The authoritative-only `kosm-test/kosm-acme-dns` serves one challenge zone.
+With a 250m CPU limit, BIND still detected 16 host CPUs and started 16 workers
+(50 process threads). The container repeatedly hit its 128 MiB memory limit.
+Use `named -n 1` to bound worker allocation independently of placement. This
+is not a cap on all threads or proof that memory growth has stopped.
+
+This Deployment uses Recreate and its dynamic journal is on `emptyDir`.
+Before merging a Pod template change, confirm no active Kosm ACME order or
+challenge and a Ready wildcard with renewal headroom. Expect a short gap
+in challenge answers and loss of transient TXT records on Pod replacement.
+Do not force issuance, delete a challenge or rotate credentials to test it.
+After reconciliation, check the new Pod's startup worker count, TCP SOA
+readiness, Service endpoint and wildcard status. Compare RSS and working
+set over at least 24 hours, check for new OOM terminations and verify the
+next natural renewal. If answers regress, revert through Git under the same
+order gate; reverting does not restore an old journal.
