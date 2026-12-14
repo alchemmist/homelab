@@ -27,3 +27,44 @@ The relay accepts the NL mesh source and has a fixed destination; it is not a ge
 | Private Kubernetes API health appears green | Backend `:6443` readiness, frontend `:16443` availability, private DNS publication and client convergence are independent gates. | Validate each from its intended location. Expiry of DNS does not evict healthy TLS connections. An isolated survivor test is not a production failover. [Private API plan and gates](../plans/private-kubernetes-api-ha.md) |
 
 Report the strongest result actually observed (route selected, TLS/HTTP, application transaction, or user confirmation) and name the missing layer. A workaround that restores service is worth recording even when it does not localize the fault. Keep break-glass paths and unrelated traffic intact; see [operational boundaries](../platform/operational-boundaries.md).
+
+## Distinguish partial mesh loss from successful reachability
+
+The existing timer runs one `ping -n -I wg-socrat -q -c 3 -W 2` per directed
+inventory pair each minute. `socrat_wg_mesh_reachable` reflects exit status:
+one reply can yield 1. Zero can also mean a local command error. After an
+approved update of the [probe script](../../ansible/scripts/wg-mesh-probe.py),
+the same invocation supplies optional gauges for the latest batch:
+
+- `socrat_wg_mesh_replies`: received packets out of three, not a counter.
+- `socrat_wg_mesh_rtt_mean_seconds` and `socrat_wg_mesh_rtt_max_seconds`:
+  round trips for replies only. A timeout does not contribute a zero RTT.
+
+Unrecognized iputils summaries and execution errors can leave details absent.
+Require fresh source checks and inspect missing pairs separately. For example,
+show batches with partial replies on the API triangle:
+
+```promql
+(socrat_wg_mesh_replies{source=~"socrat-[015]",target=~"socrat-[015]"} > 0)
+and (socrat_wg_mesh_replies < 3)
+and on(source) (socrat_wg_mesh_checked_seconds > time() - 180)
+```
+
+Compare 0→5 and 1→5 with 0→1 and reverse observations at the same time.
+The configured 1–5 relay depends on 0. Look for simultaneous increases in
+round trips, Gatus connection and transfer times, and API 5 storage GET time.
+A round trip includes the return path, not just the named direction. Compare
+with source load and interface traffic. Never add forwarded Pod and host
+bytes together. `noqueue` on a wireless interface does not exclude queues in
+the driver, access point or upstream path. Multiple scrapes of one textfile
+are not independent batches. These sparse ICMP samples cannot establish TCP
+throughput, DNS success or the location of congestion.
+
+Merge does not install host files. The full mesh playbook also manages a
+relay and starts probes. Do not run it for telemetry alone. During an
+approved host change, limit Ansible to the script copy on an eligible source,
+leave units and routes alone, and wait for the existing timer. Check fresh
+source time, unchanged reachability labels, reply counts, nonnegative mean
+no greater than maximum where available, and textfile scrape errors before
+expanding. Roll back by restoring the previous reviewed script through the
+same scoped copy and waiting for the next scheduled publication.

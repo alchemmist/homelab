@@ -1,5 +1,10 @@
 # Socrat control plane and home ingress HA
 
+See the [controller lease rehearsal](controller-lease-rehearsal.md) for
+API process exits during datastore delays and the failover trade-off.
+
+[Check API to etcd request tails](etcd-request-tails.md) to distinguish slow LISTs from Lease operations.
+
 ## Current production topology (2026-12-07)
 
 | Node | Kubernetes role | Embedded etcd |
