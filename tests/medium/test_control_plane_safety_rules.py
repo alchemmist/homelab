@@ -138,6 +138,7 @@ def test_power_and_quorum_with_native_promtool(tmp_path: Path) -> None:
     clustered = "SocratEtcdVoterStartsClustered"
     for name, peer, values, fires in (
         ("two starts despite recovered leader evidence", 4, "481x4", True),
+        ("distinct starts on voters zero and two", 2, "481x4", True),
         ("two targets on one voter", 0, "481x4", False),
         ("API only node", 1, "481x4", False),
         ("API only node 5", 5, "481x4", False),
