@@ -52,8 +52,10 @@ full path before claiming failover; an exception documents work, not acceptance.
 - **Alert delivery is T0, not every application involved.** The current route is
   Prometheus → Alertmanager → n8n → Socrat Bot → Telegram. Both Alertmanager state
   claims use shared NFS. Two n8n mains do not duplicate the one workflow worker.
-  n8n uses Redis for its queue. Both n8n and the bot depend on pg-common. A Redis
-  writer outage can therefore affect notifications, not just AI coordination.
+  The [n8n chart](../../charts/n8n/templates/_helpers.tpl) requests queue mode.
+  Treat Redis as a notification dependency until runtime execution mode and
+  worker consumption are verified; a configured variable and a Ready worker
+  alone do not prove this route. Both n8n and the bot depend on pg-common.
   Until an independent receiver verifies loss of this chain, T0 is unproven.
   Track [#965](https://github.com/alchemmist/homelab/issues/965), including the
   single Prometheus placement on socrat-5. Do not use SPI or Grafana as the only
