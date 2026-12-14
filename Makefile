@@ -94,6 +94,7 @@ shell:
 	uv run --locked pytest -q tests/fast/test_quality_graph_shell_policy.py
 
 docker:
+	cd services/moex && go test -race ./...
 	uv run --locked pytest -q tests/fast/test_quality_source_admission.py -k docker
 	uv run --locked python -m ci.quality.check_docker
 

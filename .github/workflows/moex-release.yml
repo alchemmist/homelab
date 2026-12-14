@@ -4,8 +4,6 @@ on:
   push:
     branches: [main]
     paths: ['services/moex/**', '.github/workflows/moex-release.yml']
-  pull_request:
-    paths: ['services/moex/**', '.github/workflows/moex-release.yml']
   workflow_dispatch: {}
 permissions: {contents: read}
 concurrency:

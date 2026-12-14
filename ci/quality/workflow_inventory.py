@@ -18,6 +18,7 @@ LEGACY = {
     "runner-entrance-loss.yml",
     "syncthing-browser-wire.yml",
     "spi-release.yml",
+    "moex-release.yml",
 }
 
 
@@ -59,6 +60,15 @@ def main() -> None:
             expected.add("push")
             if not isinstance(triggers, dict) or triggers.get("push") != {"branches": ["main"]}:
                 msg = "SPI release must only publish from pushes to main"
+                raise SystemExit(msg)
+        if name == "moex-release.yml":
+            expected.add("push")
+            push = {
+                "branches": ["main"],
+                "paths": ["services/moex/**", ".github/workflows/moex-release.yml"],
+            }
+            if not isinstance(triggers, dict) or triggers.get("push") != push:
+                msg = "MOEX release must only publish from relevant pushes to main"
                 raise SystemExit(msg)
         if events != expected:
             msg = f"Non-QG event trigger drift in {name}: {sorted(events)}"
