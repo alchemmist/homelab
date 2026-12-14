@@ -27,7 +27,8 @@ observations without confirmed failure are **unknown**. A failed observer alone
 is not an application failure. For 43,200 expected slots, the lower and upper
 success bounds are `good / 43200` and `(good + unknown) / 43200`. Report coverage
 alongside both bounds. Mark breached if even the upper bound misses the target;
-otherwise any unknown slots prevent a green verdict. Never shrink the denominator
+otherwise mark unknown if any slot is unknown. Green requires 100% coverage
+and a lower bound at or above target. Never shrink the denominator
 because data is missing. Do not silently exclude maintenance.
 
 For event-driven paths (workflow, bot, login and SPI), use eligible events,
