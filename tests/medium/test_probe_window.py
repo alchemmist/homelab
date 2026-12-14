@@ -45,7 +45,10 @@ def test_failed_body_and_missing_transfer_before_headers() -> None:
     assert result["exporters"]["a"]["status"] == {
         "observed": 180,
         "failed": 2,
+        "failed_http_zero": 1,
+        "failed_http_zero_slow_lookup": 1,
         "failed_http_200": 1,
+        "failed_http_200_transfer_over_1s": 1,
         "failed_transfer_over_1s": 1,
         "failed_slow_lookup": 1,
         "slow_lookup": 1,
@@ -98,3 +101,35 @@ def test_invalid(case: str) -> None:
         rows[0]["values"][0] = {"nan": (5, "NaN"), "outside": (0, "1"), "invalid": (5, "2")}[case]
     with pytest.raises(ValueError):
         summarize(data, 900, TARGETS)
+
+
+def test_failure_intersections_require_same_sample_and_protocol() -> None:
+    data = _matrix()
+    success, dns, http, transfer, tcp, tcp_dns = data["data"]["result"][:6]
+    success["values"][:4] = [(5, "0"), (10, "0"), (15, "0"), (20, "0")]
+    dns["values"][:3] = [(5, "2.5"), (10, "2.51"), (15, "3")]
+    http["values"][:3] = [(5, "0"), (10, "0"), (15, "503")]
+    transfer["values"][2:4] = [(15, "1.1"), (20, "1.1")]
+    tcp["values"][0] = (5, "0")
+    tcp_dns["values"][0] = (5, "3")
+    report = summarize(data, 900, TARGETS)
+    assert report["coverage"]
+    groups = report["exporters"]["a"]
+    assert groups["status"]["failed_http_zero"] == 2
+    assert groups["status"]["failed_http_zero_slow_lookup"] == 1
+    assert groups["status"]["failed_http_200_transfer_over_1s"] == 1
+    assert groups["edge"]["failed_slow_lookup"] == 1
+    assert not groups["edge"]["failed_http_zero"]
+
+
+def test_missing_status_is_not_an_observed_zero() -> None:
+    data = _matrix()
+    success, dns, http = data["data"]["result"][:3]
+    success["values"][0] = (5, "0")
+    dns["values"][0] = (5, "3")
+    http["values"].pop(0)
+    report = summarize(data, 900, TARGETS)
+    assert not report["coverage"]
+    group = report["exporters"]["a"]["status"]
+    assert group["failed_slow_lookup"] == 1
+    assert not group["failed_http_zero_slow_lookup"]

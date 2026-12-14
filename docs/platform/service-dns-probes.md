@@ -135,6 +135,12 @@ controls (`edge`). Absent counter keys mean zero within a covered group.
 Failure counters overlap: a probe can receive 200 and fail while reading the
 body. Lookup above 2.5 seconds and transfer above one second are diagnostic
 cuts, not alert thresholds. Neither proves which component caused a timeout.
+Use `failed_http_zero_slow_lookup` for failed probes with both an explicit
+zero HTTP status and slow lookup, and `failed_http_200_transfer_over_1s` for
+failures with status 200 and a long transfer. These are same-sample subsets
+of `failed_http_zero` and `failed_http_200`, not additional failures. TCP
+probes and missing status samples never count as observed HTTP zeros. A zero
+means no HTTP status was recorded, not necessarily that DNS failed.
 
 ## Gatus read cache acceptance (#965)
 
