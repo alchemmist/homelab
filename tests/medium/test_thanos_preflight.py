@@ -128,3 +128,34 @@ def test_cnpg_primary_transition_or_archiving_failure_veto() -> None:
         status["targetPrimary"] = names[0]
         conditions[-1]["status"] = "Unknown"
         assert not preflight.database_status()
+
+
+def test_peer_latency_tracks_current_voters_not_retired_ids() -> None:
+    ids = {"socrat-0": "aa", "socrat-2": "bb", "socrat-4": "cc"}
+    members = [
+        {"metric": {"node": node, "server_id": key}, "value": [NOW, str(NOW - 2)]}
+        for node, key in ids.items()
+    ]
+    paths = [
+        {"metric": {"node": src, "To": key}, "value": [NOW, "0.04"]}
+        for src in ids
+        for dst, key in ids.items()
+        if src != dst
+    ]
+    retired = {"metric": {"node": "socrat-2", "To": "dd"}, "value": [NOW, "NaN"]}
+    rows = members + paths + [retired]
+    result = {"status": "success", "data": {"resultType": "vector", "result": rows}}
+    with patch.object(preflight, "_get", return_value=result), patch("time.time", return_value=NOW):
+        assert preflight.peer_latency()
+        for value in ("0.25", "NaN", "-1"):
+            paths[0]["value"] = [NOW, value]
+            assert not preflight.peer_latency()
+        paths[0]["value"] = [NOW, "0.04"]
+        rows.append(paths[0])
+        assert not preflight.peer_latency()
+        rows.pop()
+        members[0]["value"] = [NOW, str(NOW - 9)]
+        assert not preflight.peer_latency()
+        members[0]["value"] = [NOW, str(NOW - 2)]
+        rows.remove(paths[0])
+        assert not preflight.peer_latency()
