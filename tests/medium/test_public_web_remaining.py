@@ -127,7 +127,9 @@ def grafana() -> _Deployment:
     return {
         "spec": {
             "template": {
-                "spec": {"containers": [{"name": "sidecar"}, {"name": "grafana", "env": env}]}
+                "spec": {
+                    "containers": [{"name": "sidecar"}, {"name": "grafana", "env": env}]
+                }
             }
         }
     }
@@ -162,15 +164,19 @@ def test_grafana_only_reviewed_env_changes() -> None:
 def test_grafana_drift_stops(key: str, value: str) -> None:
     m = module("grafana-public-sso")
     d = grafana()
-    next(e for e in d["spec"]["template"]["spec"]["containers"][1]["env"] if e["name"] == key)[
-        "value"
-    ] = value
+    next(
+        e
+        for e in d["spec"]["template"]["spec"]["containers"][1]["env"]
+        if e["name"] == key
+    )["value"] = value
     with pytest.raises(RuntimeError):
         m.env_plan(d)
 
 
 def test_public_policies_keep_machine_auth_and_block_human_fallbacks() -> None:
-    gf = (ROOT / "deploy/platform/grafana/public-entry/files/grafana-policy.conf").read_text()
+    gf = (
+        ROOT / "deploy/platform/grafana/public-entry/files/grafana-policy.conf"
+    ).read_text()
     assert "~*^Basic 1" in gf
     assert "~^POST:/login/?$ 1" in gf
     assert 'proxy_set_header Authorization ""' not in gf
@@ -209,8 +215,12 @@ def test_kuma_no_gitops_random_secret_by_default() -> None:
     docs = render_status()
     assert not any(x["kind"] == "Secret" for x in docs)
     ingress = next(x for x in docs if x["kind"] == "Ingress")
-    rules = cast("list[dict[str, object]]", cast("dict[str, object]", ingress["spec"])["rules"])
-    paths = cast("list[dict[str, object]]", cast("dict[str, object]", rules[0]["http"])["paths"])
+    rules = cast(
+        "list[dict[str, object]]", cast("dict[str, object]", ingress["spec"])["rules"]
+    )
+    paths = cast(
+        "list[dict[str, object]]", cast("dict[str, object]", rules[0]["http"])["paths"]
+    )
     backend = cast("dict[str, object]", paths[0]["backend"])
     kuma_proxy = cast("str", cast("dict[str, object]", backend["service"])["name"])
     assert kuma_proxy == "public-web-kuma-proxy"
@@ -273,7 +283,9 @@ def test_dns_cleanup_only_owned_files_and_no_global_flush_or_vpn_commands() -> N
         "set State:/Network/Global/DNS",
     ]:
         assert forbidden not in text
-    expected = ast.parse("run(['/bin/launchctl', 'bootout', 'system/' + LABEL])", mode="eval").body
+    expected = ast.parse(
+        "run(['/bin/launchctl', 'bootout', 'system/' + LABEL])", mode="eval"
+    ).body
     assert any(
         isinstance(node, ast.Call) and ast.dump(node) == ast.dump(expected)
         for node in ast.walk(ast.parse(text))
@@ -302,6 +314,18 @@ def test_gatus_checks_use_local_database_paths() -> None:
         "--set",
         "publicEntry.kumaPolicyProxy.spreadAcrossEntrances=true",
     )
+    (config,) = [
+        item
+        for item in docs
+        if item["kind"] == "ConfigMap"
+        and cast("dict[str,object]", item["metadata"])["name"] == "gatus-config"
+    ]
+    settings = yaml.safe_load(cast("dict[str,str]", config["data"])["config.yaml"])
+    assert settings["storage"] == {
+        "type": "postgres",
+        "path": "${GATUS_DATABASE_URL}",
+        "caching": True,
+    }
     (gatus,) = [
         item
         for item in docs
@@ -319,7 +343,11 @@ def test_gatus_checks_use_local_database_paths() -> None:
     def hosts(*names: str) -> dict[str, object]:
         return {
             "matchExpressions": [
-                {"key": "kubernetes.io/hostname", "operator": "In", "values": list(names)}
+                {
+                    "key": "kubernetes.io/hostname",
+                    "operator": "In",
+                    "values": list(names),
+                }
             ]
         }
 
