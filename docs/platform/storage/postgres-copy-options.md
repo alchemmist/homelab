@@ -97,3 +97,40 @@ volumes including busy periods, establish a destination and key custodian,
 then measure isolated recovery at the selected point. Stop if timelines are
 incomplete or external callbacks cannot be blocked. Record actual elapsed time,
 verified source timestamp, consistency checks and an owner-approved next drill.
+
+## Measure generated WAL separately from archive storage
+
+For [#963](https://github.com/alchemmist/homelab/issues/963), use an authorized
+read-only monitoring connection to one confirmed primary at a time. Run
+[wal_sample.sql](../../../scripts/wal_sample.sql) twice in separate fresh
+sessions (`psql -XAtq -v ON_ERROR_STOP=1`), saving only the two JSON rows in
+order in a private file (0700 directory, 0600 file). The query does not read
+WAL contents or request a switch. Do not grant extra privileges for a sample.
+Check CNPG primary identity, Pod UID, role transition time and timeline before
+and after. Discard on any change, error, missing row, clock adjustment or
+uncertain continuity. Keep identifiers and raw samples out of Git and issues.
+
+```sh
+python3 scripts/wal_interval.py < "$PRIVATE_PAIR"
+```
+
+The offline reader exits 2 on invalid samples, server restarts, counter resets,
+timeline changes or regressions. It cannot detect every failover or distinguish
+all physical clones. `pg_stat_wal.wal_bytes` counts records, whereas the WAL
+insert position also advances across page overhead and segment padding. Stats
+can lag and the counters are not sampled atomically. Neither measures flushed,
+replicated or uploaded bytes. Zero growth in a short interval is not a forecast.
+
+14 December 2026, approximately 20:16:11–20:17:21 UTC. Same CNPG primary names,
+transition times and timelines on either side; sampled sequentially, not a
+simultaneous load test or a continuous role audit. Rates rounded to bytes/s.
+
+| Cluster | Elapsed seconds | Record bytes | Record bytes/s | Insert advance bytes/s |
+| --- | ---: | ---: | ---: | ---: |
+| pg-common | 67.841 | 5,171,588 | 76,231 | 77,213 |
+| pg-critical | 67.882 | 270,037 | 3,978 | 4,025 |
+| pg-internal | 67.696 | 246 | 4 | 4 |
+
+Do **not** multiply these rates by 86,400 for `--daily-log-bytes`. Measure
+rolling complete days including busy periods and reconcile with actual
+packaged archive objects, failed uploads and retention before sizing.
