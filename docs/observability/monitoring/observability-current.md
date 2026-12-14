@@ -2,14 +2,29 @@
 
 [Report: the sudden loss of `socrat-1`, November 21, 2026](../../records/incidents/socrat-1-loss-20261121.md): the migration to NFS, what came back during and after the loss, alert delivery, and the Descheduler.
 
-## Metric collection, downsampling and node migration (21 November 2026)
+## Metric collection, downsampling and node migration (14 December 2026)
 
 | Flow | Computations → physical disk | Condition and result |
 |---|---|---|
-| Collection | OTel Collector → Prometheus on `socrat-0` | The only scraper, base interval 5s; OTLP ingestion into local WAL/TSDB. Retention 12h; do not enable a parallel scrape of the same targets. |
-| Closed raw blocks | Sidecar on `0` → TLS S3 `thanos-workshop` on `socrat-1` | Usually 2h blocks; the shipper journal tracks sent ULIDs. The main Store on `1` reads S3. This is asynchronous shipping, not synchronous WAL replication. |
-| Compaction and downsampling | The main Compactor and its working directory on `0` → the same S3 on `1` | Compaction merges blocks of one resolution; downsampling creates raw → 5m → 1h aggregates as blocks age (the usual Thanos thresholds: 40h and 10d). This is not a deletion deadline and not a promise of publication exactly at that moment. |
+| Collection | Native agents → cluster OTel Collector → Prometheus on `socrat-5` | One production receiver pod with the `metrics-s5-tsdb` local WAL/TSDB claim. Scrape intervals vary by source. Do not enable a parallel scrape of the same targets. |
+| Closed raw blocks | Sidecar on `5` → TLS S3 `thanos-workshop` on `socrat-1` | Usually 2h blocks; the shipper journal tracks sent ULIDs. The main Store on `1` reads S3. This is asynchronous shipping, not synchronous WAL replication. |
+| Compaction and downsampling | Main Compactor fenced at zero replicas; workspace on `5`, source S3 on `1` | Keep `workshopHold: true`. Compaction merges blocks of one resolution; downsampling creates raw → 5m → 1h aggregates as blocks age (the usual Thanos thresholds: 40h and 10d). This is not a deletion deadline and not a promise of publication exactly at that moment. |
 | Hourly archive | `thanos-cascade` on `3` reads the S3 on `1` → a local 1h archive on `3` | Every hour at `:30`. Only finished 1h blocks; staging, hash verification, atomic publication without overwriting. A separate role reads S3 and writes only markers, without DeleteObject. The separate hourly Compactor has retention 17 520h (730 days). |
+
+**Collection and historical storage are separate moves.** The active
+[Prometheus chart](../../../charts/prometheus/values.yaml) pins the production
+pod to `socrat-5`. Confirm the Ready `otel-native-agent-ingress` EndpointSlice,
+the Prometheus pod and the bound PV for `metrics-s5-tsdb` agree on that node.
+Check `time() - prometheus_tsdb_head_max_time_seconds` and
+`time() - timestamp(node_uname_info{job="node-exporter"})` for fresh writes
+and all six hosts. Node-local exporters still belong on each monitored host.
+
+The `thanos-warm-s5-candidate` HDD claim is not the local Prometheus TSDB.
+On 14 December the isolated validation Store returned zero blocks and 204
+partial entries, while the production raw Store had 249 loaded blocks.
+A Ready candidate or a successful metadata sync is not proof of readable
+history. Follow the [warm-store migration gates](../../../deploy/storage/thanos-warm-seed/README.md)
+before changing the shipper, Store or compactor. Never reset the shipper journal.
 
 **Working-archive policy:** raw ≥5 days while 5m coverage on `1` is readable;
 5m ≥90 days while 1h coverage on `3` is readable; 1h on `3` — 730 days. Age counts
@@ -234,8 +249,9 @@ Installed version comes from the running container tag when the tag contains `x.
 
 ## Placement — an observation, not an eternal contract
 
-At the read-only snapshot: Grafana/Loki/Tempo/Pyroscope and Grafana MCP on
-socrat-1, Prometheus on socrat-0. The wiki and Authentik are also on socrat-0.
+On 14 December 2026 the production Grafana and Prometheus pods were on
+`socrat-5`. The warm S3 writer destination and production raw Store remained
+on `socrat-1`. Check the live node and volume for each service separately.
 Do not use the old “all monitoring on1 / wiki on3” tables for disk work or
 restarts. Scheduler/nodeSelector/PV affinity must be checked per application.
 
