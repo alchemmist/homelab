@@ -15,8 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 common = importlib.import_module("ci.quality.common")
 strict_report = importlib.import_module("ci.quality.strict_report")
 
-_FROZEN_FILE_COUNT = 17
-_REVIEWED_NONSECRET_COUNT = 70
+_REVIEWED_NONSECRET_COUNT = 61
 _GIT_SHA1_LENGTH = 40
 _GIT_SHA256_LENGTH = 64
 _PRIVATE_DIRECTORY_MODE = 0o700
@@ -165,42 +164,6 @@ def test_baseline_regeneration_stays_forbidden(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Baseline regeneration is forbidden"):
         common.report("fixture", [], 1, output, record_reason="A reviewed reason")
     assert not output.exists()
-
-
-def test_frozen_provenance_is_the_exact_reviewed_file_set() -> None:
-    """Check all 17 digests without exempting locally patched modules from lint."""
-    policy = json.loads((ROOT / "ci/quality/strict-policy.json").read_text())
-    record = policy["frozenCompatibility"]
-    manifest = json.loads((ROOT / record["manifest"]).read_text())
-    expected = {record["directory"] + "/" + name for name in manifest["backend_sha256"]}
-    frozen = common.frozen_source_files()
-    patched = [
-        "charts/spi-triage/files/core.py",
-        "charts/spi-triage/files/dispatcher.py",
-        "charts/spi-triage/files/integrations.py",
-        "charts/spi-triage/files/telemetry.py",
-        "charts/spi-triage/files/durable_wait.py",
-        "charts/spi-triage/files/s3_evidence.py",
-        "charts/spi-triage/files/service.py",
-        "charts/spi-triage/files/telegram_delivery.py",
-        "charts/spi-triage/files/telegram_links.py",
-        "charts/spi-triage/files/local_token_counter.py",
-        "charts/spi-triage/files/card_correlation.py",
-        "charts/spi-triage/files/grafana_links.py",
-        "charts/spi-triage/files/storage_runtime.py",
-        "charts/spi-triage/files/github_broker.py",
-        "charts/spi-triage/files/queue_admin.py",
-        "charts/spi-triage/files/evidence_bundle.py",
-        "charts/spi-triage/files/provenance.py",
-    ]
-    assert common.owned(patched) == patched
-    assert frozen == expected - set(patched)
-    assert len(expected) == _FROZEN_FILE_COUNT
-    assert record["count"] == _FROZEN_FILE_COUNT
-    assert record["canonicalRepository"] == "https://github.com/alchemmist/spi-triage"
-    assert record["directory"] == "charts/spi-triage/files"
-    neighbour = "charts/spi-triage/files/new_owned.py"
-    assert common.owned([*sorted(frozen), neighbour]) == [neighbour]
 
 
 def test_vendor_prefixes_follow_the_reviewed_contract() -> None:

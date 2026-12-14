@@ -87,7 +87,7 @@ def resource(
 
 
 def resources(
-    contract: "Mapping[str, object]", api_server: str, _pod: object
+    contract: "Mapping[str, object]", prometheus_service_ip: str, _pod: object
 ) -> "list[dict[str, object]]":
     """Describe the stock cert-manager PKI and the narrowly scoped readers."""
     out = [
@@ -115,7 +115,11 @@ def resources(
         (node, [ip], receiver_dns.get(node, [])) for node, ip in NODES.items()
     ]
     names.append(
-        ("cluster", [api_server, "127.0.0.1"], ["kube-prometheus-stack-prometheus." + NS + ".svc"])
+        (
+            "cluster",
+            [prometheus_service_ip, "127.0.0.1"],
+            ["kube-prometheus-stack-prometheus." + NS + ".svc"],
+        )
     )
     for name, ips, dns in names:
         spec: dict[str, object] = {

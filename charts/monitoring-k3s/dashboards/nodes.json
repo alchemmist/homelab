@@ -1,7 +1,7 @@
 {
   "uid": "socrat-nodes",
   "title": "Nodes",
-  "description": "Resources across socrat-0/1/2/3: CPU, load, memory, disks, and network. All metrics come from node-exporter.",
+  "description": "Selected node resources and cluster-wide Kubernetes API and etcd diagnostics.",
   "tags": [
     "Primary"
   ],
@@ -5408,6 +5408,514 @@
       "fieldConfig": {
         "defaults": {
           "unit": "celsius",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisBorderShow": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 240,
+      "title": "Control plane · all API servers and voters",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 85,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 241,
+      "title": "etcd leadership by voter",
+      "description": "One means this voter reports itself as leader. Zero means it does not. Missing or conflicting observations require native checks; never transfer leadership automatically.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 86,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "etcd_server_is_leader{job=\"kube-etcd\",node=~\"socrat-[024]\"} and (timestamp(etcd_server_is_leader{job=\"kube-etcd\",node=~\"socrat-[024]\"}) > time() - 90)",
+          "legendFormat": "{{node}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisBorderShow": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 242,
+      "title": "API → etcd · mean request time",
+      "description": "Two-minute request-weighted mean by API instance, not a percentile or a lease-specific trace. Check request volume alongside latency.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 86,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * sum by(instance) (rate(etcd_request_duration_seconds_sum{job=\"apiserver\"}[2m])) / (sum by(instance) (rate(etcd_request_duration_seconds_count{job=\"apiserver\"}[2m])) > 0) and on(instance) ((up{job=\"apiserver\"} == 1) and (timestamp(up{job=\"apiserver\"}) > time() - 90))",
+          "legendFormat": "{{instance}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisBorderShow": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 243,
+      "title": "API → etcd · request volume",
+      "description": "Requests per second over the same two minutes. Zero traffic is not zero latency. Different operation mixes can change the mean.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 86,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance) (rate(etcd_request_duration_seconds_count{job=\"apiserver\"}[2m])) and on(instance) ((up{job=\"apiserver\"} == 1) and (timestamp(up{job=\"apiserver\"}) > time() - 90))",
+          "legendFormat": "{{instance}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisBorderShow": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 244,
+      "title": "Pending proposals · two-minute peak",
+      "description": "Maximum sampled pending proposals per voter. A short backlog can disappear between scrapes.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 94,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max_over_time(etcd_server_proposals_pending{job=\"kube-etcd\",node=~\"socrat-[024]\"}[2m])",
+          "legendFormat": "{{node}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisBorderShow": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 245,
+      "title": "Slow ReadIndex · events per second",
+      "description": "Per-voter rate over two minutes. A retry is not necessarily a failed API request. Compare with pending proposals and leader observations.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 94,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(etcd_server_slow_read_indexes_total{job=\"kube-etcd\",node=~\"socrat-[024]\"}[2m])",
+          "legendFormat": "{{node}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisBorderShow": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 246,
+      "title": "API process age",
+      "description": "Time since the API process started. A drop may indicate a K3s restart. Inspect controller leases and host journals; gaps are not restarts.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 94,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(time() - process_start_time_seconds{job=\"apiserver\"}) and (timestamp(process_start_time_seconds{job=\"apiserver\"}) > time() - 90)",
+          "legendFormat": "{{instance}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisBorderShow": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 247,
+      "title": "ConfigMap and Secret LISTs >10 s",
+      "description": "Estimated API storage LISTs above ten seconds per rolling two minutes. Only matched bucket pairs with equal sample counts contribute. Gaps or partial coverage are not proof of fast reads.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 102,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance, resource) ((increase(etcd_request_duration_seconds_bucket{job=\"apiserver\",operation=\"list\",resource=~\"configmaps|secrets\",le=\"+Inf\"}[2m]) - ignoring(le) increase(etcd_request_duration_seconds_bucket{job=\"apiserver\",operation=\"list\",resource=~\"configmaps|secrets\",le=\"10\"}[2m])) and ignoring(le) (count_over_time(etcd_request_duration_seconds_bucket{job=\"apiserver\",operation=\"list\",resource=~\"configmaps|secrets\",le=\"+Inf\"}[2m]) == ignoring(le) count_over_time(etcd_request_duration_seconds_bucket{job=\"apiserver\",operation=\"list\",resource=~\"configmaps|secrets\",le=\"10\"}[2m]))) and on(instance) ((up{job=\"apiserver\"} == 1) and (timestamp(up{job=\"apiserver\"}) > time() - 90))",
+          "legendFormat": "{{instance}} {{resource}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisBorderShow": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 248,
+      "title": "Watch cache consistency checks",
+      "description": "Estimated checks per rolling two minutes for the same resources. Success describes agreement, not speed. Coincident increases do not identify the caller. Inspect failures separately.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 102,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance, resource, status) (increase(apiserver_storage_consistency_checks_total{job=\"apiserver\",resource=~\"configmaps|secrets\"}[2m])) and on(instance) ((up{job=\"apiserver\"} == 1) and (timestamp(up{job=\"apiserver\"}) > time() - 90))",
+          "legendFormat": "{{instance}} {{resource}} {{status}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisBorderShow": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 249,
+      "title": "Lease GET and update >1 s",
+      "description": "Estimated storage operations above one second per rolling two minutes across all Lease objects, not controller-specific renewals. Only matched bucket pairs with equal sample counts contribute. Check coverage before interpreting zeros.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 102,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance, operation) ((increase(etcd_request_duration_seconds_bucket{job=\"apiserver\",resource=\"leases\",operation=~\"get|update\",le=\"+Inf\"}[2m]) - ignoring(le) increase(etcd_request_duration_seconds_bucket{job=\"apiserver\",resource=\"leases\",operation=~\"get|update\",le=\"1\"}[2m])) and ignoring(le) (count_over_time(etcd_request_duration_seconds_bucket{job=\"apiserver\",resource=\"leases\",operation=~\"get|update\",le=\"+Inf\"}[2m]) == ignoring(le) count_over_time(etcd_request_duration_seconds_bucket{job=\"apiserver\",resource=\"leases\",operation=~\"get|update\",le=\"1\"}[2m]))) and on(instance) ((up{job=\"apiserver\"} == 1) and (timestamp(up{job=\"apiserver\"}) > time() - 90))",
+          "legendFormat": "{{instance}} {{operation}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
           "min": 0,
           "color": {
             "mode": "palette-classic"

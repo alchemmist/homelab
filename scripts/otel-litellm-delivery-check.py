@@ -170,10 +170,11 @@ def run(pod: str, application: str = "litellm", *, grafana_sidecar: bool = False
             urllib.request.ProxyHandler({}),
             urllib.request.HTTPSHandler(context=tls),
         )
+        payload: object = None
         while True:
             try:
                 with opener.open(url, timeout=QUERY_TIMEOUT_SECONDS) as response:
-                    payload: object = json.load(response)
+                    payload = json.load(response)
                 break
             except urllib.error.URLError as exc:
                 if (

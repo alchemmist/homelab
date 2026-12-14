@@ -192,25 +192,18 @@ class ManagedCatalog:
             "reason": "Fixed workstream routing only; common root cause is not established.",
         }
 
-    def resume(
-        self, record: dict[str, object], event: dict[str, object]
-    ) -> dict[str, object]:
+    def resume(self, record: dict[str, object], event: dict[str, object]) -> dict[str, object]:
         """Refresh unsent destinations without changing the model report or match evidence."""
         resolved = record.get("resolved_issue")
         if record.get("catalog_route"):
-            route = self.current_route(
-                cast("dict[str, object]", record["catalog_route"])
-            )
+            route = self.current_route(cast("dict[str, object]", record["catalog_route"]))
         else:
             report = cast("dict[str, object]", record.get("report") or {})
             route = self.route(
                 event, previous=cast("int", resolved or report.get("issue_number", 0))
             )
         if resolved:
-            if (
-                type(resolved) is not int
-                or self.aliases.get(resolved) != route["issue"]
-            ):
+            if type(resolved) is not int or self.aliases.get(resolved) != route["issue"]:
                 msg = "INVALID_CATALOG_TARGET"
                 raise Failure(msg)
             record["resolved_issue"] = route["issue"]

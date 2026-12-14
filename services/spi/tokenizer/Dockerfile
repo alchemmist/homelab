@@ -7,4 +7,4 @@ RUN python /tmp/library_manifest.py && rm /tmp/library_manifest.py
 COPY app/ /app/
 ENV TOKENIZERS_PARALLELISM=false RAYON_NUM_THREADS=1 PYTHONPATH=/app
 RUN python -c 'from local_token_counter import LocalCounter; LocalCounter()'
-CMD ["python", "-B", "/app/service.py"]
+CMD ["python", "-B", "-c", "from local_token_counter import LocalCounter; LocalCounter()"]

@@ -170,6 +170,15 @@ nodes:
       - graph
     results:
       native: reports/yaml.json
+  python:
+    title: Python correctness
+    profile: default
+    needs:
+      - graph
+    policy: *id001
+    run: make python
+    results:
+      native: reports/python.json
   python-scopes:
     title: Scoped Python rules
     profile: default

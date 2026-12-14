@@ -1,9 +1,10 @@
 """Fail closed unless an independent observer renews an affirmative health lease."""
 
 import json
+import math
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -12,9 +13,19 @@ MAX_LEASE_AGE_SECONDS = 10
 INVALID_LEASE_CONFIGURATION = "invalid lease configuration"
 
 
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject ambiguous JSON instead of accepting the last occurrence of a field."""
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError(INVALID_LEASE_CONFIGURATION)
+    return fields
+
+
 def _as_seconds(value: object) -> float:
-    """Narrow one observed JSON scalar through float(), raising as documented."""
-    return float(cast("float | str | bytes", value))
+    """Accept only finite JSON numbers, never booleans or numeric strings."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(INVALID_LEASE_CONFIGURATION)
+    return float(value)
 
 
 class HealthLease:
@@ -39,12 +50,14 @@ class HealthLease:
     def __call__(self) -> bool:
         """Return True only while the observed lease is fresh, matching and affirmative."""
         try:
-            lease = cast("dict[str, object]", json.loads(self.path.read_bytes()))
+            lease: object = json.loads(self.path.read_bytes(), object_pairs_hook=_unique_fields)
+            if not isinstance(lease, dict) or lease.keys() != {"run_id", "healthy", "observed_at"}:
+                return False
             age = self.clock() - _as_seconds(lease["observed_at"])
             return (
                 lease["run_id"] == self.run_id
                 and lease["healthy"] is True
                 and 0 <= age < self.max_age
             )
-        except (OSError, ValueError, TypeError, KeyError, OverflowError):
+        except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
             return False

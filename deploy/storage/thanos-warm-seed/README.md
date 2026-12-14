@@ -148,3 +148,240 @@ evidence only; resume always repeats the destination GET and final checks. Reuse
 only for the same source version. Any later change or failed final check keeps
 the block pending. Even a successful batch does not authorize metadata
 publication, writer cutover, compaction, or source cleanup.
+
+### Independent grant issuer
+
+Run `BatchIssuer` only on the trusted side of an authenticated, run-scoped
+channel. The `ScopedDestination` callback in the worker must be a remote stub,
+not the issuer itself. Do not mount signing credentials, the approval manifest
+or the observer's write path in the worker. Use a candidate-only, path-style
+S3v4 signer. Build the scope from independently verified source versions and
+staging digests, never from requester-supplied headers or worker receipts alone.
+
+Each approval is read-only unless explicitly granted creation. Before signing,
+refresh both versions, reject new markers or changed eligibility, and treat
+only confirmed absence as a missing destination. An outage is not absence.
+Authorization requires independent health before refresh, before signing and
+before returning the grant. Return URLs via a private channel only; never log
+them. A grant expires after ten seconds but is not a revocable lease or a
+single-use token. Keep checking worker health through the transfer. On any
+uncertain write stop and re-inventory rather than issuing a replacement PUT.
+
+### Recovery window before migration
+
+`RecoveryWindow` is a passive decision check, not a worker lease or a live
+observer. Start a new instance per run. Feed it independent authentication,
+Grafana query, alert receipt, database, etcd, VPN, API write, disk budget and
+probe-history results. Use the actual observation times, not the time cached
+results were read. Missing evidence is a veto, not implied success. Supply an
+empty sample on collection failure. Never infer disk approval from a Ready
+node or the absence of Kubernetes DiskPressure. A firing workshop capacity
+warning requires a separate capacity review before any migration load.
+
+Every signal must be affirmative and no more than eight seconds old, with
+no more than eight seconds between evaluations. Require 30 continuous minutes
+on both wall and monotonic clocks. A veto or an observation gap restarts the
+window. The check neither issues credentials nor writes a lease. An independent
+operator-controlled publisher and the run-scoped worker lease remain required.
+
+### Inventory triage
+
+Run `reconcile_block` on each source `meta.json` with complete, paginated
+listings of both buckets. Compare the listings again at the end and discard
+the plan on drift. The plan checks the declared segment sequence, exact data
+file set and sizes. It excludes every marked block, including no-compact and
+no-downsample cases. Review these separately; they may still serve history.
+Track destination-only block IDs separately and never delete them during
+reconciliation. Neither `present` nor `missing` establishes object identity,
+lineage, permission to copy, or readiness to publish metadata.
+
+### Streaming comparison of existing data
+
+For independently approved `present` keys, `readback.compare_existing` takes
+`(key, size, source_etag, destination_etag)` and two read-only clients. Run it
+serially with the same independent health lease and eligibility refresh as
+`Transfer`. Refresh must raise on markers, loss of eligibility or ambiguous
+responses. Disable client retries. Both reads use `If-Match`, with one stream
+at a time paced at 2 MiB/s. Budget twice the object size in network traffic,
+but no local payload space. Use a private local evidence directory.
+
+The comparison rechecks both versions before, between and after the reads.
+Only matching SHA-256 values yield a receipt. A receipt proves byte equality
+for those versions only, not healthy TSDB chunks or safe metadata publication.
+It is not a trusted source for issuing write grants. Do not compare quarantined
+blocks or start a bulk read while the capacity or recovery veto is active.
+
+### Private grant channel
+
+`channel.RemoteGrant` implements the worker callback for `ScopedDestination`.
+On the trusted side, pass each accepted connection to `serve_one` with the
+worker peer and a run-specific `BatchIssuer`. Never place the issuer in the
+worker. The channel is a library, not a deployed listener or authorization to
+run. Use a private, bounded listener with no public ingress. Keep admission,
+lease renewal, approval and signing outside the worker's control.
+
+Provision separate short-lived TLS identities per role and run. Require CA
+validation on both sides, server hostname validation on the worker, and the
+other role's independently provisioned SHA-256 DER leaf fingerprint. Do not
+reuse peer certificates or run IDs. Do not enable TLS key logging or log
+request bodies, responses or exceptions containing capabilities. Use one
+request per connection, no retries. A denied or lost exchange stops the batch;
+a timeout does not establish that no grant was issued. A grant is still valid
+until expiry. Never retry an uncertain create.
+
+### Single-object read-only check
+
+`python -m scripts.thanos_migration.check_object` is a one-shot verifier for
+an independently reviewed existing pair, not a transfer or a deployed Job.
+Use an isolated runtime with a reviewed boto3/botocore installation (tested
+with boto3 1.44.23). Never install packages at Job startup. No arguments,
+ambient AWS credentials, metadata service, TLS key logging or automatic Job
+retries. Restrict egress to DNS and the two workshop endpoints.
+
+Mount these inputs read-only, with separate reader identities:
+
+- `/source/objstore.yml` and `/candidate/objstore.yml`: JSON object-store
+  configs for the exact TLS endpoints, with access only to LIST and GET.
+- `/trust/ca.crt`: workshop CA bundle.
+- `/review/object.json`: operator-owned JSON containing `run_id`, `key`,
+  `size`, `source_tag`, `candidate_tag`, `metadata_tag` (quoted ETags), and
+  `metadata` (the complete source meta document fetched at `metadata_tag`).
+  Never derive this review from worker output alone.
+- `/observer/health.json`: the live run lease, renewed independently through
+  a directory mount that observes replacement, not a frozen subPath.
+
+Only `/evidence` is writable, private and unique to the run. The verifier
+accepts one complete list page per block and marker prefix. Truncation,
+repeated requests, missing data or version drift stop the run. It performs
+three inventory checks and one pinned data read per store. A successful exit
+prints the verified byte count; failure must not trigger automatic resubmission.
+The recovery and capacity vetoes still apply, including to read-only checks.
+
+### Suspended Kubernetes comparison
+
+`python -m scripts.thanos_migration.check_job RUN REVIEW_SHA256`
+only renders a Kubernetes List. The review digest is 64 lowercase hex characters;
+the review digest covers the exact bytes of `object.json`, including any final
+newline. Use a unique lowercase run ID for each attempt. The renderer does not
+contact the cluster. It cannot unsuspend the Job, create storage, mint a lease
+or authorize writes. Keep it outside automated reconciliation and pruning.
+
+The Linux amd64 verifier from `afd206ecbd9ac608ab3c2b682d791b7cf76aea20`
+was published to private Harbor as `homelab/thanos-check`. The renderer pins
+the registry manifest digest, not a local ID or mutable tag. Require the
+namespace-local, dedicated pull-only `thanos-check-harbor-pull` Secret before
+admission. Do not copy another workload's credentials. Review the registry
+scan, recheck the digest and verify the actual pull before release. Do not mount
+executable scripts, an approval signer or a Kubernetes API token. The two
+existing store ingress labels admit traffic, not write permission. Review all
+additive NetworkPolicies and enforce the run policy before admitting a pod.
+
+Provision an immutable `s5-check-RUN-review` Secret and two distinct private
+claims `s5-check-RUN-observer` and `s5-check-RUN-evidence` on socrat-5. Verify
+UIDs, filesystem ownership, available space and isolation before release. Never
+reuse a storage, compactor or archive volume. Only evidence is writable by UID
+65532. The lease directory must allow that identity to traverse and read but
+not write. Use a different trusted publisher UID and a dedicated directory
+with setgid group 65532 for atomic 0640 lease files. Both pods must see atomic
+replacement on the same filesystem. Do not use a Secret refresh as a clock.
+
+`publication.LeasePublisher` belongs only in the trusted observer. A new
+instance writes a denial and discards all prior history. Supply independently
+collected `Observation` values to `update`; pass an empty sample on collection
+failure and call `deny` before shutdown. Stop on any publication failure and
+require a fresh recovery window after restart. A positive lease ages from the
+oldest evidence, not publication time. Loss of the observer leaves at most the
+remaining ten-second lease lifetime. This is not a collector or an automatic
+start signal. Never reuse synthetic signals, override the capacity veto or
+unsuspend without independent operational approval. The worker checks both
+`CHECK_RUN_ID` and `CHECK_REVIEW_SHA256` before opening either store.
+
+### Local verifier image build
+
+Use a clean checkout and a local copy of the exact `linux/amd64` Python base
+in `check-image/Dockerfile`. The build context must contain **only** the
+listed source modules, the recipe, the lock and verified wheels, never this
+whole checkout, cluster material, review inputs or evidence. From the repo
+root with Bash and pip available:
+
+```bash
+set -euo pipefail
+image=deploy/storage/thanos-warm-seed/check-image
+context=$(mktemp -d)
+mkdir -p "$context/$image" "$context/scripts/thanos_migration"
+cp "$image"/{Dockerfile,requirements.txt} "$context/$image/"
+cp scripts/thanos_migration/{check_object,health,inventory,readback,receipt,source,stage}.py "$context/scripts/thanos_migration/"
+python3 -m pip download --only-binary=:all: --require-hashes --no-deps \
+  -r "$image/requirements.txt" -d "$context/wheels"
+docker build --platform linux/amd64 --network=none --pull=false \
+  -t localhost/socrat-check:local -f "$context/$image/Dockerfile" "$context"
+```
+
+Only wheel retrieval needs access to a package index. Re-lock reviewed version
+changes with `uv pip compile --generate-hashes --no-header --no-annotate` and
+rerun the dependency audit. Test the final image under UID 65532, with a
+read-only root, no capabilities, no external network and disposable synthetic
+inputs. Without a review or a lease the command must exit 1 with only
+`comparison stopped` on stderr. A successful synthetic check is not production
+approval. Do not pass a local image ID as the Kubernetes registry manifest
+digest. Publishing, pinning and admitting an image remain separate steps.
+
+### Passive preflight
+
+`python -m scripts.thanos_migration.preflight` reads only Socrat kubelet
+filesystem statistics, aggregated failure events, CronJob statuses, identity
+Deployment counts and CNPG status. Current replicas and an aligned primary
+are not end-to-end authentication, VPN or SQL checks; those remain missing.
+It emits no Secret contents, never reads S3 and always exits nonzero. A false
+check means a veto or unavailable evidence. The 120 GiB conservative observer
+floor is distinct from the 50 GiB workshop warning. A past successful CronJob
+does not cover a later failed run. An empty or incomplete observation cannot
+establish continuous health. This command deliberately has no lease output:
+all missing signals require independent checks before a live run.
+
+### Trusted comparison preparation
+
+`prepare_review.prepare` runs outside the worker with two independently
+configured read-only clients and an external health gate. Supply a proposed
+`Review` with the exact key, size and three previously observed ETags. The
+proposal's metadata is ignored. Preparation lists both block and marker
+prefixes twice, reads only the pinned source `meta.json` (512 KiB maximum),
+and rejects inventory drift. It returns private `object.json` bytes, not a
+lease, write permission or proof of payload equality. Independently review
+those bytes and bind their exact SHA-256 to the suspended Job. Do not log or
+commit them. The caller owns client shutdown, TLS and request restrictions;
+never substitute the passive preflight report for the independent gate.
+
+### Operator-only source image inventory
+
+On `socrat-1`, after reviewing `scripts/thanos_migration/image_inventory.py`,
+run `sudo -v && python3 -I -B scripts/thanos_migration/image_inventory.py`
+from a trusted checkout. Python runs as the operator. Only the fixed K3s CRI
+`images` and `ps -a` queries use noninteractive sudo. No new sudoers rule,
+privileged pod, credentials in chat or container runtime socket grant is needed.
+The report requires matching snapshots, considers stopped containers, and
+excludes images without an explicit false pinned flag from the unreferenced
+subtotal. Share only the aggregate JSON, never raw CRI responses.
+
+Nominal bytes do not measure unique layers, unpacked snapshots or recoverable
+space. A missing container reference says nothing about workload templates,
+rollback needs, sandbox images or future pulls. This report does not authorize
+image removal, policy changes or migration load.
+
+### Final unpublished block comparison
+
+`block_check.compare_block` is a read-only library for a separately approved
+complete block, not part of the one-object image. Supply the reviewed block ID,
+source metadata ETag and an exact mapping of index/chunk keys to `DataVersion`
+(size, both ETags and an independently trusted SHA-256). Never derive approval
+from worker receipts alone. Use separate endpoint-restricted, TLS-verified,
+read-only clients without retries and an independent live gate. The caller
+owns client shutdown. All capacity and recovery vetoes still apply.
+
+The check reads the pinned source manifest and streams both bodies for every
+approved key serially at the existing rate limit. It repeats both block and
+marker listings after every pair. A returned byte count counts data once,
+not network traffic; any exception invalidates the entire attempt. There is
+no metadata publication, persisted success or implicit resume. Listings are
+not an atomic snapshot. A passing comparison does not establish TSDB chunk
+integrity, historical query parity or permission to switch or delete stores.

@@ -240,13 +240,16 @@ def test_rename_after_open_prevents_put(tmp_path: Path, clients: tuple[Mock, Moc
     source, dest = clients
     path = tmp_path / "objects" / KEY
     original = os.fstat
+    swapped = False
 
     def swap(fd: int) -> os.stat_result:
+        nonlocal swapped
         info = original(fd)
-        if path.exists() and os.path.samestat(info, path.lstat()):
+        if not swapped and path.exists() and os.path.samestat(info, path.lstat()):
             replacement = tmp_path / "new-inode"
             replacement.write_bytes(b"abc")
             replacement.replace(path)
+            swapped = True
         return info
 
     worker = Transfer(tmp_path, dest, lambda: True, Mock(return_value=(SOURCE, None)))
@@ -255,5 +258,6 @@ def test_rename_after_open_prevents_put(tmp_path: Path, clients: tuple[Mock, Moc
         pytest.raises(ValueError, match="staged path replaced before PUT"),
     ):
         worker.run(source, APPROVED, create=True)
+    assert swapped
     dest.put_object.assert_not_called()
     dest.get_object.assert_not_called()

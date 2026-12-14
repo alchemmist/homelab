@@ -4,6 +4,20 @@ kind: Kustomization
 resources:
   - ../kosm
   - ../kosm-public
+  - postgres.yaml
+  - system-controller.yaml
+replacements:
+  - source:
+      kind: Deployment
+      namespace: kosm-test
+      name: kosm-controller
+      fieldPath: spec.template.spec.containers.[name=controller].image
+    targets:
+      - select:
+          kind: Deployment
+          namespace: kosm-system
+          name: kosm-controller
+        fieldPaths: ["spec.template.spec.containers.[name=controller].image"]
 patches:
   - path: runtime.yaml
 ...

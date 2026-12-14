@@ -19,6 +19,11 @@ spec:
       rules:
         - record: socrat:kube_pod_status_phase:sum
           expr: sum by(phase)(kube_pod_status_phase{phase=~"Running|Pending|Failed|Unknown"})
+    - name: socrat.overview.api
+      interval: 30s
+      rules:
+        - record: socrat:apiserver_requests_by_code:rate2m
+          expr: sum by(code)(rate(apiserver_request_total{job="apiserver"}[2m]))
     - name: socrat.vpn.health
       interval: 5s
       rules:

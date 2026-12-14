@@ -10,8 +10,6 @@
       "strict_equality_for_none"
     ],
     "mypyPath": [
-      "charts/spi-triage/files",
-      "tests/spi_triage",
       "services/spi/frontend",
       "services/authwall/src",
       "services/spi/integrations/n8n",
@@ -229,12 +227,5 @@
     "charts/rancher",
     "deploy/wiki-runtime/chart"
   ],
-  "reviewedExceptionDigest": "3893cb98c3a7fc0f171c45c2f22504bfdbfeb403e66caf6b21594378e425f58c",
-  "frozenCompatibility": {
-    "manifest": "charts/spi-triage/LEGACY-SOURCE-MANIFEST.json",
-    "sha256": "064f06b684d6529053a56c454316d6afcd7180e8fc264076ebf94c2eedf28e68",
-    "canonicalRepository": "https://github.com/alchemmist/spi-triage",
-    "directory": "charts/spi-triage/files",
-    "count": 17
-  }
+  "reviewedExceptionDigest": "d645a811e98c6d46f94138044d15429907493ed8023a31498f0a7cbf293a5e7c"
 }

@@ -7,8 +7,9 @@ import socket
 import sys
 from pathlib import Path
 
+from .shadow import NAME
 from .stage_leaf import BACKENDS
-from .witness_probe import NAME, server_context
+from .witness_probe import server_context
 
 MAX_CA_BYTES = 65536
 
