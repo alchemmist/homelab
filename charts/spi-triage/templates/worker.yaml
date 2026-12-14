@@ -28,13 +28,8 @@ spec:
     metadata:
       labels:
         app: spi-triage
-      {{- if not .Values.bundleEnabled }}
-      annotations:
-        checksum/code: {{ (.Files.Glob "files/*.py").AsConfig | sha256sum }}
-      {{- end }}
     spec:
-      {{- $pull := ternary .Values.imagePullSecrets .Values.legacyImagePullSecrets .Values.bundleEnabled }}
-      {{- with $pull }}
+      {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -210,11 +205,6 @@ spec:
               mountPath: /s3-writer
               readOnly: true
             {{- end }}
-            {{- if not .Values.bundleEnabled }}
-            - name: code
-              mountPath: /app
-              readOnly: true
-            {{- end }}
             - name: tmp
               mountPath: /tmp
             - name: data
@@ -261,11 +251,6 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 64Mi
-        {{- if not .Values.bundleEnabled }}
-        - name: code
-          configMap:
-            name: spi-triage-code
-        {{- end }}
         - name: data
           persistentVolumeClaim:
             claimName: {{ .Values.dataClaim }}

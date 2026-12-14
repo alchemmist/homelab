@@ -81,3 +81,23 @@ def test_invalid_rate_fails_before_staging(tmp_path: Path, rate: float) -> None:
     get.assert_not_called()
     gate.assert_not_called()
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        '{"run_id":"run","observed_at":1,"healthy":false,"healthy":true}',
+        '{"run_id":"other","run_id":"run","observed_at":1,"healthy":true}',
+        '{"run_id":"run","observed_at":20,"observed_at":1,"healthy":true}',
+        '{"run_id":"run","observed_at":"1","healthy":true}',
+        '{"run_id":"run","observed_at":true,"healthy":true}',
+        '{"run_id":"run","observed_at":1,"healthy":true,"veto":true}',
+        '{"run_id":"run","observed_at":1,"healthy":1}',
+        '{"run_id":"run","observed_at":NaN,"healthy":true}',
+        "[" * 2000 + "]" * 2000,
+    ],
+)
+def test_ambiguous_leases_never_authorize(tmp_path: Path, payload: str) -> None:
+    path = tmp_path / "health"
+    path.write_text(payload)
+    assert not HealthLease(path, "run", clock=lambda: 2)()

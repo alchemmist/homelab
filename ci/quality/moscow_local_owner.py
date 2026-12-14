@@ -1,16 +1,19 @@
 """Compile an alternative fixed-destination Moscow relay; no node/API transport.
 
-FRONT is fixed by moscow-owner-service.yaml; node DNS has no svc
+The reserved VIP is fixed by moscow-owner-service.yaml; node DNS has no svc
 zone.
 """
 
 import argparse
+import ipaddress
 import json
 from pathlib import Path
 from typing import cast
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
-FRONT = "10.43.83.244"
+SERVICE = ROOT / "deploy/public-web/shared-candidate/moscow-owner-service.yaml"
 TCP = (80, 443, 32053, 32083, 32084)
 UDP = (443, 32085, 32086)
 PREVIEW = {
@@ -24,8 +27,41 @@ PREVIEW = {
 }
 
 
+def local_front() -> str:
+    """Use the Service owner's reservation only for the reviewed node-local web path."""
+    service = yaml.safe_load(SERVICE.read_text())
+    spec = service["spec"]
+    vip = spec["clusterIP"]
+    network = ipaddress.IPv4Network("10.43.0.0/16")
+    if (
+        not isinstance(vip, str)
+        or ipaddress.IPv4Address(vip) not in network
+        or vip in {"10.43.0.0", "10.43.0.1", "10.43.0.10", "10.43.255.255"}
+    ):
+        msg = "Invalid local front Service VIP"
+        raise ValueError(msg)
+    if (
+        service["apiVersion"] != "v1"
+        or service["kind"] != "Service"
+        or service["metadata"]["namespace"] != "traefik-moscow"
+        or service["metadata"]["name"] != "moscow-local-front"
+        or spec["type"] != "ClusterIP"
+        or spec["internalTrafficPolicy"] != "Local"
+        or spec["selector"] != {"app.kubernetes.io/name": "traefik-moscow"}
+        or spec["ports"]
+        != [
+            {"name": "http", "port": 80, "targetPort": 8080, "protocol": "TCP"},
+            {"name": "https", "port": 443, "targetPort": 10443, "protocol": "TCP"},
+        ]
+    ):
+        msg = "Unexpected local front Service contract"
+        raise ValueError(msg)
+    return vip
+
+
 def render(*, preview: bool) -> dict[str, object]:
     """Keep the old eight socket/protocol pairs; only web TCP changes destination."""
+    front = local_front()
     transit_pair_count = 2
     old = json.loads((ROOT / "deploy/vpn-hardening/moscow-transit.json").read_text())
     inbounds = old["inbounds"]
@@ -61,7 +97,7 @@ def render(*, preview: bool) -> dict[str, object]:
                 "port": PREVIEW[port] if preview else port,
                 "settings": {
                     **cast("dict[str, object]", model["settings"]),
-                    "rewriteAddress": FRONT if local else expected,
+                    "rewriteAddress": front if local else expected,
                     "rewritePort": port,
                 },
             }

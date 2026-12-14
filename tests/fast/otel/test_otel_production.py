@@ -42,6 +42,24 @@ class ProductionSafetyTests(unittest.TestCase):
                 if rule["resources"] == ["serviceaccounts/token"]:
                     assert rule["resourceNames"] == [role["metadata"]["name"]]
 
+    def test_prometheus_vip_only_changes_cluster_ip_san(self) -> None:
+        """A Service VIP change must preserve the TLS DNS identity and all other objects."""
+        boot = module("otel-production-bootstrap")
+        contract: dict[str, list[str]] = {"requiredSecretKeys": []}
+        before = boot.resources(contract, "10.43.1.2", {})
+        after = boot.resources(contract, "10.43.1.3", {})
+        (cluster,) = [
+            obj["spec"]
+            for obj in before
+            if obj["kind"] == "Certificate" and obj["metadata"]["name"] == "otel-tls-cluster"
+        ]
+        assert cluster["dnsNames"] == [
+            "kube-prometheus-stack-prometheus.cattle-monitoring-system.svc"
+        ]
+        assert cluster["ipAddresses"] == ["10.43.1.2", "127.0.0.1"]
+        cluster["ipAddresses"][0] = "10.43.1.3"
+        assert before == after
+
     def test_verified_private_wireguard_addresses_are_not_interchanged(self) -> None:
         """Verified private wireguard addresses are not interchanged."""
         boot = module("otel-production-bootstrap")

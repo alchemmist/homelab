@@ -173,6 +173,17 @@ class Bucket:
         finally:
             conn.close()
 
+    def _listing_page(self, query: dict[str, str]) -> bytes | None:
+        """Retry only refused initial bucket listings during pod network startup."""
+        if not query["prefix"] and "continuation-token" not in query:
+            for delay in (1, 2, 4, 8, 15, 30, 30):
+                try:
+                    return self.read(query=query)
+                except ConnectionRefusedError:
+                    print(f"Initial inventory connection refused; retrying in {delay}s", flush=True)
+                    time.sleep(delay)
+        return self.read(query=query)
+
     def listing(self, prefix: str = "", *, groups: bool = False) -> dict[str, int]:
         """List all keys with sizes, or all common prefixes with zero sizes in group mode."""
         q = {"list-type": "2", "prefix": prefix}
@@ -180,7 +191,7 @@ class Bucket:
         if groups:
             q["delimiter"] = "/"
         while True:
-            body = self.read(query=q)
+            body = self._listing_page(q)
             if not isinstance(body, bytes):
                 message = "listing must return bytes"
                 raise TypeError(message)

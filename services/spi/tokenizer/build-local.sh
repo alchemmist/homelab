@@ -7,7 +7,7 @@ context=$(mktemp -d)
 trap 'rm -rf "${context}"' EXIT
 mkdir "${context}/assets" "${context}/app"
 cp "${here}/Dockerfile" "${here}/library_manifest.py" "${context}/"
-cp "${here}/../legacy/backend/"*.py "${context}/app/"
+cp "${here}/../backend/core.py" "${here}/../backend/local_token_counter.py" "${context}/app/"
 for name in tokenizer.json tokenizer_config.json chat_template.jinja README.md tokenizers-0.22.2-cp39-abi3-musllinux_1_2_x86_64.whl; do
   cp "${src}/${name}" "${context}/assets/"
 done

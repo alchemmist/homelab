@@ -1,0 +1,103 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wishlist-beta-controller
+  namespace: kosm-system
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: &id001
+      app.kubernetes.io/name: wishlist-beta-controller
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: kosm-controller
+      imagePullSecrets:
+        - name: kosm-harbor-pull
+      securityContext:
+        fsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: postgres
+          secret:
+            secretName: kosm-postgres
+            defaultMode: 288
+            items:
+              - {key: config.json, path: config.json}
+              - {key: internal.crt, path: internal.crt}
+      containers:
+        - name: controller
+          image: "harbor.socrat.alchemmist.xyz/kosm/controller@sha256:\
+            11a15cb5880a42baa118f999793bfb1a81daf8bddd730d83108e3a2e372c0c7c"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - {name: postgres, mountPath: /etc/kosm, readOnly: true}
+          env:
+            - {name: KOSM_POSTGRES_CONFIG, value: /etc/kosm/config.json}
+            - name: KOSM_NAMESPACE
+              value: wishlist-beta
+            - name: KOSM_DOMAIN
+              value: apps.socrat.alchemmist.xyz
+            - name: KOSM_INGRESS_CLASS
+              value: traefik
+            - name: KOSM_ISSUER
+              value: letsencrypt-http01
+            - name: KOSM_IMAGE_PREFIX
+              value: harbor.socrat.alchemmist.xyz/wishlist-beta
+            - name: KOSM_PULL_SECRET
+              value: beta-harbor-pull
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: wishlist-system-controller
+  namespace: wishlist-beta
+subjects:
+  - kind: ServiceAccount
+    name: kosm-controller
+    namespace: kosm-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: wishlist-beta-controller
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: wishlist-postgres-binding, namespace: wishlist-beta}
+rules:
+  - apiGroups: [platform.kosm.io]
+    resources: [kosmservices]
+    verbs: [patch]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: wishlist-postgres-binding
+  namespace: wishlist-beta
+subjects:
+  - kind: ServiceAccount
+    name: kosm-controller
+    namespace: kosm-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: wishlist-postgres-binding

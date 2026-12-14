@@ -55,3 +55,47 @@ shadow evaluation needs verified private facts, ordered durable receipts,
 concurrent worker fencing, restart tests and review of missed escalations and
 false merges. No production grouping, routing change, paging delay or retry is
 permitted by this experiment.
+
+## Durable offline batches
+
+The [ledger](../scripts/episode_ledger.py) is a local experiment library, not
+part of either runtime image directory. It does not import worker, store,
+network or publication clients. Run from the repository root with a private
+local directory (0700) outside Git. Only use trusted synthetic or approved
+redacted `Observation` objects. Never open production databases or place
+credentials, alert bodies, model outputs or journal lines in these fields.
+
+1. `create(path)` exclusively creates a 0600 SQLite file and returns a random
+   run ID. Retain the ID and ordered source offsets outside the ledger. Never
+   regenerate a missing ledger automatically. Use a new experiment for a new
+   source, changed policy or reordered input. If creation fails or stops before
+   returning an ID, treat any reserved file as incomplete. Leave it in place
+   for inspection and choose a fresh path. Creation never unlinks a path that
+   might now belong to another run.
+2. `record(path, run_id, offset, batch)` uses zero-based source positions.
+   Assign positions before worker dispatch, **not** by completion order or
+   timestamp. A gap fails; wait for its predecessor. Two writers serialize
+   read, simulation and append under one SQLite immediate transaction.
+3. Retry an uncertain local commit with the same ID, offset and observations.
+   Identical overlap returns the original decisions without extra receipts.
+   A new offset containing the same exact event is instead a delivery duplicate.
+   Conflicting markers or offsets abort the whole batch. If a redelivery has
+   changed facts including the timestamp, do not reinterpret it as identical.
+4. Review the returned decisions only as hypotheses. They are **not** work
+   authorizations. A returned `analyze` on an offset retry is still the original
+   decision; never invoke a provider or POST based on this library.
+
+The ledger replays the complete local prefix under lock on every batch and
+compares earlier decisions before committing. Use bounded datasets and batches,
+not single-event calls on an unbounded stream. It checks continuity and stored
+size but does not detect rollback to an older consistent file or authenticate
+input. The run ID guards against mixing experiments, not distributed leadership.
+Busy errors and invalid history must stop review, never suppress an alert.
+
+`uv run --locked pytest -q tests/medium/test_spi_episode_ledger.py` covers
+writer contention, partial overlap, transaction interruption, escalation,
+recovery after reopening, and a synthetic 209 high / 62 critical / one unknown
+mix with shared scope. All 272 distinct priority inputs require independent
+analysis. This mirrors counts, **not** historical evidence or an estimate of
+savings. A real shadow comparison still needs verified facts and independently
+reviewed incident labels before any change to live admission.
