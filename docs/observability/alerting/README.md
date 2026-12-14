@@ -2,6 +2,9 @@
 
 Alertmanager sends the alert to n8n. The workflow calls the internal Socrat Bot API, and the bot delivers the Telegram card to approved subscribers. See [Socrat Bot](../../socrat-bot/README.md) for subscriptions, the API reference and the delivery runbook.
 
+See the [SPI priority problem register](problem-register.md) for historical
+report assignments and the separate archival gates.
+
 ## Service probe collection
 
 `SocratServiceProbeCollectorUnavailable` identifies one degraded collection

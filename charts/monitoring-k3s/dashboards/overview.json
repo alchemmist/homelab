@@ -334,7 +334,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Non-idle logical CPU cores and total logical cores observed by node-exporter. CPU usage is averaged over the rate interval; capacity is host CPU capacity, not Kubernetes allocatable CPU. Duplicate exporter identities are averaged per node and CPU. Missing measurements are not replaced with zero. Offline nodes can remain visible until their last series becomes stale.",
+      "description": "Non-idle logical CPU cores and total logical cores observed by node-exporter. CPU usage is averaged over the rate interval; capacity is host CPU capacity, not Kubernetes allocatable CPU. Duplicate exporter identities are averaged per node and CPU. Missing measurements are not replaced with zero. Offline nodes can remain visible until their last series becomes stale. The cluster percentage includes only cores with a measurable idle rate. Newly observed cores can appear in capacity before their second sample.",
       "id": 27,
       "title": "CPU utilization",
       "type": "gauge",
@@ -347,13 +347,15 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "label_replace((100 * (sum(1 - avg by(instance,cpu)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))) / (count(avg by(instance,cpu)(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"})))), \"resource\", \"CPU\", \"\", \"\")",
+          "interval": "15s",
+          "expr": "label_replace((100 * avg(1 - avg by(instance,cpu)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))), \"resource\", \"CPU\", \"\", \"\")",
           "instant": true,
           "format": "table",
           "legendFormat": "Percent"
         },
         {
           "refId": "B",
+          "interval": "15s",
           "expr": "round((sum(1 - avg by(instance,cpu)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))) / 1 * 10) / 10",
           "instant": true,
           "format": "table",
@@ -823,7 +825,7 @@
         "w": 8,
         "h": 8
       },
-      "description": "Non-idle CPU time as a percentage of all logical CPU capacity on each node, averaged over the automatic rate interval. Includes I/O wait. Near 100% means little idle CPU time remains; it does not distinguish computation from waiting for I/O. Cluster is weighted by logical CPU count or total physical memory rather than giving equally weighted nodes.",
+      "description": "Non-idle CPU time as a percentage of all logical CPU capacity on each node, averaged over the automatic rate interval. Includes I/O wait. Near 100% means little idle CPU time remains; it does not distinguish computation from waiting for I/O. Cluster is weighted by logical CPU count or total physical memory rather than giving equally weighted nodes. The cluster percentage includes only cores with a measurable idle rate. Newly observed cores can appear in capacity before their second sample.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -831,6 +833,7 @@
       "targets": [
         {
           "refId": "A",
+          "interval": "15s",
           "expr": "avg by (nodename) ((100 * (1 - avg by(instance)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))) * on(instance) group_left(nodename) max by (instance, nodename) (node_uname_info{job=\"node-exporter\"}))",
           "legendFormat": "{{nodename}}",
           "instant": false,
@@ -838,7 +841,8 @@
         },
         {
           "refId": "B",
-          "expr": "100 * (sum(1 - avg by(instance,cpu)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))) / (count(avg by(instance,cpu)(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"})))",
+          "interval": "15s",
+          "expr": "100 * avg(1 - avg by(instance,cpu)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))",
           "instant": false,
           "format": "time_series",
           "legendFormat": "Cluster"
@@ -4277,6 +4281,7 @@
       "targets": [
         {
           "refId": "A",
+          "interval": "30s",
           "expr": "sum by(code)(rate(apiserver_request_total{job=\"apiserver\"}[$__rate_interval]))",
           "legendFormat": "HTTP {{code}}",
           "instant": false,
@@ -4489,6 +4494,7 @@
       "targets": [
         {
           "refId": "A",
+          "interval": "30s",
           "expr": "sum by (class) (label_replace(rate(apiserver_request_total{job=\"apiserver\",code=~\"[1-5][0-9]{2}\"}[$__rate_interval]), \"class\", \"$1\", \"code\", \"([1-5])[0-9]{2}\"))",
           "legendFormat": "{{class}}xx",
           "instant": false,

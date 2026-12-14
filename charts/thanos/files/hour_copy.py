@@ -176,10 +176,11 @@ class Bucket:
     def _listing_page(self, query: dict[str, str]) -> bytes | None:
         """Retry only refused initial bucket listings during pod network startup."""
         if not query["prefix"] and "continuation-token" not in query:
-            for delay in (1, 2, 4):
+            for delay in (1, 2, 4, 8, 15, 30, 30):
                 try:
                     return self.read(query=query)
                 except ConnectionRefusedError:
+                    print(f"Initial inventory connection refused; retrying in {delay}s", flush=True)
                     time.sleep(delay)
         return self.read(query=query)
 
