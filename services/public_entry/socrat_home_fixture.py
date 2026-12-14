@@ -1,4 +1,4 @@
-"""Private combined portal and public object reader; never route to S3 directly."""
+"""Shared portal, fund quotes and public object reader; never route to S3 directly."""
 
 import hashlib
 import json
@@ -14,7 +14,7 @@ DRIFT = "unreviewed portal/reader composition"
 
 
 def render() -> "dict[str, object]":
-    """Both owners must pass before emitting either prefix on this shared host."""
+    """Keep the quote and reader prefixes separate from the portal fallback."""
     verify_rustfs_owner()
     hosts = yaml.safe_load(CATALOG.read_text())["hosts"]
     if hosts["socrat-home"].get(HOST) != {
@@ -64,6 +64,7 @@ def render() -> "dict[str, object]":
     routers = {}
     services = {}
     for name, path, url in [
+        ("moex", "/quotes/", "http://moex.automation.svc.cluster.local:80"),
         ("portal", "/", "http://socrat-home.socrat-home.svc.cluster.local:8080"),
         (
             "reader",
