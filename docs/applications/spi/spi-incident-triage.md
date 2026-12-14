@@ -12,8 +12,10 @@ failover for a bound Pod, guaranteed placement or guaranteed image retention.
 After reconciliation, check the next two scheduled Jobs for actual placement,
 image pulls and completion within 120 seconds. Check projected token file
 age without reading it, then natural worker outcomes. A successful Job does
-not reconcile older 401 failures. Revert the preference through Git if pulls
-or renewals regress. Do not trigger a Job, replay workflows or print tokens.
+not reconcile older 401 failures. If pulls or renewals regress, revert the entire
+placement PR through Git, including the Helm preference, native bundle
+digest pin and both placement test updates. Do not trigger a Job, replay
+workflows or print tokens.
 
 
 The source-extraction checkpoint below is historical. It does not mean production is still awaiting migration. Verify current state before using any historical activation command.
