@@ -150,6 +150,10 @@ ID is added to these two records.
   delivery bookkeeping. It is not `publication_ok`, a durable receipt or proof
   of subscriber delivery. A lost response can hide an accepted write.
 
+If the numeric POST target no longer has a current mapping, the event omits
+`topic`. Count these separately as unattributed attempts; do not relabel them
+using a replacement anchor or the original workflow topic.
+
 Group records by event, topic and code in a fixed window. Compare counts with
 queue age, dead jobs and catalog capacity. Count attempts, not distinct jobs;
 never add these failures to `stage_failed` as separate incidents. Catalog

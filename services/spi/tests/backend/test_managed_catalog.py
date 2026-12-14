@@ -425,7 +425,9 @@ class ManagedFlowTests(IntegrationTests):
             log_event("primary_post_returned", topic="private")
         assert "topic" not in json.loads(output.call_args.args[0])
 
-    def check_primary_failure(self, code: str, label: str, *, clear: bool) -> None:
+    def check_primary_failure(
+        self, code: str, label: str, *, clear: bool, unmapped: bool = False
+    ) -> None:
         """Rehearse write outcomes without exposing a marker or changing intent handling."""
         self.managed()
         for stage in ("match", "collect", "analyze"):
@@ -434,6 +436,8 @@ class ManagedFlowTests(IntegrationTests):
 
         def fail(method: str, path: str, body: object = None) -> Doc:
             if method == "POST":
+                if unmapped:
+                    cast("ManagedEngine", self.engine).catalog.by_issue.clear()
                 raise Failure(code)
             return cast("Doc", original(method, path, body))
 
@@ -442,11 +446,16 @@ class ManagedFlowTests(IntegrationTests):
             self.engine.run_v1("publish", self.data)
         records = [json.loads(call.args[0]) for call in output.call_args_list]
         (row,) = [r for r in records if r["event"] == "primary_post_failed"]
-        assert row["topic"] == "review"
+        assert row.get("topic") == (None if unmapped else "review")
         assert row["code"] == label
-        assert set(row) == {"event", "topic", "code", "level", "service", "component", "msg", "ts"}
+        fields = {"event", "code", "level", "service", "component", "msg", "ts"}
+        assert set(row) == (fields if unmapped else fields | {"topic"})
         assert (self.store.get(self.key)["intent"] is None) is clear
         self.model.analyze.assert_called_once()
+
+    def test_unmapped_comment_failure(self) -> None:
+        """Keep the outcome without attributing it to a replacement anchor."""
+        self.check_primary_failure("HTTP_503", "HTTP_503", clear=False, unmapped=True)
 
     def test_comment_rejection(self) -> None:
         """A 403 is attributable to a topic, not automatically a full anchor."""

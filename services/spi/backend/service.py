@@ -998,8 +998,6 @@ class Engine:
         if self.catalog is None or type(number) is not int:
             return
         topic = self.catalog.by_issue.get(number)
-        if topic is None:
-            return
         with suppress(OSError, ValueError):
             if failure is None:
                 log_event("primary_post_returned", topic=topic)
