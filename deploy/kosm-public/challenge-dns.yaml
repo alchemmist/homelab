@@ -34,7 +34,7 @@ spec:
               if [ ! -e /var/cache/bind/challenge.zone ]; then
                 cp /config/challenge.zone /var/cache/bind/challenge.zone
               fi
-              exec named -g -c /config/named.conf
+              exec named -g -n 1 -c /config/named.conf
           ports:
             - {name: dns-tcp, containerPort: 1053, protocol: TCP}
             - {name: dns-udp, containerPort: 1053, protocol: UDP}
