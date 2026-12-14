@@ -257,6 +257,29 @@ class ManagedFlowTests(IntegrationTests):
         self.model.match.assert_not_called()
         self.model.analyze.assert_not_called()
 
+    def test_ambiguous_marker_rejected_with_valid_headroom(self) -> None:
+        """Reject copied, duplicate and competing topic markers on otherwise valid issues."""
+        self.managed()
+        row = self.github.request("GET", "/issues/17")
+        marker = str(row["body"])
+        self.github.request.side_effect = None
+        self.github.request.return_value = row
+        catalog = ManagedCatalog()
+        route = catalog.route(f.event())
+        row["body"] = f"Heading\r\n{marker}\r\nDetails"
+        catalog.issue(self.github, route)
+        for body in (
+            f"> {marker}",
+            f"{marker} copied",
+            f"{marker}\n{marker}",
+            f"{marker}\n<!-- socrat-spi-catalog:v1:probes -->",
+            [marker],
+        ):
+            with self.subTest(body=body):
+                row["body"] = body
+                with pytest.raises(Failure, match="CATALOG_TARGET_UNAVAILABLE"):
+                    catalog.issue(self.github, route)
+
     def test_unwritable_anchor_stops_before_analysis(self) -> None:
         """No match candidate may pass without valid headroom and an unlocked target."""
         self.managed()
