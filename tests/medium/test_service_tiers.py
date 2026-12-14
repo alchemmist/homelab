@@ -73,8 +73,8 @@ def test_critical_scope_and_whole_minute_budgets() -> None:
     assert REGISTER["slot_seconds"] == SLOT_SECONDS
     assert REGISTER["window_days"] == WINDOW_DAYS
     minutes = WINDOW_DAYS * 24 * 60
-    for tier, expected_minutes in (("T0", 43), ("T1", 43), ("T2", 216)):
+    for tier, expected_points, expected_minutes in (("T0", 9990, 43), ("T1", 9990, 43), ("T2", 9950, 216)):
         points = view(TIERS[tier])["success_basis_points"]
-        assert type(points) is int
+        assert type(points) is int and points == expected_points
         assert minutes * (10000 - points) // 10000 == expected_minutes
     assert view(TIERS["T3"])["success_basis_points"] is None
