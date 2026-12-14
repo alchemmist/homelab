@@ -45,26 +45,19 @@ spec:
   ports: [{port: 80, targetPort: http}]
 ---
 apiVersion: networking.k8s.io/v1
-kind: Ingress
+kind: NetworkPolicy
 metadata:
   name: moex
-  labels:
-    homelab.alchemmist.xyz/public-web: 'true'
-  annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-http01
 spec:
-  ingressClassName: traefik
-  tls:
-    - hosts: [moex.socrat.alchemmist.xyz]
-      secretName: moex-tls
-  rules:
-    - host: moex.socrat.alchemmist.xyz
-      http:
-        paths:
-          - path: /quotes
-            pathType: Prefix
-            backend:
-              service:
-                name: moex
-                port: {number: 80}
+  podSelector:
+    matchLabels: {app: moex}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: public-entry-private
+          podSelector:
+            matchLabels: {app: shared-entry-green}
+      ports: [{protocol: TCP, port: 8080}]
 {{- end }}
