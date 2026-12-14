@@ -33,9 +33,7 @@ def test_ownership_and_evidence_paths() -> None:
     """Require both a client outcome and an explicit verification gap for each service."""
     assert plain(REGISTER["decision_owner"]).strip()
     dashboards = ROOT / "charts/monitoring-k3s/dashboards"
-    template = (
-        ROOT / "charts/monitoring-k3s/templates/socrat-dashboard.yaml"
-    ).read_text()
+    template = (ROOT / "charts/monitoring-k3s/templates/socrat-dashboard.yaml").read_text()
     for name, value in SERVICES.items():
         row = view(value)
         assert plain(row["decision_owner"]).strip(), name
@@ -50,10 +48,7 @@ def test_ownership_and_evidence_paths() -> None:
         assert _sources(row)
         key = plain(row["dashboard"])
         assert f'"{key}"' in template
-        assert (
-            json.loads((dashboards / f"{key}.json").read_text())["uid"]
-            == f"socrat-{key}"
-        )
+        assert json.loads((dashboards / f"{key}.json").read_text())["uid"] == f"socrat-{key}"
 
 
 def test_lower_tier_dependencies_need_a_tracking_issue() -> None:
@@ -84,9 +79,7 @@ def test_critical_scope_and_whole_minute_budgets() -> None:
     """Keep the tier review and the operator budget table consistent."""
     assert TIERS.keys() == {"T0", "T1", "T2", "T3"}
     for tier, expected in (("T0", CRITICAL), ("T1", FAILOVER)):
-        assert {
-            k for k, row in SERVICES.items() if view(row)["tier"] == tier
-        } == expected
+        assert {k for k, row in SERVICES.items() if view(row)["tier"] == tier} == expected
     assert REGISTER["slot_seconds"] == SLOT_SECONDS
     assert REGISTER["window_days"] == WINDOW_DAYS
     minutes = WINDOW_DAYS * 24 * 60
