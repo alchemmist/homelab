@@ -33,7 +33,9 @@ def test_ownership_and_evidence_paths() -> None:
     """Require both a client outcome and an explicit verification gap for each service."""
     assert plain(REGISTER["decision_owner"]).strip()
     dashboards = ROOT / "charts/monitoring-k3s/dashboards"
-    template = (ROOT / "charts/monitoring-k3s/templates/socrat-dashboard.yaml").read_text()
+    template = (
+        ROOT / "charts/monitoring-k3s/templates/socrat-dashboard.yaml"
+    ).read_text()
     for name, value in SERVICES.items():
         row = view(value)
         assert plain(row["decision_owner"]).strip(), name
@@ -48,18 +50,27 @@ def test_ownership_and_evidence_paths() -> None:
         assert _sources(row)
         key = plain(row["dashboard"])
         assert f'"{key}"' in template
-        assert json.loads((dashboards / f"{key}.json").read_text())["uid"] == f"socrat-{key}"
+        assert (
+            json.loads((dashboards / f"{key}.json").read_text())["uid"]
+            == f"socrat-{key}"
+        )
 
 
 def test_lower_tier_dependencies_need_a_tracking_issue() -> None:
     """Reject dangling edges, cycles, untracked dependencies and stale exceptions."""
+    rank = {"T0": 0, "T1": 1, "T2": 2, "T3": 3}
+    assert rank.keys() == TIERS.keys()
     graph: dict[str, set[str]] = {}
     for name, value in SERVICES.items():
         row = view(value)
         deps = {plain(dep) for dep in entries(row["requires"])}
         assert deps <= SERVICES.keys(), name
         graph[name] = deps
-        weaker = {dep for dep in deps if plain(view(SERVICES[dep])["tier"]) > plain(row["tier"])}
+        weaker = {
+            dep
+            for dep in deps
+            if rank[plain(view(SERVICES[dep])["tier"])] > rank[plain(row["tier"])]
+        }
         issues = view(row.get("weaker_dependencies", {}))
         assert issues.keys() == weaker, name
         assert all(type(issue) is int and issue > 0 for issue in issues.values())
@@ -73,11 +84,17 @@ def test_critical_scope_and_whole_minute_budgets() -> None:
     """Keep the tier review and the operator budget table consistent."""
     assert TIERS.keys() == {"T0", "T1", "T2", "T3"}
     for tier, expected in (("T0", CRITICAL), ("T1", FAILOVER)):
-        assert {k for k, row in SERVICES.items() if view(row)["tier"] == tier} == expected
+        assert {
+            k for k, row in SERVICES.items() if view(row)["tier"] == tier
+        } == expected
     assert REGISTER["slot_seconds"] == SLOT_SECONDS
     assert REGISTER["window_days"] == WINDOW_DAYS
     minutes = WINDOW_DAYS * 24 * 60
-    for tier, expected_points, expected_minutes in (("T0", 9990, 43), ("T1", 9990, 43), ("T2", 9950, 216)):
+    for tier, expected_points, expected_minutes in (
+        ("T0", 9990, 43),
+        ("T1", 9990, 43),
+        ("T2", 9950, 216),
+    ):
         points = view(TIERS[tier])["success_basis_points"]
         assert type(points) is int and points == expected_points
         assert minutes * (10000 - points) // 10000 == expected_minutes
