@@ -50,6 +50,10 @@ def test_self_healing_applications_do_not_recreate_expiring_jobs() -> None:
     ("annotations", "conflict"),
     [
         ({}, True),
+        ({"argocd.argoproj.io/hook": ","}, True),
+        ({"argocd.argoproj.io/hook": " "}, True),
+        ({"argocd.argoproj.io/hook": "PreSync,"}, True),
+        ({"helm.sh/hook": "post-install, "}, True),
         ({"argocd.argoproj.io/hook-delete-policy": "HookSucceeded"}, True),
         ({"argocd.argoproj.io/hook": "PreSync"}, False),
         ({"helm.sh/hook": "post-install,post-upgrade"}, False),
