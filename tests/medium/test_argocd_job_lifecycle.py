@@ -30,7 +30,9 @@ def test_self_healing_applications_do_not_recreate_expiring_jobs() -> None:
     """Inspect local charts with the actual Application release names and overrides."""
     checked: set[str] = set()
     conflicts: list[tuple[str, object]] = []
-    for target in argocd_targets()[0]:
+    targets = argocd_targets()[0]
+    excluded = {"cats-0", "rustfs-0", "x-ui-0"}
+    for target in targets:
         assert {"id", "source", "release"} <= target.keys(), target.keys()
         app = yaml.safe_load((ROOT / target["source"]).read_text())
         assert isinstance(app, dict) and isinstance(app.get("spec"), dict), target["source"]
@@ -40,11 +42,12 @@ def test_self_healing_applications_do_not_recreate_expiring_jobs() -> None:
             continue
         docs = render(target)
         assert docs is not None, target["id"]
-        checked.add(target["release"])
+        checked.add(target["id"])
         conflicts.extend(
             (target["id"], view(doc["metadata"]).get("name")) for doc in docs if _ttl_conflict(doc)
         )
-    assert {"thanos", "monori"} <= checked
+    assert checked == {target["id"] for target in targets} - excluded
+    assert len(checked) >= 57
     assert not conflicts, conflicts
 
 
