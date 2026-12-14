@@ -145,7 +145,9 @@ receipt uniqueness, **not** queue coverage.
 1. Record the repository, database generation, deployed digest, catalog
    revision, observation window and authorized snapshot boundaries privately.
    Use an approved consistent read-only projection of `jobs`. Construct
-   `Job(id, state, stage, issue, intent_number, primary_done)` per distinct row.
+   `project_job(id, state, stage, issue, intent)` per distinct row using the
+   original nullable intent **text**, not a JSONB cast or reserialized object
+   (either can erase duplicate keys). Keep the result private.
    Only SQL NULL intent maps to `None, False`. Otherwise require a JSON object
    with a positive integer `number` and optional boolean `primary_done` (default
    false). Stop on malformed or duplicate fields or legacy create intents.
@@ -169,6 +171,8 @@ receipt uniqueness, **not** queue coverage.
 | `primary_found_for_intent` | Ambiguous local intent has a unique matching receipt. Preserve original target and review completion. |
 | `ambiguous_write`, `missing_confirmation` | No receipt seen. Check coverage and original target, including closed issues. Absence never permits another POST. |
 | `no_persisted_intent` | No primary observed. Could be pre-publication or a cleared rejection; distinguish only with independent attempt evidence. |
+| `verify_cancellation` | Terminal cancellation without observed primary. Check operator audit and absence of a retained publication; not proof of no write. |
+| `verify_no_publication` | Complete with issue zero and no observed primary. Verify the resolved-without-open-issue path separately; never count as confirmed delivery. |
 | `multiple_primaries`, `target_conflict`, `unexpected_primary` | Stop and reconcile all objects. Do not select one by recency or alias. |
 | `outside_job_snapshot`, `inconsistent_job` | Resolve history coverage or invalid local state before sign-off. |
 
