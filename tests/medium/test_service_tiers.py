@@ -37,6 +37,9 @@ def test_ownership_and_evidence_paths() -> None:
     for name, value in SERVICES.items():
         row = view(value)
         assert plain(row["decision_owner"]).strip(), name
+        assert plain(row["recovery_owner"]).strip(), name
+        domains = entries(row["failure_domains"])
+        assert domains and all(plain(domain).strip() for domain in domains), name
         assert row["tier"] in TIERS, name
         assert plain(row["outcome"]).strip(), name
         assert plain(row["gap"]).strip(), name
