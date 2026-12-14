@@ -83,28 +83,29 @@ execution, historical replay, terminal retry, quota reset or alert muting is use
 
 Treat 2,500 comments as a **local safety ceiling**, not evidence that every
 HTTP 403 is a capacity failure. Check all registered targets, not just review.
-Run this read-only preflight from the repository root with `gh` and `jq`.
-It prints only topic, number, count and status. Start planning at 2,000 or
-sooner if the recent daily rate leaves less time than a reviewed cutover.
-Missing, locked or invalid targets require investigation, not an automatic POST.
+Run the independent [capacity check](../../../scripts/spi_anchor_capacity.py)
+from the repository root using an authorized `gh` session. It makes one fixed
+GraphQL read of the registered issues on github.com. No comment bodies, SPI
+worker, database, write token from the worker or model are needed. Issue titles
+and bodies are checked in memory; do not enable HTTP debugging or print raw
+responses. Run only from a reviewed checkout matching the deployed catalog.
 
 ```bash
-set -o pipefail
-gh api --paginate --slurp 'repos/alchemmist/homelab/issues?state=open&per_page=100' |
-  jq --slurpfile policy services/spi/backend/managed_catalog.json '
-    (add | INDEX(.number | tostring)) as $rows |
-    $policy[0].topics | to_entries[] | .key as $topic | .value.issue as $n |
-    $rows[$n|tostring] as $r |
-    [$topic, $n, $r.comments,
-      (if ($r == null or $r.pull_request or $r.locked or $r.state != "open" or
-           ($r.comments|type) != "number" or $r.comments < 0 or
-           (($r.title // "") | startswith("[SPI]") | not) or
-           (($r.body // "") | split("socrat-spi-catalog:") | length != 2) or
-           (($r.body // "") | gsub("\r\n";"\n") | split("\n") |
-             index("<!-- socrat-spi-catalog:v1:"+$topic+" -->") == null))
-       then "invalid" elif $r.comments >= 2500 then "full"
-       elif $r.comments >= 2000 then "rotate" else "ok" end)] | @tsv' -r
+PYTHONPATH=services/spi/backend python3 scripts/spi_anchor_capacity.py
 ```
+
+Capture JSON and the exit status separately. `observed_at` is the probe clock,
+not the last successful publication. Status 0 means all targets below 2,000;
+1 means at least one requires rotation planning; 2 means blocked or unknown
+(including full, locked, closed, missing, wrong marker or API failure). The worst
+status wins. `coverage` is `unavailable` for a failed read or unusable envelope,
+`partial` if any target fails validation, and `complete` for validated rows
+(including locked or full anchors). Complete does not mean writable.
+An empty list, non-JSON output, missing run, stale timestamp or
+fewer than 20 rows is a coverage failure, never an empty catalog. A positive
+remaining count on a locked target does not make it writable. Escalate via an
+independent operator channel, not the affected anchor. Plan earlier if recent
+traffic leaves less time than a reviewed cutover. No automatic rotation.
 
 This preflight is not a continuous monitor or a write permission test. Compare
 worker `queue_health`, `stage_failed` and `publication_ok` timestamps with the
