@@ -250,9 +250,10 @@ def expect_spi_cutover(
 
     e4b09e31 keeps graph files accessible, not the SQLite DB at the PVC root.
 
+    In both storage modes only the broker preferred hostname changes for placement.
+
     The static Service selector in the pinned render is already the final one.
     """
-    # In both storage modes only the broker's preferred hostname changes.
     broker = _mapping(expected["CronJob", "spi-github-broker"]["spec"])
     job = _mapping(_mapping(broker["jobTemplate"])["spec"])
     pod = _mapping(_mapping(job["template"])["spec"])
