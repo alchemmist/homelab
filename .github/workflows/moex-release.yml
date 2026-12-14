@@ -3,7 +3,7 @@ name: Publish homelab MOEX image
 on:
   push:
     branches: [main]
-    paths: ['services/moex/**', '.github/workflows/moex-release.yml']
+    paths: [services/moex/**, .github/workflows/moex-release.yml]
   workflow_dispatch: {}
 permissions: {contents: read}
 concurrency:
