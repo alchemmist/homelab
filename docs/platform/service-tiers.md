@@ -40,6 +40,8 @@ Backup freshness, independent restore and RPO/RTO remain separate gates under
 
 ## Dependencies that change the decision
 
+Failure domains identify selected shared risks, not an exhaustive topology.
+Recovery owners coordinate response; the register does not grant access.
 The register models selected serving and recovery dependencies, not every RPC.
 A lower-tier edge needs an explicit issue in `weaker_dependencies`. Trace the
 full path before claiming failover; an exception documents work, not acceptance.

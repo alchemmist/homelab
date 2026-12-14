@@ -19,6 +19,8 @@ tiers:
     objective: Manual recovery is acceptable; no availability promise.
 services:
   mesh:
+    recovery_owner: alchemmist
+    failure_domains: [relay-0]
     decision_owner: alchemmist
     tier: T0
     sources: [ansible/playbooks/wireguard.yml, ansible/playbooks/k3s-ha-routes.yml]
@@ -30,6 +32,8 @@ services:
     gap: Directional probes do not prove application routing or loss of the relay on node 0.
     issue: 966
   etcd:
+    recovery_owner: alchemmist
+    failure_domains: [voters-0-2-4, mesh]
     decision_owner: alchemmist
     tier: T0
     sources:
@@ -43,6 +47,8 @@ services:
     gap: Fresh leader samples on two voters alone cannot prove progress or API reachability.
     issue: 964
   api:
+    recovery_owner: alchemmist
+    failure_domains: [api-0-1-5, voter-quorum]
     decision_owner: alchemmist
     tier: T0
     sources: [ansible/playbooks/k3s-ha.yml, charts/monitoring-k3s/templates/service-paths.yaml]
@@ -53,6 +59,8 @@ services:
     gap: Individual API scrapes do not establish client cutover or write availability.
     issue: 900
   dns:
+    recovery_owner: alchemmist
+    failure_domains: [cluster-dns, mesh]
     decision_owner: alchemmist
     tier: T0
     sources:
@@ -67,6 +75,8 @@ services:
     gap: CoreDNS scrape health cannot prove correct answers or watch freshness.
     issue: 964
   alert-delivery:
+    recovery_owner: alchemmist
+    failure_domains: [shared-nfs, prometheus-5, workflow-worker, pg-common]
     decision_owner: alchemmist
     tier: T0
     sources: [deploy/argocd/apps/prometheus.yaml, deploy/argocd/apps/alertmanager.yaml]
@@ -85,6 +95,8 @@ services:
       Primary alert delivery shares the cluster and pg-common; an independent path is unproven.
     issue: 965
   ingress:
+    recovery_owner: alchemmist
+    failure_domains: [public-entry, mesh]
     decision_owner: alchemmist
     tier: T1
     sources:
@@ -100,6 +112,8 @@ services:
     gap: Internal probes cannot certify independent public entry or HOME loss.
     issue: 865
   pg-critical:
+    recovery_owner: alchemmist
+    failure_domains: [pg-critical-writer, api-lease]
     decision_owner: alchemmist
     tier: T1
     sources: [deploy/argocd/apps/postgres-platform.yaml]
@@ -112,6 +126,8 @@ services:
     gap: Synchronous standby counts prove neither login success nor restore capability.
     issue: 504
   authentik:
+    recovery_owner: alchemmist
+    failure_domains: [pg-critical-writer, public-entry]
     decision_owner: alchemmist
     tier: T1
     sources: [deploy/argocd/apps/authentik.yaml]
@@ -124,6 +140,8 @@ services:
     gap: Readiness and redirect probes do not exercise user sessions or MFA during failover.
     issue: 504
   nfs:
+    recovery_owner: alchemmist
+    failure_domains: [shared-nfs]
     decision_owner: alchemmist
     tier: T2
     sources: [ansible/playbooks/storage-nfs.yml]
@@ -134,6 +152,8 @@ services:
     gap: Independent Alertmanager claims share a storage failure domain.
     issue: 963
   rustfs:
+    recovery_owner: alchemmist
+    failure_domains: [object-storage, mesh]
     decision_owner: alchemmist
     tier: T2
     sources: [deploy/argocd/apps/rustfs.yaml]
@@ -146,6 +166,8 @@ services:
       An available object endpoint does not establish independent restore or token availability.
     issue: 963
   pg-common:
+    recovery_owner: alchemmist
+    failure_domains: [pg-common, api-lease, relay-0]
     decision_owner: alchemmist
     tier: T2
     sources: [deploy/argocd/apps/postgres-platform.yaml]
@@ -160,6 +182,8 @@ services:
       path.
     issue: 963
   automation:
+    recovery_owner: alchemmist
+    failure_domains: [workflow-worker, pg-common, redis-writer]
     decision_owner: alchemmist
     tier: T2
     sources: [deploy/argocd/apps/n8n.yaml]
@@ -170,6 +194,8 @@ services:
     gap: Webhook acceptance does not prove execution or delivery.
     issue: 965
   bot:
+    recovery_owner: alchemmist
+    failure_domains: [pg-common, external-messaging]
     decision_owner: alchemmist
     tier: T2
     sources: [deploy/argocd/apps/socrat-bot.yaml]
@@ -181,6 +207,8 @@ services:
       A single bot replica and provider acceptance are not independent subscriber confirmation.
     issue: 965
   redis:
+    recovery_owner: alchemmist
+    failure_domains: [redis-writer, mesh]
     decision_owner: alchemmist
     tier: T2
     sources: [deploy/argocd/apps/redis-common.yaml]
@@ -192,6 +220,8 @@ services:
     gap: Sentinel election alone does not establish client recovery or correct rate limiting.
     issue: 970
   thanos:
+    recovery_owner: alchemmist
+    failure_domains: [metrics-query, mesh]
     decision_owner: alchemmist
     tier: T2
     sources: [deploy/argocd/apps/thanos.yaml]
@@ -204,6 +234,8 @@ services:
     gap: Historical reads do not establish ingestion freshness or block integrity.
     issue: 905
   grafana:
+    recovery_owner: alchemmist
+    failure_domains: [dashboard-pod, pg-common]
     decision_owner: alchemmist
     tier: T2
     sources: [deploy/argocd/apps/grafana.yaml]
@@ -214,6 +246,8 @@ services:
     gap: A single dashboard replica cannot witness its own loss.
     issue: 965
   wiki:
+    recovery_owner: alchemmist
+    failure_domains: [public-entry, cluster-dns]
     decision_owner: alchemmist
     tier: T2
     sources: [deploy/argocd/apps/wiki-runtime.yaml]
@@ -225,6 +259,8 @@ services:
       Local runtime data and asynchronous Git publication do not guarantee recovery of edits.
     issue: 5
   spi:
+    recovery_owner: alchemmist
+    failure_domains: [pg-common, workflow-worker, object-storage]
     decision_owner: alchemmist
     tier: T2
     sources: [deploy/argocd/apps/spi-triage.yaml]
@@ -237,6 +273,8 @@ services:
       notifications.
     issue: 959
   deeperseeker:
+    recovery_owner: alchemmist
+    failure_domains: [model-serving, mesh]
     decision_owner: alchemmist
     tier: T3
     sources: [deploy/argocd/apps/deeperseeker.yaml]
