@@ -45,12 +45,13 @@ def test_unknown_epoch_or_counter(change: dict[str, object]) -> None:
         measure(FIRST, Sample(**{**asdict(LAST), **change}))
 
 
+@pytest.mark.parametrize("ending", ["", "\n"])
 @pytest.mark.parametrize("count", [0, 1, 2, 3])
 def test_private_cli(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], count: int
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], count: int, ending: str
 ) -> None:
     lines = [json.dumps(asdict(sample)) for sample in (FIRST, LAST, LAST)]
-    monkeypatch.setattr(sys, "stdin", io.StringIO("\n".join(lines[:count])))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\n".join(lines[:count]) + ending))
     assert main() == (0 if count == 2 else 2)
     output = capsys.readouterr()
     assert str(FIRST.system_id) not in output.out + output.err
