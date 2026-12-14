@@ -397,3 +397,18 @@ path, duplicate identity, NaN on a current path or query warning vetoes the
 check. Ignore retired peer IDs only after matching all current pairs. Do not
 infer a healthy quorum, write availability or migration permission from a
 passing latency check. Independent etcd evidence is still required.
+
+### One missing object
+
+Use `pilot.missing_object_refresh` separately on the trusted issuer and worker
+with their own read-only clients and health gates. Supply one reviewed key,
+its exact source version and the reviewed source metadata ETag. Construct both
+callbacks before staging. The first two snapshots must agree that the key is
+missing from a private, unmarked candidate. After that only that key may appear;
+its observed version cannot change or disappear. An observation error closes
+that callback. An uncertain transfer requires a new inventory, not a retry.
+
+The callback supplies observations to `BatchIssuer` or `Transfer`, not grants.
+Keep the independent digest, explicit create permission and signing identity
+on the issuer only. A successful readback still requires separate whole-block
+verification. This library does not deploy a worker or change production routing.
