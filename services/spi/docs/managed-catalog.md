@@ -98,7 +98,10 @@ Capture JSON and the exit status separately. `observed_at` is the probe clock,
 not the last successful publication. Status 0 means all targets below 2,000;
 1 means at least one requires rotation planning; 2 means blocked or unknown
 (including full, locked, closed, missing, wrong marker or API failure). The worst
-status wins. An empty list, non-JSON output, missing run, stale timestamp or
+status wins. `coverage` is `unavailable` for a failed read or unusable envelope,
+`partial` if any target fails validation, and `complete` for validated rows
+(including locked or full anchors). Complete does not mean writable.
+An empty list, non-JSON output, missing run, stale timestamp or
 fewer than 20 rows is a coverage failure, never an empty catalog. A positive
 remaining count on a locked target does not make it writable. Escalate via an
 independent operator channel, not the affected anchor. Plan earlier if recent
