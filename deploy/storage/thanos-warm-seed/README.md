@@ -367,3 +367,21 @@ Nominal bytes do not measure unique layers, unpacked snapshots or recoverable
 space. A missing container reference says nothing about workload templates,
 rollback needs, sandbox images or future pulls. This report does not authorize
 image removal, policy changes or migration load.
+
+### Final unpublished block comparison
+
+`block_check.compare_block` is a read-only library for a separately approved
+complete block, not part of the one-object image. Supply the reviewed block ID,
+source metadata ETag and an exact mapping of index/chunk keys to `DataVersion`
+(size, both ETags and an independently trusted SHA-256). Never derive approval
+from worker receipts alone. Use separate endpoint-restricted, TLS-verified,
+read-only clients without retries and an independent live gate. The caller
+owns client shutdown. All capacity and recovery vetoes still apply.
+
+The check reads the pinned source manifest and streams both bodies for every
+approved key serially at the existing rate limit. It repeats both block and
+marker listings after every pair. A returned byte count counts data once,
+not network traffic; any exception invalidates the entire attempt. There is
+no metadata publication, persisted success or implicit resume. Listings are
+not an atomic snapshot. A passing comparison does not establish TSDB chunk
+integrity, historical query parity or permission to switch or delete stores.
