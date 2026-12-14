@@ -10,8 +10,9 @@ inference files were present. The pinned image normally runs `vllm serve`.
 For that image only, the chart checks the actual model and both revision
 arguments against `charts/vllm/files/cache_start.py`. A matching snapshot
 must contain exactly the nine inference assets, including both indexed weight
-files, with readable blob targets and expected sizes. The check is metadata
-only, not a byte digest or protection against corruption. Do not treat the
+files, with readable blob targets and expected sizes. The tokenizer can be a second
+link into the shared Hub blob store; that case also requires its exact SHA-256.
+The other checks use metadata and do not detect same-size corruption. Do not treat the
 PVC as an independent backup.
 
 On a match, the launcher supplies the local snapshot directory as the first
