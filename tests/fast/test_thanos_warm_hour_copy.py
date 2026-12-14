@@ -7,6 +7,7 @@ import json
 import time
 from pathlib import Path
 from typing import NamedTuple
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -106,3 +107,59 @@ def test_covered_successor_requires_resolution_labels_and_lineage() -> None:
         Bucket(300000).meta,
     ]:
         assert not MOD.covers(mutated, a)
+
+
+@pytest.mark.parametrize("groups", [False, True])
+def test_initial_inventory_recovers_within_same_pod(
+    monkeypatch: pytest.MonkeyPatch, *, groups: bool
+) -> None:
+    bucket = object.__new__(MOD.Bucket)
+    pause = Mock()
+    monkeypatch.setattr(MOD.time, "sleep", pause)
+    page = b"<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>"
+    bucket.read = Mock(side_effect=[ConnectionRefusedError, page])
+    assert bucket.listing(groups=groups) == {}
+    pause.assert_called_once_with(1)
+    query = {"list-type": "2", "prefix": ""}
+    if groups:
+        query["delimiter"] = "/"
+    assert bucket.read.call_args_list == [call(query=query), call(query=query)]
+
+
+def test_inventory_retry_budget_and_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    bucket = object.__new__(MOD.Bucket)
+    pause = Mock()
+    monkeypatch.setattr(MOD.time, "sleep", pause)
+    bucket.read = Mock(side_effect=ConnectionRefusedError)
+    with pytest.raises(ConnectionRefusedError):
+        bucket.listing()
+    assert pause.call_args_list == [call(delay) for delay in (1, 2, 4, 8, 15, 30, 30)]
+    assert bucket.read.call_count == len(pause.call_args_list) + 1
+    pause.reset_mock()
+    with pytest.raises(ConnectionRefusedError):
+        bucket.listing(UID + "/")
+    bucket.read = Mock(side_effect=PermissionError)
+    with pytest.raises(PermissionError):
+        bucket.listing()
+    bucket.read.assert_called_once()
+    first = (
+        b"<ListBucketResult><IsTruncated>true</IsTruncated>"
+        b"<NextContinuationToken>next</NextContinuationToken></ListBucketResult>"
+    )
+    bucket.read = Mock(side_effect=[first, ConnectionRefusedError])
+    with pytest.raises(ConnectionRefusedError):
+        bucket.listing()
+    pause.assert_not_called()
+
+
+@pytest.mark.parametrize("groups", [False, True])
+def test_inventory_recovers_after_a_minute_without_restarting_pod(
+    monkeypatch: pytest.MonkeyPatch, *, groups: bool
+) -> None:
+    bucket = object.__new__(MOD.Bucket)
+    pause = Mock()
+    monkeypatch.setattr(MOD.time, "sleep", pause)
+    page = b"<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>"
+    bucket.read = Mock(side_effect=[ConnectionRefusedError] * 6 + [page])
+    assert bucket.listing(groups=groups) == {}
+    assert pause.call_args_list == [call(delay) for delay in (1, 2, 4, 8, 15, 30)]

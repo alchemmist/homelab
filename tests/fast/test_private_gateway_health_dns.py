@@ -2,6 +2,7 @@
 
 import subprocess
 from pathlib import Path
+from typing import TypedDict
 
 import pytest
 import yaml
@@ -11,7 +12,22 @@ NAME = "private-gateway-health-socrat-0"
 ENABLE = "socrat0HealthDNS=true"
 
 
-def render(*settings: str) -> list[dict]:
+class _Metadata(TypedDict):
+    name: str
+    namespace: str
+    labels: dict[str, str]
+
+
+class _Resource(TypedDict, total=False):
+    kind: str
+    metadata: _Metadata
+    spec: dict[str, object]
+    data: dict[str, str]
+    ports: list[dict[str, object]]
+    endpoints: list[dict[str, object]]
+
+
+def render(*settings: str) -> list[_Resource]:
     """Render the gateway in the same namespace as its Argo owner."""
     command = ["helm", "template", "private-gateway", "charts/private-gateway", "-n", "syncthing"]
     for setting in settings:
@@ -24,7 +40,12 @@ def render(*settings: str) -> list[dict]:
 def test_health_dns_is_additive_only() -> None:
     """No changes to the gateway Pod, listener or authentication when enabled."""
     base = render()
-    enabled = render(ENABLE)
+    application = ROOT / "deploy/argocd/apps/private-gateway.yaml"
+    owner = next(yaml.safe_load_all(application.read_text()))["spec"]
+    assert owner["destination"]["namespace"] == "syncthing"
+    parameters = owner["source"]["helm"]["parameters"]
+    assert {item["name"]: item["value"] for item in parameters}["socrat0HealthDNS"] == "true"
+    enabled = render(*(f"{item['name']}={item['value']}" for item in parameters))
     assert [obj for obj in enabled if obj["metadata"]["name"] != NAME] == base
     extra = [obj for obj in enabled if obj["metadata"]["name"] == NAME]
     assert [obj["kind"] for obj in extra] == ["Service", "EndpointSlice"]

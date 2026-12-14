@@ -27,6 +27,24 @@ spec:
         - name: vllm
           image: {{ .Values.image | quote }}
           imagePullPolicy: IfNotPresent
+          {{- if eq .Values.image "vllm/vllm-openai:v0.31.0@sha256:c1c9f6fd5c109ba7f0546a59f5b2f15fb87f64c77782e90a27b648b42a8e67c3" }}
+          command:
+            - /bin/sh
+            - -ec
+            - |-
+              snapshot=$(python3 - "$@" <<'PY'
+              {{- required "vLLM cache selector missing" (.Files.Get "files/cache_start.py") | nindent 14 }}
+              PY
+              )
+              if [ -n "$snapshot" ] && [ "$snapshot" = "$HF_HOME/hub/models--RedHatAI--Qwen3.8-27B-INT4/snapshots/$3" ]; then
+                shift
+                set -- "$snapshot" "$@"
+                export HF_HUB_OFFLINE=1
+                echo 'Using pinned local vLLM snapshot'
+              fi
+              exec /usr/local/bin/vllm serve "$@"
+            - vllm-cache-start
+          {{- end }}
           args:
             - {{ .Values.model | quote }}
             - --revision

@@ -15,7 +15,13 @@ SCRIPT = Path(__file__).resolve().parents[2] / "scripts/connect-open-terminal.py
 VIP = "10.43.1.25"
 
 
-def service(ip=VIP):
+class _Response(io.BytesIO):
+    """A BytesIO body that carries the HTTP status attribute the script reads."""
+
+    status = 200
+
+
+def service(ip: str = VIP) -> str:
     return json.dumps(
         {
             "spec": {
@@ -28,19 +34,18 @@ def service(ip=VIP):
 
 
 @pytest.fixture
-def client(monkeypatch):
+def client(monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, Mock]:
     output = Mock(side_effect=[service(), VIP + "\n"])
     monkeypatch.setattr(subprocess, "check_output", output)
     opener = Mock()
-    response = io.BytesIO(b'{"status":true}')
-    response.status = 200
+    response = _Response(b'{"status":true}')
     opener.open.return_value = response
     monkeypatch.setattr(urllib.request, "build_opener", lambda *args: opener)
     monkeypatch.setattr(getpass, "getpass", Mock(side_effect=AssertionError("unexpected prompt")))
     return output, opener
 
 
-def test_health_only(client, monkeypatch):
+def test_health_only(client: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch) -> None:
     output, opener = client
     monkeypatch.setattr("sys.argv", [str(SCRIPT), "--health-only"])
     runpy.run_path(str(SCRIPT), run_name="__main__")
@@ -56,7 +61,7 @@ def test_health_only(client, monkeypatch):
 @pytest.mark.parametrize(
     "reply", ["", "10.43.1.24", "192.0.2.1", VIP + "\n10.43.2.1", "alias.invalid."]
 )
-def test_dns_mismatch_blocks_prompt(client, reply):
+def test_dns_mismatch_blocks_prompt(client: tuple[Mock, Mock], reply: str) -> None:
     output, opener = client
     output.side_effect = [service(), reply]
     with pytest.raises(ValueError, match="DNS"):
@@ -64,7 +69,9 @@ def test_dns_mismatch_blocks_prompt(client, reply):
     opener.open.assert_not_called()
 
 
-def test_prompt_address_change_blocks_signin(client, monkeypatch):
+def test_prompt_address_change_blocks_signin(
+    client: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch
+) -> None:
     output, opener = client
     other = "10.43.1.26"
     output.side_effect = [service(), VIP, service(other), other]

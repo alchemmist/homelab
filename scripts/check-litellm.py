@@ -9,7 +9,7 @@ import subprocess
 import urllib.error
 import urllib.request
 from http import HTTPStatus
-from typing import cast
+from typing import cast, override
 
 
 def kubectl(*args: str) -> str:
@@ -26,9 +26,9 @@ PORT = 4000
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Never forward a key to another endpoint."""
 
-    def redirect_request(self, *args: object, **kwargs: object) -> None:
+    @override
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
         """Refuse all redirect codes."""
-        return None
 
 
 def resolve_service() -> str:
@@ -37,7 +37,8 @@ def resolve_service() -> str:
     if spec.get("type") != "ClusterIP" or not any(
         port["port"] == PORT and port["protocol"] == "TCP" for port in spec["ports"]
     ):
-        raise ValueError("Unexpected LiteLLM Service")
+        msg = "Unexpected LiteLLM Service"
+        raise ValueError(msg)
     rows = subprocess.check_output(
         ["dig", "+short", "+nosearch", "+time=2", "+tries=1", "@10.43.0.10", SERVICE + ".", "A"],
         text=True,
@@ -49,7 +50,8 @@ def resolve_service() -> str:
         or rows[0] != spec["clusterIP"]
         or ipaddress.IPv4Address(rows[0]) not in ipaddress.IPv4Network("10.43.0.0/16")
     ):
-        raise ValueError("Unverified LiteLLM DNS answer")
+        msg = "Unverified LiteLLM DNS answer"
+        raise ValueError(msg)
     return rows[0]
 
 

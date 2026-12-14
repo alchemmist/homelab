@@ -22,7 +22,7 @@ assess = runpy.run_path(
         ("waiting", "failed", "exit-code", "1000000", 1),
     ],
 )
-def test_timer_receipt(substate, service_state, result, end, rc):
+def test_timer_receipt(substate: str, service_state: str, result: str, end: str, rc: int) -> None:
     assert (
         assess(
             {"ActiveState": "active", "SubState": substate},

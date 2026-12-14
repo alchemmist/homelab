@@ -181,7 +181,7 @@ serviceProbes:
       alertName: SocratServiceLitellmBrandingUnavailable
     - id: syncthing-0
       title: Syncthing 0
-      url: http://10.250.0.1:18444/healthz
+      url: http://private-gateway-health-socrat-0.syncthing.svc.cluster.local:18444/healthz
       module: http_2xx
       alertName: SocratServiceSyncthingUnavailable
       group: syncthing

@@ -1,6 +1,7 @@
 ---
 # Enable after storage and placement preflight.
 enabled: false
+kosmProvisioner: false
 wishlistReader: false
 wishlistReaderLogin: false
 imageName:

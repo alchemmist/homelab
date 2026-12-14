@@ -37,7 +37,23 @@ spec:
             summary: A Syncthing instance is unavailable.
             description: 'Syncthing on {{ "{{ $labels.node }}" }} has failed its HTTP health check for 2 minutes. Target: {{ "{{ $labels.instance }}" }}. Each node is a separate alert instance; inspect the node label to identify the failed instance.'
         - alert: SocratServiceProbeCollectorUnavailable
-          expr: up{job=~"service-probes|service-probes-exporter"} == 0 or absent(up{job="service-probes-exporter"})
+          expr: |-
+            min(up{job=~"service-probes|service-probes-exporter"}) == 0
+            or
+            (count(
+              group by (pod) (
+                (up{job="service-probes-exporter"} == 1)
+                and (time() - timestamp(up{job="service-probes-exporter"}) < 60)
+              )
+              and on (pod) (
+                count by (pod) (
+                  group by (pod, service_id) (
+                    (up{job="service-probes",service_id!=""} == 1)
+                    and (time() - timestamp(probe_success{job="service-probes"}) < 60)
+                  )
+                ) >= {{ len .Values.serviceProbes.targets }}
+              )
+            ) or vector(0)) < 2
           for: 2m
           labels:
             severity: warning
@@ -46,5 +62,5 @@ spec:
             spi_graphs: {{ . | quote }}
             {{- end }}
             summary: Service availability checks cannot be collected.
-            description: Prometheus cannot collect the blackbox exporter or one of its probe targets for 2 minutes. Service tiles without fresh successful collection show No telemetry rather than a healthy result.
+            description: A scrape failed or fewer than two exporters returned fresh results for the expected number of targets for 2 minutes. Check up and probe_success by pod and service_id. Missing telemetry is not endpoint failure.
 {{- end }}

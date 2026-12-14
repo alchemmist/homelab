@@ -8,6 +8,12 @@ reference or object set changed unless the text says otherwise.
 
 ## spi-triage
 
+The worker NetworkPolicy adds `10.250.0.41/32` (socrat-5) to the existing
+Kubernetes API egress rule on TCP 6443 for evidence reads. Removing just
+that peer from the rendered manifests reproduces the previous digest
+(`eb7212109eb7`), confirming that the HTTP routes and all other objects
+are unchanged. The new digest starts with `27d1963b0d72`.
+
 Both charts/spi-triage/templates/worker.yaml init containers ("patch-telegram"
 and "require-existing-spi") ran without a resources block, so kube-linter read
 their effective request as zero and reported unset-cpu-requirements /

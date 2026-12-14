@@ -158,9 +158,7 @@ def stage(
         """Retry at most twice, releasing every partial file before backoff."""
         gate()
         size, etag = rows[key]
-        digest = verified_digest(
-            evidence, root / "objects" / key, key, size, etag, gate
-        )
+        digest = verified_digest(evidence, root / "objects" / key, key, size, etag, gate)
         if digest is not None:
             return key, size, etag, digest
         delays = iter((1, 2))
@@ -193,9 +191,7 @@ def stage(
         evidence.mkdir(mode=0o700, exist_ok=True)
         with concurrent.futures.ThreadPoolExecutor(READ_WORKERS) as pool:
             keys = iter(rows)
-            pending = deque(
-                pool.submit(one, key) for key in itertools.islice(keys, READ_WORKERS)
-            )
+            pending = deque(pool.submit(one, key) for key in itertools.islice(keys, READ_WORKERS))
             try:
                 while pending:
                     yield pending.popleft().result()

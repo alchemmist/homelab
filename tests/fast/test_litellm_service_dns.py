@@ -7,9 +7,13 @@ import subprocess
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 from unittest.mock import Mock
 
 import pytest
+
+if TYPE_CHECKING:
+    from email.message import Message
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/check-litellm.py"
 VIP = "10.43.1.23"
@@ -18,11 +22,12 @@ SERVICE = json.dumps(
 )
 
 
-def unauthorized():
-    return urllib.error.HTTPError("http://example.invalid", 401, "unauthorized", {}, None)
+def unauthorized() -> urllib.error.HTTPError:
+    headers = cast("Message", {})
+    return urllib.error.HTTPError("http://example.invalid", 401, "unauthorized", headers, None)
 
 
-def test_default_only_checks_anonymous_route(monkeypatch):
+def test_default_only_checks_anonymous_route(monkeypatch: pytest.MonkeyPatch) -> None:
     output = Mock(side_effect=[SERVICE, VIP + "\n"])
     monkeypatch.setattr(subprocess, "check_output", output)
     opener = Mock()
@@ -42,7 +47,9 @@ def test_default_only_checks_anonymous_route(monkeypatch):
 @pytest.mark.parametrize(
     "reply", ["", "10.43.1.24", "192.0.2.1", VIP + "\n10.43.2.1", "alias.invalid."]
 )
-def test_unverified_service_cannot_reach_secret_or_model(reply, monkeypatch):
+def test_unverified_service_cannot_reach_secret_or_model(
+    reply: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     output = Mock(side_effect=[SERVICE, reply])
     monkeypatch.setattr(subprocess, "check_output", output)
     monkeypatch.setattr(
@@ -53,7 +60,7 @@ def test_unverified_service_cannot_reach_secret_or_model(reply, monkeypatch):
     assert output.call_count == 2
 
 
-def test_explicit_mode_still_revokes_after_failure(monkeypatch):
+def test_explicit_mode_still_revokes_after_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     output = Mock(
         side_effect=[SERVICE, VIP, json.dumps({"data": {"LITELLM_MASTER_KEY": "dGVzdA=="}})]
     )

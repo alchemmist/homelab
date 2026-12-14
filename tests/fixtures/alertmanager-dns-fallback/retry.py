@@ -11,13 +11,12 @@ import tempfile
 import threading
 import time
 import urllib.request
+from typing import override
 
 
-def main():
-    # Refuse to run on the host network, even if invoked by mistake.
-    if set(pathlib.Path("/sys/class/net").iterdir()) != {
-        pathlib.Path("/sys/class/net/lo")
-    }:
+def main() -> None:
+    """Refuse to run on the host network, even if invoked by mistake."""
+    if set(pathlib.Path("/sys/class/net").iterdir()) != {pathlib.Path("/sys/class/net/lo")}:
         raise RuntimeError("private loopback-only network required")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary")
@@ -28,14 +27,15 @@ def main():
     )
     args = parser.parse_args()
     fingerprints = []
-    codes = []
+    codes: list[int | None] = []
     group_keys = []
 
     class Sink(http.server.BaseHTTPRequestHandler):
-        def log_message(self, *_):
+        @override
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
-        def do_POST(self):
+        def do_POST(self) -> None:
             data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             assert data["receiver"] == "fixture" and all(
                 a["labels"]["alertname"] == "SyntheticOnly" for a in data["alerts"]
@@ -106,9 +106,7 @@ def main():
                     break
                 except OSError:
                     time.sleep(0.1)
-            end = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(
-                minutes=5
-            )
+            end = datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=5)
             body = json.dumps(
                 [{"labels": {"alertname": "SyntheticOnly"}, "endsAt": end.isoformat()}]
             ).encode()

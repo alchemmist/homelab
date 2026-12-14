@@ -29,7 +29,9 @@ def test_killed_writer_leaves_only_floor(tmp_path: Path) -> None:
     child = """import json,sys,time
 from tools.private_api_dns.fenced_owner import FencedOwner
 from tools.private_api_dns.shadow import SITES
-x=FencedOwner(sys.argv[1],{w:bytes.fromhex(k) for w,k in json.loads(sys.argv[2]).items()},clock=time.monotonic)
+x=FencedOwner(
+ sys.argv[1],{w:bytes.fromhex(k) for w,k in json.loads(sys.argv[2]).items()},clock=time.monotonic,
+)
 for g,s in [(83,'home'),(84,'moscow')]:
  n=x.begin(g);print(n,flush=True)
  for w,h in json.loads(input()).items():x.record(n,w,{z:z==s for z in SITES},bytes.fromhex(h))

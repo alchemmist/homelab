@@ -7,6 +7,7 @@ import runpy
 import subprocess
 import urllib.request
 from pathlib import Path
+from types import CodeType
 from unittest.mock import Mock
 
 import pytest
@@ -18,7 +19,7 @@ SERVICE = json.dumps(
 )
 
 
-def found(*keys):
+def found(*keys: str) -> subprocess.CompletedProcess[str]:
     data = {key: base64.b64encode(b"fixture").decode() for key in keys}
     return subprocess.CompletedProcess([], 0, json.dumps({"data": data}))
 
@@ -27,7 +28,7 @@ MISSING = subprocess.CompletedProcess([], 1, "", "(NotFound)")
 
 
 @pytest.fixture
-def remote(monkeypatch):
+def remote(monkeypatch: pytest.MonkeyPatch) -> tuple[CodeType, Mock, Mock, Mock]:
     monkeypatch.syspath_prepend(str(N8N))
     source = runpy.run_path(str(N8N / "provision_spi_secrets.py"))["REMOTE"]
     run = Mock()
@@ -40,7 +41,9 @@ def remote(monkeypatch):
 
 
 @pytest.mark.parametrize("bad", ["", "10.43.1.1", "alias.invalid.", VIP + "\n192.0.2.1"])
-def test_dns_failure_precedes_mutations_and_master_key(remote, bad):
+def test_dns_failure_precedes_mutations_and_master_key(
+    remote: tuple[CodeType, Mock, Mock, Mock], bad: str
+) -> None:
     code, run, output, opener = remote
     run.side_effect = [MISSING]
     output.side_effect = [SERVICE, bad]
@@ -51,7 +54,7 @@ def test_dns_failure_precedes_mutations_and_master_key(remote, bad):
     opener.open.assert_not_called()
 
 
-def test_existing_worker_needs_no_model_route(remote):
+def test_existing_worker_needs_no_model_route(remote: tuple[CodeType, Mock, Mock, Mock]) -> None:
     code, run, output, opener = remote
     run.side_effect = [found("WORKER_TOKEN", "BOT_INTERNAL_TOKEN"), found("token"), found("token")]
     exec(code, {})
@@ -60,7 +63,9 @@ def test_existing_worker_needs_no_model_route(remote):
     assert all("get" in c.args[0] for c in run.call_args_list)
 
 
-def test_new_worker_only_uses_verified_model_service(remote):
+def test_new_worker_only_uses_verified_model_service(
+    remote: tuple[CodeType, Mock, Mock, Mock],
+) -> None:
     code, run, output, opener = remote
     output.side_effect = [SERVICE, VIP + "\n"]
     run.side_effect = [

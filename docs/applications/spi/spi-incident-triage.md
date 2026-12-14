@@ -74,23 +74,15 @@ Homelab commit `de6f81e` establishes the corrected source/release contract:
 - The mistaken empty/disabled `spi-queue-ui` chart/deploy/Application definitions
   were removed from Git. Its manifest had no finalizer and rendered no resources;
   do not claim fresh confirmation of runtime deletion while access is unavailable.
-- **`bundleEnabled=false`** retains the current CM-backed runtime. Before/after
-  Helm rendering verified all20existing SPI resources semantically identical,
-  including worker/frontend/broker Pod templates. Four new bundle tests and
-  existing11UI/285backend tests passed locally. This proves intended compatibility,
-  not fresh live UID/readiness or an observed no-restart deployment.
-- Legacy `charts/spi-triage/files` and `ui` copies remain **frozen compatibility
-  snapshots**, not a second development source; backend hashes are bound by
-  `LEGACY-SOURCE-MANIFEST.json`. Do not delete the running ConfigMap inputs before
-  the first accepted image-backed activation.
+- Worker, web and broker use one immutable image digest. The chart does not
+  deliver source code via ConfigMaps. Rollback uses a previously verified
+  compatible release tag and digest, not a different runtime mode.
 
-With `bundleEnabled=true`, worker/web/broker all use the new root image digest;
-legacy `/app` and `/ui` ConfigMap mounts disappear, preventing image code from
-being shadowed. Same SQLite PVC/database, queue/owner/fences, private evidence,
+Same SQLite PVC/database, queue/owner/fences, private evidence,
 GitHub issue target, credential identities and spent finite allowances remain.
 Actual quota stays30000TPM/3RPM/parallel1; no quota uplift or reset was performed.
 
-### Remaining activation gate
+### Historical pre-activation checkpoint
 
 Fresh approved privateSSH to `socrat-0` timed out; earlier read-only Argo API access
 also failed. No publicSSH/VPN/DNS/RBAC/credential fallback or broad network repair.

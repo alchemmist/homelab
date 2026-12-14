@@ -39,23 +39,17 @@
 {{- end }}
 {{- end }}
 
-{{- if not (kindIs "bool" .Values.bundleEnabled) }}{{ fail "bundleEnabled must be boolean" }}{{- end }}
-{{- if .Values.bundleEnabled }}
+{{- if hasKey .Values "bundleEnabled" }}{{ fail "bundleEnabled was removed; pin a release image instead" }}{{- end }}
 {{- if not (regexMatch "^sha256:[0-9a-f]{64}$" .Values.image.digest) }}{{ fail "bundle activation requires immutable release digest" }}{{- end }}
 {{- if not (regexMatch "^[0-9a-f]{40}$" .Values.image.tag) }}{{ fail "bundle activation requires full source commit SHA" }}{{- end }}
-{{- end }}
 
 {{- if .Values.graphs.enabled }}
-{{- if not (and .Values.bundleEnabled .Values.s3Evidence.enabled) }}
+{{- if not .Values.s3Evidence.enabled }}
 {{- fail "graphs require the image-backed service and private S3 evidence" }}
 {{- end }}
 {{- $_ := required "graphs.existingSecret is required" .Values.graphs.existingSecret }}
 {{- end }}
 
-{{- if and .Values.queueUI.oidc.enabled (not .Values.bundleEnabled) }}
-{{- fail "native queue OIDC requires the full-service image, not frozen legacy ConfigMaps" }}
-{{- end }}
-
-{{- if not (kindIs "bool" .Values.queueUI.oidc.enabled) }}
-{{- fail "queueUI.oidc.enabled must be boolean" }}
+{{- if not (and (kindIs "bool" .Values.queueUI.oidc.enabled) .Values.queueUI.oidc.enabled) }}
+{{- fail "queueUI.oidc.enabled must be true" }}
 {{- end }}

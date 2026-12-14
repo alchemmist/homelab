@@ -92,7 +92,9 @@ class LogDeliveryMatrixTests(unittest.TestCase):
                 )
 
 
-def test_host_partitions_share_a_timestamp_and_include_unknown_hosts(tmp_path, monkeypatch):
+def test_host_partitions_share_a_timestamp_and_include_unknown_hosts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Keep exact node selectors, a disjoint remainder and a single observation time."""
     import io
     import json

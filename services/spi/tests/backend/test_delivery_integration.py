@@ -2,9 +2,7 @@
 
 Pinned expectations: _SECOND_REVISION is the second applied link
 revision of an episode and _COMPLETED_STAGE is the completed publish
-stage captured by the store. Per-copy Telegram link edits use a longer
-budget than the discovery loop (LINK_EDIT_TIMEOUT_SECONDS/
-DISCOVERY_TIMEOUT_SECONDS in the triage twin).
+stage captured by the store. Both bot operations use a bounded timeout.
 """
 
 import importlib.util
@@ -20,7 +18,7 @@ import pytest
 import test_triage as fixture
 from core import Failure, Store, normalize
 from service import Engine
-from telegram_delivery import Delivery
+from telegram_delivery import DEFAULT_TIMEOUT, Delivery
 from telegram_links import Links
 
 REPO = Path(__file__).resolve().parents[4]
@@ -93,6 +91,22 @@ class DeliveryIntegrationTests(unittest.TestCase):
         request = build.return_value.open.call_args.args[0]
         assert request.full_url == "http://socrat-bot.socrat-bot.svc:8080/v1/cards"
         assert request.get_header("X-internal-token") == "fixture-token"
+
+    def test_bot_requests_use_bounded_timeouts(self) -> None:
+        """Both link updates and discovery must use the current bot timeout."""
+        client = object.__new__(Delivery)
+        client.token = "fixture-token"
+        with patch("telegram_delivery.urllib.request.build_opener") as build:
+            response = build.return_value.open.return_value.__enter__.return_value
+            response.status, response.read.return_value = 200, b"{}"
+            for method, path, body in (
+                ("POST", "/v1/cards/links", {}),
+                ("GET", "/v1/cards?status=all", None),
+            ):
+                build.return_value.open.reset_mock()
+                assert client.request(method, path, json=body) == (200, {})
+                build.return_value.open.assert_called_once()
+                assert build.return_value.open.call_args.kwargs["timeout"] == DEFAULT_TIMEOUT
 
     def test_new_issue_is_durably_linked_before_artifacts(self) -> None:
         """A new issue persists its primary link before artifacts are sent."""

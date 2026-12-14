@@ -17,7 +17,7 @@ class PublicationOrigin(unittest.TestCase):
 
     def test_publication_origin_changes_links_not_objects(self) -> None:
         """Rewrite markdown links for the reviewed origin and reject the others."""
-        code = ROOT / "charts/spi-triage/files"
+        code = ROOT / "services/spi/backend"
         sys.path.insert(0, str(code))
         try:
             spec = importlib.util.spec_from_file_location(
@@ -93,9 +93,10 @@ class PublicationOrigin(unittest.TestCase):
         assert env["SPI_EVIDENCE_PUBLIC_ORIGIN"] == "https://rustfs.socrat.alchemmist.xyz"
         assert env["SPI_LLM_MINUTE_TOKENS"] == "30000"
         assert worker["spec"]["strategy"]["type"] == "Recreate"
+        image = yaml.safe_load((ROOT / "charts/spi-triage/values.yaml").read_text())["image"]
         assert (
-            "@sha256:4cd6a12c1b046c03b74195b2d93aff183d8465230d364b527fa116fd25624a91"
-            in worker["spec"]["template"]["spec"]["containers"][0]["image"]
+            worker["spec"]["template"]["spec"]["containers"][0]["image"]
+            == f"{image['repository']}@{image['digest']}"
         )
         failed = subprocess.run(
             [
