@@ -91,3 +91,23 @@ func TestLive(t *testing.T) {
 		t.Log(w.Body.String())
 	}
 }
+
+func TestHotTickerIsolation(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+	h := handler(&http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		if strings.Contains(r.URL.Path, "TMOS") {
+			close(started)
+			<-release
+		}
+		return nil, io.EOF
+	})})
+	for range 40 {
+		go request(h, "/quotes/TMOS.xml")
+	}
+	<-started
+	if w := request(h, "/quotes/GOLD.xml"); w.Body.String() != "quote unavailable\n" {
+		t.Fatal(w.Body.String())
+	}
+}
