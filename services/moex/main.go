@@ -168,10 +168,10 @@ func handler(c *http.Client) http.Handler {
 
 func newHandler(c *http.Client, clock func() time.Time) http.Handler {
 	mux := http.NewServeMux()
-	slots := make(chan struct{}, 32)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
 	for _, ticker := range strings.Fields(symbols) {
 		e := new(entry)
+		slots := make(chan struct{}, 8)
 		mux.HandleFunc("GET /quotes/"+ticker+".xml", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			if r.URL.RawQuery != "" || r.ContentLength != 0 {
