@@ -583,6 +583,15 @@
         "service": "searxng",
         "tls": {}
       },
+      "socrat-home-moex": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 55,
+        "rule": "Host(`socrat.alchemmist.xyz`) && PathPrefix(`/quotes/`)",
+        "service": "socrat-home-moex",
+        "tls": {}
+      },
       "socrat-home-portal": {
         "entryPoints": [
           "websecure"
@@ -1033,6 +1042,16 @@
           "servers": [
             {
               "url": "http://searxng.llm.svc.cluster.local:8080"
+            }
+          ]
+        }
+      },
+      "socrat-home-moex": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://moex.automation.svc.cluster.local:80"
             }
           ]
         }
