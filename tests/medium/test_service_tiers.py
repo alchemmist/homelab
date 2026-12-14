@@ -92,3 +92,10 @@ def test_critical_scope_and_whole_minute_budgets() -> None:
         assert type(points) is int and points == expected_points
         assert minutes * (10000 - points) // 10000 == expected_minutes
     assert view(TIERS["T3"])["success_basis_points"] is None
+
+
+def test_api_and_etcd_shared_host() -> None:
+    """Keep the shared host visible separately from the quorum dependency."""
+    api = {plain(x) for x in entries(view(SERVICES["api"])["failure_domains"])}
+    voters = {plain(x) for x in entries(view(SERVICES["etcd"])["failure_domains"])}
+    assert api & voters == {"socrat-0", "voter-quorum"}
