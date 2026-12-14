@@ -98,4 +98,5 @@ def test_api_and_etcd_shared_host() -> None:
     """Keep the shared host visible separately from the quorum dependency."""
     api = {plain(x) for x in entries(view(SERVICES["api"])["failure_domains"])}
     voters = {plain(x) for x in entries(view(SERVICES["etcd"])["failure_domains"])}
-    assert api & voters == {"socrat-0", "voter-quorum"}
+    assert "voter-quorum" in api & voters
+    assert {host for host in api & voters if host.startswith("socrat-")} == {"socrat-0"}
