@@ -59,3 +59,26 @@ def test_private_cli(
         assert json.loads(output.out) == measure(FIRST, LAST)
     else:
         assert not output.out
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "",
+        "   ",
+        json.dumps({**asdict(LAST), "record_bytes": "310"}),
+        json.dumps({**asdict(LAST), "timeline": "0000000a"}),
+        json.dumps({**asdict(LAST), "timeline": "000000A"}),
+    ],
+)
+def test_cli_rejects_malformed_records(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], invalid: str
+) -> None:
+    lines = [json.dumps(asdict(FIRST)), invalid]
+    if not invalid.strip():
+        lines.append(json.dumps(asdict(LAST)))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\n".join(lines) + "\n"))
+    assert main() == 2
+    output = capsys.readouterr()
+    assert not output.out
+    assert output.err == "Expected two comparable primary samples\n"
