@@ -99,7 +99,9 @@ gh api --paginate --slurp 'repos/alchemmist/homelab/issues?state=open&per_page=1
       (if ($r == null or $r.pull_request or $r.locked or $r.state != "open" or
            ($r.comments|type) != "number" or $r.comments < 0 or
            (($r.title // "") | startswith("[SPI]") | not) or
-           (($r.body // "") | contains("<!-- socrat-spi-catalog:v1:"+$topic+" -->") | not))
+           (($r.body // "") | split("socrat-spi-catalog:") | length != 2) or
+           (($r.body // "") | gsub("\r\n";"\n") | split("\n") |
+             index("<!-- socrat-spi-catalog:v1:"+$topic+" -->") == null))
        then "invalid" elif $r.comments >= 2500 then "full"
        elif $r.comments >= 2000 then "rotate" else "ok" end)] | @tsv' -r
 ```
@@ -119,6 +121,10 @@ copy evidence or credential-bearing error bodies into an issue.
    **do not create a 21st anchor**. If archival approval is pending, leave the
    old issue open and escalate the blocked route out of band.
 3. After human approval, validate the successor title and exact topic marker.
+   Require one `socrat-spi-catalog:` occurrence in the raw body and the exact
+   declaration on its own line (LF or CRLF). A substring check alone is not
+   sufficient. Inspect the rendered context separately: a standalone line in
+   a fenced example is not proof of ownership.
    Change `issue` in the same topic and retain both numbers in `members`.
    Review the registry, fixture expectations and image together. Never deploy
    a guessed issue number. Confirm all 20 targets and the active revision.
