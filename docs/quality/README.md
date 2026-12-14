@@ -9,6 +9,7 @@ Our [graph declaration](../../qg.yaml) defines the blocking nodes. Read `needs` 
 | Prerequisite | Nodes | What they check |
 | --- | --- | --- |
 | None | `graph` | Generated workflows and manifest match their sources; repository contracts, strict policy and selected Python checks pass. |
+| `graph` | `python` | Full Python audit: Ruff lint and formatting, strict mypy, source comments and workflow scripts. See `reports/python.json`. |
 | `graph` | `docs-language`, `yaml`, `javascript`, `shell`, `docker`, `secrets`, `python-scopes` | Documentation language, full-tree YAML lint, JavaScript syntax, shell scripts, container recipes, credential findings, and the declared Ruff scopes. |
 | `graph` | `production-witness-contracts` | Check external witness verdicts, site selection and renewal rules without contacting production. |
 | `graph` | `ingress-parity`, `observer-policy`, `tests-cluster` | Compare the three rendered entrance routes, verify observer access policy, and exercise the Kind cluster lifecycle. |
@@ -21,7 +22,7 @@ Our [graph declaration](../../qg.yaml) defines the blocking nodes. Read `needs` 
 | `ownership` and `javascript` | `dependencies` | Dependency audit, including the JavaScript lockfile smoke check. |
 | `ownership`, `docker`, `workflow`, `shell` | `tests-medium` | Integration tests after the contracts, images, delivery workflow and shell gates. |
 
-`tests-fast`, `manifests` and the full `python` audit stay [outside this graph](../../ci/quality/local-checks.json). `make check` includes them. The cluster node exercises disposable Kind, not a production rollout.
+`tests-fast` and `manifests` stay [outside this graph](../../ci/quality/local-checks.json). `make check` includes them. The cluster node exercises disposable Kind, not a production rollout.
 
 ### Parallel route and evidence lanes
 

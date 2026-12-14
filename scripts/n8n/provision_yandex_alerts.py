@@ -12,7 +12,9 @@ BASE = Path(__file__).resolve().parents[2]
 HTTP_OK = 200
 HTTP_NOT_FOUND = 404
 HTTP_REDIRECTION = 300
-REMOTE = (BASE / "scripts/controller_service.py").read_text() + r"""
+REMOTE = (
+    (BASE / "scripts/controller_service.py").read_text()
+    + r"""
 import sys,json,subprocess,urllib.request,urllib.error,base64
 r=json.load(sys.stdin);k=['kubectl','--kubeconfig','/etc/rancher/k3s/k3s.yaml','-n','cattle-monitoring-system']
 origin,opener=grafana_transport(k)
@@ -31,6 +33,7 @@ try:body=json.loads(raw)
 except ValueError:body={}
 print(json.dumps({'status':status,'body':body}))
 """
+)
 
 
 def api(method: str, path: str, body: dict[str, object] | None = None) -> dict[str, object]:

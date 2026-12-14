@@ -74,9 +74,7 @@ def matches(data: object, owners: "list[str]") -> bool:
                 and not (
                     section == "routers"
                     and any(
-                        not _internal_router(entries[k])
-                        for k in entries
-                        if not k.endswith("@file")
+                        not _internal_router(entries[k]) for k in entries if not k.endswith("@file")
                     )
                 )
                 and {k for k in entries if k.endswith("@file")} == set(expected.keys())

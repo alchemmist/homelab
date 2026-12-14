@@ -13,7 +13,9 @@ from pathlib import Path
 
 from sync import CONFIG, api
 
-REMOTE = (Path(__file__).resolve().parents[1] / "controller_service.py").read_text() + r"""
+REMOTE = (
+    (Path(__file__).resolve().parents[1] / "controller_service.py").read_text()
+    + r"""
 import base64,json,secrets,subprocess,urllib.request
 k=['kubectl','--kubeconfig','/etc/rancher/k3s/k3s.yaml']
 def get(ns,name,optional=False):
@@ -53,6 +55,7 @@ if get('automation','spi-github-installation',True)is None:
  put('automation','spi-github-installation',{'token':''})
 print(json.dumps({'worker':worker['WORKER_TOKEN'],'ingress':ingress['token']}))
 """
+)
 
 
 def main() -> None:

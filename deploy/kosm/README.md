@@ -1,7 +1,7 @@
 # Kosm sandbox
 
-The `kosm` Argo CD Application manages the controller, API and rootless
-BuildKit worker in `kosm-test`. The [base kustomization](kustomization.yaml)
+The `kosm` Argo CD Application manages the controller in `kosm-system` and
+the API and rootless BuildKit worker in `kosm-test`. The [base kustomization](kustomization.yaml)
 includes the worker manifests from [`deploy/kosm-buildkit`](../kosm-buildkit).
 The [activation overlay](../kosm-active/kustomization.yaml) includes the base
 and inherits those worker resources.
@@ -175,3 +175,89 @@ while leaving the previously applied public Ingress in the cluster.
    cannot be reached, inspect its route configuration and retest before
    accepting the result. A timeout, a backend error or a probe performed
    while the API is scaled to zero does not establish that the route is gone.
+
+### PostgreSQL on pg-internal
+
+The active API accepts one PostgreSQL binding per service on `pg-internal`.
+Use a Kosm CLI with PostgreSQL support and add this to the service manifest:
+
+```toml
+[postgres]
+enabled = true
+cluster = "pg-internal"
+```
+
+The application receives `KOSM_POSTGRES_DSN` and a mounted CA. Never log the
+DSN. Retention defaults to `retain`: destroying the service disables login
+but preserves data. Set `retention = "delete"` inside `[postgres]` only for
+disposable previews, before the first binding. The policy cannot be changed
+in place. Application migrations remain the service owner's responsibility.
+
+The system controller watches `kosm-test` and inherits the promoted image digest.
+Never mount provisioner credentials in `kosm-test`: developers can read Secrets
+there. Treat workloads and developers in this namespace as mutually trusted.
+Keep the `kosm-test` Deployment in Git at zero replicas after cutover: it is
+still the Kustomize image source. Removing it breaks the overlay build. Require
+both rendered controller images to match the promoted `@sha256:` reference.
+The admission policy applies only to its service account. It cannot change a
+CNPG Cluster or request deletion of a retained Database. This does not confine
+SQL `CREATEROLE` to a prefix; the provisioner is a trusted platform identity.
+
+#### Commissioning and recovery
+
+For a fresh installation, keep both controllers stopped and omit the API
+allowlist until the checks below pass. Do not repeat the handoff on a running
+installation.
+
+1. Verify the PostgreSQL CRD fields from homelab #1008, both controller image
+   digests, the policy binding and empty admission policy type warnings. Use
+   server-side dry runs as the system controller to verify that a correctly
+   named empty Database is admitted and that a wrong owner, another cluster,
+   custom template or deletion of a retained Database is denied.
+2. Provision `kosm-system/kosm-harbor-pull` with pull-only access. Create the
+   `postgres/kosm-provisioner-internal` basic-auth Secret with username
+   `kosm_provisioner` and a fresh random password through the secret manager.
+   Enable `kosmProvisioner` on the postgres-platform Application in Git.
+   Verify the login attributes, TLS-only access to `postgres`, execution of
+   `pg_control_system()` and the effective HBA order before broad host rules.
+3. Run two disposable preview identities from the workload network. Require
+   verified TLS to each matching database, denial to each other, `postgres`
+   and unrelated databases, and rejection of plaintext. Check the same rules
+   for controller-side login probes. Do not infer success from the chart.
+4. Store `config.json` and `internal.crt` in `kosm-system/kosm-postgres`.
+   Use the upstream operator JSON keyed by `pg-internal`, namespace `postgres`,
+   host `pg-internal-rw.postgres.svc`, port 5432, `caFile` `/etc/kosm/internal.crt`
+   from the public `ca.crt` of `pg-internal-ca`, the actual SQL system identifier
+   as `systemId`, provisioner user and password, and an independently backed-up
+   random 32-byte key encoded as hex. Set `sameUserIsolationVerified` only
+   after the negative tests pass. Never copy a CA signing key.
+5. In separate Git rollouts stop the workload controller, confirm all old pods
+   exited, then start the system controller. Keep the API allowlist unset.
+   Test two disposable KosmServices with real CNPG reconciliation. Verify
+   independent writes, isolation, row persistence on redeploy, disposable
+   deletion and retained session revocation. Then set `KOSM_POSTGRES_CLUSTERS`
+   to `pg-internal` on the API. To pause new requests remove the API allowlist;
+   preserve the system controller and credentials for existing finalizers.
+
+For another existing cluster repeat the checks with its own HBA, role, key,
+CA, writer and system identifier. Extend the Cluster read list, admission
+policy and ingress before allowing its name. Never adopt existing databases.
+
+### ACME DNS worker budget and restart acceptance
+
+The authoritative-only `kosm-test/kosm-acme-dns` serves one challenge zone.
+With a 250m CPU limit, BIND still detected 16 host CPUs and started 16 workers
+(50 process threads). The container repeatedly hit its 128 MiB memory limit.
+Use `named -n 1` to bound worker allocation independently of placement. This
+is not a cap on all threads or proof that memory growth has stopped.
+
+This Deployment uses Recreate and its dynamic journal is on `emptyDir`.
+Before merging a Pod template change, confirm no active Kosm ACME order or
+challenge and a Ready wildcard with renewal headroom. Expect a short gap
+in challenge answers and loss of transient TXT records on Pod replacement.
+Do not force issuance, delete a challenge or rotate credentials to test it.
+After reconciliation, check the new Pod's startup worker count, TCP SOA
+readiness, Service endpoint and wildcard status. Compare RSS and working
+set over at least 24 hours, check for new OOM terminations and verify the
+next natural renewal. If answers regress, revert through Git under the same
+order gate; reverting does not restore an old journal.

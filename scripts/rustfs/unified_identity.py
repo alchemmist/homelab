@@ -15,10 +15,13 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Iterable
 from pathlib import Path
-from typing import Protocol, TypedDict, cast
+from typing import TYPE_CHECKING, Protocol, TypedDict, cast
 from urllib.parse import urlsplit
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
 
 NAME = "spi-rustfs-browser-private"
 HOST = "https://rustfs.socrat.alchemmist.xyz/"

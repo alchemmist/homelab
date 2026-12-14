@@ -2,6 +2,7 @@
 
 import subprocess
 from pathlib import Path
+from typing import TypedDict
 
 import pytest
 import yaml
@@ -11,7 +12,22 @@ NAME = "private-gateway-health-socrat-0"
 ENABLE = "socrat0HealthDNS=true"
 
 
-def render(*settings: str) -> list[dict]:
+class _Metadata(TypedDict):
+    name: str
+    namespace: str
+    labels: dict[str, str]
+
+
+class _Resource(TypedDict, total=False):
+    kind: str
+    metadata: _Metadata
+    spec: dict[str, object]
+    data: dict[str, str]
+    ports: list[dict[str, object]]
+    endpoints: list[dict[str, object]]
+
+
+def render(*settings: str) -> list[_Resource]:
     """Render the gateway in the same namespace as its Argo owner."""
     command = ["helm", "template", "private-gateway", "charts/private-gateway", "-n", "syncthing"]
     for setting in settings:

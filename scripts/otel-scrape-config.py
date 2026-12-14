@@ -211,6 +211,14 @@ def refresh_public_edge_probe(scrape: _JSON) -> _JSON:
             for rule in cast("list[_JSON]", job.get("relabel_configs", []))
             if rule.get("target_label") == "service_id"
         ]
+        if identity == ["syncthing-0"]:
+            (target,) = (t for t in targets if t["id"] == "syncthing-0")
+            desired = {"module": ["http_2xx"], "target": [target["url"]]}
+            legacy = {"module": ["http_2xx"], "target": ["http://10.250.0.1:18444/healthz"]}
+            if target["module"] != "http_2xx" or job.get("params") not in (legacy, desired):
+                msg = "Unrecognized socrat-0 gateway probe"
+                raise ValueError(msg)
+            job["params"] = desired
         if identity == ["nfs"]:
             target = next(t for t in targets if t["id"] == "nfs")
             desired = {"module": ["tcp_connect"], "target": [target["url"]]}

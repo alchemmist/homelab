@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 from tools.private_api_dns.probe_csr import REGIONS, manifest
 from tools.private_api_dns.probe_slot import inspect
+from tools.private_api_dns.stage_leaf import BACKENDS, NAME
 
 
 def private_dir(path: Path) -> None:
@@ -90,19 +91,33 @@ def resume(
     return inspect(region, pem, get(cast("str", meta["name"])), uid)
 
 
+def read_slot(name: str, backend: str) -> "Mapping[str, object]":
+    """GET one fixed CSR via a selected direct backend without API group discovery."""
+    if backend not in BACKENDS or name not in {f"socrat-api-readyz-{r}" for r in REGIONS}:
+        msg = "INVALID_REVIEW_ROUTE"
+        raise ValueError(msg)
+    path = f"/apis/certificates.k8s.io/v1/certificatesigningrequests/{name}"
+    return _request(backend, ["get", "--raw=" + path], None)
+
+
 def kube(*args: str, body: "Mapping[str, object] | None" = None) -> "Mapping[str, object]":
-    """One reviewed kubectl call against the pinned API server endpoint."""
+    """Keep the create transport pinned to the original API endpoint."""
+    return _request("10.250.0.1", [*args, "-o", "json"], body)
+
+
+def _request(
+    backend: str, args: list[str], body: "Mapping[str, object] | None"
+) -> "Mapping[str, object]":
+    """Make a single bounded kubectl invocation with the intended TLS identity."""
     result = subprocess.run(
         [
             "kubectl",
             "--context",
             "Socrat",
-            "--server=https://10.250.0.1:6443",
-            "--tls-server-name=api.socrat.alchemmist.xyz",
+            f"--server=https://{backend}:6443",
+            f"--tls-server-name={NAME}",
             "--request-timeout=8s",
             *args,
-            "-o",
-            "json",
         ],
         input=json.dumps(body).encode() if body is not None else None,
         capture_output=True,
@@ -118,7 +133,7 @@ if __name__ == "__main__":
     parser.add_argument("region", choices=REGIONS)
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("submit").add_argument("csr", type=Path)
-    sub.add_parser("status")
+    sub.add_parser("status").add_argument("--backend", choices=BACKENDS, default="10.250.0.1")
     args = parser.parse_args()
     if args.action == "submit":
         print(
@@ -130,4 +145,4 @@ if __name__ == "__main__":
             )
         )
     else:
-        print(resume(args.root, args.region, lambda name: kube("get", "csr", name)))
+        print(resume(args.root, args.region, lambda name: read_slot(name, args.backend)))

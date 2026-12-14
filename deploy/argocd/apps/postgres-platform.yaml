@@ -15,6 +15,7 @@ spec:
         - ../../deploy/platform/postgres-platform/database-access.yaml
       valuesObject:
         enabled: true
+        kosmProvisioner: true
         wishlistReader: true
         wishlistReaderLogin: true
   destination:

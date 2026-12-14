@@ -326,7 +326,7 @@ class ProductionStoreTests(unittest.TestCase):
         """
         import sys
 
-        sys.path.insert(0, str(ROOT / "charts/spi-triage/files"))
+        sys.path.insert(0, str(ROOT / "services/spi/backend"))
         from core import Store
 
         with tempfile.TemporaryDirectory() as d:

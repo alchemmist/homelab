@@ -36,6 +36,7 @@ def test_mirrored_datasources_verify_service_dns() -> None:
     tick()
     tick()
     assert len(writes) == 1
+
     def decoded_sources(secret: dict[str, object]) -> dict[str, list[dict[str, object]]]:
         data = secret["data"]
         assert isinstance(data, dict)

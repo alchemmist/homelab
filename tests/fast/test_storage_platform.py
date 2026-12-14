@@ -159,9 +159,10 @@ class StoragePlatformTest(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         cast("importlib.abc.Loader", spec.loader).exec_module(module)
         pv = {
-            "metadata": {"name": "fixture"},
+            "metadata": {"name": "fixture", "uid": "volume-1"},
+            "status": {"phase": "Bound"},
             "spec": {
-                "claimRef": {"namespace": "a", "name": "data"},
+                "claimRef": {"namespace": "a", "name": "data", "uid": "claim-1"},
                 "capacity": {"storage": "1Gi"},
                 "persistentVolumeReclaimPolicy": "Retain",
             },
@@ -176,7 +177,14 @@ class StoragePlatformTest(unittest.TestCase):
             }
             for ns in ["a", "b"]
         ]
-        assert module.inventory([pv], pods)[0]["consumers"] == [{"pod": "a", "node": "socrat-5"}]
+        claim = {
+            "metadata": {"namespace": "a", "name": "data", "uid": "claim-1"},
+            "status": {"phase": "Bound"},
+            "spec": {"volumeName": "fixture"},
+        }
+        assert module.inventory([pv], pods, [claim])[0]["consumers"] == [
+            {"pod": "a", "node": "socrat-5"}
+        ]
 
     def test_storage_dashboard_keeps_missing_as_unknown(self) -> None:
         d = json.loads((ROOT / "charts/monitoring-k3s/dashboards/storage.json").read_text())

@@ -7,6 +7,7 @@ This is a partial inventory, not a cluster-wide completion claim. Later readback
 | Connection | Applied and verified | Outstanding acceptance |
 | --- | --- | --- |
 | Grafana → Loki / Tempo | **Persistent cutover accepted**: both effective URLs use Service DNS with verified client TLS. Viewer reads passed across three distinct successful host timer receipts. | Preserve the installed writer backup; no production rollback exercised. |
+| Scheduled socrat-0 gateway probe (`syncthing-0`) | **DNS applied and accepted.** Both exporters report fresh success for the headless gateway Service. | Gateway listener only. Keep the separately managed EndpointSlice and private rollback receipt. |
 | Scheduled NFS probe | **Applied and accepted on socrat-5.** Both exporters returned fresh successful samples for the storage Service DNS name; zero fresh legacy matches. Alert healthy and Viewer panel query healthy. | Keep the private rollback preimage; no production rollback exercised. Mounts are a separate contract and were not changed. |
 | HOME application ingress → global sampler | **Applied and accepted on socrat-1.** The running collector uses the gateway Service FQDN on 44317, unit-private DNS, existing mTLS identity and persistent queue. Natural intake and forwarding resumed. | Retain private preimages; no host-wide resolver change. See the production rollback and restart receipts below. |
 | Native host agents → cluster OTLP receiver | **Applied on socrat-0 through socrat-5.** Both live exporters use `otel-native-agent-ingress.cattle-monitoring-system.svc.cluster.local:4317` with TLS name `kube-prometheus-stack-prometheus.cattle-monitoring-system.svc`. | Monitoring owner: retain the base VPN address for per-host rollback. This does not migrate credential renewal or the separate tail sampler. |
@@ -42,16 +43,103 @@ Read `/api/v1/endpoints/statuses` through the Kubernetes Service proxy for `upti
 
 **File sync A** passed through `syncthing-sync-0.syncthing/rest/noauth/health` with redirects disabled. The separate Blackbox `syncthing-0` probe on WG port 18444 checks the gateway, not this device. CoreDNS NodeHosts maps `socrat-0` to a LAN address, not the WG listener. Do not substitute that name. The historical SQLite writer `scripts/update-uptime-kuma-syncthing-group.py` is not a source for the live Gatus ConfigMap; it was not run.
 
-### Node-specific gateway DNS candidate, not published
+### Gatus status API latency
 
-Both Ready `monitoring-service-probes` exporters returned `probe_success=1`, HTTP 200, no redirects and the same IPv4 address hash for `http://10.250.0.1:18444/healthz`. `charts/private-gateway` now supports `socrat0HealthDNS` (default false). A selectorless headless Service and its single static EndpointSlice use the same WireGuard address and port as the socrat-0 nginx listener, not the hostNetwork Pod LAN IP. Static `ready: true` publishes the address independently of probe success. Enabled rendering changed no existing objects; Kubernetes server dry-run accepted both additions. Neither object was installed.
+The status API is a different check from the destinations above. A Ready
+listener does not prove that `/api/v1/endpoints/statuses` finishes within
+three seconds. On a [response cache miss](https://github.com/TwiN/gatus/blob/v5.38.0/api/endpoint_status.go),
+Gatus [reads endpoint statuses sequentially](https://github.com/TwiN/gatus/blob/v5.38.0/storage/store/sql/sql.go)
+inside one transaction. Repeated database round trips can dominate latency even
+when a single TCP connection is fast. SQLSTATE 53300 is separate evidence of
+connection rejection; neither a timeout nor a successful TCP probe proves it.
 
-After owner review, check name availability and the live WG bind, then enable only the gateway chart option. Before any scheduling change compare `http://private-gateway-health-socrat-0.syncthing.svc.cluster.local:18444/healthz` against the original from both exporters with `http_2xx` (success, status, redirects, IP family and matching address hash). Keep device monitoring separate. Changing the frozen collector scrape, alert labels or restarting the collector is a separate operation. Revert any consumers first and confirm fresh original results. Argo auto-prune is off: disabling the option does not delete live objects. Verify ownership and UIDs before individually removing only the introduced slice and Service.
+Prefer the hostname of the current `postgres/pg-common` primary at scheduling
+only. The scheduler may choose another eligible HOME node. The preference
+neither moves PostgreSQL nor reschedules Gatus on promotion. A shared node
+failure can interrupt both; keep both external probe observations. Public
+proxies have separate placement. Do not restart the poller just to follow a
+role change.
+
+After a reviewed change, account for the singleton Recreate gap separately.
+Confirm the selected node, current primary and restart count. From Available,
+compare at least 15 minutes of per-exporter sample counts, success fractions,
+HTTP statuses and durations against the prior window. Count role-specific
+rejections on each primary serving that interval. Missing samples or a primary
+change require explicit accounting. Check the scheduled destinations as well.
+If service worsens, revert the preference through Git; this incurs another
+Recreate gap. Do not relax probe deadlines or database limits to pass the check.
+
+#### Check the rendered preference against live CNPG metadata
+
+Run this read-only check from the repository root before rollout and after a
+promotion settles. A nonzero exit means locality is **unverified**. Do not
+force a promotion or restart to test it. This complements offline Helm tests;
+it checks a stable observed primary name, not an atomic snapshot or placement.
+[CNPG 1.30.2 role reconciliation](https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.2/pkg/reconciler/instance/metadata.go#L166-L215)
+updates instance roles against the current primary, with special handling for
+the old primary during failover. Reject a changing target rather than trusting
+transitional labels.
+
+```bash
+(
+  set -euo pipefail
+  read -r ns selector < <(
+    helm template uptime-kuma charts/uptime-kuma -n uptime-kuma \
+      --set publicStatusHost=status.alchemmist.xyz \
+      --set publicEntry.kumaPolicyProxy.spreadAcrossEntrances=true |
+      .venv/bin/python -c '
+import sys, yaml
+pod, = (d["spec"]["template"]["spec"] for d in yaml.safe_load_all(sys.stdin)
+        if d and d["kind"] == "Deployment" and d["metadata"]["name"] == "gatus")
+rule, = pod["affinity"]["podAffinity"]["preferredDuringSchedulingIgnoredDuringExecution"]
+term = rule["podAffinityTerm"]
+ns, = term["namespaces"]
+print(ns, ",".join(k + "=" + v for k, v in term["labelSelector"]["matchLabels"].items()))'
+  )
+  k() { kubectl --context Socrat --request-timeout=8s -n "$ns" get "$@"; }
+  primary() {
+    k clusters.postgresql.cnpg.io pg-common -o json |
+      jq -er '.status | select(.targetPrimary == .currentPrimary)
+        | .currentPrimary | select(type == "string" and length > 0)'
+  }
+  before=$(primary)
+  matched=$(k pods -l "$selector" -o json | jq -er '
+    .items | select(length == 1) | .[0] | select(.metadata.deletionTimestamp == null)
+    | select(any(.status.conditions[]; .type == "Ready" and .status == "True"))
+    | .metadata.name')
+  after=$(primary)
+  test "$ns" = postgres && test "$before" = "$matched" && test "$matched" = "$after" || exit 1
+  printf 'Matched Ready primary: %s/%s\n' "$ns" "$matched"
+)
+```
+
+### Node-specific gateway DNS and scheduled cutover accepted (December 13)
+
+`deploy/argocd/apps/private-gateway.yaml` opts into `socrat0HealthDNS` on the owner chart. `root` and `private-gateway` reconciled automatically. The headless Service `syncthing/private-gateway-health-socrat-0` has no selector: the hostNetwork Pod address is LAN, not the WG listener. The existing gateway ConfigMap, DaemonSet generation, gateway and exporter Pod UIDs, container IDs and restart counts stayed unchanged.
+
+**Separate EndpointSlice ownership.** `argocd/argocd-cm` excludes EndpointSlice. Argo reported Synced/Healthy with only the Service and no A answer. The operator created just the missing slice from `helm template private-gateway charts/private-gateway -n syncthing --set socrat0HealthDNS=true -s templates/health-dns.yaml` (second document) with a non-controller `v1/Service` ownerReference to the verified live Service name and UID. Server dry-run then create-only; no global exclusions changed. Argo does not repair slice drift. On recreation, verify the live Service UID, absence of any conflicting slice by name or service label, and the actual WG bind before staging a new owner-bound slice. Never overwrite an unknown object. Static readiness publishes the address independently of gateway health.
+
+UDP and TCP CoreDNS returned only `10.250.0.1`. Both existing Blackbox exporters returned success, HTTP 200 without redirects, IPv4 and identical address hash `3024941786` for `http://private-gateway-health-socrat-0.syncthing.svc.cluster.local:18444/healthz` and `http://10.250.0.1:18444/healthz` via `http_2xx`. These were direct comparisons, not scheduled samples. Keep device monitoring separate.
+
+**Scheduled acceptance.** Two API servers initially failed readiness. Waited for repeated successful checks of all three before rollout. `f980df94c` changed the ServiceMonitor URL and the derived exporter checksum, triggering a rolling update. Both new exporters passed the same IP/DNS comparison and the IP schedule baseline. The frozen `otel-cluster-config/scrape.yaml` replacement changed only the target in pool 32 and matched the generator. Server dry-run, UID/version guards, exact readback, projected hashes and both-input collector validation passed. SHA-256 `fee36dab572462f4666503efa911e2372fd6882325c36275314b022b6936edd2` → `561661c4d698419c103e658627a842197627949a034ae85a20cc10ef21508862`. Stopped only `otel-cluster` once on socrat-5. Same Pod UID, 4/4 Ready, collector restart count 3 → 4, unchanged sibling IDs and restart counts.
+
+`scripts/check-nfs-probe-dns.py --gateway` passed twice. Both new DNS series had 12 samples each in a minute and ages 1–2 seconds; historical IP series were 147–150 seconds old. Both scheduled DNS targets returned HTTP 200. Syncthing and probe-collector rules healthy/inactive, NFS still passing. Loki exporter sent 10,176 records in one minute; sampled queue peak 37,746 bytes, enqueue failure counter unavailable. Not proof of lossless restart.
+
+For rollback revert the monitoring URL and generator change, check both exporter Pods and use the private preimage only after revalidating the exact current hashes, UID and resourceVersion. Revalidate both projected inputs before a scoped collector restart. Confirm fresh original results with `--gateway --legacy-baseline` before reverting the gateway alias. No production rollback exercised. Argo auto-prune is off: disabling the option does not delete live objects. Verify ownership and UIDs before individually removing only the introduced slice and Service.
 
 ## Renderer IPs versus deployed routes (December 13)
 
 - **3x-ui panel.** The literal `10.250.0.2:18082` upstream in `scripts/build-xui-auth-gateway.py` belongs to the [retired gateway](../auth/authentik/integrations/xui-gateway.md). No corresponding Argo Application was listed. The Synced/Healthy `traefik-edge` application has a live `traefik-edge-vpn` Ingress referencing `traefik-edge-panel:18082`. This selectorless Service has a `homelab`-managed EndpointSlice for socrat-2 at the same address. `charts/traefik-edge/templates/services.yaml` declares `ready: true` statically. Keep this numeric backend mapping; the Service reference is not proof of a DNS query, panel health or login. See [current public routes](../applications/public-web/public-web-migration.md).
 - **NetBird Grafana frontend.** `scripts/netbird-host-peer.py` generates `https://10.250.0.3:443` only in the optional frontend configuration. In `netbird-host-peers` the only Deployments were `machine-socrat-{0,1,2,3,5}`. All five templates and five observed Pods contained only `peer`, no such URL and no frontend configuration volume. No `grafana-*` ConfigMap was present. This rules out the [optional frontend](../network/netbird/infrastructure/netbird-kubernetes-machine-peers.md) in that namespace, not independent host routers or other Grafana callers. Do not deploy it to test DNS.
+- **Standalone NetBird router.** The [historical host plan](../research/netbird-existing-node-routers.md) also pins Grafana in `scripts/netbird-host-router.py`. Across socrat-0 through socrat-5, both `netbird-host-router.service` and `netbird-grafana-frontend.service` returned `not-found` and `inactive`. The SSH user did not observe the generated frontend file at its expected path. No migration of this renderer; this does not exclude other paths or unmanaged processes.
+- **Isolated metrics canary.** `scripts/otel-host-metrics-request.py` and `ansible/scripts/otel-host-metrics-canary.py` use the selected WG address for both a temporary receiver bind and a real agent destination on TCP 43170. No `otel-host-metrics-canary-*` units or TCP sockets with local or remote port 43170 were observed on any of the six hosts. Do not substitute the production 4317 Service or start the canary for discovery.
+- **OTel PKI bootstrap.** `scripts/otel-production-bootstrap.py` records `prometheusServiceIP` in bootstrap metadata; no other tracked reader of that field was found. The live Prometheus Service VIP matched the non-loopback IP SAN in the Ready `otel-tls-cluster` Certificate spec. Its DNS SAN remains `kube-prometheus-stack-prometheus.cattle-monitoring-system.svc`. The resource regression test varies the VIP and expects only that IP SAN to change. This is neither the host refresher's `apiServer` nor an instruction to dial Prometheus by IP. No certificate changes.
+
+### Moscow local front: reserved Service address, not a general ingress name (December 13)
+
+`ci/quality/moscow_local_owner.py` now reads the VIP from `deploy/public-web/shared-candidate/moscow-owner-service.yaml` rather than duplicating it. The host-network `vpn-transit` template uses node DNS (`Default`). Its TCP 80/443 path specifically requires `traefik-moscow/moscow-local-front` with `internalTrafficPolicy: Local`, not the general Traefik Service or a public DNS answer. The other six socket destinations are unchanged. The generator is offline and requires PyYAML. `tests/fast/test_moscow_local_owner.py` compares its output to the packaged chart JSON; a reservation change still needs explicit owner review and live Service verification before any handoff.
+
+The live Service matched the declared VIP, selector, locality and both port mappings. The sole observed endpoint was Ready on socrat-4. The immutable ConfigMap referenced by the host-network template matched the generated JSON, but the Deployment had **zero replicas** (`legacyPortOwner: parked`). The running rehearsal and ingress canary referenced different ConfigMaps. This does not identify the active public socket owner or prove traffic through this VIP. No changes to the Service, chart payload, relay or network; no runtime rollback required.
 
 ## Initial workload sample (historical)
 
@@ -103,7 +191,7 @@ The `nfs` TCP probe is a low-impact candidate for an address-only change, distin
 
 **NFS follow-up, December 11.** Storage Ansible now owns `nfs-server.storage.svc.cluster.local:2049` (headless Service and explicit LAN EndpointSlice; address comes from the same `nfs_server_ip` as provisioning). Both objects were created and the existing exporter returned probe_success=1 for the service name and the original IP. No automatic storage failover is implied. The host mount path is separate: 15 Bound and two Released `nfs-shared` PVs still specify the LAN IP; do not rewrite them or use pod DNS for kubelet mounts.
 
-The monitoring chart change `d775cdd8f` synced; the live ServiceMonitor contains the DNS target. **Scheduled migration is not accepted:** both observed `service_id="nfs"` series still had the IP instance after reconciliation. Native OTel uses a frozen scrape configuration, not just the current ServiceMonitor. The generator now refreshes the owned legacy target on rebuild and refuses an unknown preimage. Before activating the native bundle, inspect its exact current hash, diff only this job, validate with the installed collector and preserve a private rollback copy. Require fresh successful samples for the DNS instance from both exporter pods. To undo the chart change revert `d775cdd8f`; keep the service identity until no clients depend on it. No collector restart or storage remount was performed.
+The monitoring chart change `d775cdd8f` synced; the live ServiceMonitor contains the DNS target. **At this December 11 checkpoint only (superseded by the accepted cutover above):** both observed `service_id="nfs"` series still had the IP instance after reconciliation. Native OTel uses a frozen scrape configuration, not just the current ServiceMonitor. The generator now refreshes the owned legacy target on rebuild and refuses an unknown preimage. Before activating the native bundle, inspect its exact current hash, diff only this job, validate with the installed collector and preserve a private rollback copy. Require fresh successful samples for the DNS instance from both exporter pods. To undo the chart change revert `d775cdd8f`; keep the service identity until no clients depend on it. No collector restart or storage remount was performed.
 
 **Frozen config preflight (no write).** `otel-cluster-config/scrape.yaml` contained exactly one literal old target: owned pool `monitoring-service-probes/33`, module `tcp_connect`, service ID `nfs`. A private byte-preserving candidate changed only that authority; parsed configs were identical after the one field update. SHA-256 before `a337db94663e50da39caeac6d29f2f5d178c5cd636de5c05790058d581a8f9e6`, after `fe30804f2c06e6e2f1f802b541ae300f096fbbf8e307a0ada9144b3a429089ab`. The installed collector validated both the unchanged config and the candidate. Include **both** running config inputs (`collector.yaml` and the software-updates overlay); the base alone has an unresolved receiver. For candidate validation only, stream the private scrape YAML on stdin to a separate `otelcol-contrib validate` process in the collector container and append the literal argument `--config=yaml:receivers::prometheus::config: ${file:/dev/stdin}`. This neither reloads nor starts a collector. The pinned host login did not have noninteractive sudo; do not stage the ConfigMap without an available guarded activation and recovery path. See `ansible/playbooks/otel-cluster-logs-activate.yml` for projection hash, pod/container identity and binary checks.
 
@@ -148,7 +236,7 @@ Owner: K3s platform; [live topology and quorum boundaries](kubernetes/k3s-ha.md)
 
 | Consumer → current target | Actual contract and baseline | Candidate / rollback |
 | --- | --- | --- |
-| Blackbox exporter → socrat-0 WG address:18444 HTTP `/healthz` (`service_id=syncthing-0`) | Both scheduled samples returned 1. The live `syncthing/private-gateway-private-nginx` ConfigMap serving the two ready gateway DaemonSet pods defines a constant `return 200` for this path; no upstream request. Source: `charts/private-gateway/templates/private-nginx.yaml`. | Node-specific gateway listener check, **not application acceptance**. Retain until monitoring owners separate gateway availability from device health. |
+| Blackbox exporter → socrat-0 WG address:18444 HTTP `/healthz` (`service_id=syncthing-0`) | Both scheduled samples returned 1. The live `syncthing/private-gateway-private-nginx` ConfigMap serving the two ready gateway DaemonSet pods defines a constant `return 200` for this path; no upstream request. Source: `charts/private-gateway/templates/private-nginx.yaml`. | Node-specific gateway listener check, **not application acceptance**. Historical IP baseline; the scheduled gateway probe now uses the node-specific DNS alias above. |
 | Blackbox exporter → `syncthing-sync-0.syncthing.svc.cluster.local:80` HTTP `/rest/noauth/health` | One bounded `http_2xx` probe from the existing exporter returned HTTP 200 and `probe_success=1`. This is the path in the running Syncthing Deployment readiness probe. Service port 80 maps to node 0 GUI port 8384 via EndpointSlice. | Verified candidate for a device-health signal, not an address-only replacement of `/healthz`. No credentials or file/sync operations needed. No schedule changed; no new alert enabled. |
 | Blackbox exporter → `public-web-syncthing-0.syncthing.svc.cluster.local:80` HTTP `/ready` | One comparison returned 410. `charts/syncthing/files/syncthing-policy.conf` separates the default retired GUI on 8080 from the internal readiness listener on 8082. | Reject this URL; do not disable virtual-host checks or change browser auth to make it green. |
 
@@ -360,6 +448,14 @@ The cluster collector ConfigMap had 60 scrape jobs and no pool named `tablet-pos
 | Rescue receiver → socrat-2 node exporter | Fixed WG host address on TCP 9100 | Scheduled `rescue-vpn-source` reported `up=1`. Node-specific witness of the designated exporter's textfile, not a fungible node-exporter service. Retain the current target pending monitoring-owner acceptance as a host-specific exception. |
 
 Sources: `charts/prometheus/files/metrics-rescue/{datasource,reader,receiver}.yaml` and [rescue semantics](metrics-rescue.md). The shared node-exporter Service spans multiple nodes; using it here could silently observe the wrong host. Although a node DNS alias exists, switching to it would add resolver dependence and change the default `instance` label. Do not silently break time-series continuity or the scope of the existing single-host egress rule. Only `up` was queried, not account counts or identities. No scrape changes, mirror replay or VPN modifications.
+
+**December 13 — rescue discovery trial, not activated.** A static hostname would change `instance`, but Prometheus A-record discovery preserved it. Run `python3 scripts/rescue_dns_trial.py RECEIVER_POD` with the reviewed Ready `metrics-shadow-v1` Pod. Its installed `/bin/promtool check service-discovery` reads the projected baseline and a separate stdin-only candidate. The single absolute `socrat-2.` A answer matched the node exporter on socrat-2 and the existing TCP 9100 /32 policy. All resulting labels matched, including `instance`, `__param_collect[]`, interval and timeout. A separate synthetic wrong-address discovery input (`192.0.2.2:9100`) yielded empty final labels under the same keep rule. Live receiver ConfigMap and egress rules matched Git. No metrics fetched, mounted files changed or process reloaded.
+
+This removes the label objection for DNS SD only. The numeric keep guard derives from the existing policy, not a fallback. DNS failure or a changed answer can leave no target rather than `up=0`; the monitoring owner must accept resolver dependence and verify missing-series handling before changing this independent witness. Retain the static job meanwhile.
+
+**Static DNS alternative (also not activated).** `python3 scripts/rescue_dns_trial.py RECEIVER_POD --fixed-name` additionally compares `socrat-2.:9100` with an explicit historical `instance` label. A standalone stdin trial with the installed promtool preserved the baseline labels except `__address__`. A later combined check was unavailable during API instability; do not record a complete combined pass. Static discovery does not resolve or validate the actual peer. Unlike the guarded DNS SD trial, the static version depends on correct resolver answers and effective egress restrictions; a stable label cannot prove host identity.
+
+An isolated local Prometheus 3.16.0 with a reserved `.invalid.` hostname and synthetic instance retained one active target on lookup failure and emitted `up=0` with unchanged instance. This does not simulate loss of DNS during an existing keep-alive connection. The [manual freshness query](metrics-rescue.md#distinguish-scrape-failure-from-a-missing-target) distinguishes fresh errors from missing or old series. No alert or production job was changed. Retain the numeric witness pending owner review.
 
 ### Pod-local hostname overrides and address families
 
@@ -624,3 +720,7 @@ The same routing correction also enabled the previously missing socrat-2 agent t
 **Unprivileged timer preflight for future host API canaries:** run `scripts/check-otel-credential-timer.py` on each actual host through its pinned SSH inventory path. Reads only systemd properties and the monotonic clock. Exit 0 requires a waiting timer and successful service exit within five minutes (the intended schedule is one minute); exit 1 identifies an elapsed/inactive timer, failed service or missing/stale completion. Exit 2 means retry/inspect (e.g. active oneshot during sampling); an SSH transport failure is not a timer verdict. All six hosts returned `waiting_recent_success` in a concurrent read after the socrat-3 recovery. No credentials read and no service triggered. This does not attest leaf expiry, actual token rotation or the health of the API candidate. No production alert installed.
 
 **Membership observer API discovery.** Confirmed the live code ConfigMap equals `observer_runner.py` and `observer_membership.py` in the owning chart. The runner reports failure if reconciliation raises; the controller reads the automatically supplied Kubernetes Service environment, not a hardcoded node or explicit FQDN. The CronJob has no API override; retained scheduled Job `observer-membership-29951070` succeeded on socrat-1 with the expected ServiceAccount, without any manual invocation. This already satisfies native Service identity for this client; do not replace the injected VIP with private host bootstrap DNS or delete its separate IdP host alias. Corrected the dated HA plan so its historical override-removal step is not replayed. No reconciliation, grants or sessions changed by the audit.
+
+### Moscow DNS-isolated wire probe (December 13)
+
+The [one-shot Job and its overlays](../../deploy/public-web/moscow-wire-check/README.md) cannot resolve Service names under their TCP-only egress policy. This is separate from the DNS-capable marker client and the node-local `moscow-local-front` relay. `python3 scripts/moscow_wire_peer.py` matched the checked-in peer to `traefik-moscow/traefik-moscow`, TCP 80→8080 and 443→8443, its sole controller-owned IPv4 EndpointSlice and one Ready, non-terminating Pod on socrat-4 by UID and address. Keep the explicit peer until the isolation contract changes. No Job, network request from a probe, policy or runtime change; no rollback needed.

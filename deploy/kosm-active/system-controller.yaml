@@ -1,0 +1,62 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kosm-controller
+  namespace: kosm-system
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kosm-controller
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kosm-controller
+    spec:
+      serviceAccountName: kosm-controller
+      imagePullSecrets:
+        - name: kosm-harbor-pull
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: controller
+          image: harbor.socrat.alchemmist.xyz/kosm/controller:bootstrap
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          env:
+            - name: KOSM_NAMESPACE
+              value: kosm-test
+            - name: KOSM_DOMAIN
+              value: apps.socrat.alchemmist.xyz
+            - name: KOSM_INGRESS_CLASS
+              value: traefik
+            - name: KOSM_WILDCARD_CERTIFICATE
+              value: kosm-wildcard-tls
+            - name: KOSM_IMAGE_PREFIX
+              value: harbor.socrat.alchemmist.xyz/kosm
+            - name: KOSM_PULL_SECRET
+              value: kosm-harbor-pull
+            - name: KOSM_POSTGRES_CONFIG
+              value: /etc/kosm/config.json
+          volumeMounts:
+            - name: postgres
+              mountPath: /etc/kosm
+              readOnly: true
+      volumes:
+        - name: postgres
+          secret:
+            secretName: kosm-postgres
+            defaultMode: 288
+...

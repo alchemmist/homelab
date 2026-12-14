@@ -18,11 +18,22 @@ import threading
 from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
+from unittest.mock import patch
 
 import stage_leaf as gate
 
+if TYPE_CHECKING:
+    from typing import override
+else:
+
+    def override(method: object) -> object:
+        """Keep the type marker independent of the standalone host Python version."""
+        return method
+
 
 def openssl(*args: str) -> bytes:
+    """Return the output of one disposable certificate operation."""
     return subprocess.check_output(["openssl", *args], stderr=subprocess.DEVNULL, timeout=8)
 
 
@@ -67,23 +78,39 @@ def issue(label: str, cn: str, signer: str) -> None:
 
 
 def digest(data: bytes) -> str:
+    """Compute the expected SHA-256 identity of fixture bytes."""
     return hashlib.sha256(data).hexdigest()
 
 
-def witness_trial(root, region, ports, seen, unhealthy, expected, challenges, stack):
+def witness_trial(
+    root: Path,
+    region: str,
+    ports: dict[str, int],
+    seen: list[tuple[int, str]],
+    unhealthy: set[int],
+    expected: list[tuple[int, str]],
+    challenges: list[str],
+    stack: ExitStack,
+) -> None:
     """Use disposable Ed25519 keys and route only the witness socket to loopback."""
-    from private_api_dns import witness_probe as probe
+    if TYPE_CHECKING:
+        from tools.private_api_dns import witness_probe as probe
+        from tools.private_api_dns.shadow import SITES
+        from tools.private_api_dns.witness_statement import statement
+    else:
+        from private_api_dns import witness_probe as probe
+        from private_api_dns.shadow import SITES
+        from private_api_dns.witness_statement import statement
 
-    destinations = dict(zip(probe.SITES.values(), ports.values(), strict=True))
+    destinations = dict(zip(SITES.values(), ports.values(), strict=True))
 
-    def dial(address, timeout):
+    def dial(address: tuple[str, int], timeout: float) -> socket.socket:
         ip, port = address
         if port != 16443:
             raise ValueError("unexpected witness port")
         return socket.create_connection(("127.0.0.1", destinations[ip]), timeout=timeout)
 
-    stack.callback(setattr, probe, "socket", probe.socket)
-    probe.socket = SimpleNamespace(create_connection=dial)
+    stack.enter_context(patch.object(probe, "socket", SimpleNamespace(create_connection=dial)))
     openssl("genpkey", "-algorithm", "ED25519", "-out", "witness.key")
     openssl("pkey", "-in", "witness.key", "-pubout", "-out", "witness.pub")
     verify = (
@@ -103,15 +130,17 @@ def witness_trial(root, region, ports, seen, unhealthy, expected, challenges, st
         challenges.clear()
         unhealthy.clear()
         if down:
-            unhealthy.add(destinations[probe.SITES[down]])
+            unhealthy.add(destinations[SITES[down]])
         nonce = secrets.token_hex(32)
         report = probe.answer(root, region, 1, nonce)
-        ready = {site: site != down for site in probe.SITES}
+        ready = {site: site != down for site in SITES}
         assert report["ready"] == ready and seen == expected and challenges == [nonce] * 3
-        Path("signature").write_bytes(base64.b64decode(report["signature"], validate=True))
-        Path("report").write_bytes(probe.statement(region, 1, nonce, ready))
+        signature = report["signature"]
+        assert isinstance(signature, str)
+        Path("signature").write_bytes(base64.b64decode(signature, validate=True))
+        Path("report").write_bytes(statement(region, 1, nonce, ready))
         openssl(*verify)
-        Path("report").write_bytes(probe.statement(region, 1, secrets.token_hex(32), ready))
+        Path("report").write_bytes(statement(region, 1, secrets.token_hex(32), ready))
         try:
             openssl(*verify)
         except subprocess.CalledProcessError as exc:
@@ -121,6 +150,7 @@ def witness_trial(root, region, ports, seen, unhealthy, expected, challenges, st
 
 
 def trial(root: Path, region: str, stack: ExitStack, *, witness: bool) -> None:
+    """Exercise initial installation, rejected renewal and atomic replacement."""
     for ca in ("cluster-ca", "client-ca"):
         openssl(
             "req",
@@ -148,17 +178,19 @@ def trial(root: Path, region: str, stack: ExitStack, *, witness: bool) -> None:
     ctx.load_cert_chain("server.crt", "server.key")
     ctx.load_verify_locations("client-ca.pem")
     ctx.verify_mode = ssl.CERT_REQUIRED
-    sni = []
+    sni: list[str | None] = []
     ctx.set_servername_callback(lambda _, name, __: sni.append(name))
-    seen = []
-    unhealthy = set()
-    challenges = []
+    seen: list[tuple[int, str]] = []
+    unhealthy: set[int] = set()
+    challenges: list[str] = []
 
     class Handler(http.server.BaseHTTPRequestHandler):
-        def log_message(self, *args):
+        @override
+        def log_message(self, *args: object, **kwargs: object) -> None:
             pass
 
-        def do_GET(self):
+        def do_GET(self) -> None:
+            assert isinstance(self.server, http.server.HTTPServer)
             port = self.server.server_port
             challenge = self.headers.get("X-Socrat-Witness-Challenge")
             if challenge:
@@ -173,7 +205,7 @@ def trial(root: Path, region: str, stack: ExitStack, *, witness: bool) -> None:
             self.end_headers()
             self.wfile.write(b"ok")
 
-    ports = {}
+    ports: dict[str, int] = {}
     for ip in gate.BACKENDS:
         server = stack.enter_context(http.server.HTTPServer(("127.0.0.1", 0), Handler))
         server.socket = ctx.wrap_socket(server.socket, server_side=True)
@@ -184,22 +216,23 @@ def trial(root: Path, region: str, stack: ExitStack, *, witness: bool) -> None:
         ports[ip] = server.server_port
     original = gate.run
 
-    def loopback(args):
+    def loopback(args: list[str | Path]) -> bytes:
         if args[0] == "openssl":
             return original(args)
         if args[0] != "curl" or args[-1] != f"https://{gate.NAME}:6443/readyz":
             raise ValueError("unexpected transport")
         i = args.index("--resolve")
-        ip = args[i + 1].split(":")[-1]
+        destination = args[i + 1]
+        assert isinstance(destination, str)
+        ip = destination.split(":")[-1]
         return original(
             [*args[:i], "--connect-to", f"{gate.NAME}:6443:127.0.0.1:{ports[ip]}", *args[i + 2 :]]
         )
 
-    stack.callback(setattr, gate, "run", original)
-    gate.run = loopback
+    stack.enter_context(patch.object(gate, "run", loopback))
     active = root / "readyz-client.pem"
 
-    def candidate():
+    def candidate() -> tuple[str, list[tuple[int, str]]]:
         issue("candidate", "socrat-api-readyz-" + region, "client")
         der = openssl("x509", "-in", "candidate.crt", "-outform", "DER")
         return digest(Path("candidate.crt").read_bytes()), [

@@ -172,6 +172,8 @@ def main() -> None:
     tables = [run(cmd, "-t", "nat") for cmd in ("iptables-save", "iptables-legacy-save")]
     verify(tables, sandbox, pod)
     if args.mode == "claim-id":
+        if sandbox is None:
+            reject("sandbox id is required for claim-id")
         print(sandbox)
         return
     print("CNI portmap:", args.mode, "(socket, conntrack and wire checks separate)")
