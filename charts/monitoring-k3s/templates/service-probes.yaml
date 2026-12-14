@@ -46,6 +46,11 @@ spec:
         app: monitoring-service-probes
     spec:
       automountServiceAccountToken: false
+      dnsPolicy: ClusterFirst
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "4"
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:

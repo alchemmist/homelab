@@ -9,7 +9,10 @@ from .readback import ENDPOINT
 from .source import WARM_ENDPOINT
 
 NAMESPACE = "cattle-monitoring-system"
-IMAGE = "ghcr.io/alchemmist/homelab-thanos-check"
+IMAGE = (
+    "harbor.socrat.alchemmist.xyz/homelab/thanos-check@sha256:"
+    "382847493c75a3cdf2253f9bca30411494a39ab532a75e914babf8c86a5f5da6"
+)
 _INVALID = "invalid run or digest"
 
 
@@ -77,17 +80,17 @@ def _volumes(name: str) -> list[dict[str, object]]:
     return volumes
 
 
-def render(run_id: str, image_sha256: str, review_sha256: str) -> list[dict[str, object]]:
+def render(run_id: str, review_sha256: str) -> list[dict[str, object]]:
     """Return policy first, then an inert Job with no unsuspend or apply option."""
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}[a-z0-9]", run_id) or not all(
-        re.fullmatch(r"[a-f0-9]{64}", digest) for digest in (image_sha256, review_sha256)
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}[a-z0-9]", run_id) or not re.fullmatch(
+        r"[a-f0-9]{64}", review_sha256
     ):
         raise ValueError(_INVALID)
     name = f"s5-check-{run_id}"
     volumes = _volumes(name)
     container = {
         "name": "compare",
-        "image": f"{IMAGE}@sha256:{image_sha256}",
+        "image": IMAGE,
         "command": ["python3", "-I", "-B", "-m", "scripts.thanos_migration.check_object"],
         "env": [
             {"name": "CHECK_RUN_ID", "value": run_id},
@@ -111,6 +114,7 @@ def render(run_id: str, image_sha256: str, review_sha256: str) -> list[dict[str,
     pod = {
         "automountServiceAccountToken": False,
         "enableServiceLinks": False,
+        "imagePullSecrets": [{"name": "thanos-check-harbor-pull"}],
         "restartPolicy": "Never",
         "nodeSelector": {"kubernetes.io/hostname": "socrat-5"},
         "securityContext": {
@@ -142,7 +146,6 @@ def main() -> None:
     """Write the Kubernetes List to stdout without credentials or object identities."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_id")
-    parser.add_argument("image_sha256")
     parser.add_argument("review_sha256")
     args = parser.parse_args()
     print(
@@ -150,7 +153,7 @@ def main() -> None:
             {
                 "apiVersion": "v1",
                 "kind": "List",
-                "items": render(args.run_id, args.image_sha256, args.review_sha256),
+                "items": render(args.run_id, args.review_sha256),
             }
         )
     )

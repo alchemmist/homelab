@@ -93,3 +93,8 @@ exercise date separately from last backup success. Require an isolated target
 with no production routes, callbacks or real external integrations. Stop on
 uncertain authority, missing matching keys or ambiguous isolation. No restore
 exercise is scheduled until the operator approves the source and destination.
+
+See the [PostgreSQL copy options and capacity scenarios](postgres-copy-options.md)
+for the first sizing sample. These calculations are not restore receipts.
+
+See the [PostgreSQL maintenance stop conditions and reconciliation tests](postgres-failover.md) before host or relay work.

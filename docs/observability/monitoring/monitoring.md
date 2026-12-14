@@ -4,6 +4,28 @@ The first phase installs `kube-prometheus-stack` in `cattle-monitoring-system`: 
 
 After the December 12 relocation, Prometheus and its cluster OTel collector run on socrat-5. The Prometheus CR specifies a 5-second scrape interval and 30-second evaluation interval. Grafana was on socrat-5; the two Alertmanager replicas were on socrat-1 and socrat-0. Recheck actual pod placement before node operations. Node-exporter runs on every node. Dashboards keep the datasource uid `prometheus`, and that datasource reads Thanos Query. Alerts are still evaluated by the local Prometheus. Rancher integration and the private Grafana gateway share this stack; they do not create a second Prometheus.
 
+## Control plane during a latency incident
+
+In Grafana **Nodes → Control plane · all API servers and voters**, select a
+short absolute UTC interval. These panels intentionally ignore the node selector.
+Compare the leader reported by each voter with pending proposals, slow ReadIndex
+rates and each API's request-weighted mean etcd time and request volume. Check
+API process ages for drops. The charts use the Prometheus datasource; they are
+not an independent witness during a monitoring outage.
+
+- A zero leader series means that voter does not report itself as the leader.
+  Missing, multiple or conflicting observations require native checks. A leader
+  change alone is not an incident and must not trigger automatic transfers.
+- Mean latency combines operation types; compare volumes and request mix before
+  attributing a change. Zero traffic suppresses the mean. Scrape gaps, a failed
+  target or stale `up` do not demonstrate fast requests. Two-minute peaks and
+  rates describe the preceding window, not current reachability.
+- Correlate with authenticated API readiness, fresh controller leases and
+  advancing voter indices using the [HA runbook](../../platform/kubernetes/k3s-ha.md).
+  Keep [controller exits](../../platform/kubernetes/controller-lease-rehearsal.md)
+  distinct from Raft elections and inspect the first affected host. Do not
+  restart a voter or tune deadlines from these panels alone.
+
 ## OpenTelemetry migration
 
 Production metrics, logs and traces are collected by the in-cluster OpenTelemetry pipeline. The Thanos cascade is unchanged.

@@ -199,3 +199,28 @@ Track relay independence under [#966](https://github.com/alchemmist/homelab/issu
 slow storage under [#552](https://github.com/alchemmist/homelab/issues/552),
 client access under [#900](https://github.com/alchemmist/homelab/issues/900)
 and Service convergence under [#404](https://github.com/alchemmist/homelab/issues/404).
+
+## What happens after a leadership transfer?
+
+The [handoff fixture](../../../tests/fixtures/control-plane/relayraft/election_test.go)
+starts with NL leading, uses Raft's `TransferLeader` to hand off to HOME,
+commits a marker and pauses HOME. Both survivors keep ticking. For five
+nominal election intervals the harness drops only the competing candidate's
+pre-vote requests, then restores unrestricted delivery. This deliberately
+selects two possible schedules, not their relative likelihood. It is not a
+production traffic policy. Run it with the Raft-only commands above.
+
+In one schedule NL wins, in the other Moscow wins. Both apply another marker
+without HOME. Once HOME resumes, all three converge on the new term, leader
+and ordered history and apply a final marker. HOME does **not** reclaim
+leadership just because it previously received a transfer. This tests a paused
+process with intact memory, not a disk restart or the quality of a WAN link.
+
+After an unplanned election, check fresh leader observations and proposal
+progress on all voters, API latency and volume per server, controller lease
+renewals and client outcomes. If latency rises, preserve the incident window
+and check peer RTT, disk stalls and resource pressure before attributing it to
+placement. An NL leader alone is not a failure. Do not schedule failback or
+retry a transfer on an ambiguous result. Any future transfer needs separate
+approval, verified membership, healthy endpoints, a caught-up target and a
+recovery plan. Keep the existing voter placement and election timers.
