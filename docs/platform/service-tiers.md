@@ -18,6 +18,7 @@ starting points, **not** end-to-end availability measurements.
 | T2 | 99.50% | 216 | Bounded service recovery verified |
 | T3 | None | Not scored | Owner can recover manually |
 
+Floor the permitted bad slots to whole minutes: 43.2 permits 43, not 44.
 Use a 14-day baseline to review targets before enabling burn alerts. One UTC
 minute is a slot for continuously observed paths. Record **good** only when all
 required observations meet the stated outcome and time bound. Any confirmed
