@@ -29,7 +29,9 @@ success bounds are `good / 43200` and `(good + unknown) / 43200`. Report coverag
 alongside both bounds. Mark breached if even the upper bound misses the target;
 otherwise mark unknown if any slot is unknown. Green requires 100% coverage
 and a lower bound at or above target. Never shrink the denominator
-because data is missing. Do not silently exclude maintenance.
+because data is missing. Count planned maintenance exactly like unplanned downtime.
+T0 survival is an independent gate: a single-machine outage that breaks the
+critical function fails that gate even if the monthly budget still passes.
 
 For event-driven paths (workflow, bot, login and SPI), use eligible events,
 not minutes without traffic. Count a missing receipt as unknown unless a missed
