@@ -36,6 +36,7 @@ def test_ownership_and_evidence_paths() -> None:
     template = (ROOT / "charts/monitoring-k3s/templates/socrat-dashboard.yaml").read_text()
     for name, value in SERVICES.items():
         row = view(value)
+        assert plain(row["decision_owner"]).strip(), name
         assert row["tier"] in TIERS, name
         assert plain(row["outcome"]).strip(), name
         assert plain(row["gap"]).strip(), name
