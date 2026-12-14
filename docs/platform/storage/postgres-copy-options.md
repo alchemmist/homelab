@@ -114,6 +114,10 @@ uncertain continuity. Keep identifiers and raw samples out of Git and issues.
 python3 scripts/wal_interval.py < "$PRIVATE_PAIR"
 ```
 
+Keep exactly two nonempty JSON lines; a final line terminator is fine. Use the
+unmodified SQL output: `timeline` is an eight-digit uppercase hexadecimal
+string. All other fields, including both byte counters, must be JSON integers.
+Do not quote numbers or round large identifiers through floating-point tools.
 The offline reader exits 2 on invalid samples, server restarts, counter resets,
 timeline changes or regressions. It cannot detect every failover or distinguish
 all physical clones. `pg_stat_wal.wal_bytes` counts records, whereas the WAL
