@@ -74,6 +74,7 @@ def run(
 def test_boundaries(tmp_path: Path, count: int, status: str, code: int) -> None:
     actual, result = run(tmp_path, {"comments": {"totalCount": count}})
     assert actual == code == result["status"]
+    assert result["coverage"] == ("partial" if status == "invalid" else "complete")
     anchors = result["anchors"]
     assert isinstance(anchors, list) and len(anchors) == 20
     (review,) = [row for row in anchors if row["topic"] == "review"]
@@ -99,3 +100,10 @@ def test_unverified_capacity_fails_closed(
 ) -> None:
     actual, result = run(tmp_path, change, mode)
     assert actual == result["status"] == 2
+    if mode in {"failure", "wrong_repo", "partial"}:
+        assert result["coverage"] == "unavailable"
+        assert result["anchors"] == []
+    elif "locked" in change:
+        assert result["coverage"] == "complete"
+    else:
+        assert result["coverage"] == "partial"

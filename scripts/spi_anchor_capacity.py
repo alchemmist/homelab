@@ -97,11 +97,15 @@ def main() -> int:
         status, rows = report(catalog, json.loads(result.stdout))
     except (OSError, ValueError, subprocess.SubprocessError):
         status, rows = 2, []
+    coverage = "unavailable"
+    if rows:
+        coverage = "partial" if any(row.status == "invalid" for row in rows) else "complete"
     print(
         json.dumps(
             {
                 "observed_at": datetime.now(UTC).isoformat(),
                 "status": status,
+                "coverage": coverage,
                 "anchors": [asdict(row) for row in rows],
             }
         )
