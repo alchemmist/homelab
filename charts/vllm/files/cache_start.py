@@ -1,5 +1,6 @@
 """Select the pinned local inference snapshot before starting the native CLI."""
 
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -29,6 +30,20 @@ FILES = {
 }
 
 
+def matches_blob(path: Path, repo: Path, blob: str) -> bool:
+    """Permit a deduplicated tokenizer only with the pinned SHA-256."""
+    expected = repo / "blobs" / blob
+    if path.readlink() != Path("../../blobs") / blob:
+        return False
+    resolved = path.resolve(strict=True)
+    if resolved == expected:
+        return True
+    if path.name != "tokenizer.json" or not resolved.is_relative_to(repo.parent / "blobs"):
+        return False
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest() == blob
+
+
 def cached_model(home: Path, args: list[str]) -> Path | None:
     """Check snapshot membership, blob targets and sizes without reading 19 GB of weights."""
     if not home.is_absolute() or args[: len(PREFIX)] != PREFIX:
@@ -41,10 +56,10 @@ def cached_model(home: Path, args: list[str]) -> Path | None:
         for name, (size, blob) in FILES.items():
             path = snapshot / name
             if (
-                path.resolve(strict=True) != repo / "blobs" / blob
-                or not path.is_file()
+                not path.is_file()
                 or path.stat().st_size != size
                 or not os.access(path, os.R_OK)
+                or not matches_blob(path, repo, blob)
             ):
                 return None
     except (OSError, RuntimeError):

@@ -1,5 +1,6 @@
 """Exercise the rendered vLLM entrypoint with sparse files and a CLI recorder."""
 
+import hashlib
 import json
 import os
 import runpy
@@ -81,3 +82,31 @@ def test_rendered_cache_selection(tmp_path: Path, *, sdk: bool) -> None:
     check(args)
     weight.unlink()
     check(args)
+
+
+def test_shared_tokenizer_blob(tmp_path: Path) -> None:
+    """The production tokenizer is a second link into the shared Hub store."""
+    matches = runpy.run_path(str(CHART / "files/cache_start.py"))["matches_blob"]
+    repo = tmp_path / "hub/models--demo"
+    snapshot = repo / "snapshots/test"
+    snapshot.mkdir(parents=True)
+    (repo / "blobs").mkdir()
+    payload = b"synthetic"
+    digest = hashlib.sha256(payload).hexdigest()
+    shared = tmp_path / "hub/blobs/77/shared"
+    shared.parent.mkdir(parents=True)
+    shared.write_bytes(payload)
+    (repo / "blobs" / digest).symlink_to("../../blobs/77/shared")
+    tokenizer = snapshot / "tokenizer.json"
+    tokenizer.symlink_to(Path("../../blobs") / digest)
+    assert matches(tokenizer, repo, digest)
+    weight = snapshot / "model.safetensors"
+    weight.symlink_to(Path("../../blobs") / digest)
+    assert not matches(weight, repo, digest)
+    shared.write_bytes(b"corrupted")
+    assert not matches(tokenizer, repo, digest)
+    shared.unlink()
+    outside = tmp_path / "other"
+    outside.write_bytes(payload)
+    shared.symlink_to(outside)
+    assert not matches(tokenizer, repo, digest)
