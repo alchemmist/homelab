@@ -16,6 +16,25 @@ Two paths on socrat-5 answer different questions:
   independent; do not sum it with the mirror. Its own scrape health is
   `up{job="rescue-vpn-source"}`; exclude this job when comparing mirror parity.
 
+### Distinguish scrape failure from a missing target
+
+Use this instant query in the rescue datasource. With one expected witness,
+`1` means a fresh successful scrape, `0` a fresh failed scrape, and an empty
+vector means unknown (absent, stale, future timestamp or multiple series).
+A query error is also unknown. Never convert missing data to zero. The 15s
+window is three 5s intervals and does not attest textfile freshness.
+
+```promql
+up{job="rescue-vpn-source"}
+and (time() - timestamp(up{job="rescue-vpn-source"}) >= 0)
+and (time() - timestamp(up{job="rescue-vpn-source"}) < 15)
+and on() (count(up{job="rescue-vpn-source"}) == 1)
+```
+
+This is a manual diagnostic, not an installed rule. A zero does not identify
+DNS as the cause. Check the target error separately and use the following
+validity checks only after confirming a fresh successful scrape.
+
 For an independent observation of active accounts, retain both validity checks:
 
 ```promql

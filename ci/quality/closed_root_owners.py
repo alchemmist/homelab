@@ -599,11 +599,11 @@ def _wishlist_split(
         "cert-manager.io/cluster-issuer": "letsencrypt-http01"
     }:
         return False
-    if view(backend["metadata"]).get("labels", {}).get(PUBLIC_WEB_LABEL) != "true":
+    if view(view(backend["metadata"]).get("labels", {})).get(PUBLIC_WEB_LABEL) != "true":
         return False
     if view(frontend["metadata"]).get("annotations") != _FRONTEND_ROUTE:
         return False
-    if PUBLIC_WEB_LABEL in view(frontend["metadata"].get("labels", {})):
+    if PUBLIC_WEB_LABEL in view(view(frontend["metadata"]).get("labels", {})):
         return False
     backend_paths = [
         {
@@ -655,7 +655,7 @@ def _wishlist_split(
             continue
         template = view(view(obj["spec"])["template"])
         labels = view(view(template["metadata"])["labels"])
-        if all(labels.get(k) == v for k, v in frontend_selector.items()):
+        if all(labels.get(k) == v for k, v in view(frontend_selector).items()):
             targets.append(obj)
     if len(targets) != 1 or view(targets[0]["metadata"]).get("name") != "wishlist-frontend":
         return False

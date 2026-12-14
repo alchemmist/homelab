@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import json
+import sys
 from typing import cast
 from urllib.parse import urlencode
 
@@ -70,7 +71,7 @@ def sync(relative: str) -> dict[str, object]:
         "workflows/" + cast("str", matches[0]["id"]) if matches else "workflows",
         {k: w[k] for k in ["name", "nodes", "connections", "settings"]},
     )
-    print("Workflow synced inactive:", result["id"], result["name"])
+    sys.stdout.write(f"Workflow synced inactive: {result['id']} {result['name']}\n")
     return result
 
 

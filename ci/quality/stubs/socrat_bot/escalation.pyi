@@ -1,0 +1,9 @@
+# Typed surface of the socrat_bot.escalation delivery path the alertmanager
+# lost-ack fixture drives; the implementation lives in the socrat-bot image.
+
+
+class Work: ...
+
+
+def prepare_work(job: object) -> Work | None: ...
+async def _deliver_work(work: Work) -> bool: ...

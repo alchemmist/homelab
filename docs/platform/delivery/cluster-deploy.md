@@ -563,11 +563,7 @@ paid/inflight/processing and n8n pending readback); never force idle or kill wor
 Approval is not a drain proof. Owner explicitly waived the backup prerequisite
 for this extraction; do not reconstruct it from earlier dated runbooks.
 
-Current gate `bundleEnabled=false` keeps the legacy image/ConfigMap-backed runtime
-and preserves all20SPI resource specs under the compatibility render proof.
-`PUBLISH_ENABLED=false`; CI42585299451 built/tested the complete image but skipped
-publishing. Activation, two namespace pull Secrets and live/browser proof remain
-pending approved private cluster/Harbor reachability. On activation all three roles
-use the same image digest with no ConfigMap shadowing. Do not manually seed image
-versions, start a second backend/PVC, restore budgets or call the migration done.
+SPI uses one verified image digest across the worker, frontend and broker.
+Keep both namespace pull Secrets available. Roll back only to a reviewed compatible
+release after drain; never start a second backend/PVC or reset budgets.
 See [authoritative SPI checkpoint](../../applications/spi/spi-incident-triage.md#current-source-extraction--9-november-2026).

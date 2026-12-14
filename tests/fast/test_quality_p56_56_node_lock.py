@@ -35,6 +35,7 @@ import sys
 from operator import attrgetter
 from pathlib import Path
 from typing import TYPE_CHECKING
+from unittest.mock import patch
 
 import pytest
 
@@ -134,12 +135,12 @@ class _Connection:
         headers: Mapping[str, str] | None = None,
     ) -> None:
         """Record the request or raise the injected transport error."""
-        if self.error is not None:
-            raise self.error
         self.method = method
         self.url = url
         self.body = body or b""
         self.headers = dict(headers or {})
+        if self.error is not None:
+            raise self.error
 
     def getresponse(self) -> _Response:
         """Return the injected response without a round trip."""
@@ -1105,3 +1106,61 @@ def test_reviewed_archive_admission_is_exact(
         return
     with pytest.raises(ValueError, match="unsupported or unsafe"):
         lint.node_lock_packages(lock)
+
+
+@pytest.mark.parametrize("mode", ["reset", "timeout", "truncated", "503", "429"])
+def test_transient_osv_retry_preserves_advisories(
+    mode: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Repeat only the same read-only batch, then keep the real result."""
+    first = _Connection("unused")
+    if mode == "reset":
+        first.error = ConnectionResetError("private-detail")
+    elif mode == "timeout":
+        first.error = TimeoutError("private-detail")
+    elif mode == "truncated":
+        first.error = http.client.IncompleteRead(b"private-detail")
+    else:
+        first.response = _Response(int(mode), b"private-detail", oversized=False)
+    second = _Connection("unused")
+    second.response = _Response(
+        200, b'{"results":[{"vulns":[{"id":"GHSA-fixture"}]}]}', oversized=False
+    )
+    with (
+        patch.object(lint, "node_lock_packages", return_value=[("fixture", "1.0.0")]),
+        patch.object(http.client, "HTTPSConnection", side_effect=[first, second]) as connect,
+        patch("ci.quality.check_dependencies.time.sleep") as sleep,
+    ):
+        result = lint._npm_lock_audit(Path(_OWNED_LOCK), _OWNED_LOCK)
+    assert result is not None
+    findings, count = result
+    assert count == 1 and [row["ruleId"] for row in findings] == ["GHSA-fixture"]
+    assert connect.call_count == 2
+    sleep.assert_called_once_with(1)
+    assert first.closed and second.closed
+    assert first.body == second.body
+    assert "private-detail" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("mode", ["exhausted", "certificate", "forbidden", "malformed", "missing"])
+def test_osv_retries_remain_bounded_and_fail_closed(mode: str) -> None:
+    """TLS refusals, malformed payloads and coverage gaps never get a second chance."""
+    conn = _Connection("unused")
+    if mode == "certificate":
+        conn.error = ssl.SSLCertVerificationError("private-detail")
+    else:
+        status = {"exhausted": 502, "forbidden": 403}.get(mode, 200)
+        body = b'{"results":[]}' if mode == "missing" else b"private-detail"
+        conn.response = _Response(status, body, oversized=False)
+    with (
+        patch.object(lint, "node_lock_packages", return_value=[("fixture", "1.0.0")]),
+        patch.object(http.client, "HTTPSConnection", return_value=conn) as connect,
+        patch("ci.quality.check_dependencies.time.sleep") as sleep,
+        pytest.raises(ValueError, match="malformed, empty, or skipped") as caught,
+    ):
+        lint._npm_lock_audit(Path(_OWNED_LOCK), _OWNED_LOCK)
+    expected = 3 if mode == "exhausted" else 1
+    assert connect.call_count == expected
+    assert sleep.call_count == expected - 1
+    assert conn.closed
+    assert "private-detail" not in str(caught.value)

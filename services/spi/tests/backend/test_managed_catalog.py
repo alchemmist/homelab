@@ -48,6 +48,7 @@ else:
     from service import Engine, serve
 Doc = dict[str, object]
 
+ANALYZED_STAGE = 3
 CATALOG_ISSUE_COUNT = 20
 HISTORICAL_ALIAS_COUNT = 152
 ROUTE_FRESH_REVIEW_ISSUE = 12
@@ -266,11 +267,7 @@ class ManagedFlowTests(IntegrationTests):
         route = catalog.route(f.event())
         for count in (None, -1, True, "0", 2500, 2501):
             row["comments"] = count
-            code = (
-                "CATALOG_TARGET_FULL"
-                if count in (2500, 2501)
-                else "CATALOG_TARGET_UNAVAILABLE"
-            )
+            code = "CATALOG_TARGET_FULL" if count in (2500, 2501) else "CATALOG_TARGET_UNAVAILABLE"
             with self.subTest(count=count), pytest.raises(Failure, match=code):
                 catalog.issue(self.github, route)
         row.update(comments=2499, locked=True)
@@ -340,9 +337,7 @@ class ManagedFlowTests(IntegrationTests):
         record["publication_backend"] = "legacy"
         with self.store.db() as db:
             db.execute("UPDATE jobs SET result=? WHERE id=?", (json.dumps(record), self.key))
-            db.execute(
-                "INSERT INTO job_failure_budget VALUES(?, ?)", (self.key, MAX_FAILURES - 1)
-            )
+            db.execute("INSERT INTO job_failure_budget VALUES(?, ?)", (self.key, MAX_FAILURES - 1))
         catalog = rotated_catalog()
         cast("ManagedEngine", self.engine).catalog = catalog
         row = self.github.request("GET", "/issues/999")
@@ -351,7 +346,7 @@ class ManagedFlowTests(IntegrationTests):
         with pytest.raises(Failure, match="CATALOG_TARGET_FULL"):
             self.engine.run_v1("publish", self.data)
         job = self.store.get(self.key)
-        assert job["stage"] == 3
+        assert job["stage"] == ANALYZED_STAGE
         assert job["state"] == "dead"
         assert job["error"] == "CATALOG_TARGET_FULL"
         assert not job["intent"]
@@ -412,9 +407,7 @@ class ManagedFlowTests(IntegrationTests):
             with pytest.raises(Failure, match="INVALID_CATALOG_TARGET"):
                 new.current_route(bad)
         with pytest.raises(Failure, match="INVALID_CATALOG_TARGET"):
-            new.resume(
-                {"catalog_route": old, "resolved_issue": 12}, f.event("resolved")
-            )
+            new.resume({"catalog_route": old, "resolved_issue": 12}, f.event("resolved"))
 
     def test_topic_comment_churn_does_not_repeat_paid_work(self) -> None:
         """Comment churn on publish never triggers a snapshot retry or re-analysis."""

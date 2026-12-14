@@ -166,15 +166,13 @@ def sync_preview(existing: dict[str, KubeItem], name: str, sha: str, ref: str) -
             "name": name,
             "annotations": {"wishlist.alchemmist.xyz/head-sha": sha},
         },
-        "spec": {"image": ref, "port": 8000},
+        "spec": {"image": ref, "port": 8000, "postgres": "pg-internal", "retention": "delete"},
     }
     if name not in existing:
         kube("", "POST", obj)
     elif (
         existing[name]["spec"] != obj["spec"]
-        or existing[name]["metadata"]
-        .get("annotations", {})
-        .get("wishlist.alchemmist.xyz/head-sha")
+        or existing[name]["metadata"].get("annotations", {}).get("wishlist.alchemmist.xyz/head-sha")
         != sha
     ):
         kube("/" + name, "PATCH", obj)
