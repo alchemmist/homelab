@@ -79,9 +79,6 @@ def test_reject_policy_drift(tmp_path: Path, case: str) -> None:
     [
         "{}",
         "null",
-        '{"review":[17,90001]}',
-        '{"review":17}',
-        '{"review":null}',
         PLAN.replace("17", "18"),
         PLAN.replace("90001", "true"),
         PLAN.replace('"from":17', '"from":18,"from":17'),
@@ -90,3 +87,10 @@ def test_reject_policy_drift(tmp_path: Path, case: str) -> None:
 )
 def test_reject_invalid_plan(tmp_path: Path, plan: str) -> None:
     _run(tmp_path, POLICY, _rotate(), plan, valid=False)
+
+
+@pytest.mark.parametrize("move", [[17, 90001], 17, None])
+def test_non_object_move_is_the_only_plan_change(tmp_path: Path, move: object) -> None:
+    plan = json.loads(PLAN)
+    plan["review"] = move
+    _run(tmp_path, POLICY, _rotate(), json.dumps(plan), valid=False)
