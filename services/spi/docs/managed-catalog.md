@@ -189,6 +189,17 @@ receipt uniqueness, **not** queue coverage.
    object, not an evidence part, quote or substring. Stop on ambiguous objects.
    Construct `Receipt(key, issue_number, kind, object_id)` using `issue` or
    `comment` and the GitHub object ID, not a page index or issue number as ID.
+   For selected primary comment candidates, set `PYTHONPATH=services/spi/backend`
+   from the repository root and use `project_comment(raw, original_issue)` from
+   `services.spi.scripts.comment_receipt`. Supply the original REST comment
+   JSON text and the independently established issue number, never a successor
+   substituted for the original. Verify the local `GITHUB_APP_ID` and
+   `GITHUB_BOT_USER_ID` settings or defaults match the deployed identity first.
+   The helper checks canonical REST URLs, object ID, worker author policy and
+   a single standalone primary marker. A fence before the marker requires
+   manual inspection even if closed. Any rejection is a hold, not an absent
+   receipt. It cannot authenticate the export, interpret arbitrary Markdown,
+   verify pagination or cover issue bodies; inspect those independently.
 3. Run `audit(jobs, receipts)` from `services.spi.scripts.publication_audit`.
    Compare the returned distinct keys with the union of both input sets and
    the receipt total with the sum of finding receipt counts. Overlapping pages
