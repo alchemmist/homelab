@@ -141,6 +141,30 @@ copy evidence or credential-bearing error bodies into an issue.
    otherwise hold the route for review. Never roll back the database or erase
    evidence to make counters match.
 
+## Offline transition check
+
+Before promotion, compare the policy from the verified deployed revision with
+its proposed replacement and a **separately reviewed** JSON plan. Key the plan
+by changed topic only; each value must contain exactly `from` (current issue)
+and `to` (verified replacement), both positive integer issue numbers. Never
+infer the plan from the proposed diff. Keep all inputs private.
+
+```bash
+PYTHONPATH=services/spi/backend python3 scripts/spi_catalog_transition.py \
+  "$DEPLOYED_POLICY" "$CANDIDATE_POLICY" "$REVIEWED_PLAN"
+```
+
+Require exit 0 and the expected changed-topic count. A structural match allows
+only planned target changes and appending each new number to its own members.
+On rollback, reverse the plan against the actual deployed policy and retain
+**both** aliases; a plain revert can strand pending recoveries. A historical
+alias is not necessarily writable. Never revert to a full or closed anchor.
+
+This offline comparison cannot verify issue identity, available slots, live
+metadata, writer fencing, intent reconciliation or approval. Repeat those gates
+at cutover. Stop on any drift, invalid input or nonzero exit. The tool does not
+write the candidate, create issues, move traffic or retry jobs.
+
 ## Offline reconciliation before rollover
 
 Use [publication_audit.py](../scripts/publication_audit.py) locally, never in the
