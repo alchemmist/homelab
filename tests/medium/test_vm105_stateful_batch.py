@@ -189,8 +189,10 @@ def _expect_monori_period_pilots(container: dict[str, object]) -> None:
         container["env"] = pilots
     elif container["name"] == "back":
         env = _sequence(container["env"])
-        assert _mapping(env[1])["name"] == "MONORI_SYNC_URL"
-        env[2:2] = [{"name": "MONORI_MANUAL_PERIODS", "value": "1"}, *pilots]
+        (insert_at,) = [
+            i + 1 for i, entry in enumerate(env) if _mapping(entry)["name"] == "MONORI_SYNC_URL"
+        ]
+        env[insert_at:insert_at] = [{"name": "MONORI_MANUAL_PERIODS", "value": "1"}, *pilots]
         container["env"] = env
 
 
