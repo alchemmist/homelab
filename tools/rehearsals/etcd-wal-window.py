@@ -13,6 +13,7 @@ VOTERS = frozenset({"socrat-0", "socrat-2", "socrat-4"})
 PROGRESS = (
     "etcd_server_proposals_committed_total",
     "etcd_server_proposals_applied_total",
+    "etcd_server_proposals_failed_total",
 )
 
 
@@ -76,6 +77,9 @@ def sample() -> "tuple[dict[float, int], dict[str, float]]":
             prefix + "_count",
         ):
             if line.startswith(key + " "):
+                if key in scalars:
+                    message = "duplicate voter scalar"
+                    raise ValueError(message)
                 raw = line.split()[1]
                 scalars[key] = (
                     float(raw) if key == "process_start_time_seconds" else parse_counter(raw)
@@ -118,6 +122,7 @@ def summarize(
         "observations": n,
         "committed_delta": int(t[PROGRESS[0]] - s[PROGRESS[0]]),
         "applied_delta": int(t[PROGRESS[1]] - s[PROGRESS[1]]),
+        "failed_delta": int(t[PROGRESS[2]] - s[PROGRESS[2]]),
         "p95_upper_ms": bound(0.95),
         "p99_upper_ms": bound(0.99),
         "max_upper_ms": bound(1),
