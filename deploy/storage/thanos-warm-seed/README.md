@@ -412,3 +412,25 @@ The callback supplies observations to `BatchIssuer` or `Transfer`, not grants.
 Keep the independent digest, explicit create permission and signing identity
 on the issuer only. A successful readback still requires separate whole-block
 verification. This library does not deploy a worker or change production routing.
+
+### Source reserve for one streaming comparison (2026-12-15)
+
+`comparison_source_disk_only` is a separate passive S1 capacity assessment
+for the read-only, 900-second S5 verifier. It streams one existing object from
+each endpoint, stores no payload on S1 and writes evidence only on S5. Do not
+use this result for staging, PUT, retries, bulk reads, volume rehearsal,
+compaction or cutover. The general `checks.disk_budget` retains its 120 GiB
+floor. Neither result grants access or suppresses the 50 GiB warning.
+
+At 13:00 UTC, 49 hourly observations of the S1 root filesystem showed a loss
+of 7.231 GiB over 48 hours and a worst rolling daily loss of 4.342 GiB.
+Reserve the 15 GiB kubelet soft eviction threshold plus four days at 5 GiB/day
+rounded up from that loss: 35 GiB minimum. This is a buffer, not a forecast.
+Reassess before use if the filesystem, eviction policy or growth regime changes.
+Require both a fresh kubelet reading and the last hour on the specific S1 root
+device above or at that floor. Reject a drawdown of 1 GiB or more even if space
+later recovered, gaps over 20 seconds in the retrospective series, ambiguous
+series, and either latest observation older than eight seconds. Recheck through
+the entire run. The independent recovery window still requires every live
+signal, S5 workspace review and an operator-controlled lease; never substitute
+this diagnostic for the observer or relax freshness to compensate for lag.
