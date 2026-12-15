@@ -79,6 +79,9 @@ def test_reject_policy_drift(tmp_path: Path, case: str) -> None:
     [
         "{}",
         "null",
+        '{"review":[17,90001]}',
+        '{"review":17}',
+        '{"review":null}',
         PLAN.replace("17", "18"),
         PLAN.replace("90001", "true"),
         PLAN.replace('"from":17', '"from":18,"from":17'),
