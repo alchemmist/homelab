@@ -42,6 +42,7 @@ imagePullSecrets:
 
 backReplicaCount: 1
 syncReplicaCount: 1
+manualPeriodPilots: false
 statefulNodeName: socrat-0
 statefulRecreate: false
 requireExistingData: false
