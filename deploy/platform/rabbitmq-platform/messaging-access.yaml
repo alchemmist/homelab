@@ -4,8 +4,9 @@ tiers:
   common:
     nodes: [socrat-0]
     stageIdentity: true
+    publicUI: true
     storage: rabbitmq-local-retain
-    ui: false
+    ui: true
   critical:
     nodes: [socrat-0, socrat-1, socrat-5]
     storage: rabbitmq-local-retain
