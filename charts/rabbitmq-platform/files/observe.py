@@ -3,13 +3,15 @@
 import base64
 import json
 import logging
+import multiprocessing
 import os
 import ssl
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from typing import TYPE_CHECKING, override
+from threading import Thread
+from typing import TYPE_CHECKING, ClassVar, override
 from urllib.request import Request, urlopen
 
 import pika
@@ -130,6 +132,8 @@ def roundtrip() -> int:
 class Handler(BaseHTTPRequestHandler):
     """Serve the last observation without making a scrape trigger a publish."""
 
+    timeout: ClassVar[float | None] = 5
+
     def do_GET(self) -> None:
         """Serve Prometheus exposition only at the metrics endpoint."""
         if self.path != "/metrics":
@@ -146,19 +150,40 @@ class Handler(BaseHTTPRequestHandler):
         del format, args
 
 
-server = HTTPServer(("", 9108), Handler)
-server.timeout = 1
-while True:
-    try:
-        lines = [*collect(), "management_up 1"]
-    except Exception:
-        lines = ["management_up 0"]
+def probe_once() -> None:
+    """Signal success only after the broker connection has closed cleanly."""
     try:
         success = roundtrip()
     except Exception:
         success = 0
-    lines.extend([f"canary {success}", f"observed_seconds {int(time.time())}"])
-    payload = "".join(f"socrat_rabbitmq_{line}\n" for line in lines).encode()
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        server.handle_request()
+    raise SystemExit(0 if success else 1)
+
+
+def bounded_probe() -> int:
+    """Enforce a wall-clock deadline even during confirm and close waits."""
+    worker = multiprocessing.get_context("spawn").Process(target=probe_once)
+    worker.start()
+    worker.join(timeout=12)
+    if worker.is_alive():
+        worker.kill()
+        worker.join(timeout=1)
+        return 0
+    return int(worker.exitcode == 0)
+
+
+if __name__ == "__main__":
+    server = HTTPServer(("", 9108), Handler)
+    payload = b"socrat_rabbitmq_canary 0\n"
+    Thread(target=server.serve_forever, daemon=True).start()
+    while True:
+        try:
+            lines = [*collect(), "management_up 1"]
+        except Exception:
+            lines = ["management_up 0"]
+        try:
+            success = bounded_probe()
+        except Exception:
+            success = 0
+        lines.extend([f"canary {success}", f"observed_seconds {int(time.time())}"])
+        payload = "".join(f"socrat_rabbitmq_{line}\n" for line in lines).encode()
+        time.sleep(30)

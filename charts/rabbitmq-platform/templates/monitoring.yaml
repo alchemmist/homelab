@@ -17,6 +17,7 @@ spec:
         - alert: RabbitMQClusterDown
           expr: >-
             absent_over_time(socrat_rabbitmq_observed_seconds{rabbitmq_tier="{{ $tier }}"}[3m])
+            or time() - socrat_rabbitmq_observed_seconds{rabbitmq_tier="{{ $tier }}"} > 120
             or socrat_rabbitmq_management_up{rabbitmq_tier="{{ $tier }}"} == 0
             or socrat_rabbitmq_nodes{rabbitmq_tier="{{ $tier }}"} == 0
           for: 2m
