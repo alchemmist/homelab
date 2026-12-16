@@ -144,6 +144,10 @@ def test_consumer_and_opt_in_ui() -> None:
         "--set",
         "tenants[2].name=demo,tenants[2].namespace=example,tenants[2].app=worker,tenants[2].tier=common,tenants[2].queues=4,tenants[2].connections=5",
     )
+    monitor = view(resources["Permission", "observe-demo"]["spec"])
+    assert monitor["vhost"] == "demo"
+    assert monitor["userReference"] == {"name": "monitor-common"}
+    assert monitor["permissions"] == dict.fromkeys(("configure", "write", "read"), "^$")
     role = resources["Role", "deliver-socrat-rabbitmq-demo"]
     assert view(role["metadata"])["namespace"] == "example"
     assert role["rules"] == [
