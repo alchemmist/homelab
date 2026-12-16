@@ -367,6 +367,9 @@ def test_official_ui_hosts_match_exact_authentik_callbacks() -> None:
             )
         ]
         broker = resources["RabbitmqCluster", name]
+        assert field(broker, "spec", "image") == "rabbitmq:4.4.2-management", (
+            "Recheck oidc_settings_from login and logout URIs before upgrading the broker"
+        )
         settings = plain(field(broker, "spec", "rabbitmq", "additionalConfig"))
         assert "management.oauth_disable_basic_auth = true" in settings
         assert f"management.oauth_client_id = {name}" in settings
