@@ -1,6 +1,7 @@
 """Project only a public trust anchor and tenant credentials using name-scoped PATCH."""
 
 import base64
+import hashlib
 import json
 import os
 import ssl
@@ -13,6 +14,7 @@ sa = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 source = Path("/source")
 values = {"ca.crt": (source / "ca.crt").read_text()}
 if tenant := os.getenv("TENANT"):
+    values["RABBITMQ_CA_SHA256"] = hashlib.sha256(values["ca.crt"].encode()).hexdigest()
     user = (source / "username").read_text()
     password = (source / "password").read_text()
     host = os.environ["HOST"]
