@@ -1179,6 +1179,37 @@
   },
   {
     "owner": "monitoring-k3s",
+    "resource": "socrat-voter-pressure",
+    "group": "socrat.voter.pressure",
+    "alert": "SocratEtcdVoterMemoryStalls",
+    "expr": "max by (node) (\n  label_replace(\n    (\n      rate(node_pressure_memory_stalled_seconds_total{job=\"node-exporter\"}[5m])\n      and (timestamp(node_pressure_memory_stalled_seconds_total{job=\"node-exporter\"}) > time() - 90)\n    )\n    * on (job, instance) group_left (nodename)\n      max by (job, instance, nodename) (\n        node_uname_info{job=\"node-exporter\",nodename=~\"socrat-[024]\"}\n        and (timestamp(node_uname_info{job=\"node-exporter\",nodename=~\"socrat-[024]\"}) > time() - 90)\n      ),\n    \"node\", \"$1\", \"nodename\", \"(.+)\"\n  )\n) > 0.1",
+    "uid": null,
+    "graphs": {
+      "version": 1,
+      "graphs": [
+        {
+          "id": "primary",
+          "title": "SocratEtcdVoterMemoryStalls",
+          "dashboard_uid": "alerts-06701811783ab25d",
+          "panel_id": 1,
+          "variables": {},
+          "before_seconds": 1800,
+          "after_seconds": 300
+        },
+        {
+          "id": "condition",
+          "title": "SocratEtcdVoterMemoryStalls / rule evaluations",
+          "dashboard_uid": "alerts-06701811783ab25d",
+          "panel_id": 2,
+          "variables": {},
+          "before_seconds": 7200,
+          "after_seconds": 300
+        }
+      ]
+    }
+  },
+  {
+    "owner": "monitoring-k3s",
     "resource": "monitoring-k3s-shared-registry",
     "group": "socrat.nodes.hardware",
     "alert": "SocratNodeCPUStealHigh",
