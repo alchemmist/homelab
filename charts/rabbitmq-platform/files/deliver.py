@@ -16,7 +16,24 @@ bundle = (source / "ca.crt").read_text().rstrip() + "\n"
 overlap = Path("/code/overlap.pem").read_text().strip()
 if overlap:
     bundle += overlap + "\n"
-ssl.create_default_context(cadata=bundle)
+
+
+def validate_anchors(pem: str) -> None:
+    """Reject individual malformed or non-CA anchors before publishing any credentials."""
+    end = "-----END CERTIFICATE-----"
+    error = "Secret delivery failed: invalid CA trust bundle"
+    if not pem.strip() or not pem.rstrip().endswith(end):
+        raise SystemExit(error)
+    for block in pem.split(end)[:-1]:
+        try:
+            trust = ssl.create_default_context(cadata=block.strip() + "\n" + end + "\n")
+        except (ssl.SSLError, ValueError):
+            raise SystemExit(error) from None
+        if not trust.cert_store_stats()["x509_ca"]:
+            raise SystemExit(error)
+
+
+validate_anchors(bundle)
 values = {"ca.crt": bundle}
 if tenant := os.getenv("TENANT"):
     values["RABBITMQ_CA_SHA256"] = hashlib.sha256(values["ca.crt"].encode()).hexdigest()
