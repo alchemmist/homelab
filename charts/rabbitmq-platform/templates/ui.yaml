@@ -27,7 +27,7 @@ kind: ServersTransport
 metadata: {name: {{ $name }}}
 spec:
   serverName: {{ $name }}.rabbitmq.svc.cluster.local
-  rootCAsSecrets: [{{ $name }}-tls]
+  rootCAsSecrets: [socrat-rabbitmq-broker-ca]
 ---
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
