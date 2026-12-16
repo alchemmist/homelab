@@ -159,3 +159,93 @@ def test_peer_latency_tracks_current_voters_not_retired_ids() -> None:
         members[0]["value"] = [NOW, str(NOW - 2)]
         rows.remove(paths[0])
         assert not preflight.peer_latency()
+
+
+def test_stream_only_reserve_never_relaxes_bulk_floor(capsys: pytest.CaptureFixture[str]) -> None:
+    floor = 35 * preflight.GIB
+    history = [[NOW - age, str(floor)] for age in range(3595, -1, -5)]
+    result = {
+        "status": "success",
+        "data": {"resultType": "matrix", "result": [{"values": history}]},
+    }
+    fs = {"availableBytes": floor, "time": stamp(0)}
+    stats = {"node": {"nodeName": "socrat-1", "fs": fs}}
+    with (
+        patch.object(preflight, "_get", side_effect=[result, stats, stats]),
+        patch("time.time", return_value=NOW),
+    ):
+        assert preflight.comparison_disk()
+        assert not preflight.disk()
+    with (
+        patch.object(preflight, "comparison_disk", return_value=True),
+        patch.object(preflight, "_get", side_effect=TimeoutError),
+    ):
+        assert preflight.main() == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["comparison_source_disk_only"] is True
+    assert report["checks"]["disk_budget"] is report["authorized"] is False
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "low",
+        "stale",
+        "future",
+        "gap",
+        "drop",
+        "kubelet",
+        "old",
+        "duplicate",
+        "empty",
+        "warning",
+        "invalid",
+        "wrong-node",
+    ],
+)
+def test_comparison_source_veto(bad: str) -> None:
+    free = 40 * preflight.GIB
+    history: list[list[object]] = [[NOW - age, str(free)] for age in range(3595, -1, -5)]
+    series = [{"values": history}]
+    result: dict[str, object] = {
+        "status": "success",
+        "data": {"resultType": "matrix", "result": series},
+    }
+    fs = {"availableBytes": free, "time": stamp(0)}
+    stats = {"node": {"nodeName": "socrat-1", "fs": fs}}
+    if bad == "low":
+        fs["availableBytes"] = preflight.STREAM_FLOOR - 1
+    elif bad == "stale":
+        del history[-2:]
+    elif bad == "future":
+        history[-1][0] = NOW + 1
+    elif bad == "gap":
+        del history[4:10]
+    elif bad == "drop":
+        history[22][1] = str(free - preflight.GIB)
+    elif bad == "kubelet":
+        fs["availableBytes"] = free - preflight.GIB
+    elif bad == "old":
+        fs["time"] = stamp(9)
+    elif bad == "duplicate":
+        series *= 2
+    elif bad == "empty":
+        history.clear()
+    elif bad == "warning":
+        result["warnings"] = ["partial"]
+    elif bad == "invalid":
+        history[-1][1] = "NaN"
+    else:
+        stats["node"]["nodeName"] = "socrat-5"
+    with (
+        patch.object(preflight, "_get", side_effect=[result, stats]),
+        patch("time.time", return_value=NOW),
+    ):
+        assert not preflight._sample(preflight.comparison_disk)
+
+
+def test_history_window_uses_query_time_but_freshness_uses_completion() -> None:
+    free = 40 * preflight.GIB
+    rows: list[object] = [[NOW - age, str(free)] for age in range(3599, 0, -5)]
+    assert preflight._history_safe(rows, NOW, NOW + 3, free)
+    assert not preflight._history_safe(rows, NOW, NOW + 5, free)

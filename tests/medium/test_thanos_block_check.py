@@ -4,13 +4,16 @@ import hashlib
 import io
 import json
 from dataclasses import replace
-from unittest.mock import Mock
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 import pytest
 
 from scripts.thanos_migration.block_check import DataVersion, compare_block
+from scripts.thanos_migration.pilot import missing_object_refresh
 from scripts.thanos_migration.readback import ENDPOINT
 from scripts.thanos_migration.source import WARM_ENDPOINT, WORKSHOP_BUCKET
+from scripts.thanos_migration.transfer import Transfer, Upload
 
 UID = "01M9841ZC2K9EPK1WHACK9WMPX"
 META = f"{UID}/meta.json"
@@ -116,3 +119,68 @@ def test_late_failure_never_counts_a_partial_block(failure: str) -> None:
     with pytest.raises((ValueError, RuntimeError)):
         compare_block(UID, '"src"', APPROVED, src, dst, gate)
     assert src.get_object.call_count == len(DATA) + 1
+
+
+def test_missing_chunk_create_readback_then_verify_full_block(tmp_path: Path) -> None:
+    src, dst = store(WARM_ENDPOINT), store(ENDPOINT)
+    del dst.objects[CHUNK]
+    version = (len(DATA[CHUNK]), '"src"')
+    refresh = missing_object_refresh(CHUNK, version, '"src"', src, dst, lambda: True)
+
+    def create(**args: object) -> dict[str, str]:
+        assert args["IfNoneMatch"] == "*" and args["Key"] == CHUNK and CHUNK not in dst.objects
+        stream = args["Body"]
+        assert isinstance(stream, Upload)
+        dst.objects[CHUNK] = stream.read()
+        assert stream.read() == b""
+        return {"ETag": '"dst"'}
+
+    dst.put_object.side_effect = create
+    worker = Transfer(tmp_path, dst, lambda: True, refresh)
+    assert worker.run(src, {CHUNK: version}, create=True) == 4
+    dst.put_object.assert_called_once()
+    assert dst.objects == DATA
+    assert compare_block(UID, '"src"', APPROVED, src, dst, lambda: True) == 7
+    with pytest.raises(ValueError):
+        missing_object_refresh(CHUNK, version, '"src"', src, dst, lambda: True)
+
+
+@pytest.mark.parametrize(
+    "change", ["source", "marker", "extra", "published", "missing", "other-key", "lease"]
+)
+def test_single_create_scope_cannot_expand_or_reopen(change: str) -> None:
+    src, dst = store(WARM_ENDPOINT), store(ENDPOINT)
+    del dst.objects[CHUNK]
+    version = (len(DATA[CHUNK]), '"src"')
+    allowed = True
+    refresh = missing_object_refresh(CHUNK, version, '"src"', src, dst, lambda: allowed)
+    dst.objects[CHUNK] = DATA[CHUNK]
+    assert refresh(CHUNK) == (version, (4, '"dst"'))
+    if change == "source":
+        src.tag = '"other"'
+    elif change == "marker":
+        dst.objects[MARK] = b"x"
+    elif change == "extra":
+        dst.objects[f"{UID}/chunks/000002"] = b"x"
+    elif change == "published":
+        dst.objects[META] = MANIFEST
+    elif change == "missing":
+        del dst.objects[CHUNK]
+    elif change == "lease":
+        allowed = False
+    with pytest.raises((ValueError, RuntimeError)):
+        refresh(INDEX if change == "other-key" else CHUNK)
+    dst.put_object.assert_not_called()
+
+
+def test_failed_inventory_read_permanently_closes_attempt() -> None:
+    src, dst = store(WARM_ENDPOINT), store(ENDPOINT)
+    del dst.objects[CHUNK]
+    refresh = missing_object_refresh(CHUNK, (4, '"src"'), '"src"', src, dst, lambda: True)
+    with (
+        patch.object(dst, "list_objects_v2", side_effect=TimeoutError),
+        pytest.raises(TimeoutError),
+    ):
+        refresh(CHUNK)
+    with pytest.raises(ValueError):
+        refresh(CHUNK)
