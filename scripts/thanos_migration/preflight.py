@@ -188,6 +188,67 @@ or
 """
 
 
+STREAM_FLOOR = (15 + 4 * 5) * GIB
+HOUR_SECONDS = 3600
+HISTORY_GAP = 20
+POINT_FIELDS = 2
+STREAM_HISTORY = (
+    'node_filesystem_avail_bytes{job="node-exporter",instance="192.168.0.24:9100",'
+    'mountpoint="/",fstype="ext4",device="/dev/nvme0n1p5"}[1h]'
+)
+
+
+def _history_safe(rows: list[object], evaluated: float, now: float, available: int) -> bool:
+    previous = evaluated - HOUR_SECONDS
+    peak = 0
+    for point in rows:
+        if not isinstance(point, list) or len(point) != POINT_FIELDS:
+            return False
+        stamp, raw = point
+        if (
+            type(stamp) not in (int, float)
+            or stamp > evaluated
+            or not 0 < stamp - previous <= HISTORY_GAP
+            or not isinstance(raw, str)
+            or not re.fullmatch("[0-9]+", raw)
+        ):
+            return False
+        previous = stamp
+        free = int(raw)
+        peak = max(peak, free)
+        if free < STREAM_FLOOR or peak - free >= GIB:
+            return False
+    return 0 <= now - previous <= MAX_GAP_SECONDS and peak - available < GIB
+
+
+def comparison_disk() -> bool:
+    """Check S1 headroom only for the S5 one-object streaming comparison."""
+    evaluated = time.time()
+    result = _get("--raw", PROM_API + urlencode({"query": STREAM_HISTORY, "time": evaluated}))
+    if result.get("status") != "success" or result.get("warnings") or result.get("infos"):
+        return False
+    data = cast("dict[str,object]", result["data"])
+    rows = data["result"]
+    if data["resultType"] != "matrix" or not isinstance(rows, list) or len(rows) != 1:
+        return False
+    history = rows[0]["values"]
+    node = cast(
+        "dict[str,object]", _get("--raw", "/api/v1/nodes/socrat-1/proxy/stats/summary")["node"]
+    )
+    fs = cast("dict[str,object]", node["fs"])
+    free = fs["availableBytes"]
+    now = time.time()
+    return (
+        node["nodeName"] == "socrat-1"
+        and type(free) is int
+        and free >= STREAM_FLOOR
+        and 0 <= _age(str(fs["time"]), now) <= MAX_GAP_SECONDS
+        and isinstance(history, list)
+        and 0 <= now - evaluated <= MAX_GAP_SECONDS
+        and _history_safe(history, evaluated, now, free)
+    )
+
+
 def peer_latency() -> bool:
     """Require fresh identities and bounded p99 on every directed current voter path."""
     result = _get("--raw", PROM_API + urlencode({"query": PEER_QUERY}))
@@ -266,7 +327,12 @@ def main() -> int:
         results = dict(zip(checks, pool.map(_sample, checks.values()), strict=True))
     print(
         json.dumps(
-            {"checks": results, "missing": sorted(REQUIRED - checks.keys()), "authorized": False},
+            {
+                "comparison_source_disk_only": _sample(comparison_disk),
+                "checks": results,
+                "missing": sorted(REQUIRED - checks.keys()),
+                "authorized": False,
+            },
             sort_keys=True,
         )
     )

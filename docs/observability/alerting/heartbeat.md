@@ -75,3 +75,34 @@ isolated sender and receiver trials, actual failure and recovery timestamps,
 independent fallback acknowledgements and latency, clock-skew and restart tests,
 and a reviewed production rollout. Store private receipts outside Git. The
 fixture timestamps are not production observations or notification receipts.
+
+## Match fallback delivery separately from detection
+
+Use `python3 -m scripts.heartbeat_receipts < private-trial.json` from the
+repository root for one isolated trial. This is a comparator, **not** a
+receiver or authentication mechanism. First verify at the independent fallback
+recipient that each receipt binds the trial nonce, path, original transition
+and final delivery. Exclude unrelated messages. Confirm clock synchronization
+and one-second resolution, then project only these fields into a private file:
+
+- `withheld`: predeclared path names (`["primary"]`, `["monitor"]` or both).
+- `ticks`: the receiver tick array above. Begin with both streams fresh, retain
+  every tick through the final receipt and reject observer gaps over 30 seconds.
+- `receipts`: array of `{ "path": "primary", "event": "firing", "observed":
+  1797206670, "received": 1797206677 }` objects. `observed` is the original
+  receiver transition second, not retry time. `received` is the fallback end
+  receipt second. Use `recovery` only for a return from missing to fresh.
+
+Exit 0 requires at least one full firing/recovery cycle on each planned path,
+no other paths cycling and one matched receipt per transition in nondecreasing
+receipt time per path. Exit 1 means incomplete, unexpected or reordered cycles;
+a missing receipt has null delay. Exit 2 rejects malformed evidence, unbound or
+duplicate receipts, receipts before detection or beyond the last tick, missing
+baseline or coverage gaps. Preserve the private originals for investigation.
+No delay budget is assumed: compare each delay separately against the approved
+objective. A late notification can match without being timely.
+
+`tests/medium/test_heartbeat_receipts.py` uses synthetic UTC 2026-12-14
+00:00:00 baseline, 00:04:30 firing and 00:06:00 recovery, with simulated
+receipt delays of 7 and 4 seconds. No network or provider is involved. These
+numbers are not evidence of delivery outside the cluster.
