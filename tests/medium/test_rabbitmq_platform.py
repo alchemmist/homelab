@@ -20,7 +20,7 @@ def field(item: object, *path: str | int) -> object:
     return item
 
 
-def render(*args: str, reject: bool = False) -> dict[tuple[str, str], dict[str, object]]:
+def render(*args: str, reject: str = "") -> dict[tuple[str, str], dict[str, object]]:
     """Use the production catalog and optionally override the next rollout gate."""
     result = subprocess.run(
         [
@@ -41,6 +41,9 @@ def render(*args: str, reject: bool = False) -> dict[tuple[str, str], dict[str, 
     )
     if reject:
         assert result.returncode != 0
+        assert "failed parsing" not in result.stderr.lower()
+        assert "schema" in result.stderr or "execution error" in result.stderr
+        assert reject in result.stderr, result.stderr
         return {}
     assert result.returncode == 0, result.stderr
     docs = [x for x in yaml.safe_load_all(result.stdout) if x]
@@ -145,17 +148,17 @@ def test_consumer_and_opt_in_ui() -> None:
 
 
 @pytest.mark.parametrize(
-    "bad",
+    ("bad", "diagnostic"),
     [
-        "tiers.critical.nodes[1]=socrat-0",
-        "tiers.common.storage=nfs-shared",
-        "tiers.common.ui=true",
-        "tiers.common.ui=true,privateCIDRs[0]=0.0.0.0/0",
-        "tenants[1].name=probe-common",
-        "tenants[0].namespace=foreign",
-        "tenants[1].queues=1",
+        ("tiers.critical.nodes[1]=socrat-0", "are equal"),
+        ("tiers.common.storage=nfs-shared", "rabbitmq-local-retain"),
+        ("tiers.common.ui=true", "private operator CIDRs required"),
+        ("tiers.common.ui=true,privateCIDRs[0]=0.0.0.0/0", "pattern"),
+        ("tenants[1].name=probe-common", "duplicate tenant or missing broker tier"),
+        ("tenants[0].namespace=foreign", "reserved probe identity"),
+        ("tenants[1].queues=1", "minimum"),
     ],
 )
-def test_reject_unsafe_catalog(bad: str) -> None:
-    """Fail rendering rather than silently accepting invalid isolation or placement."""
-    render("--set", "stage=both", "--set", bad, reject=True)
+def test_reject_unsafe_catalog(bad: str, diagnostic: str) -> None:
+    """Require a schema or template diagnostic, not just a failed Helm invocation."""
+    render("--set", "stage=both", "--set", bad, reject=diagnostic)
