@@ -28,16 +28,6 @@ spec:
           for: 2m
           labels: {severity: warning, rabbitmq_tier: {{ $tier }}}
           annotations: {summary: "Missing {{ $tier }} broker"}
-        - alert: RabbitMQCertificateMetricsMissing
-          expr: >-
-            absent_over_time(certmanager_certificate_expiration_timestamp_seconds{namespace="rabbitmq",name="rabbitmq-ca"}[10m])
-            or absent_over_time(certmanager_certificate_expiration_timestamp_seconds{namespace="rabbitmq",name="rabbitmq-{{ $tier }}"}[10m])
-            {{- if $cfg.ui }}
-            or absent_over_time(certmanager_certificate_expiration_timestamp_seconds{namespace="rabbitmq",name="rabbitmq-{{ $tier }}-ui"}[10m])
-            {{- end }}
-          for: 5m
-          labels: {severity: warning, rabbitmq_tier: {{ $tier }}}
-          annotations: {summary: "Missing certificate telemetry for RabbitMQ {{ $tier }}"}
         {{- range $alert := $.Files.Get "files/alerts.json" | fromJsonArray }}
         {{- if or (not $alert.tier) (eq $alert.tier $tier) }}
         - alert: RabbitMQ{{ $alert.name }}
@@ -47,6 +37,27 @@ spec:
           annotations: {summary: {{ $alert.summary | quote }}}
         {{- end }}
         {{- end }}
+        {{- end }}
+        {{- $certificates := dict "rabbitmq-ca" "shared" }}
+        {{- range $tier, $cfg := $tiers }}
+        {{- $_ := set $certificates (printf "rabbitmq-%s" $tier) $tier }}
+        {{- if $cfg.ui }}
+        {{- $_ := set $certificates (printf "rabbitmq-%s-ui" $tier) $tier }}
+        {{- end }}
+        {{- end }}
+        {{- range $cert, $owner := $certificates }}
+        - alert: RabbitMQCertificateMetricsMissing
+          expr: >-
+            absent_over_time(certmanager_certificate_expiration_timestamp_seconds{namespace="rabbitmq",name="{{ $cert }}"}[10m])
+          for: 5m
+          labels: {severity: warning, rabbitmq_tier: {{ $owner }}, certificate: {{ $cert }}}
+          annotations: {summary: "Missing certificate telemetry for {{ $cert }}"}
+        - alert: RabbitMQCertificateExpiring
+          expr: >-
+            certmanager_certificate_expiration_timestamp_seconds{namespace="rabbitmq",name="{{ $cert }}"} - time() < 14 * 24 * 60 * 60
+          for: 10m
+          labels: {severity: warning, rabbitmq_tier: {{ $owner }}, certificate: {{ $cert }}}
+          annotations: {summary: "{{ $cert }} expires in less than 14 days"}
         {{- end }}
 {{- range $title, $panels := $.Files.Get "files/dashboards.json" | fromJson }}
 {{- $uid := printf "socrat-rabbitmq-%s" ($title | lower) }}
