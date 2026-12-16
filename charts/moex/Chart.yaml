@@ -1,0 +1,6 @@
+---
+apiVersion: v2
+name: moex
+version: 0.1.0
+description: Read-only MOEX fund quotes for spreadsheets
+...

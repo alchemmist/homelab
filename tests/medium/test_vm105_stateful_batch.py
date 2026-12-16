@@ -178,6 +178,24 @@ def _container_by_name(pod: dict[str, object], name: str) -> dict[str, object]:
     raise AssertionError(msg)
 
 
+def _expect_monori_period_pilots(container: dict[str, object]) -> None:
+    """Apply only the reviewed production pilot delta to the historical manifest."""
+    pilots = [
+        {"name": "MONORI_TBANK_RANGE_PILOT", "value": "1"},
+        {"name": "MONORI_YANDEX_HISTORY_PILOT", "value": "1"},
+    ]
+    if container["name"] == "sync":
+        assert container["env"] == [{"name": "MONORI_CONNECTOR_DEBUG", "value": "1"}]
+        container["env"] = pilots
+    elif container["name"] == "back":
+        env = _sequence(container["env"])
+        (insert_at,) = [
+            i + 1 for i, entry in enumerate(env) if _mapping(entry)["name"] == "MONORI_SYNC_URL"
+        ]
+        env[insert_at:insert_at] = [{"name": "MONORI_MANUAL_PERIODS", "value": "1"}, *pilots]
+        container["env"] = env
+
+
 def _sequence(value: object) -> list[object]:
     """Narrow decoded document fields to sequences for typed test callers."""
     assert isinstance(value, list)
@@ -767,6 +785,7 @@ class StatefulBoundaries(unittest.TestCase):
                             )
                             _cname = _MONORI_PROBED_CONTAINER[_workload]
                             expected_target = _container_by_name(expected_pod, _cname)
+                            _expect_monori_period_pilots(expected_target)
                             current_source = _container_by_name(current_pod, _cname)
                             for _kind in ("readinessProbe", "livenessProbe"):
                                 assert _kind in current_source, f"{_workload} lost {_kind}"
