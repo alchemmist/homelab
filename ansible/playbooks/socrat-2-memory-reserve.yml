@@ -18,17 +18,28 @@
             import json, pathlib, socket, subprocess
             if socket.gethostname() != 'socrat-2':
                 raise SystemExit('unexpected host')
-            system = subprocess.check_output(['systemctl', 'show', 'k3s.service', '-p', 'ActiveState', '--value'], text=True)
+            system = subprocess.check_output(
+                ['systemctl', 'show', 'k3s.service', '-p', 'ActiveState', '--value'],
+                text=True,
+            )
             if system.strip() != 'inactive':
                 raise SystemExit('K3s must already be stopped')
-            status = json.loads(subprocess.check_output(['/usr/local/bin/homelab-watchdog', 'server', 'status'], timeout=20))
-            if status.get('mode') != 'fallback' or status.get('healthy') is not True or status.get('inhibited') is not False:
+            status = json.loads(subprocess.check_output(
+                ['/usr/local/bin/homelab-watchdog', 'server', 'status'], timeout=20,
+            ))
+            if (
+                status.get('mode') != 'fallback'
+                or status.get('healthy') is not True
+                or status.get('inhibited') is not False
+            ):
                 raise SystemExit('native fallback not confirmed')
             path = pathlib.Path('{{ nl_config_dir }}')
             if path.resolve() != path or not (path / '00-k3s-defaults.conf').is_file():
                 raise SystemExit('unexpected kubelet layout')
             for item in path.glob('*.conf'):
-                if item.is_symlink() or item.name not in ('00-k3s-defaults.conf', '{{ nl_reserve_file }}'):
+                if item.is_symlink() or item.name not in (
+                    '00-k3s-defaults.conf', '{{ nl_reserve_file }}',
+                ):
                     raise SystemExit('review existing kubelet drop-ins')
       check_mode: false
       changed_when: false
@@ -39,7 +50,7 @@
         dest: "{{ nl_config_dir }}/{{ nl_reserve_file }}"
         owner: root
         group: root
-        mode: '0600'
+        mode: "0600"
         force: false
         validate: /usr/bin/python3 -I -B -m json.tool %s
 
@@ -56,6 +67,8 @@
           - nl_reserve.stat.isreg
           - nl_reserve.stat.uid == 0
           - nl_reserve.stat.mode == '0600'
-          - nl_reserve.stat.checksum == (lookup('ansible.builtin.file', 'socrat-2-memory-reserve.conf', rstrip=false) | hash('sha256'))
+          - >-
+            nl_reserve.stat.checksum == (lookup('ansible.builtin.file',
+            'socrat-2-memory-reserve.conf', rstrip=false) | hash('sha256'))
       when: not ansible_check_mode
 ...
