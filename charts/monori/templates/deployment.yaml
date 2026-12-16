@@ -40,7 +40,13 @@ spec:
       - name: sync
         image: {{ include "monori.image" .Values.images.sync }}
         imagePullPolicy: IfNotPresent
+        {{- if .Values.manualPeriodPilots }}
+        env:
+        - { name: MONORI_TBANK_RANGE_PILOT, value: "1" }
+        - { name: MONORI_YANDEX_HISTORY_PILOT, value: "1" }
+        {{- else }}
         env: [{ name: MONORI_CONNECTOR_DEBUG, value: "1" }]
+        {{- end }}
         # syncHealthPort is the single source of truth for the connector listener.
         # The containerPort, the Service targetPort and both probes all read the
         # same value, so none of the four can drift from each other inside the
@@ -137,6 +143,11 @@ spec:
         env:
         - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
         - { name: MONORI_SYNC_URL, value: "http://monori-sync:{{ $.Values.syncHealthPort }}" }
+        {{- if .Values.manualPeriodPilots }}
+        - { name: MONORI_MANUAL_PERIODS, value: "1" }
+        - { name: MONORI_TBANK_RANGE_PILOT, value: "1" }
+        - { name: MONORI_YANDEX_HISTORY_PILOT, value: "1" }
+        {{- end }}
         {{- if hasKey .Values.oidc "onlyUserIds" }}
         - name: MONORI_SSO_ONLY_USER_IDS
           value: {{ join "," .Values.oidc.onlyUserIds | quote }}

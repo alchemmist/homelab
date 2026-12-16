@@ -251,3 +251,61 @@ def test_cpu_share_excludes_cores_without_rates(tmp_path: Path) -> None:
     }
     (tmp_path / "cpu.yaml").write_text(yaml.safe_dump(suite))
     subprocess.run(["promtool", "test", "rules", "cpu.yaml"], cwd=tmp_path, check=True)
+
+
+def test_recorded_api_rates(tmp_path: Path) -> None:
+    """Keep raw status codes, handle resets per counter and exclude non-HTTP classes."""
+    rules = rendered("monitoring-k3s", "rules", "monitoring-k3s-shared-registry", "PrometheusRule")
+    groups = cast("dict[str, list[dict[str, object]]]", rules["spec"])["groups"]
+    (group,) = (g for g in groups if g["name"] == "socrat.overview.api")
+    assert group["interval"] == "30s"
+    (rule,) = cast("list[dict[str, str]]", group["rules"])
+    dashboard = json.loads((ROOT / "charts/monitoring-k3s/dashboards/overview.json").read_text())
+    panels = {p["id"]: p for p in dashboard["panels"]}
+    assert rule["expr"] == panels[25]["targets"][0]["expr"].replace("$__rate_interval", "2m")
+    (tmp_path / "rules.yaml").write_text(yaml.safe_dump({"groups": [group]}))
+    (tmp_path / "test.yaml").write_text("""rule_files: [rules.yaml]
+evaluation_interval: 30s
+fuzzy_compare: true
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'apiserver_request_total{job="apiserver",code="200",instance="a"}'
+        values: '90 120 150 30 60'
+      - series: 'apiserver_request_total{job="apiserver",code="200",instance="b"}'
+        values: '120+60x4'
+      - series: 'apiserver_request_total{job="apiserver",code="201"}'
+        values: '60+30x4'
+      - series: 'apiserver_request_total{job="apiserver",code="0"}'
+        values: '60+30x4'
+      - series: 'apiserver_request_total{job="apiserver",code="500"}'
+        values: '60+0x4'
+      - series: 'apiserver_request_total{job="other",code="404"}'
+        values: '120+60x4'
+    promql_expr_test:
+      - expr: socrat:apiserver_requests_by_code:rate2m
+        eval_time: 0s
+        exp_samples: []
+      - expr: socrat:apiserver_requests_by_code:rate2m
+        eval_time: 2m
+        exp_samples:
+          - labels: 'socrat:apiserver_requests_by_code:rate2m{code="200"}'
+            value: 3
+          - labels: 'socrat:apiserver_requests_by_code:rate2m{code="201"}'
+            value: 1
+          - labels: 'socrat:apiserver_requests_by_code:rate2m{code="0"}'
+            value: 1
+          - labels: 'socrat:apiserver_requests_by_code:rate2m{code="500"}'
+            value: 0
+      - expr: >-
+          sum by (class) (label_replace(
+          socrat:apiserver_requests_by_code:rate2m{code=~"[1-5][0-9]{2}"},
+          "class", "$1", "code", "([1-5])[0-9]{2}"))
+        eval_time: 2m
+        exp_samples:
+          - labels: '{class="2"}'
+            value: 4
+          - labels: '{class="5"}'
+            value: 0
+""")
+    subprocess.run(["promtool", "test", "rules", "test.yaml"], cwd=tmp_path, check=True)

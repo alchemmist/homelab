@@ -330,7 +330,7 @@ digest. Publishing, pinning and admitting an image remain separate steps.
 
 `python -m scripts.thanos_migration.preflight` reads only Socrat kubelet
 filesystem statistics, aggregated failure events, CronJob statuses, identity
-Deployment counts and CNPG status. Current replicas and an aligned primary
+Deployment counts, CNPG status and Prometheus peer histograms. Current replicas and an aligned primary
 are not end-to-end authentication, VPN or SQL checks; those remain missing.
 It emits no Secret contents, never reads S3 and always exits nonzero. A false
 check means a veto or unavailable evidence. The 120 GiB conservative observer
@@ -367,3 +367,70 @@ Nominal bytes do not measure unique layers, unpacked snapshots or recoverable
 space. A missing container reference says nothing about workload templates,
 rollback needs, sandbox images or future pulls. This report does not authorize
 image removal, policy changes or migration load.
+
+### Final unpublished block comparison
+
+`block_check.compare_block` is a read-only library for a separately approved
+complete block, not part of the one-object image. Supply the reviewed block ID,
+source metadata ETag and an exact mapping of index/chunk keys to `DataVersion`
+(size, both ETags and an independently trusted SHA-256). Never derive approval
+from worker receipts alone. Use separate endpoint-restricted, TLS-verified,
+read-only clients without retries and an independent live gate. The caller
+owns client shutdown. All capacity and recovery vetoes still apply.
+
+The check reads the pinned source manifest and streams both bodies for every
+approved key serially at the existing rate limit. It repeats both block and
+marker listings after every pair. A returned byte count counts data once,
+not network traffic; any exception invalidates the entire attempt. There is
+no metadata publication, persisted success or implicit resume. Listings are
+not an atomic snapshot. A passing comparison does not establish TSDB chunk
+integrity, historical query parity or permission to switch or delete stores.
+
+
+### Passive etcd latency veto
+
+`etcd_peer_latency` uses the current server IDs on voters 0, 2 and 4, not
+historical peer IDs. Require six directed paths, fresh input samples and a
+finite five-minute p99 estimate below 250 ms on each path. The limit is a
+conservative migration diagnostic, not an etcd service objective. A missing
+path, duplicate identity, NaN on a current path or query warning vetoes the
+check. Ignore retired peer IDs only after matching all current pairs. Do not
+infer a healthy quorum, write availability or migration permission from a
+passing latency check. Independent etcd evidence is still required.
+
+### One missing object
+
+Use `pilot.missing_object_refresh` separately on the trusted issuer and worker
+with their own read-only clients and health gates. Supply one reviewed key,
+its exact source version and the reviewed source metadata ETag. Construct both
+callbacks before staging. The first two snapshots must agree that the key is
+missing from a private, unmarked candidate. After that only that key may appear;
+its observed version cannot change or disappear. An observation error closes
+that callback. An uncertain transfer requires a new inventory, not a retry.
+
+The callback supplies observations to `BatchIssuer` or `Transfer`, not grants.
+Keep the independent digest, explicit create permission and signing identity
+on the issuer only. A successful readback still requires separate whole-block
+verification. This library does not deploy a worker or change production routing.
+
+### Source reserve for one streaming comparison (2026-12-15)
+
+`comparison_source_disk_only` is a separate passive S1 capacity assessment
+for the read-only, 900-second S5 verifier. It streams one existing object from
+each endpoint, stores no payload on S1 and writes evidence only on S5. Do not
+use this result for staging, PUT, retries, bulk reads, volume rehearsal,
+compaction or cutover. The general `checks.disk_budget` retains its 120 GiB
+floor. Neither result grants access or suppresses the 50 GiB warning.
+
+At 13:00 UTC, 49 hourly observations of the S1 root filesystem showed a loss
+of 7.231 GiB over 48 hours and a worst rolling daily loss of 4.342 GiB.
+Reserve the 15 GiB kubelet soft eviction threshold plus four days at 5 GiB/day
+rounded up from that loss: 35 GiB minimum. This is a buffer, not a forecast.
+Reassess before use if the filesystem, eviction policy or growth regime changes.
+Require both a fresh kubelet reading and the last hour on the specific S1 root
+device above or at that floor. Reject a drawdown of 1 GiB or more even if space
+later recovered, gaps over 20 seconds in the retrospective series, ambiguous
+series, and either latest observation older than eight seconds. Recheck through
+the entire run. The independent recovery window still requires every live
+signal, S5 workspace review and an operator-controlled lease; never substitute
+this diagnostic for the observer or relax freshness to compensate for lag.

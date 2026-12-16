@@ -1,4 +1,8 @@
 {{- if .Values.serviceProbes.enabled }}
+{{- $ids := list }}
+{{- range .Values.serviceProbes.targets }}
+{{- $ids = append $ids (regexQuoteMeta .id) }}
+{{- end }}
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -48,7 +52,7 @@ spec:
               and on (pod) (
                 count by (pod) (
                   group by (pod, service_id) (
-                    (up{job="service-probes",service_id!=""} == 1)
+                    (up{job="service-probes",service_id=~{{ join "|" $ids | quote }}} == 1)
                     and (time() - timestamp(probe_success{job="service-probes"}) < 60)
                   )
                 ) >= {{ len .Values.serviceProbes.targets }}
@@ -62,5 +66,5 @@ spec:
             spi_graphs: {{ . | quote }}
             {{- end }}
             summary: Service availability checks cannot be collected.
-            description: A scrape failed or fewer than two exporters returned fresh results for the expected number of targets for 2 minutes. Check up and probe_success by pod and service_id. Missing telemetry is not endpoint failure.
+            description: A scrape failed or fewer than two exporters returned fresh results for all configured target IDs for 2 minutes. Check up and probe_success by pod and service_id. Missing telemetry is not endpoint failure.
 {{- end }}

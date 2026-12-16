@@ -99,3 +99,26 @@ mix with shared scope. All 272 distinct priority inputs require independent
 analysis. This mirrors counts, **not** historical evidence or an estimate of
 savings. A real shadow comparison still needs verified facts and independently
 reviewed incident labels before any change to live admission.
+
+## Independent shadow review (#960)
+
+Freeze a bounded, complete receipt sequence and its policy revision privately.
+Before inspecting decisions, have reviewers assign one `Review` per unique
+firing marker: incident pseudonym, independently assessed priority (`ordinary`,
+`high`, `critical`) and whether that receipt requires fresh analysis. Mark the
+first firing of each incident positive, including incidents already active at
+the boundary. A later impact change may also be positive. Resolve disagreements
+before scoring; do not infer labels from the model or use a partial export.
+
+Call `services.spi.scripts.episode_review.score(events, labels)` locally with
+the ordered `Observation` list, including redeliveries and recoveries. Compare
+`unique_firings` (analyze-each baseline) with `analyze`, not actual paid calls.
+For each human priority, positive means the policy chose analysis. TP/FP are
+required/redundant analyses; TN/FN are acceptable/missed analyses on timeline
+links. `false_merges` counts links across human incident boundaries and can
+overlap FN. A same-incident escalation can be missed without a false merge.
+Zero samples in a priority row mean no evidence, not perfect recall.
+
+Keep inputs private and report aggregate counts only. Stop on any missing
+coverage, false merge or missed escalation. Passing synthetic checks does not
+establish historical accuracy, delivery, savings or authorization to suppress.
