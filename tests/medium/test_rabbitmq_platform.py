@@ -127,9 +127,12 @@ def test_tiers_and_runtime_rights() -> None:
         == 5
     )
     rules = field(resources["PrometheusRule", "socrat-rabbitmq"], "spec", "groups", 0, "rules")
-    assert len(entries(rules)) == 27
+    assert len(entries(rules)) == 29
     for rule in entries(rules):
         tier_label = plain(field(rule, "labels", "rabbitmq_tier"))
+        if tier_label == "shared":
+            assert field(rule, "labels", "certificate") == "rabbitmq-ca"
+            continue
         assert tier_label in ("common", "critical")
         assert tier_label in plain(field(rule, "expr"))
         if field(rule, "alert") == "RabbitMQQuorumLost":
@@ -185,7 +188,7 @@ def test_consumer_and_opt_in_ui() -> None:
         for r in entries(rules)
         if field(r, "alert") == "RabbitMQCertificateMetricsMissing"
     ]
-    assert len(missing) == 2
+    assert len(missing) == 4
     for cert in ("rabbitmq-ca", "rabbitmq-common", "rabbitmq-common-ui", "rabbitmq-critical"):
         assert any(f'name="{cert}"' in expr for expr in missing)
     assert not any("rabbitmq-critical-ui" in expr for expr in missing)
