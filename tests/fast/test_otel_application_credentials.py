@@ -76,23 +76,25 @@ class ApplicationCredentialTests(unittest.TestCase):
             config["data"]["mirror.py"]
             == (ROOT / "scripts/otel-application-credentials.py").read_text()
         )
-        for destination in json.loads(config["data"]["destinations.json"]):
-            assert destination["reloadDeployments"] == (
-                [destination["application"]]
-                if destination["application"] in {"lms", "wishlist"}
-                else []
-            )
+        reloads = {"lms": ["lms"], "wishlist": ["wishlist"], "monori": ["monori-sync"]}
+        destinations = json.loads(config["data"]["destinations.json"])
+        module = load("otel-application-credentials")
+        assert {entry["application"] for entry in destinations} == set(module.DESTINATIONS)
+        for destination in destinations:
+            module.validate_destination(destination)
+            assert destination["reloadDeployments"] == reloads.get(destination["application"], [])
         for role in (resource for resource in resources if resource["kind"] == "Role"):
             for rule in role["rules"]:
                 assert rule["resources"] in [["secrets"], ["deployments"]]
                 assert set(rule["verbs"]) == {"get", "patch"}
                 assert rule["resourceNames"]
-                assert (
-                    all(name.startswith("otel-app-tls-") for name in rule["resourceNames"])
-                    if rule["resources"] == ["secrets"]
-                    else role["metadata"]["namespace"] in {"lms", "wishlist"}
-                    and rule["resourceNames"] == [role["metadata"]["namespace"]]
-                )
+                namespace = role["metadata"]["namespace"]
+                if rule["resources"] == ["secrets"]:
+                    assert all(name.startswith("otel-app-tls-") for name in rule["resourceNames"])
+                    if namespace == "monori":
+                        assert rule["resourceNames"] == ["otel-app-tls-monori"]
+                else:
+                    assert rule["resourceNames"] == reloads[namespace]
 
     def test_sdk_scope_matches_service_dns_not_the_receiver_bind(self) -> None:
         """Keep the shared client contract aligned with both defaults and SDK overlays."""
@@ -105,6 +107,7 @@ class ApplicationCredentialTests(unittest.TestCase):
         for path, section, field in (
             ("charts/lms/values.yaml", "tracing", "endpoint"),
             ("deploy/lms/values.yaml", "tracing", "endpoint"),
+            ("charts/monori/values.yaml", "observability", "tracesEndpoint"),
             ("charts/wishlist/values.yaml", "observability", "tracesEndpoint"),
             ("charts/vllm/values.yaml", "otel", "endpoint"),
         ):

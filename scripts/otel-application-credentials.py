@@ -25,6 +25,7 @@ DESTINATIONS = {
     "open-webui": "llm",
     "lms": "lms",
     "wishlist": "wishlist",
+    "monori": "monori",
     "n8n": "automation",
 }
 OBSERVED_PHASE = {"stage": "bootstrap", "application": None}
@@ -57,6 +58,7 @@ def validate_destination(entry: "dict[str, object]") -> None:
         "open-webui": {"open-webui"},
         "lms": {"lms"},
         "wishlist": {"wishlist"},
+        "monori": {"monori-sync"},
         "n8n": {"n8n"},
     }
     if not set(cast("list[str]", entry.get("reloadDeployments", []))) <= approved[app]:
