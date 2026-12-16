@@ -12,7 +12,12 @@ from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 
 sa = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 source = Path("/source")
-values = {"ca.crt": (source / "ca.crt").read_text()}
+bundle = (source / "ca.crt").read_text().rstrip() + "\n"
+overlap = Path("/code/overlap.pem").read_text().strip()
+if overlap:
+    bundle += overlap + "\n"
+ssl.create_default_context(cadata=bundle)
+values = {"ca.crt": bundle}
 if tenant := os.getenv("TENANT"):
     values["RABBITMQ_CA_SHA256"] = hashlib.sha256(values["ca.crt"].encode()).hexdigest()
     user = (source / "username").read_text()
