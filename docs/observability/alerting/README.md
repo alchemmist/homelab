@@ -20,8 +20,9 @@ collector alert. Inspect the raw series even if the notification is unchanged.
 3. Compare `count by (pod) (probe_success{job="service-probes"})` with the
    configured target list. Check `time() - timestamp(probe_success{job="service-probes"})`
    for stale samples. The rule expects two distinct fresh exporter pods, each
-   with the configured number of distinct IDs and results less than 60 seconds
-   old. This count cannot detect an unexpected ID replacing an expected one.
+   with results less than 60 seconds old for every configured ID. The rendered
+   matcher only counts configured IDs; a retired or unexpected ID cannot fill
+   a missing slot. This does not verify the destination behind a valid ID.
 4. Check `probe_success{job="service-probes"} == 0` separately. A fresh zero
    is a negative observation from that vantage point, even when the other
    exporter is missing. Compare independent witnesses before claiming global
