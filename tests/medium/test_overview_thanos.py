@@ -258,6 +258,7 @@ def test_recorded_api_rates(tmp_path: Path) -> None:
     rules = rendered("monitoring-k3s", "rules", "monitoring-k3s-shared-registry", "PrometheusRule")
     groups = cast("dict[str, list[dict[str, object]]]", rules["spec"])["groups"]
     (group,) = (g for g in groups if g["name"] == "socrat.overview.api")
+    assert group["query_offset"] == "15s"
     assert group["interval"] == "30s"
     (rule,) = cast("list[dict[str, str]]", group["rules"])
     dashboard = json.loads((ROOT / "charts/monitoring-k3s/dashboards/overview.json").read_text())
@@ -271,7 +272,7 @@ tests:
   - interval: 30s
     input_series:
       - series: 'apiserver_request_total{job="apiserver",code="200",instance="a"}'
-        values: '90 120 150 30 60'
+        values: '90 120 150 30 600'
       - series: 'apiserver_request_total{job="apiserver",code="200",instance="b"}'
         values: '120+60x4'
       - series: 'apiserver_request_total{job="apiserver",code="201"}'
