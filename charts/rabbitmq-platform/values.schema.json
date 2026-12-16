@@ -58,7 +58,8 @@
                     "ca",
                     "monitor-common",
                     "monitor-critical",
-                    "guest"
+                    "guest",
+                    "broker-ca"
                   ]
                 }
               }

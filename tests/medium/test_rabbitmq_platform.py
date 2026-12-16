@@ -87,6 +87,9 @@ def test_tiers_and_runtime_rights() -> None:
         user = "probe-" + tier
         spec = view(resources["RabbitmqCluster", cluster]["spec"])
         assert spec["replicas"] == replicas
+        ca = plain(field(spec, "tls", "caSecretName"))
+        assert field(resources["Secret", ca], "metadata", "namespace") == "rabbitmq"
+        assert ca == "socrat-rabbitmq-broker-ca"
         dns = entries(field(resources["Certificate", cluster], "spec", "dnsNames"))
         assert f"*.{cluster}-nodes.rabbitmq.svc" in dns
         assert f"*.{cluster}-nodes.rabbitmq.svc.cluster.local" in dns
