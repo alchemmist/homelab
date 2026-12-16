@@ -1,6 +1,7 @@
 """Tests for the OpenHands upgrade safety checks."""
 
 import pathlib
+import shutil
 import subprocess
 import unittest
 
@@ -68,6 +69,7 @@ class UpgradeSafety(unittest.TestCase):
             "PRIVATE KEY" not in (ROOT / "charts/openhands/files/backup-recipient.pem").read_text()
         )
 
+    @unittest.skipUnless(shutil.which("helm"), "OTel chart rendering requires Helm")
     def test_otel_remains_sole_scraper(self) -> None:
         """Verify OTEL stays the sole Prometheus scraper after upgrades."""
         v = yaml.safe_load((ROOT / "charts/prometheus/values.yaml").read_text())[
@@ -83,9 +85,20 @@ class UpgradeSafety(unittest.TestCase):
             "--config=/etc/otel/software-updates/collector.yaml",
         ]
         addon = yaml.safe_load(
-            (ROOT / "charts/prometheus/templates/software-update-otel.yaml")
-            .read_text()
-            .replace("{{ .Release.Namespace }}", "cattle-monitoring-system")
+            subprocess.check_output(
+                [
+                    "helm",
+                    "template",
+                    "kube-prometheus-stack",
+                    str(ROOT / "charts/prometheus"),
+                    "-n",
+                    "cattle-monitoring-system",
+                    "--show-only",
+                    "templates/software-update-otel.yaml",
+                ],
+                text=True,
+                timeout=60,
+            )
         )
         config = yaml.safe_load(addon["data"]["collector.yaml"])
         assert config["service"]["pipelines"]["metrics"]["receivers"] == [

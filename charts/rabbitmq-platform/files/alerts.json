@@ -1,0 +1,73 @@
+[
+  {
+    "name": "CanaryFailed",
+    "expr": "socrat_rabbitmq_canary{rabbitmq_tier=\"TIER\"} == 0",
+    "duration": "2m",
+    "severity": "critical",
+    "summary": "Confirmed delivery or consumption failed"
+  },
+  {
+    "name": "QuorumLost",
+    "expr": "socrat_rabbitmq_quorum{rabbitmq_tier=\"TIER\"} == 0",
+    "duration": "1m",
+    "severity": "critical",
+    "summary": "Quorum unavailable or unverified",
+    "tier": "critical"
+  },
+  {
+    "name": "TopologyMissing",
+    "expr": "socrat_rabbitmq_missing_queues{rabbitmq_tier=\"TIER\"} > 0",
+    "duration": "5m",
+    "severity": "critical",
+    "summary": "Catalog queue missing"
+  },
+  {
+    "name": "NetworkPartition",
+    "expr": "socrat_rabbitmq_partitions{rabbitmq_tier=\"TIER\"} > 0",
+    "duration": "1m",
+    "severity": "critical",
+    "summary": "Broker partition reported"
+  },
+  {
+    "name": "DiskAlarm",
+    "expr": "socrat_rabbitmq_disk_free_alarm{rabbitmq_tier=\"TIER\"} > 0",
+    "duration": "1m",
+    "severity": "critical",
+    "summary": "Disk watermark reached"
+  },
+  {
+    "name": "MemoryAlarm",
+    "expr": "socrat_rabbitmq_mem_alarm{rabbitmq_tier=\"TIER\"} > 0",
+    "duration": "1m",
+    "severity": "critical",
+    "summary": "Memory watermark reached"
+  },
+  {
+    "name": "QueueBacklogGrowing",
+    "expr": "deriv(socrat_rabbitmq_messages_ready{rabbitmq_tier=\"TIER\"}[10m]) > 1",
+    "duration": "10m",
+    "severity": "warning",
+    "summary": "Queue growing faster than one message per second"
+  },
+  {
+    "name": "QueueWithoutConsumers",
+    "expr": "(socrat_rabbitmq_consumers{rabbitmq_tier=\"TIER\",queue=\"work\"} == 0) and (socrat_rabbitmq_messages_ready{rabbitmq_tier=\"TIER\"} > 0)",
+    "duration": "10m",
+    "severity": "warning",
+    "summary": "Waiting work with no consumers"
+  },
+  {
+    "name": "DeadLettersDetected",
+    "expr": "socrat_rabbitmq_messages_ready{rabbitmq_tier=\"TIER\",queue=\"dead\"} > 0",
+    "duration": "2m",
+    "severity": "warning",
+    "summary": "Review dead letters without replaying them"
+  },
+  {
+    "name": "HighRedeliveryRate",
+    "expr": "rate(socrat_rabbitmq_redeliver_total{rabbitmq_tier=\"TIER\"}[5m]) > 1",
+    "duration": "5m",
+    "severity": "warning",
+    "summary": "More than one redelivery per second"
+  }
+]
