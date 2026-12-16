@@ -49,6 +49,15 @@ spec:
   permissions: {configure: '^$', write: '^events$', read: '^work$'}
 ---
 apiVersion: rabbitmq.com/v1beta1
+kind: Permission
+metadata: {name: observe-{{ .name }}}
+spec:
+  rabbitmqClusterReference: {name: {{ $cluster }}}
+  userReference: {name: monitor-{{ .tier }}}
+  vhost: {{ .name | quote }}
+  permissions: {configure: '^$', write: '^$', read: '^$'}
+---
+apiVersion: rabbitmq.com/v1beta1
 kind: Exchange
 metadata: {name: {{ .name | quote }}}
 spec:
