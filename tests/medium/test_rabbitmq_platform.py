@@ -298,9 +298,16 @@ def test_official_ui_hosts_match_exact_authentik_callbacks() -> None:
         config = resources["ConfigMap", "authentik-" + name]
         data = plain(field(config, "data", name + ".yaml"))
         assert f"meta_launch_url: https://{host}/" in data
-        for action in ("login", "logout"):
-            url = f"https://{host}/js/oidc-oauth/{action}-callback.html"
-            assert f"matching_mode: strict, url: {url}" in data
+        blueprint = yaml.safe_load(data.replace("!Find ", "").replace("!KeyOf ", ""))
+        (provider,) = [entry for entry in blueprint["entries"] if entry.get("id") == "provider"]
+        assert provider["attrs"]["redirect_uris"] == [
+            {
+                "matching_mode": "strict",
+                "redirect_uri_type": kind,
+                "url": f"https://{host}/js/oidc-oauth/{action}-callback.html",
+            }
+            for action, kind in (("login", "authorization"), ("logout", "logout"))
+        ]
         broker = resources["RabbitmqCluster", name]
         settings = plain(field(broker, "spec", "rabbitmq", "additionalConfig"))
         assert "management.oauth_disable_basic_auth = true" in settings
