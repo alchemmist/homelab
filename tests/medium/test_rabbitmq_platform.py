@@ -337,9 +337,17 @@ def test_public_management_requires_bearer_api(tier: str) -> None:
 def test_authentik_mounts_only_staged_common_blueprint() -> None:
     """Keep the worker dependency satisfiable without activating Critical or admitting users."""
     identity = yaml.safe_load((ROOT / "deploy/platform/authentik/values.yaml").read_text())
-    mounts = identity["blueprints"]["configMaps"]
-    assert [m for m in mounts if m.startswith("authentik-rabbitmq-")] == [
-        "authentik-rabbitmq-common"
+    assert not any(
+        m.startswith("authentik-rabbitmq-") for m in identity["blueprints"]["configMaps"]
+    )
+    worker = identity["worker"]
+    name = "authentik-rabbitmq-common"
+    volume = "blueprints-cm-" + name
+    assert [v for v in worker["volumes"] if "rabbitmq" in v["name"]] == [
+        {"name": volume, "configMap": {"name": name, "optional": True}}
+    ]
+    assert [v for v in worker["volumeMounts"] if "rabbitmq" in v["name"]] == [
+        {"name": volume, "mountPath": "/blueprints/mounted/cm-" + name, "readOnly": True}
     ]
     config = render()["ConfigMap", "authentik-rabbitmq-common"]
     data = plain(field(config, "data", "rabbitmq-common.yaml"))

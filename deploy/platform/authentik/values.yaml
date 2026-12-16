@@ -1,10 +1,6 @@
 ---
 blueprints:
-  configMaps:
-    - authentik-wishlist-signup
-    - authentik-kosm-oidc
-    - authentik-pgadmin-groups
-    - authentik-rabbitmq-common
+  configMaps: [authentik-wishlist-signup, authentik-kosm-oidc, authentik-pgadmin-groups]
 additionalObjects:
   - apiVersion: v1
     kind: ConfigMap
@@ -137,6 +133,13 @@ server:
 serviceAccount:
   create: false
 worker:
+  volumes:
+    - name: blueprints-cm-authentik-rabbitmq-common
+      configMap: {name: authentik-rabbitmq-common, optional: true}
+  volumeMounts:
+    - name: blueprints-cm-authentik-rabbitmq-common
+      mountPath: /blueprints/mounted/cm-authentik-rabbitmq-common
+      readOnly: true
   # Both platform manifests of the pinned image start as numeric UID 1000.
   containerSecurityContext:
     runAsNonRoot: true
