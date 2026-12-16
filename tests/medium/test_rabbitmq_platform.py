@@ -320,8 +320,13 @@ def test_catalog_opens_only_common_after_certificate() -> None:
     route = resources["IngressRoute", name]
     wave = "argocd.argoproj.io/sync-wave"
     assert field(cert, "metadata", "annotations", wave) == "-2"
-    broker_metadata = view(resources["RabbitmqCluster", name]["metadata"])
-    assert view(broker_metadata.get("annotations", {})).get(wave, "0") == "0"
+    for key in (
+        ("RabbitmqCluster", name),
+        ("Middleware", name + "-bootstrap"),
+        ("ServersTransport", name),
+    ):
+        metadata = view(resources[key]["metadata"])
+        assert view(metadata.get("annotations", {})).get(wave, "0") == "0"
     assert field(route, "metadata", "annotations", wave) == "2"
     assert field(cert, "spec", "issuerRef", "name") == "letsencrypt-http01"
     assert field(route, "spec", "tls", "secretName") == field(cert, "spec", "secretName")
