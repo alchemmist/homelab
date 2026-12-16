@@ -297,3 +297,31 @@ on the unchanged Kubernetes owner. A failure immediately preceding this run
 remains unexplained. This is a positive baseline, not a transfer receipt or
 a reliability estimate. Do not retry a failed witness during a transaction to
 turn it into a commit.
+
+### VPN certificate renewal through the Moscow owner (#1045)
+
+The original issuance above predates the Moscow public listener. The current
+VPN name is not a fleet web host. TCP/443 SNI passthrough does not route
+HTTP-01. The Moscow file provider must send **only** GET requests for the
+VPN authority and a single 43-character base64url challenge token to the
+fixed edge mesh listener on TCP/80, preserving Host. The length matches the
+observed Let's Encrypt token, not a universal ACME guarantee. If the issuer
+changes format, review its contract rather than forwarding an entire prefix.
+The edge Ingress selects the current solver, not a pinned solver Pod or NodePort.
+Do not add this name to the managed browser or redirect lists.
+
+Before approval check direct ownership, peer 4 to 2 connectivity and solver
+readiness. Both Moscow controllers consume `moscow-local-sni`; the public
+owner watches the projected directory. Treat a ConfigMap change as live routing,
+not as a harmless staging step. After normal reconciliation check provider
+reload errors and existing TLS passthrough. For an active challenge compare a
+single GET with the original Host on the public and mesh entrances; check the
+expected key authorization privately without following redirects or logging
+paths, bodies or tokens. Once the challenge disappears, use the new Certificate
+revision, later expiry and served certificate instead. `Ready` alone can still
+refer to the old certificate. No manual issuance, deletion or owner restart.
+
+If unrelated traffic changes or the provider rejects the graph, revert the
+router and its service together and verify the previous graph. This restores
+the prior renewal gap; retain the expiry escalation. A bootstrap TLS timeout
+on node 5 is a separate incident, not a test of this HTTP route.
