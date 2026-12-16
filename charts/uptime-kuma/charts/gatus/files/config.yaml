@@ -1,6 +1,7 @@
 ---
 storage:
   type: postgres
+  caching: true
   path: ${GATUS_DATABASE_URL}
 ui:
   title: Socrat Status
