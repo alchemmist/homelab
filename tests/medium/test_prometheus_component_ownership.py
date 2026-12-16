@@ -180,6 +180,31 @@ def software_update_extension(document: _RenderedDoc) -> None:
                             ],
                         },
                         {
+                            "job_name": "rabbitmq-certificates",
+                            "scrape_interval": "60s",
+                            "static_configs": [{"targets": ["cert-manager.cert-manager.svc:9402"]}],
+                            "metric_relabel_configs": [
+                                {
+                                    "source_labels": ["__name__", "namespace", "name"],
+                                    "action": "keep",
+                                    "regex": (
+                                        "certmanager_certificate_expiration_timestamp_seconds;"
+                                        "rabbitmq;rabbitmq-(ca|common|critical)(-ui)?"
+                                    ),
+                                }
+                            ],
+                        },
+                        {
+                            "job_name": "rabbitmq-common",
+                            "scrape_interval": "30s",
+                            "static_configs": [
+                                {
+                                    "targets": ["rabbitmq-common-metrics.rabbitmq.svc:9108"],
+                                    "labels": {"rabbitmq_tier": "common"},
+                                }
+                            ],
+                        },
+                        {
                             "job_name": "redis-fleet",
                             "scrape_interval": "15s",
                             "static_configs": [
