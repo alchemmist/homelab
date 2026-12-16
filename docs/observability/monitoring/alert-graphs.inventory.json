@@ -3166,7 +3166,7 @@
     "resource": "socrat-wg-mesh",
     "group": "socrat.wireguard.mesh",
     "alert": "SocratWireGuardMeshProbesIncomplete",
-    "expr": "(count(max by (source,target) (socrat_wg_mesh_reachable)) or vector(0)) < 30 or (count(max by (source) (socrat_wg_mesh_checked_seconds) > time() - 180) or vector(0)) < 6",
+    "expr": "(count(\n  max by (source, target) (\n    socrat_wg_mesh_reachable{source=~\"socrat-[0-5]\",target=~\"socrat-[0-5]\"}\n  )\n  unless on (source, target)\n  label_replace(\n    max by (source) (socrat_wg_mesh_reachable{source=~\"socrat-[0-5]\"}),\n    \"target\", \"$1\", \"source\", \"(.+)\"\n  )\n) or vector(0)) < 30\nor (count(max by (source) (\n  socrat_wg_mesh_checked_seconds{source=~\"socrat-[0-5]\"}\n) > time() - 180) or vector(0)) < 6",
     "uid": null,
     "graphs": {
       "version": 1,
