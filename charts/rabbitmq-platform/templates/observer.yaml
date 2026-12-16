@@ -1,0 +1,83 @@
+{{- $active := include "rabbitmq.active" . | fromJson }}
+{{- $tiers := $active.tiers }}
+{{- $tenants := $active.tenants }}
+{{- range $tier, $cfg := $tiers }}
+{{- $name := printf "rabbitmq-%s" $tier }}
+{{- $probe := printf "probe-%s" $tier }}
+{{- $vhosts := list }}
+{{- range $tenants }}{{ if eq .tier $tier }}{{ $vhosts = append $vhosts .name }}{{ end }}{{ end }}
+{{- if not (has $probe $vhosts) }}{{ fail "each tier requires a probe tenant" }}{{ end }}
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: User
+metadata: {name: monitor-{{ $tier }}}
+spec:
+  rabbitmqClusterReference: {name: {{ $name }}}
+  tags: [monitoring]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{ $probe }}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: {{ $probe }}}}
+  template:
+    metadata:
+      labels: {app: {{ $probe }}}
+      annotations:
+        socrat.io/code: {{ $.Files.Get "files/observe.py" | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, fsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+      initContainers:
+        - name: pika
+          image: {{ $.Values.python }}
+          command: [python, -m, pip, install, --disable-pip-version-check, --no-cache-dir, --no-deps, --target=/deps, --require-hashes, -r, /code/requirements.txt]
+          volumeMounts:
+            - {name: deps, mountPath: /deps}
+            - {name: code, mountPath: /code, readOnly: true}
+          resources: {requests: {cpu: 20m, memory: 48Mi}, limits: {memory: 160Mi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+      containers:
+        - name: observer
+          image: {{ $.Values.python }}
+          command: [python, /code/observe.py]
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 25m, memory: 48Mi}, limits: {memory: 128Mi}}
+          env:
+            - {name: HOST, value: {{ $name }}.rabbitmq.svc.cluster.local}
+            - {name: TIER, value: {{ $tier }}}
+            - {name: VHOSTS, value: {{ join "," $vhosts | quote }}}
+            - {name: PYTHONPATH, value: /deps}
+          ports: [{name: metrics, containerPort: 9108}]
+          readinessProbe: {httpGet: {port: metrics, path: /metrics}, periodSeconds: 30, timeoutSeconds: 10}
+          livenessProbe: {httpGet: {port: metrics, path: /metrics}, periodSeconds: 30, timeoutSeconds: 10, failureThreshold: 4}
+          volumeMounts:
+            - {name: deps, mountPath: /deps, readOnly: true}
+            - {name: code, mountPath: /code, readOnly: true}
+            - {name: probe, mountPath: /probe, readOnly: true}
+            - {name: monitor, mountPath: /monitor, readOnly: true}
+      volumes:
+        - {name: deps, emptyDir: {}}
+        - {name: code, configMap: {name: rabbitmq-scripts}}
+        - {name: monitor, secret: {secretName: monitor-{{ $tier }}-user-credentials}}
+        - {name: probe, secret: {secretName: socrat-rabbitmq-{{ $probe }}}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{ $name }}-metrics}
+spec:
+  selector: {app: {{ $probe }}}
+  ports: [{name: metrics, port: 9108}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: {{ $probe }}}
+spec:
+  podSelector: {matchLabels: {app: {{ $probe }}}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cattle-monitoring-system}}}]
+      ports: [{port: 9108}]
+{{- end }}
