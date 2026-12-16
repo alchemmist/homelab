@@ -40,7 +40,14 @@ def test_monori_trace_scope(*, enabled: bool) -> None:
         else:
             assert 'resource.service.name = "monori-sync"' in target["query"]
     assert rendered.count("otel-app-tls-monori") == int(enabled)
-    assert rendered.count("OTEL_EXPORTER_OTLP_TRACES_") == 4 * int(enabled)
+    trace_keys = {
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+        "OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE",
+        "OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE",
+        "OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY",
+    }
+    for key in trace_keys:
+        assert rendered.count(key) == int(enabled)
     worker = next(
         item
         for item in manifests
@@ -48,15 +55,24 @@ def test_monori_trace_scope(*, enabled: bool) -> None:
     )
     pod = worker["spec"]["template"]["spec"]
     assert "otel-client" not in str(pod["initContainers"])
-    container = pod["containers"][0]
-    assert "MONORI_CONNECTOR_DEBUG" not in str(container)
+    container = next(item for item in pod["containers"] if item["name"] == "sync")
+    for manifest in manifests:
+        if not manifest or manifest["kind"] not in {"Deployment", "Job"}:
+            continue
+        spec = manifest["spec"]["template"]["spec"]
+        for other in [*spec.get("initContainers", []), *spec["containers"]]:
+            if other is not container:
+                assert not trace_keys.intersection(item["name"] for item in other.get("env", []))
+                assert "otel-client" not in str(other.get("volumeMounts", []))
+    env = {item["name"]: item["value"] for item in container["env"]}
+    assert "MONORI_CONNECTOR_DEBUG" not in env
+    assert env["MONORI_TBANK_RANGE_PILOT"] == env["MONORI_YANDEX_HISTORY_PILOT"] == "1"
     if enabled:
         assert {
             "name": "otel-client",
             "mountPath": "/etc/otel-client",
             "readOnly": True,
         } in container["volumeMounts"]
-        env = {item["name"]: item["value"] for item in container["env"]}
         assert env["OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY"] == "/etc/otel-client/tls.key"
         assert env["OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE"] == "/etc/otel-client/tls.crt"
         assert env["OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE"] == "/etc/otel-client/ca.crt"
