@@ -72,7 +72,7 @@
   },
   {
     "name": "CertificateExpiring",
-    "expr": "certmanager_certificate_expiration_timestamp_seconds{namespace=\"rabbitmq\",name=~\"rabbitmq-(ca|TIER|TIER-ui)\"} - time() < 14 * 24 * 60 * 60",
+    "expr": "certmanager_certificate_expiration_timestamp_seconds{namespace=\"rabbitmq\",name=~\"^rabbitmq-(ca|TIER|TIER-ui)$\"} - time() < 14 * 24 * 60 * 60",
     "duration": "10m",
     "severity": "warning",
     "summary": "Certificate expires in less than 14 days"
