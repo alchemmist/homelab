@@ -482,13 +482,44 @@ class Watchdog:
             }
         )
 
-    def fencing_evidence(self, health: dict[str, object]) -> bool:
-        """Require loss of the workload, its traffic path and local self-repair.
+    def stalled_first_start(self) -> bool:
+        """Allow only the opted-in NL boot path to time out a never-ready server."""
+        if (
+            os.environ.get("HOMELAB_NL_BOOT_RECOVERY") != "socrat-2"
+            or socket.gethostname() != "socrat-2"
+            or self.agent != "k3s.service"
+            or self.config.get("timer_policy")
+            or self.config.get("writer_interlock")
+            or not self.config.get("coordinated_return")
+            or not self.config.get("warm_return_enabled")
+        ):
+            return False
+        before = time.monotonic_ns() // 1000
+        report = self.command(
+            "systemctl",
+            "show",
+            self.agent,
+            "--property=ActiveState,SubState,ActiveEnterTimestampMonotonic,InactiveExitTimestampMonotonic",
+        )
+        fields = dict(line.split("=", 1) for line in report.splitlines())
+        started = fields.pop("InactiveExitTimestampMonotonic", "")
+        limit_us = 300 * 1_000_000
+        return (
+            len(report.splitlines()) == len(fields) + 1
+            and fields
+            == {
+                "ActiveState": "activating",
+                "SubState": "start",
+                "ActiveEnterTimestampMonotonic": "0",
+            }
+            and started.isascii()
+            and started.isdecimal()
+            and 0 < int(started) <= before - limit_us
+            and not self.occupied()
+        )
 
-        An active or starting service can still repair the workload, and a
-        failed CRI request alone cannot establish absence, so surviving
-        xray/x-ui containers count as self-repair evidence.
-        """
+    def fencing_evidence(self, health: dict[str, object]) -> bool:
+        """Require both probe failures and exclude serving or still-starting owners."""
         errors = cast("list[str]", health.get("errors", []))
         port = self.config.get("vpn_workload_port", 32087)
         if health["healthy"] or not {
@@ -496,7 +527,7 @@ class Watchdog:
             "Public VPN TLS/WebSocket handshake failed",
         }.issubset(errors):
             return False
-        if self.service_active(self.agent):
+        if self.service_active(self.agent) and not self.stalled_first_start():
             return False
         for pid in self.processes():
             path = Path("/proc") / str(pid)
