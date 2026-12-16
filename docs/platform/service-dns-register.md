@@ -724,3 +724,23 @@ The same routing correction also enabled the previously missing socrat-2 agent t
 ### Moscow DNS-isolated wire probe (December 13)
 
 The [one-shot Job and its overlays](../../deploy/public-web/moscow-wire-check/README.md) cannot resolve Service names under their TCP-only egress policy. This is separate from the DNS-capable marker client and the node-local `moscow-local-front` relay. `python3 scripts/moscow_wire_peer.py` matched the checked-in peer to `traefik-moscow/traefik-moscow`, TCP 80→8080 and 443→8443, its sole controller-owned IPv4 EndpointSlice and one Ready, non-terminating Pod on socrat-4 by UID and address. Keep the explicit peer until the isolation contract changes. No Job, network request from a probe, policy or runtime change; no rollback needed.
+
+### NL fallback exception (16 December 2026)
+
+Exclude `socrat-2` from native Service DNS. In native VPN mode without local
+K3s, the private resolver at `10.43.0.10` and the ingress ClusterIP both timed
+out. The local exporter still reported fresh `backend` runtime 1, check 1,
+off 0, but the metric queue reached 133,952,901 of 134,217,728 bytes. Traffic
+Light correctly returned NO DATA. A longer dashboard lookback would hide the
+loss of current evidence. The base unit's `10.250.0.1:4317` was reachable and
+presented the expected service DNS SAN. This does not prove mTLS ingestion.
+The destination still depends on the remote ingress and collector, not local
+kube-proxy. Keep the existing TLS server name, CA, client identity and queues.
+
+For an existing host follow the single-host rollback procedure above, not a
+fleet play. Compare both installed files to `ansible/files/otel/` before
+removal. Do not interrupt a coordinated VPN transition. After activation
+verify legacy queue progress, fresh Loki and Prometheus data and both fresh
+component observations in panel 9; never infer OS from node readiness. If
+legacy delivery fails, restore only the matching resolver and service drop-in
+and restart only the host agent after local cluster DNS works again.
