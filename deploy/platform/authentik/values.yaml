@@ -1,6 +1,10 @@
 ---
 blueprints:
-  configMaps: [authentik-wishlist-signup, authentik-kosm-oidc, authentik-pgadmin-groups]
+  configMaps:
+    - authentik-wishlist-signup
+    - authentik-kosm-oidc
+    - authentik-pgadmin-groups
+    - authentik-rabbitmq-common
 additionalObjects:
   - apiVersion: v1
     kind: ConfigMap
