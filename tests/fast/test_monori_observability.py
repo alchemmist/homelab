@@ -1,0 +1,63 @@
+"""Keep the sync dashboard independent of the worker-only trace credential."""
+
+import json
+
+import pytest
+import yaml
+
+from ci.quality.common import command
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_monori_trace_scope(*, enabled: bool) -> None:
+    """Never project the client leaf into the web, API, schema or cache workloads."""
+    args = [
+        "helm",
+        "template",
+        "monori",
+        "charts/monori",
+        "-n",
+        "monori",
+        "-f",
+        "deploy/monori/values.yaml",
+    ]
+    if enabled:
+        args.extend(["--set", "observability.traces=true"])
+    rendered = command(args, timeout=60).stdout
+    manifests = list(yaml.safe_load_all(rendered))
+    dashboard = next(
+        item["data"]
+        for item in manifests
+        if item and item["kind"] == "ConfigMap" and item["metadata"]["name"] == "monori-bank-sync"
+    )
+    panels = json.loads(dashboard["monori-bank-sync.json"])["panels"]
+    assert {panel["datasource"]["uid"] for panel in panels} == {"loki", "tempo"}
+    for panel in panels:
+        target = panel["targets"][0]
+        if panel["datasource"]["uid"] == "loki":
+            assert 'k8s_namespace_name="monori"' in target["expr"]
+            assert "bank_sync " in target["expr"]
+        else:
+            assert 'resource.service.name = "monori-sync"' in target["query"]
+    assert rendered.count("otel-app-tls-monori") == int(enabled)
+    assert rendered.count("OTEL_EXPORTER_OTLP_TRACES_") == 4 * int(enabled)
+    worker = next(
+        item
+        for item in manifests
+        if item and item["kind"] == "Deployment" and item["metadata"]["name"] == "monori-sync"
+    )
+    pod = worker["spec"]["template"]["spec"]
+    assert "otel-client" not in str(pod["initContainers"])
+    container = pod["containers"][0]
+    assert "MONORI_CONNECTOR_DEBUG" not in str(container)
+    if enabled:
+        assert {
+            "name": "otel-client",
+            "mountPath": "/etc/otel-client",
+            "readOnly": True,
+        } in container["volumeMounts"]
+        env = {item["name"]: item["value"] for item in container["env"]}
+        assert env["OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY"] == "/etc/otel-client/tls.key"
+        assert env["OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE"] == "/etc/otel-client/tls.crt"
+        assert env["OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE"] == "/etc/otel-client/ca.crt"
+        assert env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"].endswith(":44318/v1/traces")

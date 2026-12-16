@@ -33,6 +33,9 @@ backReplicaCount: 1
 postgresEnabled: true
 syncReplicaCount: 1
 manualPeriodPilots: true
+observability:
+  dashboard: true
+  traces: false
 statefulRecreate: true
 
 statefulNodeName: socrat-5
