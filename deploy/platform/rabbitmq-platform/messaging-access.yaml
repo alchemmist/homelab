@@ -3,6 +3,7 @@ stage: common
 tiers:
   common:
     nodes: [socrat-0]
+    stageIdentity: true
     storage: rabbitmq-local-retain
     ui: false
   critical:
