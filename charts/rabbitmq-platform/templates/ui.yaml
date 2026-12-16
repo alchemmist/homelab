@@ -1,9 +1,9 @@
 {{- $active := include "rabbitmq.active" . | fromJson }}
 {{- $tiers := $active.tiers }}
-{{- $tenants := $active.tenants }}
 {{- range $tier, $cfg := $tiers }}
 {{- if $cfg.ui }}
-{{- if empty $.Values.privateCIDRs }}{{ fail "private operator CIDRs required" }}{{ end }}
+{{- if and $cfg.publicUI $.Values.privateCIDRs }}{{ fail "public UI cannot use private CIDRs" }}{{ end }}
+{{- if and (not $cfg.publicUI) (empty $.Values.privateCIDRs) }}{{ fail "private operator CIDRs required" }}{{ end }}
 {{- $name := printf "rabbitmq-%s" $tier }}
 {{- $host := include "rabbitmq.uiHost" $tier }}
 ---
@@ -17,10 +17,17 @@ spec:
 ---
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
+{{- if $cfg.publicUI }}
+metadata: {name: {{ $name }}-bootstrap}
+spec:
+  headers:
+    customRequestHeaders: {Authorization: ""}
+{{- else }}
 metadata: {name: {{ $name }}-private}
 spec:
   ipAllowList:
     sourceRange: {{ required "private operator CIDRs required" $.Values.privateCIDRs | toJson }}
+{{- end }}
 ---
 apiVersion: traefik.io/v1alpha1
 kind: ServersTransport
@@ -36,9 +43,23 @@ spec:
   entryPoints: [websecure]
   tls: {secretName: {{ $name }}-ui}
   routes:
+    {{- if $cfg.publicUI }}
+    - kind: Rule
+      match: >-
+        Host(`{{ $host }}`) && Method(`GET`) &&
+        (Path(`/`) || Path(`/index.html`) || Path(`/favicon.ico`) || PathPrefix(`/js/`) ||
+        PathPrefix(`/css/`) || PathPrefix(`/img/`) || Path(`/api/auth`))
+      middlewares: [{name: {{ $name }}-bootstrap}]
+      services: [{name: {{ $name }}, port: 15671, scheme: https, serversTransport: {{ $name }}}]
+    - kind: Rule
+      match: >-
+        Host(`{{ $host }}`) && PathPrefix(`/api/`) && !Path(`/api/login`) &&
+        HeaderRegexp(`Authorization`, `^Bearer [A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+$`)
+    {{- else }}
     - kind: Rule
       match: Host(`{{ $host }}`)
       middlewares: [{name: {{ $name }}-private}]
+    {{- end }}
       services: [{name: {{ $name }}, port: 15671, scheme: https, serversTransport: {{ $name }}}]
 {{- end }}
 {{- end }}

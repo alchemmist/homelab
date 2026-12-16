@@ -305,3 +305,30 @@ def test_official_ui_hosts_match_exact_authentik_callbacks() -> None:
         settings = plain(field(broker, "spec", "rabbitmq", "additionalConfig"))
         assert "management.oauth_disable_basic_auth = true" in settings
         assert f"management.oauth_client_id = {name}" in settings
+
+
+@pytest.mark.parametrize("tier", ["common", "critical"])
+def test_public_management_requires_bearer_api(tier: str) -> None:
+    """Allow browser bootstrap, not the broker password login or a bare host route."""
+    flags = f"stage=both,tiers.{tier}.ui=true,tiers.{tier}.publicUI=true"
+    render("--set", flags + ",privateCIDRs[0]=10.10.0.0/24", reject="public UI cannot")
+    resources = render("--set", flags)
+    name = f"rabbitmq-{tier}"
+    route = resources["IngressRoute", name]
+    assert field(route, "spec", "entryPoints") == ["websecure"]
+    shell, api = entries(field(route, "spec", "routes"))
+    for rule in (shell, api):
+        assert plain(field(rule, "match")).startswith(
+            f"Host(`rabbitmq.{tier}.socrat.alchemmist.xyz`) &&"
+        )
+        assert field(rule, "services") == [
+            {"name": name, "port": 15671, "scheme": "https", "serversTransport": name}
+        ]
+    assert "Method(`GET`)" in plain(field(shell, "match"))
+    assert "PathPrefix(`/api/`)" not in plain(field(shell, "match"))
+    assert field(shell, "middlewares") == [{"name": name + "-bootstrap"}]
+    strip = resources["Middleware", name + "-bootstrap"]
+    assert field(strip, "spec", "headers", "customRequestHeaders", "Authorization") == ""
+    match = plain(field(api, "match"))
+    assert "PathPrefix(`/api/`) && !Path(`/api/login`)" in match
+    assert "HeaderRegexp(`Authorization`, `^Bearer " in match
