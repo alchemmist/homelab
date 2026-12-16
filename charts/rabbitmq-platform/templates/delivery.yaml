@@ -1,0 +1,102 @@
+{{- $active := include "rabbitmq.active" . | fromJson }}
+{{- $tiers := $active.tiers }}
+{{- $tenants := $active.tenants }}
+{{- if .Values.tiers }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: rabbitmq-delivery, namespace: rabbitmq}
+spec:
+  podSelector: {matchLabels: {app: rabbitmq-delivery}}
+  policyTypes: [Ingress]
+  ingress: []
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: rabbitmq-scripts}
+data:
+  requirements.txt: |
+    pika==1.3.2 --hash=sha256:0779a7c1fafd805672796085560d290213a465e4f6f76a6fb19e378d8041a14f
+{{ (.Files.Glob "files/*.py").AsConfig | indent 2 }}
+{{- $trust := dict "namespace" "rabbitmq-system" "name" "ca" }}
+{{- range append $tenants $trust }}
+{{- $secret := printf "socrat-rabbitmq-%s" .name }}
+{{- $job := printf "deliver-%s" $secret }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secret }}
+  namespace: {{ .namespace }}
+  labels: {socrat.io/rabbitmq-delivery: "true"}
+  annotations: {argocd.argoproj.io/sync-options: Prune=false}
+type: Opaque
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: {{ $job }}, namespace: rabbitmq}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: {{ $job }}, namespace: {{ .namespace }}}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ $secret }}]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: {{ $job }}, namespace: {{ .namespace }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $job }}}
+subjects: [{kind: ServiceAccount, name: {{ $job }}, namespace: rabbitmq}]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: {{ $job }}, namespace: rabbitmq}
+spec:
+  schedule: '*/5 * * * *'
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 100
+      backoffLimit: 1
+      template:
+        metadata: {labels: {app: rabbitmq-delivery}}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ $job }}
+          securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+          containers:
+            - name: deliver
+              image: {{ $.Values.python }}
+              command: [python, /code/deliver.py]
+              securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+              resources: {requests: {cpu: 10m, memory: 24Mi}, limits: {memory: 64Mi}}
+              env:
+                - {name: TARGET, value: {{ .namespace }}/secrets/{{ $secret }}}
+                {{- if .tier }}
+                - {name: TENANT, value: {{ .name | quote }}}
+                - {name: HOST, value: rabbitmq-{{ .tier }}.rabbitmq.svc.cluster.local}
+                {{- end }}
+              volumeMounts:
+                - {name: code, mountPath: /code, readOnly: true}
+                - {name: source, mountPath: /source, readOnly: true}
+          volumes:
+            - name: code
+              configMap: {name: rabbitmq-scripts}
+            - name: source
+              projected:
+                sources:
+                  - secret:
+                      name: rabbitmq-ca
+                      items: [{key: tls.crt, path: ca.crt}]
+                  {{- if .tier }}
+                  - secret:
+                      name: {{ .name }}-user-credentials
+                      items: [{key: username, path: username}, {key: password, path: password}]
+                  {{- end }}
+{{- end }}
+{{- end }}

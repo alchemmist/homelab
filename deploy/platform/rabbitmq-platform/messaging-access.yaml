@@ -1,0 +1,25 @@
+---
+stage: trust
+tiers:
+  common:
+    nodes: [socrat-0]
+    storage: rabbitmq-local-retain
+    ui: false
+  critical:
+    nodes: [socrat-0, socrat-1, socrat-5]
+    storage: rabbitmq-local-retain
+    ui: false
+tenants:
+  - name: probe-common
+    namespace: rabbitmq
+    tier: common
+    app: probe-common
+    connections: 4
+    queues: 4
+  - name: probe-critical
+    namespace: rabbitmq
+    tier: critical
+    app: probe-critical
+    connections: 4
+    queues: 4
+...

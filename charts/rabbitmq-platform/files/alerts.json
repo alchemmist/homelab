@@ -1,0 +1,79 @@
+[
+  {
+    "name": "CanaryFailed",
+    "expr": "socrat_rabbitmq_canary == 0",
+    "duration": "2m",
+    "severity": "critical",
+    "summary": "Confirmed delivery or consumption failed"
+  },
+  {
+    "name": "QuorumLost",
+    "expr": "socrat_rabbitmq_quorum == 0",
+    "duration": "1m",
+    "severity": "critical",
+    "summary": "Quorum unavailable or unverified"
+  },
+  {
+    "name": "TopologyMissing",
+    "expr": "socrat_rabbitmq_missing_queues > 0",
+    "duration": "5m",
+    "severity": "critical",
+    "summary": "Catalog queue missing"
+  },
+  {
+    "name": "NetworkPartition",
+    "expr": "socrat_rabbitmq_partitions > 0",
+    "duration": "1m",
+    "severity": "critical",
+    "summary": "Broker partition reported"
+  },
+  {
+    "name": "DiskAlarm",
+    "expr": "socrat_rabbitmq_disk_free_alarm > 0",
+    "duration": "1m",
+    "severity": "critical",
+    "summary": "Disk watermark reached"
+  },
+  {
+    "name": "MemoryAlarm",
+    "expr": "socrat_rabbitmq_mem_alarm > 0",
+    "duration": "1m",
+    "severity": "critical",
+    "summary": "Memory watermark reached"
+  },
+  {
+    "name": "QueueBacklogGrowing",
+    "expr": "deriv(socrat_rabbitmq_messages_ready[10m]) > 1",
+    "duration": "10m",
+    "severity": "warning",
+    "summary": "Queue growing faster than one message per second"
+  },
+  {
+    "name": "QueueWithoutConsumers",
+    "expr": "(socrat_rabbitmq_consumers{queue=\"work\"} == 0) and (socrat_rabbitmq_messages_ready > 0)",
+    "duration": "10m",
+    "severity": "warning",
+    "summary": "Waiting work with no consumers"
+  },
+  {
+    "name": "DeadLettersDetected",
+    "expr": "socrat_rabbitmq_messages_ready{queue=\"dead\"} > 0",
+    "duration": "2m",
+    "severity": "warning",
+    "summary": "Review dead letters without replaying them"
+  },
+  {
+    "name": "HighRedeliveryRate",
+    "expr": "rate(socrat_rabbitmq_redeliver_total[5m]) > 1",
+    "duration": "5m",
+    "severity": "warning",
+    "summary": "More than one redelivery per second"
+  },
+  {
+    "name": "CertificateExpiring",
+    "expr": "certmanager_certificate_expiration_timestamp_seconds{namespace=\"rabbitmq\"} - time() < 1209600",
+    "duration": "10m",
+    "severity": "warning",
+    "summary": "Certificate expires in less than two weeks"
+  }
+]

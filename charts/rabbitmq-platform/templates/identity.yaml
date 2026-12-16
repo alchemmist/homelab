@@ -1,0 +1,79 @@
+{{- $active := include "rabbitmq.active" . | fromJson }}
+{{- range $tier, $cfg := $active.tiers }}
+{{- if $cfg.ui }}
+{{- $name := printf "rabbitmq-%s" $tier }}
+{{- $host := printf "%s.socrat.alchemmist.xyz" (ternary "rabbitmq" $name (eq $tier "common")) }}
+{{- $groups := list "administrators" "monitors" }}
+{{- range $active.tenants }}
+{{- if and (eq .tier $tier) (not (hasPrefix "probe-" .name)) }}
+{{- $groups = append $groups (printf "developers-%s" .name) }}
+{{- end }}
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: authentik-{{ $name }}, namespace: identity}
+data:
+  {{ $name }}.yaml: |
+    version: 1
+    metadata: {name: Socrat {{ $name }} OIDC}
+    entries:
+      {{- range $group := $groups }}
+      - model: authentik_core.group
+        id: {{ $group }}
+        identifiers: {name: {{ $name }}-{{ $group }}}
+        attrs: {is_superuser: false}
+      {{- end }}
+      - model: authentik_providers_oauth2.scopemapping
+        id: profile
+        identifiers: {name: {{ $name }}-profile}
+        attrs:
+          scope_name: profile
+          expression: |
+            groups = {g.name for g in request.user.ak_groups.all()}
+            roles = []
+            if "{{ $name }}-administrators" in groups:
+                roles.extend(["tag:administrator", "configure:*/*", "read:*/*", "write:*/*"])
+            if "{{ $name }}-monitors" in groups:
+                roles.append("tag:monitoring")
+            {{- range $group := $groups }}
+            {{- if hasPrefix "developers-" $group }}
+            if "{{ $name }}-{{ $group }}" in groups:
+                roles.extend(["tag:management", "read:{{ trimPrefix "developers-" $group }}/diagnostic-*"])
+            {{- end }}
+            {{- end }}
+            return {"rabbit_roles": ["{{ $name }}." + role for role in roles]}
+      - model: authentik_providers_oauth2.oauth2provider
+        id: provider
+        identifiers: {name: homelab-{{ $name }}}
+        attrs:
+          client_id: {{ $name }}
+          client_type: public
+          grant_types: [authorization_code]
+          authentication_flow: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+          authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-explicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+          issuer_mode: per_provider
+          access_token_validity: minutes=5
+          redirect_uris:
+            - {matching_mode: strict, url: https://{{ $host }}/js/oidc-oauth/login-callback.html}
+            - {matching_mode: strict, url: https://{{ $host }}/js/oidc-oauth/logout-callback.html}
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+            - !KeyOf profile
+      - model: authentik_core.application
+        id: app
+        identifiers: {slug: {{ $name }}}
+        attrs:
+          name: RabbitMQ {{ $tier | title }}
+          provider: !KeyOf provider
+          policy_engine_mode: any
+          meta_launch_url: https://{{ $host }}/
+      {{- range $i, $group := $groups }}
+      - model: authentik_policies.policybinding
+        identifiers: {target: !KeyOf app, group: !KeyOf {{ $group }}, order: {{ $i }}}
+        attrs: {enabled: true, failure_result: false}
+      {{- end }}
+{{- end }}
+{{- end }}

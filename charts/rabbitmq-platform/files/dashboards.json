@@ -1,0 +1,78 @@
+{
+  "Overview": [
+    {
+      "title": "Nodes",
+      "expr": "socrat_rabbitmq_nodes",
+      "legend": "{{rabbitmq_tier}} {{broker}}"
+    },
+    {
+      "title": "Mem Used",
+      "expr": "socrat_rabbitmq_mem_used",
+      "legend": "{{rabbitmq_tier}} {{broker}}"
+    },
+    {
+      "title": "Disk Free",
+      "expr": "socrat_rabbitmq_disk_free",
+      "legend": "{{rabbitmq_tier}} {{broker}}"
+    },
+    {
+      "title": "Partitions",
+      "expr": "socrat_rabbitmq_partitions",
+      "legend": "{{rabbitmq_tier}} {{broker}}"
+    },
+    {
+      "title": "Canary",
+      "expr": "socrat_rabbitmq_canary",
+      "legend": "{{rabbitmq_tier}} {{broker}}"
+    },
+    {
+      "title": "Management Up",
+      "expr": "socrat_rabbitmq_management_up",
+      "legend": "{{rabbitmq_tier}} {{broker}}"
+    }
+  ],
+  "Applications": [
+    {
+      "title": "Publish Per Second",
+      "expr": "sum by (rabbitmq_tier, vhost) (rate(socrat_rabbitmq_publish_total[5m]))",
+      "legend": "{{rabbitmq_tier}} {{vhost}}"
+    },
+    {
+      "title": "Deliver Get Per Second",
+      "expr": "sum by (rabbitmq_tier, vhost) (rate(socrat_rabbitmq_deliver_get_total[5m]))",
+      "legend": "{{rabbitmq_tier}} {{vhost}}"
+    },
+    {
+      "title": "Ack Per Second",
+      "expr": "sum by (rabbitmq_tier, vhost) (rate(socrat_rabbitmq_ack_total[5m]))",
+      "legend": "{{rabbitmq_tier}} {{vhost}}"
+    },
+    {
+      "title": "Redeliver Per Second",
+      "expr": "sum by (rabbitmq_tier, vhost) (rate(socrat_rabbitmq_redeliver_total[5m]))",
+      "legend": "{{rabbitmq_tier}} {{vhost}}"
+    }
+  ],
+  "Queues": [
+    {
+      "title": "Messages Ready",
+      "expr": "socrat_rabbitmq_messages_ready",
+      "legend": "{{rabbitmq_tier}} {{vhost}} {{queue}}"
+    },
+    {
+      "title": "Messages Unacknowledged",
+      "expr": "socrat_rabbitmq_messages_unacknowledged",
+      "legend": "{{rabbitmq_tier}} {{vhost}} {{queue}}"
+    },
+    {
+      "title": "Consumers",
+      "expr": "socrat_rabbitmq_consumers",
+      "legend": "{{rabbitmq_tier}} {{vhost}} {{queue}}"
+    },
+    {
+      "title": "Quorum",
+      "expr": "socrat_rabbitmq_quorum",
+      "legend": "{{rabbitmq_tier}} {{vhost}} {{queue}}"
+    }
+  ]
+}
