@@ -147,6 +147,10 @@ def test_consumer_and_opt_in_ui() -> None:
     route = field(resources["IngressRoute", "rabbitmq-common"], "spec", "routes", 0)
     assert field(route, "middlewares") == [{"name": "rabbitmq-common-private"}]
     assert field(route, "services", 0, "scheme") == "https"
+    transport = plain(field(route, "services", 0, "serversTransport"))
+    sni = field(resources["ServersTransport", transport], "spec", "serverName")
+    assert sni == "rabbitmq-common.rabbitmq.svc.cluster.local"
+    assert sni in entries(field(resources["Certificate", "rabbitmq-common"], "spec", "dnsNames"))
     assert ("IngressRoute", "rabbitmq-critical") not in resources
     data = plain(
         view(resources["ConfigMap", "authentik-rabbitmq-common"]["data"])["rabbitmq-common.yaml"]
