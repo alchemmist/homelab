@@ -27,13 +27,15 @@ spec:
           for: 2m
           labels: {severity: warning, rabbitmq_tier: {{ $tier }}}
           annotations: {summary: "Missing {{ $tier }} broker"}
-        {{- end }}
         {{- range $alert := $.Files.Get "files/alerts.json" | fromJsonArray }}
+        {{- if or (not $alert.tier) (eq $alert.tier $tier) }}
         - alert: RabbitMQ{{ $alert.name }}
-          expr: {{ $alert.expr | quote }}
+          expr: {{ $alert.expr | replace "TIER" $tier | quote }}
           for: {{ $alert.duration }}
-          labels: {severity: {{ $alert.severity }}}
+          labels: {severity: {{ $alert.severity }}, rabbitmq_tier: {{ $tier }}}
           annotations: {summary: {{ $alert.summary | quote }}}
+        {{- end }}
+        {{- end }}
         {{- end }}
 {{- range $title, $panels := $.Files.Get "files/dashboards.json" | fromJson }}
 {{- $uid := printf "socrat-rabbitmq-%s" ($title | lower) }}

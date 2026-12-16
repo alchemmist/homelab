@@ -113,7 +113,13 @@ def test_tiers_and_runtime_rights() -> None:
         == 5
     )
     rules = field(resources["PrometheusRule", "socrat-rabbitmq"], "spec", "groups", 0, "rules")
-    assert len(entries(rules)) == 15
+    assert len(entries(rules)) == 25
+    for rule in entries(rules):
+        tier_label = plain(field(rule, "labels", "rabbitmq_tier"))
+        assert tier_label in ("common", "critical")
+        assert tier_label in plain(field(rule, "expr"))
+        if field(rule, "alert") == "RabbitMQQuorumLost":
+            assert tier_label == "critical"
     for title in ("overview", "applications", "queues"):
         dashboard = view(resources["ConfigMap", "socrat-rabbitmq-" + title]["data"])
         assert json.loads(plain(next(iter(dashboard.values()))))["panels"]
