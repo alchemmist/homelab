@@ -319,7 +319,8 @@ def test_official_ui_hosts_match_exact_authentik_callbacks() -> None:
         assert f"meta_launch_url: https://{host}/" in data
         blueprint = yaml.safe_load(without_reference_tags(data))
         (provider,) = [entry for entry in blueprint["entries"] if entry.get("id") == "provider"]
-        assert provider["attrs"]["redirect_uris"] == [
+        redirects = provider["attrs"]["redirect_uris"]
+        assert sorted(redirects, key=lambda item: item["redirect_uri_type"]) == [
             {
                 "matching_mode": "strict",
                 "redirect_uri_type": kind,
