@@ -258,3 +258,15 @@ def test_delivery_namespace_is_a_string() -> None:
     for kind in ("Secret", "Role", "RoleBinding"):
         name = "socrat-rabbitmq-demo" if kind == "Secret" else "deliver-socrat-rabbitmq-demo"
         assert field(resources[kind, name], "metadata", "namespace") == "true"
+
+
+def test_catalog_and_collector_enable_only_common() -> None:
+    """Keep the reviewed promotion stage aligned with the sole scrape pipeline."""
+    resources = render()
+    observed = {name for kind, name in resources if kind == "RabbitmqCluster"}
+    assert observed == {"rabbitmq-common"}
+    assert not any(kind == "IngressRoute" for kind, _ in resources)
+    values = yaml.safe_load((ROOT / "charts/prometheus/values.yaml").read_text())
+    assert values["rabbitmqTiers"] == ["common"]
+    assert ("Service", "rabbitmq-common-metrics") in resources
+    assert ("Service", "rabbitmq-critical-metrics") not in resources

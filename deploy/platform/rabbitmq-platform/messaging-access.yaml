@@ -1,5 +1,5 @@
 ---
-stage: trust
+stage: common
 tiers:
   common:
     nodes: [socrat-0]
