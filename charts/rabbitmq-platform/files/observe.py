@@ -9,10 +9,15 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import TYPE_CHECKING, override
 from urllib.request import Request, urlopen
 
 import pika
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+MAJORITY = 2
 logging.disable(logging.CRITICAL)
 host = os.environ["HOST"]
 tier = os.environ["TIER"]
@@ -20,19 +25,23 @@ probe = Path("/probe")
 monitor = Path("/monitor")
 
 
-def collect():
+def collect() -> "Iterator[str]":
     """Use a monitoring-only identity; never expose response bodies or headers."""
     context = ssl.create_default_context(cafile="/probe/ca.crt")
     auth = ":".join((monitor / k).read_text() for k in ("username", "password"))
     token = base64.b64encode(auth.encode()).decode()
 
-    def fetch(endpoint):
+    def fetch(endpoint: str) -> list[dict[str, object]]:
         request = Request(
             f"https://{host}:15671/api/{endpoint}",
             headers={"Authorization": "Basic " + token},
         )
         with urlopen(request, context=context, timeout=3) as response:
-            return json.load(response)
+            result = json.load(response)
+            if not isinstance(result, list) or not all(isinstance(row, dict) for row in result):
+                reason = "Unexpected management API response"
+                raise ValueError(reason)
+            return result
 
     nodes = fetch("nodes")
     yield "nodes " + str(sum(bool(n["running"]) for n in nodes))
@@ -43,29 +52,33 @@ def collect():
             if key in n:
                 yield f"{key}{{broker={json.dumps(n['name'])}}} {n[key]}"
     queues = fetch("queues")
-    seen = set()
+    seen: set[tuple[str, str]] = set()
     for queue in queues:
         if queue["name"] not in ("work", "dead"):
             continue
         vhost = queue["vhost"]
+        if not isinstance(vhost, str) or not isinstance(queue["name"], str):
+            continue
         labels = f"vhost={json.dumps(vhost)},queue={json.dumps(queue['name'])}"
         seen.add((vhost, queue["name"]))
         for key in ("consumers", "messages_ready", "messages_unacknowledged"):
             if key in queue:
                 yield f"{key}{{{labels}}} {queue[key]}"
         for key in ("publish", "deliver_get", "ack", "redeliver"):
-            value = queue.get("message_stats", {}).get(key, 0)
+            stats = queue.get("message_stats")
+            value = stats.get(key, 0) if isinstance(stats, dict) else 0
             yield f"{key}_total{{{labels}}} {value}"
         if tier == "critical":
-            available = queue["type"] == "quorum" and len(queue.get("online", [])) >= 2
+            online = queue.get("online")
+            available = (
+                queue["type"] == "quorum" and isinstance(online, list) and len(online) >= MAJORITY
+            )
             yield f"quorum{{{labels}}} {int(available)}"
-    expected = {
-        (v, q) for v in os.environ["VHOSTS"].split(",") for q in ("work", "dead")
-    }
+    expected = {(v, q) for v in os.environ["VHOSTS"].split(",") for q in ("work", "dead")}
     yield "missing_queues " + str(len(expected - seen))
 
 
-def roundtrip():
+def roundtrip() -> int:
     """Consume only the synthetic vhost and verify the exact published nonce."""
     ctx = ssl.create_default_context(cafile="/probe/ca.crt")
     params = pika.URLParameters((probe / "RABBITMQ_URL").read_text())
@@ -102,7 +115,8 @@ def roundtrip():
 class Handler(BaseHTTPRequestHandler):
     """Serve the last observation without making a scrape trigger a publish."""
 
-    def do_GET(self):
+    def do_GET(self) -> None:
+        """Serve Prometheus exposition only at the metrics endpoint."""
         if self.path != "/metrics":
             self.send_error(404)
             return
@@ -111,15 +125,17 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
-    def log_message(self, *args):
-        return
+    @override
+    def log_message(self, format: str, *args: object) -> None:
+        """Do not log request data."""
+        del format, args
 
 
 server = HTTPServer(("", 9108), Handler)
 server.timeout = 1
 while True:
     try:
-        lines = list(collect()) + ["management_up 1"]
+        lines = [*collect(), "management_up 1"]
     except Exception:
         lines = ["management_up 0"]
     try:
