@@ -5,7 +5,7 @@
 {{- range $tenants }}
 {{- if or (hasKey $seen .name) (not (hasKey $tiers .tier)) }}{{ fail "duplicate tenant or missing broker tier" }}{{ end }}
 {{- if and (hasPrefix "probe-" .name) (or (ne .name (printf "probe-%s" .tier)) (ne .namespace "rabbitmq") (ne .app .name)) }}{{ fail "reserved probe identity" }}{{ end }}
-{{- if hasPrefix "observe-" .name }}{{ fail "reserved monitor permission prefix" }}{{ end }}
+{{- if or (hasPrefix "observe-" .name) (hasPrefix "dlx-" .name) }}{{ fail "reserved topology prefix" }}{{ end }}
 {{- $_ := set $seen .name true }}
 {{- $cluster := printf "rabbitmq-%s" .tier }}
 {{- $type := ternary "quorum" "classic" (eq .tier "critical") }}
@@ -79,6 +79,16 @@ spec:
   name: events
   type: direct
   durable: true
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Exchange
+metadata: {name: dlx-{{ .name }}}
+spec:
+  rabbitmqClusterReference: {name: {{ $cluster }}}
+  vhost: {{ .name | quote }}
+  name: failures
+  type: direct
+  durable: true
 {{- range $queue := list "work" "dead" }}
 ---
 apiVersion: rabbitmq.com/v1beta1
@@ -98,7 +108,7 @@ metadata: {name: {{ $tenant }}-{{ $queue }}}
 spec:
   rabbitmqClusterReference: {name: {{ $cluster }}}
   vhost: {{ $tenant | quote }}
-  source: events
+  source: {{ ternary "failures" "events" (eq $queue "dead") }}
   destination: {{ $queue }}
   destinationType: queue
   routingKey: {{ $queue }}
@@ -115,7 +125,7 @@ spec:
   applyTo: queues
   definition:
     overflow: reject-publish
-    dead-letter-exchange: events
+    dead-letter-exchange: failures
     dead-letter-routing-key: dead
     {{- if eq $type "quorum" }}
     delivery-limit: 5

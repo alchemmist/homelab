@@ -102,6 +102,12 @@ def test_tiers_and_runtime_rights() -> None:
         for suffix in ("-work", "-dead"):
             q = view(resources["Queue", user + suffix]["spec"])
             assert q["type"] == queue and q["durable"] and q["deletionPolicy"] == "retain"
+        assert field(resources["Binding", user + "-work"], "spec", "source") == "events"
+        assert field(resources["Binding", user + "-dead"], "spec", "source") == "failures"
+        assert (
+            field(resources["Policy", user], "spec", "definition", "dead-letter-exchange")
+            == "failures"
+        )
         assert view(resources["Permission", user]["spec"])["permissions"] == {
             "configure": "^$",
             "read": "^work$",
