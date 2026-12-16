@@ -12,3 +12,7 @@
 {{- end -}}
 {{- dict "tiers" $tiers "tenants" $tenants | toJson -}}
 {{- end -}}
+
+{{- define "rabbitmq.uiHost" -}}
+{{- printf "rabbitmq.%s.socrat.alchemmist.xyz" . -}}
+{{- end -}}

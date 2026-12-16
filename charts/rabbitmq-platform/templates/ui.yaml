@@ -5,7 +5,7 @@
 {{- if $cfg.ui }}
 {{- if empty $.Values.privateCIDRs }}{{ fail "private operator CIDRs required" }}{{ end }}
 {{- $name := printf "rabbitmq-%s" $tier }}
-{{- $host := printf "%s.socrat.alchemmist.xyz" (ternary "rabbitmq" $name (eq $tier "common")) }}
+{{- $host := include "rabbitmq.uiHost" $tier }}
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate

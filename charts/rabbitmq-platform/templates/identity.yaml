@@ -1,8 +1,8 @@
 {{- $active := include "rabbitmq.active" . | fromJson }}
 {{- range $tier, $cfg := $active.tiers }}
-{{- if $cfg.ui }}
+{{- if or $cfg.ui $cfg.stageIdentity }}
 {{- $name := printf "rabbitmq-%s" $tier }}
-{{- $host := printf "%s.socrat.alchemmist.xyz" (ternary "rabbitmq" $name (eq $tier "common")) }}
+{{- $host := include "rabbitmq.uiHost" $tier }}
 {{- $groups := list "administrators" "monitors" }}
 {{- range $active.tenants }}
 {{- if and (eq .tier $tier) (not (hasPrefix "probe-" .name)) }}

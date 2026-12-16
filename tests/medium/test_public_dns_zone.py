@@ -111,6 +111,10 @@ def test_rustfs_names_additive_without_changes_to_existing_records() -> None:
     for home, vps in [(True, True), (False, True), (True, False), (False, False)]:
         new = zone.render(123, home_up=home, vps_up=vps).splitlines()
         new = _reviewed_openhands_addition(new, zone.healthy_addresses(home_up=home, vps_up=vps))
+        for tier in ("common", "critical"):
+            rabbit = f"rabbitmq.{tier}.socrat IN A "
+            assert [r for r in new if r.startswith(rabbit)] == [rabbit + zone.HOME]
+            new = [r for r in new if not r.startswith(rabbit)]
         mariadb_prefix = "mariadb.socrat IN A "
         assert [r for r in new if r.startswith(mariadb_prefix)] == [mariadb_prefix + zone.HOME]
         new = [r for r in new if not r.startswith(mariadb_prefix)]

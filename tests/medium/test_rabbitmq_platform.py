@@ -270,3 +270,38 @@ def test_catalog_and_collector_enable_only_common() -> None:
     assert values["rabbitmqTiers"] == ["common"]
     assert ("Service", "rabbitmq-common-metrics") in resources
     assert ("Service", "rabbitmq-critical-metrics") not in resources
+
+
+def test_stage_common_identity_without_opening_management() -> None:
+    """The first promotion adds only an unmounted blueprint, never a live route."""
+    staged = render()
+    blueprint = staged.pop(("ConfigMap", "authentik-rabbitmq-common"))
+    assert field(blueprint, "metadata", "namespace") == "identity"
+    assert staged == render("--set", "tiers.common.stageIdentity=false")
+    assert ("IngressRoute", "rabbitmq-common") not in staged
+    assert ("ConfigMap", "authentik-rabbitmq-critical") not in staged
+    assert ("ConfigMap", "authentik-rabbitmq-common") not in render("--set", "stage=trust")
+
+
+def test_official_ui_hosts_match_exact_authentik_callbacks() -> None:
+    """Bind each tier to one host across TLS, routing and OIDC."""
+    resources = render(
+        "--set",
+        "stage=both,tiers.common.ui=true,tiers.critical.ui=true,privateCIDRs[0]=10.10.0.0/24",
+    )
+    for tier in ("common", "critical"):
+        name = f"rabbitmq-{tier}"
+        host = f"rabbitmq.{tier}.socrat.alchemmist.xyz"
+        route = resources["IngressRoute", name]
+        assert field(route, "spec", "routes", 0, "match") == f"Host(`{host}`)"
+        assert field(resources["Certificate", name + "-ui"], "spec", "dnsNames") == [host]
+        config = resources["ConfigMap", "authentik-" + name]
+        data = plain(field(config, "data", name + ".yaml"))
+        assert f"meta_launch_url: https://{host}/" in data
+        for action in ("login", "logout"):
+            url = f"https://{host}/js/oidc-oauth/{action}-callback.html"
+            assert f"matching_mode: strict, url: {url}" in data
+        broker = resources["RabbitmqCluster", name]
+        settings = plain(field(broker, "spec", "rabbitmq", "additionalConfig"))
+        assert "management.oauth_disable_basic_auth = true" in settings
+        assert f"management.oauth_client_id = {name}" in settings
