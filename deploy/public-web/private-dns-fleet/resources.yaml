@@ -57,6 +57,8 @@ data:
     mariadb.socrat IN A 109.173.40.247
     netbird-relay-vps.socrat IN A 109.120.141.60
     pg.socrat IN A 109.173.40.247
+    rabbitmq.common.socrat IN A 109.173.40.247
+    rabbitmq.critical.socrat IN A 109.173.40.247
     redis.socrat IN A 109.173.40.247
     rooms IN A 109.173.40.247
     sync IN A 109.173.40.247
@@ -134,7 +136,7 @@ spec:
         app.kubernetes.io/instance: authority-home
       annotations:
         homelab.alchemmist.xyz/zone-hash: >-
-          32a6da0f4653f1966755106f2ebdd8d23ac7666083bf6b0680c73b7e97cad24a
+          db98ed72d9a8ff2c0f1a9c2034b3d8b160f71d523416ee6a9b61ca2938599f4c
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-0
@@ -239,6 +241,8 @@ data:
     mariadb.socrat IN A 109.173.40.247
     netbird-relay-vps.socrat IN A 109.120.141.60
     pg.socrat IN A 109.173.40.247
+    rabbitmq.common.socrat IN A 109.173.40.247
+    rabbitmq.critical.socrat IN A 109.173.40.247
     redis.socrat IN A 109.173.40.247
     rooms IN A 109.173.40.247
     sync IN A 109.173.40.247
@@ -316,7 +320,7 @@ spec:
         app.kubernetes.io/instance: authority-moscow
       annotations:
         homelab.alchemmist.xyz/zone-hash: >-
-          5f73faf2750c4c7feb4621c465fac9ab2dfd9a689be1846170838a554682381b
+          3b61947b9634ee35bbf4e04f52f403d16f25fb5b9a5cf3f8781b586ae8f09fae
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-4
@@ -421,6 +425,8 @@ data:
     mariadb.socrat IN A 109.173.40.247
     netbird-relay-vps.socrat IN A 109.120.141.60
     pg.socrat IN A 109.173.40.247
+    rabbitmq.common.socrat IN A 109.173.40.247
+    rabbitmq.critical.socrat IN A 109.173.40.247
     redis.socrat IN A 109.173.40.247
     rooms IN A 109.173.40.247
     sync IN A 109.173.40.247
@@ -498,7 +504,7 @@ spec:
         app.kubernetes.io/instance: authority-nl
       annotations:
         homelab.alchemmist.xyz/zone-hash: >-
-          2f7e8f18008f090804dbf8f2ca31e1d10b28b35c898a0ee084636eb6172be0c4
+          35d6c486dfeca6e94642783cafd4e07f589df7889db6ebe2a42b4edc6e591e87
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-2
