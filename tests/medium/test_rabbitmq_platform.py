@@ -199,6 +199,12 @@ def test_consumer_and_opt_in_ui() -> None:
         ("tiers.common.storage=nfs-shared", "rabbitmq-local-retain"),
         ("tiers.common.ui=true", "private operator CIDRs required"),
         ("tiers.common.ui=true,privateCIDRs[0]=0.0.0.0/0", "pattern"),
+        (
+            "tiers.common.ui=true,privateCIDRs[0]=10.10.0.0/24,privateCIDRs[1]=10.999.0.1/24",
+            "pattern",
+        ),
+        ("tiers.common.ui=true,privateCIDRs[0]=10.0.1/24", "pattern"),
+        ("tiers.common.ui=true,privateCIDRs[0]=192.168.0.1/33", "pattern"),
         ("tenants[1].name=probe-common", "duplicate tenant or missing broker tier"),
         ("tenants[0].namespace=foreign", "reserved probe identity"),
         ("tenants[1].queues=1", "minimum"),
