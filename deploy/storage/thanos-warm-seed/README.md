@@ -434,3 +434,37 @@ series, and either latest observation older than eight seconds. Recheck through
 the entire run. The independent recovery window still requires every live
 signal, S5 workspace review and an operator-controlled lease; never substitute
 this diagnostic for the observer or relax freshness to compensate for lag.
+
+## Cold relocation: preparation and source stop only
+
+`warmColdMove: source` keeps the serving chart unchanged. These stages are
+not a transfer, a target start or a retirement mechanism. Use separate GitOps
+revisions, never advance more than one stage at a time. Helm cannot enforce
+transition order. The hold on the raw compactor stays in place. Do not start
+while a voter is unavailable or the independent recovery checks are failing.
+
+1. `prepare` declares only `thanos-warm-s5-cold-v1`, a new retained `local-hdd`
+   claim. Never reuse the partial S5 candidate, compactor workspace or TSDB.
+   Expect Pending until a separately reviewed S5 consumer binds it. Verify the
+   new PV UID, reclaim policy, node affinity and mounted device against
+   `docs/platform/storage/storage-tiers.md`. Reject preexisting contents.
+   Verify the exact RustFS build can restore an isolated cold copy including
+   its internal metadata and identities. Budget actual source bytes, verified
+   transfer throughput, full readback and rollback before stopping anything.
+2. `drain` suspends both warm CronJobs. It does not kill existing Jobs. Wait
+   for all active runs and any other marker writers to exit. Verify fresh
+   uploads, the local TSDB's oldest unshipped block and remaining retention.
+   Record the last confirmed upload, source PVC UID and a private recovery
+   snapshot. Leave the S5 Prometheus process, WAL and shipper journal intact.
+3. `offline` additionally scales only `thanos-warm-api` to zero. Historical
+   reads and shipping can fail until service resumes. Check there is no Pod
+   using the source claim, no endpoint and no other writer. Never copy a live
+   RustFS tree. Mount the stopped source read-only. Require an authenticated
+   private transfer, full path/metadata and SHA-256 comparison, isolated restore
+   and strict Store parity before considering a separate writer cutover.
+4. Abort before the measured local retention deadline minus the full recovery
+   and catch-up budget. Before any target writes, stop and unmount copy workers,
+   return to `drain`, verify source TLS, Store reads and shipper catch-up, then
+   `prepare` to resume schedules. Watch for missed executions on unsuspend.
+   After target writes, never switch back without a reconciled delta. Neither
+   rollback nor a successful copy authorizes deletion or pruning of either PVC.
