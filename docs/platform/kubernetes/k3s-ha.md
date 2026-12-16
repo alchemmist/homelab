@@ -564,3 +564,33 @@ committed; API write on 4 read through 1. Pre-change snapshot on 0:
 Moscow worker role or enable its agent-oriented transit watchdog timer: both
 remain disabled; workload-only automation is a separate cutover. No HOME
 partition was performed in this operation.
+
+## Voter memory stalls
+
+`SocratEtcdVoterMemoryStalls` is a host warning, not an etcd health check.
+On voters 0, 2 and 4, the five-minute rate of Linux full memory PSI measures
+how much time all non-idle tasks were stalled on memory. A rate above 0.1 for
+two minutes warrants checking the voter even if the kernel has killed nothing.
+The rate and host identity must both have samples younger than 90 seconds.
+A warning already firing stays active for 15 minutes after the last match to
+bridge intermittent scrapes. A held alert need not reflect current pressure;
+expiry without fresh data is **not** recovery. The independent leader-health
+and quorum rules still apply. Update the voter selector with any membership change.
+
+1. Compare the graph with fresh `node_vmstat_pswpin`, `node_vmstat_pswpout`
+   and `node_pressure_io_stalled_seconds_total` rates on the other voters.
+   Do not add PSI fractions: stalls can overlap. Check sample counts and time
+   of last kubelet scrape before attributing pressure to any container.
+2. Compare Node Lease renewal, API readiness, fresh leader reports, applied
+   progress and failed proposals. If only two voters are verified, protect
+   both and defer maintenance. An active systemd unit is not proof of progress.
+3. Review host headroom and workload placement with the owner. Never reset
+   etcd, drop caches, disable swap or evict workloads in response to PSI alone.
+   Verify sustained pressure relief and independent voter progress before
+   declaring the incident over.
+
+The initial threshold comes from the [December 16 pressure incident](https://github.com/alchemmist/homelab/issues/969#issuecomment-7764918080).
+At one-minute evaluation points the candidate exceeded 10% on voter 2 from
+07:49 through 07:54 UTC; the last Lease was at 07:53:29. This is retrospective
+calibration, not proof of notification lead time. Review repeated warnings and
+scrape gaps before tuning the threshold or hold.
