@@ -304,3 +304,26 @@ and the serving Pod UID remained unchanged. While this fence is enforced a
 new Pod from the old ReplicaSet cannot be scheduled as a replacement. Do not
 leave this maintenance state unattended; cancel to the verified audit policy
 if the bounded rollout cannot proceed. No native handoff or voter change.
+
+### NL catch-up budget (16 December 2026)
+
+Six leader-side snapshot transfers to the NL voter took 3,335 seconds in
+aggregate. The last transfer took 549 seconds. At 18:17:56 UTC the local
+applied index advanced from 60,947,241 to 60,995,871. The leader was already
+at 61,004,143 at 18:18:05; the 600-second warm start ended at about 18:18:24.
+The 840-second NL start budget leaves about 290 seconds after a similar
+transfer while remaining below the observed 15-minute server readiness
+failure. The outer oneshot needs 1,140 seconds including rollback margin.
+This does not change Raft, network throughput or the retained log window.
+
+On the pinned standalone installation, the local `warm-return-timeout.conf`
+overrides the base unit. During idle healthy native fallback only, preserve
+private rollback copies and update both the existing JSON start deadline and
+that drop-in together. Do not redeploy the whole role over the pinned build.
+Verify `TimeoutStartUSec` after daemon-reload, restore the timer and let the
+coordinator decide when to return. Never clear a claim or start K3s directly.
+Verify native health until ownership transfers. Compare applied indexes on
+all three members across multiple samples and check Node readiness. If a
+second snapshot starts instead of log catch-up, investigate leader log
+availability and transport rather than extending the deadline again. Revert
+both settings together only while the controller is idle and fenced.
