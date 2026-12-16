@@ -332,6 +332,9 @@ def test_catalog_opens_only_common_after_certificate() -> None:
         field(resources["RabbitmqCluster", name], "spec", "rabbitmq", "additionalConfig")
     )
     issuer = f"https://auth.socrat.alchemmist.xyz/application/o/{name}/"
+    assert "management.oauth_enabled = true\n" in settings
+    assert "management.oauth_disable_basic_auth = true\n" in settings
+    assert "!Path(`/api/login`)" in plain(field(api, "match"))
     assert f"auth_oauth2.issuer = {issuer}\n" in settings
     assert f"auth_oauth2.jwks_uri = {issuer}jwks/" in settings
     assert f"management.oauth_metadata_url = {issuer}.well-known/openid-configuration" in settings
