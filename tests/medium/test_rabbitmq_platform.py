@@ -146,6 +146,9 @@ def test_consumer_and_opt_in_ui() -> None:
     assert "data" not in resources["Secret", "socrat-rabbitmq-demo"]
     route = field(resources["IngressRoute", "rabbitmq-common"], "spec", "routes", 0)
     assert field(route, "middlewares") == [{"name": "rabbitmq-common-private"}]
+    middleware = plain(field(route, "middlewares", 0, "name"))
+    sources = field(resources["Middleware", middleware], "spec", "ipAllowList", "sourceRange")
+    assert sources == ["10.10.0.0/24"]
     assert field(route, "services", 0, "scheme") == "https"
     transport = plain(field(route, "services", 0, "serversTransport"))
     sni = field(resources["ServersTransport", transport], "spec", "serverName")
