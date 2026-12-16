@@ -410,3 +410,25 @@ Exact Collector egress to Wishlist8001 is required. Existing extraneous
 ConfigMap/wishlist is NOT pruned; desired resources reconciled, not blanket Argo
 health. Real user slow upload/production login remain outside canary acceptance.
 [Runbook](wishlist-observability.md) and its JSON evidence are authoritative.
+
+## Live HTTP recording parity
+
+Before switching Live panels 25 and 336, compare the actual stored recording
+samples to strict Thanos queries. The first sample with the 15-second rule
+offset was at 2026-12-16 10:12:56.878 UTC. The earliest complete three-hour
+window ends at 13:12:56.878 UTC and is only available after evaluation.
+Run from a reviewed checkout using the existing Grafana dashboard sidecar:
+
+```sh
+kubectl --context Socrat --request-timeout=45s -n cattle-monitoring-system \
+  exec -i deploy/kube-prometheus-stack-grafana -c grafana-sc-dashboard -- \
+  python3 -I -B - < scripts/live_api_parity.py
+```
+
+The check requires 361 real HTTP 200 samples, including both endpoints.
+It checks every code and timestamp, then compares grouped HTTP classes.
+A range selector reads stored samples without lookback filling gaps. The raw
+queries run only after the recording window passes the initial coverage check.
+A failure or partial response means keep the raw queries. A passing result
+covers only the reported window at aligned evaluations, not historical data,
+browser rendering or arbitrary Grafana step sizes. Keep Overview on raw data.
