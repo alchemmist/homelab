@@ -113,7 +113,7 @@ def test_tiers_and_runtime_rights() -> None:
         == 5
     )
     rules = field(resources["PrometheusRule", "socrat-rabbitmq"], "spec", "groups", 0, "rules")
-    assert len(entries(rules)) == 25
+    assert len(entries(rules)) == 27
     for rule in entries(rules):
         tier_label = plain(field(rule, "labels", "rabbitmq_tier"))
         assert tier_label in ("common", "critical")
@@ -154,6 +154,16 @@ def test_consumer_and_opt_in_ui() -> None:
     blueprint = yaml.safe_load(data.replace("!Find ", "").replace("!KeyOf ", ""))
     assert any(e.get("id") == "developers-demo" for e in blueprint["entries"])
     assert "read:demo/diagnostic-*" in data
+    rules = field(resources["PrometheusRule", "socrat-rabbitmq"], "spec", "groups", 0, "rules")
+    missing = [
+        plain(field(r, "expr"))
+        for r in entries(rules)
+        if field(r, "alert") == "RabbitMQCertificateMetricsMissing"
+    ]
+    assert len(missing) == 2
+    for cert in ("rabbitmq-ca", "rabbitmq-common", "rabbitmq-common-ui", "rabbitmq-critical"):
+        assert any(f'name="{cert}"' in expr for expr in missing)
+    assert not any("rabbitmq-critical-ui" in expr for expr in missing)
 
 
 @pytest.mark.parametrize(

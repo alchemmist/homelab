@@ -27,6 +27,16 @@ spec:
           for: 2m
           labels: {severity: warning, rabbitmq_tier: {{ $tier }}}
           annotations: {summary: "Missing {{ $tier }} broker"}
+        - alert: RabbitMQCertificateMetricsMissing
+          expr: >-
+            absent_over_time(certmanager_certificate_expiration_timestamp_seconds{namespace="rabbitmq",name="rabbitmq-ca"}[10m])
+            or absent_over_time(certmanager_certificate_expiration_timestamp_seconds{namespace="rabbitmq",name="rabbitmq-{{ $tier }}"}[10m])
+            {{- if $cfg.ui }}
+            or absent_over_time(certmanager_certificate_expiration_timestamp_seconds{namespace="rabbitmq",name="rabbitmq-{{ $tier }}-ui"}[10m])
+            {{- end }}
+          for: 5m
+          labels: {severity: warning, rabbitmq_tier: {{ $tier }}}
+          annotations: {summary: "Missing certificate telemetry for RabbitMQ {{ $tier }}"}
         {{- range $alert := $.Files.Get "files/alerts.json" | fromJsonArray }}
         {{- if or (not $alert.tier) (eq $alert.tier $tier) }}
         - alert: RabbitMQ{{ $alert.name }}
