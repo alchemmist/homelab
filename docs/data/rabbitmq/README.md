@@ -34,7 +34,7 @@ kubectl --context Socrat -n rabbitmq-system get deployments
 
 ## Onboarding
 
-Add a unique entry under `tenants`, keeping both reserved probes. The name is the vhost and user; choose it once. Target an existing namespace and a workload with exactly the specified `app` label. Review ownership of the namespace, labels and Secret name before merging. Changes to immutable topology are migrations, not in-place renames.
+Add a unique entry under `tenants`, keeping both reserved probes. The name is the vhost and user; choose it once. Target an existing namespace and a workload with exactly the specified `app` label. Review ownership of the namespace, labels and Secret name before merging. An immutable owner ConfigMap at sync wave -2 rejects changing the target namespace or tier in place. Never bypass it with selective resource sync or force replacement. For handoff create a new tenant identity, quiesce the old consumer, drain under approval, revoke old broker access and close sessions, retire old delivery and namespace access, verify fresh authentication fails, then enable the successor. Retained old Secrets are not revocation.
 
 ```yaml
 - name: invoices

@@ -5,10 +5,23 @@
 {{- range $tenants }}
 {{- if or (hasKey $seen .name) (not (hasKey $tiers .tier)) }}{{ fail "duplicate tenant or missing broker tier" }}{{ end }}
 {{- if and (hasPrefix "probe-" .name) (or (ne .name (printf "probe-%s" .tier)) (ne .namespace "rabbitmq") (ne .app .name)) }}{{ fail "reserved probe identity" }}{{ end }}
+{{- if hasPrefix "observe-" .name }}{{ fail "reserved monitor permission prefix" }}{{ end }}
 {{- $_ := set $seen .name true }}
 {{- $cluster := printf "rabbitmq-%s" .tier }}
 {{- $type := ternary "quorum" "classic" (eq .tier "critical") }}
 {{- $tenant := .name }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rabbitmq-owner-{{ .name }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    argocd.argoproj.io/sync-options: "Prune=false,Delete=false"
+immutable: true
+data:
+  namespace: {{ .namespace | quote }}
+  tier: {{ .tier | quote }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
