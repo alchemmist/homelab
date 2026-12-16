@@ -68,6 +68,8 @@ spec:
       auth_oauth2.resource_server_id = {{ $name }}
       auth_oauth2.additional_scopes_key = rabbit_roles
       auth_oauth2.issuer = https://auth.socrat.alchemmist.xyz/application/o/{{ $name }}/
+      auth_oauth2.jwks_uri = https://auth.socrat.alchemmist.xyz/application/o/{{ $name }}/jwks/
+      management.oauth_metadata_url = https://auth.socrat.alchemmist.xyz/application/o/{{ $name }}/.well-known/openid-configuration
       management.oauth_enabled = true
       management.oauth_client_id = {{ $name }}
       management.oauth_scopes = openid profile

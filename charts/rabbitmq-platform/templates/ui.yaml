@@ -9,7 +9,9 @@
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
-metadata: {name: {{ $name }}-ui}
+metadata:
+  name: {{ $name }}-ui
+  annotations: {argocd.argoproj.io/sync-wave: "-2"}
 spec:
   dnsNames: [{{ $host }}]
   secretName: {{ $name }}-ui
@@ -38,7 +40,9 @@ spec:
 ---
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
-metadata: {name: {{ $name }}}
+metadata:
+  name: {{ $name }}
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
 spec:
   entryPoints: [websecure]
   tls: {secretName: {{ $name }}-ui}
