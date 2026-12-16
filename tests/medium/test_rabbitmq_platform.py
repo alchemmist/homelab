@@ -61,6 +61,9 @@ def test_trust_bootstrap_needs_no_topology_webhook() -> None:
     """Avoid a TLS readiness dependency cycle with the topology controller."""
     initial = render("--set", "stage=trust")
     assert not any(plain(x["apiVersion"]).startswith("rabbitmq.com/") for x in initial.values())
+    ca = initial["Certificate", "rabbitmq-ca"]
+    assert field(ca, "spec", "privateKey", "rotationPolicy") == "Never"
+    assert field(initial["ConfigMap", "rabbitmq-scripts"], "data", "overlap.pem") == ""
     job = initial["CronJob", "deliver-socrat-rabbitmq-ca"]
     pod = field(job, "spec", "jobTemplate", "spec", "template", "spec")
     source = field(pod, "volumes", 1, "projected", "sources")

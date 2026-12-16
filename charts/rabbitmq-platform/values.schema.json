@@ -96,6 +96,15 @@
         "common",
         "both"
       ]
+    },
+    "overlapCAs": {
+      "type": "array",
+      "maxItems": 2,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^-----BEGIN CERTIFICATE-----\\n[A-Za-z0-9+/=\\n]+-----END CERTIFICATE-----\\n?$"
+      }
     }
   },
   "definitions": {
