@@ -564,3 +564,41 @@ committed; API write on 4 read through 1. Pre-change snapshot on 0:
 Moscow worker role or enable its agent-oriented transit watchdog timer: both
 remain disabled; workload-only automation is a separate cutover. No HOME
 partition was performed in this operation.
+
+### NL memory stalls and first-start recovery (16 December 2026 UTC)
+
+The 1,966.9 MiB `socrat-2` host advertised its entire 2,014,132 KiB to the
+scheduler. In both incidents local one-minute sysstat records show paging
+before heartbeat loss. Disk reads briefly exceeded 100 MiB/s and then stayed
+near 40,000 KiB/s; this plateau is not proof of a provider limit. At 07:55
+and 14:02, full memory stall averaged 52% and 57%, CPU I/O wait 60% and 64%.
+The last leases were at 07:53:29 and 14:00:32. There was no observed rise
+in `node_vmstat_oom_kill` around either onset. Look at pressure and major
+faults, not just free RAM, CPU or container OOM terminations.
+
+* 07:41: 29 Running/Pending pods requested 1,380 MiB. The x-ui container's
+  working set grew from 167 MiB at 07:30 to 386 MiB at 07:50, still below
+  its 448 MiB request. This is not evidence of a specific process leak.
+* 13:25: 16 Running/Pending pods requested 1,052 MiB. Authentik started on
+  NL at 13:35:10 with a 768 MiB request. The server used 522 MiB at 14:00;
+  at 14:02 total requests were 1,820 MiB. Exclude completed Jobs from sums.
+  The gap in cluster telemetry during the buildup prevents precise attribution.
+* After reboot, available memory exceeded 1 GiB, but the first etcd snapshot
+  took 549 seconds. K3s exited before readiness twice after approximately
+  15 minutes each, reporting deadline exceeded while waiting for the server.
+  This is distinct from paging. Never reset a voter or reboot simply to repeat
+  catch-up. Keep both surviving voters available and verify VPN independently.
+
+Use `ansible/playbooks/socrat-2-memory-reserve.yml` only during healthy native
+fallback with K3s already inactive. It stages a kubelet drop-in for the next
+guarded start, without restart, swap changes or eviction overrides. Reserve
+512 MiB for Kubernetes and 384 MiB for system services; this is a scheduling
+budget, not a measured upper bound for native use. With the observed defaults
+approximately 1,071 MiB remains for pods, enough for the observed 1,052 MiB
+baseline but not either incident mix. Placement order still matters: the
+reserve is not a dedicated slot for VPN or an exclusion policy for Authentik.
+Do not force a return to test it. Verify the effective Node allocatable and
+workload admission after natural rejoin, then monitor pressure under load.
+Rollback only while fenced: verify the staged SHA-256 against the repository,
+remove only `85-homelab-memory-reserve.conf` from the kubelet drop-in directory
+and recheck on the next guarded start. Never edit `00-k3s-defaults.conf`.
