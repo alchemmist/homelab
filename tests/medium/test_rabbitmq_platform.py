@@ -176,6 +176,7 @@ def test_consumer_and_opt_in_ui() -> None:
 @pytest.mark.parametrize(
     ("bad", "diagnostic"),
     [
+        ("tiers.critical.nodes[1]=socrat-2", "socrat-5"),
         ("tiers.critical.nodes[1]=socrat-0", "are equal"),
         ("tiers.common.storage=nfs-shared", "rabbitmq-local-retain"),
         ("tiers.common.ui=true", "private operator CIDRs required"),
@@ -188,3 +189,22 @@ def test_consumer_and_opt_in_ui() -> None:
 def test_reject_unsafe_catalog(bad: str, diagnostic: str) -> None:
     """Require a schema or template diagnostic, not just a failed Helm invocation."""
     render("--set", "stage=both", "--set", bad, reject=diagnostic)
+
+
+def test_critical_placement_matches_storage() -> None:
+    """Require one critical pod per eligible hostname, not a zone assumption."""
+    resources = render("--set", "stage=both")
+    storage = resources["StorageClass", "rabbitmq-local-retain"]
+    nodes = field(storage, "allowedTopologies", 0, "matchLabelExpressions", 0, "values")
+    assert nodes == ["socrat-0", "socrat-1", "socrat-5"]
+    affinity = field(resources["RabbitmqCluster", "rabbitmq-critical"], "spec", "affinity")
+    required = "requiredDuringSchedulingIgnoredDuringExecution"
+    placement = field(
+        affinity, "nodeAffinity", required, "nodeSelectorTerms", 0, "matchExpressions", 0
+    )
+    assert placement == {"key": "kubernetes.io/hostname", "operator": "In", "values": nodes}
+    spread = field(affinity, "podAntiAffinity", required, 0)
+    assert field(spread, "topologyKey") == "kubernetes.io/hostname"
+    assert field(spread, "labelSelector", "matchLabels") == {
+        "app.kubernetes.io/name": "rabbitmq-critical"
+    }

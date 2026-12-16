@@ -116,7 +116,11 @@
           "type": "array",
           "uniqueItems": true,
           "items": {
-            "$ref": "#/definitions/id"
+            "enum": [
+              "socrat-0",
+              "socrat-1",
+              "socrat-5"
+            ]
           }
         },
         "storage": {
