@@ -136,6 +136,9 @@
         "storage": {
           "const": "rabbitmq-local-retain"
         },
+        "stageIdentity": {
+          "type": "boolean"
+        },
         "ui": {
           "type": "boolean"
         }

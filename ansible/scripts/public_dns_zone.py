@@ -110,6 +110,8 @@ STATIC_A = {
     "pg.socrat": [HOME],
     "mariadb.socrat": [HOME],
     "redis.socrat": [HOME],
+    "rabbitmq.common.socrat": [HOME],
+    "rabbitmq.critical.socrat": [HOME],
     "vpn": ["91.189.82.238"],
     "netbird-relay-vps.socrat": [VPS],
     "devsyringe": [HOME],
