@@ -90,6 +90,18 @@ def roundtrip() -> int:
     try:
         channel = connection.channel()
         channel.confirm_delivery()
+        deadline = time.monotonic() + 3
+        stale = False
+        while time.monotonic() < deadline:
+            previous, _, _ = channel.basic_get("work", auto_ack=False)
+            if not previous:
+                break
+            channel.basic_reject(previous.delivery_tag, requeue=False)
+            stale = True
+        else:
+            return 0
+        if stale:
+            return 0
         nonce = uuid.uuid4().bytes
         channel.basic_publish(
             "events",
@@ -98,14 +110,17 @@ def roundtrip() -> int:
             pika.BasicProperties(delivery_mode=2),
             mandatory=True,
         )
-        for _ in range(10):
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
             method, _, body = channel.basic_get("work", auto_ack=False)
             if not method:
                 time.sleep(0.1)
                 continue
+            if body != nonce:
+                channel.basic_reject(method.delivery_tag, requeue=False)
+                return 0
             channel.basic_ack(method.delivery_tag)
-            if body == nonce:
-                return 1
+            return 1
         return 0
     finally:
         if connection.is_open:
