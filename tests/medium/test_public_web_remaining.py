@@ -302,6 +302,18 @@ def test_gatus_checks_use_local_database_paths() -> None:
         "--set",
         "publicEntry.kumaPolicyProxy.spreadAcrossEntrances=true",
     )
+    (config,) = [
+        item
+        for item in docs
+        if item["kind"] == "ConfigMap"
+        and cast("dict[str,object]", item["metadata"])["name"] == "gatus-config"
+    ]
+    settings = yaml.safe_load(cast("dict[str,str]", config["data"])["config.yaml"])
+    assert settings["storage"] == {
+        "type": "postgres",
+        "path": "${GATUS_DATABASE_URL}",
+        "caching": True,
+    }
     (gatus,) = [
         item
         for item in docs

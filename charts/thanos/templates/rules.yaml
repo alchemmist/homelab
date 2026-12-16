@@ -68,7 +68,7 @@ spec:
             spi_graphs: {{ . | quote }}
             {{- end }}
             summary: The Prometheus Thanos sidecar is down.
-            description: No thanos-sidecar target is up. Fresh samples and block upload from socrat-0 stop until the sidecar returns. The alert becomes Firing after 10m.
+            description: No thanos-sidecar target is up. Check the Prometheus pod on socrat-5, recent data in Thanos Query and block uploads to the warm store. Local collection can continue while the sidecar is unavailable. The alert becomes Firing after 10m.
             rancher_url: 'https://rancher.socrat.alchemmist.xyz/dashboard/c/local/explorer/statefulset/cattle-monitoring-system/prometheus-kube-prometheus-stack-prometheus'
         - alert: ThanosRawDiskLow
           expr: |

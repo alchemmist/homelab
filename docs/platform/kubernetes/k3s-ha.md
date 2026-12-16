@@ -490,7 +490,11 @@ required. Do not substitute API-only node 1 when a voter is unreachable.
 
 Compare `start_unix` and `elapsed_s` before aligning observations. Report missing
 hosts as unknown. Compare the within-process `committed_delta` and `applied_delta`
-with the WAL bucket ceilings. Positive deltas show observed local progress,
+with the WAL bucket ceilings. Inspect `failed_delta` separately, even with a
+stable leader: it is the local increase in failed proposals, not a count of
+failed client requests. Missing or regressing failure counters invalidate the
+window. A zero delta cannot clear earlier failures in a longer recovery period.
+Positive commit and apply deltas show observed local progress,
 not that the node caught up, every client could write or the leader was present
 throughout. Zero progress alone cannot distinguish idle traffic from a stall.
 Reject changed processes or regressing counters. Do not combine independent

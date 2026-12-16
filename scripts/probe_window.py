@@ -174,8 +174,14 @@ def summarize(payload: Payload, end: int, targets: list[dict[str, str]]) -> Repo
                 if not row[SUCCESS]:
                     counts["failed"] += 1
                     counts["failed_slow_lookup"] += int(slow)
-                    counts["failed_http_200"] += int(row.get(HTTP) == HTTPStatus.OK)
-                    counts["failed_transfer_over_1s"] += int(row.get(TRANSFER, 0) > 1)
+                    zero = row.get(HTTP) == 0
+                    ok = row.get(HTTP) == HTTPStatus.OK
+                    long_transfer = row.get(TRANSFER, 0) > 1
+                    counts["failed_http_zero"] += int(zero)
+                    counts["failed_http_zero_slow_lookup"] += int(zero and slow)
+                    counts["failed_http_200"] += int(ok)
+                    counts["failed_transfer_over_1s"] += int(long_transfer)
+                    counts["failed_http_200_transfer_over_1s"] += int(ok and long_transfer)
     return {
         "end": end,
         "coverage": len(pods) == EXPORTERS and not gaps,
