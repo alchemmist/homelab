@@ -17,6 +17,19 @@ With voters 0/1/2, two votes are required. If `socrat-2` is native and either ho
 
 **Backend.** After boot grace (default 180 s), four consecutive *fencing-eligible* samples and two confirmation checks are required by default. Eligibility requires all of: failure of the workload TCP port (default 32087), failure of the local TLS/WebSocket probe, inactive/failed K3s, and no surviving Kubernetes Xray/x-ui process detected. A TLS timeout alone is recorded but does not count. An active or starting K3s is allowed to repair its pod; a hung but nominally active service can therefore require operator diagnosis. The controller checks recovery assets and the database, persists the native latch, fences K3s and its residual workloads, then starts native 3x-ui and Caddy. Both modes use the same live database: never allow two writers.
 
+**NL first-start exception.** Only the server timer on `socrat-2` may opt in
+with `HOMELAB_NL_BOOT_RECOVERY=socrat-2`. The classic coordinated warm-return
+controller can count a failed sample after five continuous monotonic minutes
+in the first K3s `activating/start` attempt (or a new attempt that has also
+waited five minutes without ever reaching active this boot). Any configured
+listener blocks the exception. Both path failures, the surviving-process veto,
+the existing consecutive samples, confirmations, preflight, latch, full fence
+and native guard still apply. Running, previously active, restarting and
+interlocked owners do not get this exception. The five minutes are not a
+recovery deadline. This deliberately prioritizes VPN availability over the
+unavailable third vote; keep both surviving voters online. Do not copy the
+setting to Moscow or use it to bypass the coordinated warm return.
+
 **Moscow relay.** After four failed data-path samples the controller tests the upstream path directly from Moscow over the mesh. If upstream or the mesh path also fails, it records the diagnosis rather than fencing the worker. The controller acts locally only when upstream is healthy but the local path still fails: it can stop the worker agent, terminate verified production relay processes, check that the public TCP/UDP ports are free, and start the native relay. Unknown port ownership blocks activation. API loss alone does not qualify. The external witness and shared return lock are not prerequisites for emergency local activation.
 
 ## From native service back to Kubernetes
