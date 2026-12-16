@@ -13,6 +13,25 @@ ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "deploy/platform/rabbitmq-platform/messaging-access.yaml"
 
 
+def without_reference_tags(data: str) -> str:
+    """Remove only Authentik reference tokens, preserving quoted and block scalars."""
+    tags = [token for token in yaml.scan(data) if isinstance(token, yaml.tokens.TagToken)]
+    for tag in reversed(tags):
+        if tag.value in (("!", "Find"), ("!", "KeyOf")):
+            data = data[: tag.start_mark.index] + data[tag.end_mark.index :]
+    return data
+
+
+def test_blueprint_reference_tokens_preserve_literals() -> None:
+    """Only actual YAML tags should disappear before safe loading."""
+    data = "ref: !KeyOf app\nname: '!Find literal'\nexpression: |\n  !KeyOf literal\n"
+    assert yaml.safe_load(without_reference_tags(data)) == {
+        "ref": "app",
+        "name": "!Find literal",
+        "expression": "!KeyOf literal\n",
+    }
+
+
 def field(item: object, *path: str | int) -> object:
     """Follow a manifest path while validating each container type."""
     for key in path:
@@ -189,7 +208,7 @@ def test_consumer_and_opt_in_ui() -> None:
     data = plain(
         view(resources["ConfigMap", "authentik-rabbitmq-common"]["data"])["rabbitmq-common.yaml"]
     )
-    blueprint = yaml.safe_load(data.replace("!Find ", "").replace("!KeyOf ", ""))
+    blueprint = yaml.safe_load(without_reference_tags(data))
     assert any(e.get("id") == "developers-demo" for e in blueprint["entries"])
     assert "read:demo/diagnostic-*" in data
     rules = field(resources["PrometheusRule", "socrat-rabbitmq"], "spec", "groups", 0, "rules")
@@ -298,9 +317,17 @@ def test_official_ui_hosts_match_exact_authentik_callbacks() -> None:
         config = resources["ConfigMap", "authentik-" + name]
         data = plain(field(config, "data", name + ".yaml"))
         assert f"meta_launch_url: https://{host}/" in data
-        for action in ("login", "logout"):
-            url = f"https://{host}/js/oidc-oauth/{action}-callback.html"
-            assert f"matching_mode: strict, url: {url}" in data
+        blueprint = yaml.safe_load(without_reference_tags(data))
+        (provider,) = [entry for entry in blueprint["entries"] if entry.get("id") == "provider"]
+        redirects = provider["attrs"]["redirect_uris"]
+        assert sorted(redirects, key=lambda item: item["redirect_uri_type"]) == [
+            {
+                "matching_mode": "strict",
+                "redirect_uri_type": kind,
+                "url": f"https://{host}/js/oidc-oauth/{action}-callback.html",
+            }
+            for action, kind in (("login", "authorization"), ("logout", "logout"))
+        ]
         broker = resources["RabbitmqCluster", name]
         settings = plain(field(broker, "spec", "rabbitmq", "additionalConfig"))
         assert "management.oauth_disable_basic_auth = true" in settings
@@ -351,7 +378,7 @@ def test_authentik_mounts_only_staged_common_blueprint() -> None:
     ]
     config = render()["ConfigMap", "authentik-rabbitmq-common"]
     data = plain(field(config, "data", "rabbitmq-common.yaml"))
-    blueprint = yaml.safe_load(data.replace("!Find ", "").replace("!KeyOf ", ""))
+    blueprint = yaml.safe_load(without_reference_tags(data))
     groups = [e for e in blueprint["entries"] if e["model"] == "authentik_core.group"]
     assert {g["identifiers"]["name"] for g in groups} == {
         "rabbitmq-common-administrators",
