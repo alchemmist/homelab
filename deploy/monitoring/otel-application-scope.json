@@ -134,6 +134,19 @@
       ]
     },
     {
+      "namespace": "monori",
+      "workloads": [
+        "monori-sync"
+      ],
+      "application": "monori",
+      "productionSdkEnabled": false,
+      "dedicatedClientCertificate": "otel-app-tls-monori",
+      "productionLogCorrelationVerified": false,
+      "notes": [
+        "Worker-only OTLP after dedicated client leaf provisioning; dashboard consumes existing namespace logs."
+      ]
+    },
+    {
       "namespace": "wishlist",
       "workloads": [
         "wishlist"
