@@ -60,4 +60,6 @@ def test_monori_trace_scope(*, enabled: bool) -> None:
         assert env["OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY"] == "/etc/otel-client/tls.key"
         assert env["OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE"] == "/etc/otel-client/tls.crt"
         assert env["OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE"] == "/etc/otel-client/ca.crt"
-        assert env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"].endswith(":44318/v1/traces")
+        assert env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] == (
+            "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces"
+        )
