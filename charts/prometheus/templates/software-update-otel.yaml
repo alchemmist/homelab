@@ -28,6 +28,13 @@ data:
                   labels:
                     namespace: cattle-monitoring-system
                     service: monitoring-update-watch
+            {{- range $tier := .Values.rabbitmqTiers }}
+            - job_name: rabbitmq-{{ $tier }}
+              scrape_interval: 30s
+              static_configs:
+                - targets: [rabbitmq-{{ $tier }}-metrics.rabbitmq.svc:9108]
+                  labels: {rabbitmq_tier: {{ $tier }}}
+            {{- end }}
             - job_name: redis-fleet
               scrape_interval: 15s
               static_configs:

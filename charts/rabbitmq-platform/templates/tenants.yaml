@@ -1,0 +1,113 @@
+{{- $active := include "rabbitmq.active" . | fromJson }}
+{{- $tiers := $active.tiers }}
+{{- $tenants := $active.tenants }}
+{{- $seen := dict }}
+{{- range $tenants }}
+{{- if or (hasKey $seen .name) (not (hasKey $tiers .tier)) }}{{ fail "duplicate tenant or missing broker tier" }}{{ end }}
+{{- if and (hasPrefix "probe-" .name) (or (ne .name (printf "probe-%s" .tier)) (ne .namespace "rabbitmq") (ne .app .name)) }}{{ fail "reserved probe identity" }}{{ end }}
+{{- $_ := set $seen .name true }}
+{{- $cluster := printf "rabbitmq-%s" .tier }}
+{{- $type := ternary "quorum" "classic" (eq .tier "critical") }}
+{{- $tenant := .name }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: amqp-{{ .name }}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: {{ $cluster }}}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .namespace | quote }}}}
+          podSelector: {matchLabels: {app: {{ .app | quote }}}}
+      ports: [{port: 5671}]
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Vhost
+metadata: {name: {{ .name | quote }}}
+spec:
+  rabbitmqClusterReference: {name: {{ $cluster }}}
+  name: {{ .name | quote }}
+  defaultQueueType: {{ $type }}
+  deletionPolicy: retain
+  limits: {connections: {{ .connections }}, queues: {{ .queues }}}
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: User
+metadata: {name: {{ .name | quote }}}
+spec:
+  rabbitmqClusterReference: {name: {{ $cluster }}}
+  usernameFromMeta: true
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Permission
+metadata: {name: {{ .name | quote }}}
+spec:
+  rabbitmqClusterReference: {name: {{ $cluster }}}
+  userReference: {name: {{ .name | quote }}}
+  vhost: {{ .name | quote }}
+  permissions: {configure: '^$', write: '^events$', read: '^work$'}
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Exchange
+metadata: {name: {{ .name | quote }}}
+spec:
+  rabbitmqClusterReference: {name: {{ $cluster }}}
+  vhost: {{ .name | quote }}
+  name: events
+  type: direct
+  durable: true
+{{- range $queue := list "work" "dead" }}
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Queue
+metadata: {name: {{ $tenant }}-{{ $queue }}}
+spec:
+  rabbitmqClusterReference: {name: {{ $cluster }}}
+  vhost: {{ $tenant | quote }}
+  name: {{ $queue }}
+  type: {{ $type }}
+  deletionPolicy: retain
+  durable: true
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Binding
+metadata: {name: {{ $tenant }}-{{ $queue }}}
+spec:
+  rabbitmqClusterReference: {name: {{ $cluster }}}
+  vhost: {{ $tenant | quote }}
+  source: events
+  destination: {{ $queue }}
+  destinationType: queue
+  routingKey: {{ $queue }}
+{{- end }}
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Policy
+metadata: {name: {{ .name | quote }}}
+spec:
+  name: work-failures
+  rabbitmqClusterReference: {name: {{ $cluster }}}
+  vhost: {{ .name | quote }}
+  pattern: '^work$'
+  applyTo: queues
+  definition:
+    dead-letter-exchange: events
+    dead-letter-routing-key: dead
+    {{- if eq $type "quorum" }}
+    delivery-limit: 5
+    dead-letter-strategy: at-least-once
+    overflow: reject-publish
+    {{- end }}
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: OperatorPolicy
+metadata: {name: {{ .name | quote }}}
+spec:
+  name: capacity
+  rabbitmqClusterReference: {name: {{ $cluster }}}
+  vhost: {{ .name | quote }}
+  pattern: '.*'
+  applyTo: queues
+  definition: {max-length-bytes: 268435456, overflow: reject-publish}
+{{- end }}

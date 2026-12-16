@@ -1,0 +1,101 @@
+{{- if ne .Values.stage "trust" }}
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: rabbitmq-local-retain
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false,Delete=false"}
+provisioner: rancher.io/local-path
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain
+allowedTopologies:
+  - matchLabelExpressions:
+      - key: kubernetes.io/hostname
+        values: [socrat-0, socrat-1, socrat-5]
+{{- end }}
+{{- $active := include "rabbitmq.active" . | fromJson }}
+{{- $tiers := $active.tiers }}
+{{- $tenants := $active.tenants }}
+{{- range $tier, $cfg := $tiers }}
+{{- $name := printf "rabbitmq-%s" $tier }}
+{{- $critical := eq $tier "critical" }}
+{{- $count := ternary 3 1 $critical }}
+{{- if ne (len (uniq $cfg.nodes)) $count }}{{ fail "invalid broker placement" }}{{ end }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: {{ $name }}}
+spec:
+  secretName: {{ $name }}-tls
+  issuerRef: {name: rabbitmq-ca}
+  dnsNames:
+    - {{ $name }}
+    - {{ $name }}.rabbitmq
+    - {{ $name }}.rabbitmq.svc
+    - {{ $name }}.rabbitmq.svc.cluster.local
+    - '*.{{ $name }}-nodes.rabbitmq.svc.cluster.local'
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: RabbitmqCluster
+metadata: {name: {{ $name }}}
+spec:
+  image: rabbitmq:{{ $.Chart.AppVersion }}-management
+  replicas: {{ $count }}
+  persistence: {storageClassName: {{ $cfg.storage }}, storage: {{ ternary "20Gi" "10Gi" $critical }}}
+  resources:
+    requests: {cpu: {{ ternary "500m" "250m" $critical }}, memory: {{ ternary "1Gi" "512Mi" $critical }}}
+    limits: {memory: {{ ternary "2Gi" "1Gi" $critical }}}
+  tls: {secretName: {{ $name }}-tls, disableNonTLSListeners: true}
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - {key: kubernetes.io/hostname, operator: In, values: {{ $cfg.nodes | toJson }}}
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - topologyKey: kubernetes.io/hostname
+          labelSelector: {matchLabels: {app.kubernetes.io/name: {{ $name }}}}
+  rabbitmq:
+    additionalPlugins: [rabbitmq_prometheus{{ if $cfg.ui }}, rabbitmq_auth_backend_oauth2{{ end }}]
+    additionalConfig: |
+      disk_free_limit.absolute = 2GB
+      {{- if $cfg.ui }}
+      auth_backends.1 = internal
+      auth_backends.2 = oauth2
+      auth_oauth2.resource_server_id = {{ $name }}
+      auth_oauth2.additional_scopes_key = rabbit_roles
+      auth_oauth2.issuer = https://auth.socrat.alchemmist.xyz/application/o/{{ $name }}/
+      management.oauth_enabled = true
+      management.oauth_client_id = {{ $name }}
+      management.oauth_scopes = openid profile
+      management.oauth_disable_basic_auth = true
+      {{- end }}
+{{- if $critical }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: {{ $name }}}
+spec:
+  minAvailable: 2
+  selector: {matchLabels: {app.kubernetes.io/name: {{ $name }}}}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: {{ $name }}, annotations: {argocd.argoproj.io/sync-wave: "-1"}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: {{ $name }}}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: {{ $name }}}}}]
+      ports: [{port: 4369}, {port: 25672}]
+    - from:
+        - podSelector: {matchLabels: {app: probe-{{ $tier }}}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: rabbitmq-system}}
+        {{- if $cfg.ui }}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+        {{- end }}
+      ports: [{port: 15671}]
+{{- end }}

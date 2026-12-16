@@ -1,0 +1,44 @@
+{{- $active := include "rabbitmq.active" . | fromJson }}
+{{- $tiers := $active.tiers }}
+{{- $tenants := $active.tenants }}
+{{- range $tier, $cfg := $tiers }}
+{{- if $cfg.ui }}
+{{- if empty $.Values.privateCIDRs }}{{ fail "private operator CIDRs required" }}{{ end }}
+{{- $name := printf "rabbitmq-%s" $tier }}
+{{- $host := printf "%s.socrat.alchemmist.xyz" (ternary "rabbitmq" $name (eq $tier "common")) }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: {{ $name }}-ui}
+spec:
+  dnsNames: [{{ $host }}]
+  secretName: {{ $name }}-ui
+  issuerRef: {name: letsencrypt-http01, kind: ClusterIssuer}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: {{ $name }}-private}
+spec:
+  ipAllowList:
+    sourceRange: {{ required "private operator CIDRs required" $.Values.privateCIDRs | toJson }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata: {name: {{ $name }}}
+spec:
+  serverName: {{ $name }}.rabbitmq.svc.cluster.local
+  rootCAsSecrets: [{{ $name }}-tls]
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: {name: {{ $name }}}
+spec:
+  entryPoints: [websecure]
+  tls: {secretName: {{ $name }}-ui}
+  routes:
+    - kind: Rule
+      match: Host(`{{ $host }}`)
+      middlewares: [{name: {{ $name }}-private}]
+      services: [{name: {{ $name }}, port: 15671, scheme: https, serversTransport: {{ $name }}}]
+{{- end }}
+{{- end }}

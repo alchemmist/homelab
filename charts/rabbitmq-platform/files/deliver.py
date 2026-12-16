@@ -1,0 +1,42 @@
+"""Project only a public trust anchor and tenant credentials using name-scoped PATCH."""
+
+import base64
+import json
+import os
+import ssl
+from pathlib import Path
+from urllib.parse import quote
+from urllib.request import ProxyHandler, Request, HTTPSHandler, build_opener
+
+sa = Path("/var/run/secrets/kubernetes.io/serviceaccount")
+source = Path("/source")
+values = {"ca.crt": (source / "ca.crt").read_text()}
+if tenant := os.getenv("TENANT"):
+    user = (source / "username").read_text()
+    password = (source / "password").read_text()
+    host = os.environ["HOST"]
+    values.update(
+        RABBITMQ_HOST=host,
+        RABBITMQ_PORT="5671",
+        RABBITMQ_USERNAME=user,
+        RABBITMQ_PASSWORD=password,
+        RABBITMQ_VHOST=tenant,
+        RABBITMQ_URL=f"amqps://{quote(user, safe='')}:{quote(password, safe='')}@{host}:5671/{tenant}",
+    )
+body = {"data": {k: base64.b64encode(v.encode()).decode() for k, v in values.items()}}
+request = Request(
+    "https://kubernetes.default.svc/api/v1/namespaces/" + os.environ["TARGET"],
+    data=json.dumps(body).encode(),
+    headers={
+        "Content-Type": "application/merge-patch+json",
+        "Authorization": "Bearer " + (sa / "token").read_text(),
+    },
+    method="PATCH",
+)
+client = build_opener(
+    ProxyHandler({}),
+    HTTPSHandler(context=ssl.create_default_context(cafile=str(sa / "ca.crt"))),
+)
+with client.open(request, timeout=10) as response:
+    if response.status != 200:
+        raise RuntimeError("Secret delivery failed")

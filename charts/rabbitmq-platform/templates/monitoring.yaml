@@ -1,0 +1,59 @@
+{{- $active := include "rabbitmq.active" . | fromJson }}
+{{- $tiers := $active.tiers }}
+{{- $tenants := $active.tenants }}
+{{- if $tiers }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: socrat-rabbitmq
+  namespace: cattle-monitoring-system
+  labels: {release: kube-prometheus-stack}
+spec:
+  groups:
+    - name: socrat.rabbitmq
+      rules:
+        {{- range $tier, $cfg := $tiers }}
+        - alert: RabbitMQClusterDown
+          expr: >-
+            absent_over_time(socrat_rabbitmq_observed_seconds{rabbitmq_tier="{{ $tier }}"}[3m])
+            or socrat_rabbitmq_management_up{rabbitmq_tier="{{ $tier }}"} == 0
+            or socrat_rabbitmq_nodes{rabbitmq_tier="{{ $tier }}"} == 0
+          for: 2m
+          labels: {severity: critical, rabbitmq_tier: {{ $tier }}}
+          annotations: {summary: "RabbitMQ {{ $tier }} cannot be verified"}
+        - alert: RabbitMQNodeDown
+          expr: socrat_rabbitmq_nodes{rabbitmq_tier="{{ $tier }}"} < {{ len $cfg.nodes }}
+          for: 2m
+          labels: {severity: warning, rabbitmq_tier: {{ $tier }}}
+          annotations: {summary: "Missing {{ $tier }} broker"}
+        {{- end }}
+        {{- range $alert := $.Files.Get "files/alerts.json" | fromJsonArray }}
+        - alert: RabbitMQ{{ $alert.name }}
+          expr: {{ $alert.expr | quote }}
+          for: {{ $alert.duration }}
+          labels: {severity: {{ $alert.severity }}}
+          annotations: {summary: {{ $alert.summary | quote }}}
+        {{- end }}
+{{- range $title, $panels := $.Files.Get "files/dashboards.json" | fromJson }}
+{{- $uid := printf "socrat-rabbitmq-%s" ($title | lower) }}
+{{- $items := list }}
+{{- range $i, $panel := $panels }}
+{{- $position := dict "w" 12 "h" 8 "x" (mul 12 (mod $i 2)) "y" (mul 8 (div $i 2)) }}
+{{- $source := dict "type" "prometheus" "uid" "prometheus" }}
+{{- $target := dict "refId" "A" "expr" $panel.expr "legendFormat" $panel.legend }}
+{{- $items = append $items (dict "id" (add1 $i) "type" "timeseries" "title" $panel.title "gridPos" $position "datasource" $source "targets" (list $target)) }}
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $uid }}
+  namespace: cattle-monitoring-system
+  labels: {grafana_dashboard: "1"}
+  annotations: {grafana_folder: RabbitMQ}
+data:
+  {{ $uid }}.json: |
+    {{ dict "title" (printf "RabbitMQ %s" $title) "uid" $uid "schemaVersion" 39 "refresh" "30s" "panels" $items | toJson }}
+{{- end }}
+{{- end }}
