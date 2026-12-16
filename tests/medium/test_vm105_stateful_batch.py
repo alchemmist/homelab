@@ -714,6 +714,17 @@ class StatefulBoundaries(unittest.TestCase):
                 if chart in CUTOVERS:
                     expected = historical(CUTOVERS[chart])
                     if chart == "charts/monori":
+                        dashboard = "monori-bank-sync.json"
+                        expected[("ConfigMap", "monori-bank-sync")] = {
+                            "apiVersion": "v1",
+                            "kind": "ConfigMap",
+                            "metadata": {
+                                "name": "monori-bank-sync",
+                                "labels": {"grafana_dashboard": "1"},
+                                "annotations": {"grafana_folder": "Monori"},
+                            },
+                            "data": {dashboard: (R / chart / "files" / dashboard).read_text()},
+                        }
                         meta = _mapping(expected[("Ingress", "monori")]["metadata"])
                         assert "labels" not in meta
                         meta["labels"] = {"homelab.alchemmist.xyz/public-web": "true"}
