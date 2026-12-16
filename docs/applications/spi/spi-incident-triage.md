@@ -2,7 +2,21 @@
 
 ## Current placement checkpoint —16 November 2026
 
-The SPI worker, storage and queue UI passed acceptance on `socrat-5`; the GitHub broker runs separately on `socrat-1`. The [stateful handoff](https://github.com/alchemmist/homelab/blob/2fd1179442b3c7b05c9049dfa4bbaa47bfbc3790/docs/vm105-stateful-20261116.md) records the queue, leases, history, rollback limits and retained failed execution. See `deploy/spi-triage/values.yaml` for the worker configuration and the [system overview](../../platform/system-overview.md) for current placement.
+The SPI worker, storage and queue UI passed acceptance on `socrat-5`; the GitHub broker prefers `socrat-1` and remains eligible on `socrat-0`. The [stateful handoff](https://github.com/alchemmist/homelab/blob/2fd1179442b3c7b05c9049dfa4bbaa47bfbc3790/docs/vm105-stateful-20261116.md) records the queue, leases, history, rollback limits and retained failed execution. See `deploy/spi-triage/values.yaml` for the worker configuration and the [system overview](../../platform/system-overview.md) for current placement.
+
+On December 14 a frozen system manager on `socrat-0` left the node Ready
+but unable to start new containers. Four consecutive broker Jobs there
+exceeded their deadlines. Prefer `socrat-1` so normal renewals can also
+warm the pinned image there while Harbor on 0 is available. This is not
+failover for a bound Pod, guaranteed placement or guaranteed image retention.
+After reconciliation, check the next two scheduled Jobs for actual placement,
+image pulls and completion within 120 seconds. Check projected token file
+age without reading it, then natural worker outcomes. A successful Job does
+not reconcile older 401 failures. If pulls or renewals regress, revert the entire
+placement PR through Git, including the Helm preference, native bundle
+digest pin and both placement test updates. Do not trigger a Job, replay
+workflows or print tokens.
+
 
 The source-extraction checkpoint below is historical. It does not mean production is still awaiting migration. Verify current state before using any historical activation command.
 

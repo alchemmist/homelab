@@ -268,8 +268,24 @@ def expect_spi_cutover(
 
     e4b09e31 keeps graph files accessible, not the SQLite DB at the PVC root.
 
+    In both storage modes only the broker preferred hostname changes for placement.
+
     The static Service selector in the pinned render is already the final one.
     """
+    broker = _mapping(expected["CronJob", "spi-github-broker"]["spec"])
+    job = _mapping(_mapping(broker["jobTemplate"])["spec"])
+    pod = _mapping(_mapping(job["template"])["spec"])
+    affinity = _mapping(_mapping(pod["affinity"])["nodeAffinity"])
+    terms = _sequence(affinity["preferredDuringSchedulingIgnoredDuringExecution"])
+    preference = _mapping(_mapping(terms[0])["preference"])
+    hostname = _mapping(_sequence(preference["matchExpressions"])[0])
+    assert hostname == {
+        "key": "kubernetes.io/hostname",
+        "operator": "In",
+        "values": ["socrat-0"],
+    }
+    hostname["values"] = ["socrat-1"]
+
     expect_ordinary_issuer_dns(expected["Deployment", "spi-queue-ui"])
     policy = _mapping(expected["NetworkPolicy", "spi-queue-ui"]["spec"])
     rule = _mapping(_sequence(policy["ingress"])[0])
