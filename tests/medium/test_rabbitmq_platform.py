@@ -87,6 +87,9 @@ def test_tiers_and_runtime_rights() -> None:
         user = "probe-" + tier
         spec = view(resources["RabbitmqCluster", cluster]["spec"])
         assert spec["replicas"] == replicas
+        dns = entries(field(resources["Certificate", cluster], "spec", "dnsNames"))
+        assert f"*.{cluster}-nodes.rabbitmq.svc" in dns
+        assert f"*.{cluster}-nodes.rabbitmq.svc.cluster.local" in dns
         assert view(spec["tls"])["disableNonTLSListeners"] is True
         assert view(spec["persistence"])["storageClassName"] == "rabbitmq-local-retain"
         assert view(resources["Vhost", user]["spec"])["defaultQueueType"] == queue

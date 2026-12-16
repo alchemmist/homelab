@@ -33,6 +33,7 @@ spec:
     - {{ $name }}.rabbitmq
     - {{ $name }}.rabbitmq.svc
     - {{ $name }}.rabbitmq.svc.cluster.local
+    - '*.{{ $name }}-nodes.rabbitmq.svc'
     - '*.{{ $name }}-nodes.rabbitmq.svc.cluster.local'
 ---
 apiVersion: rabbitmq.com/v1beta1
