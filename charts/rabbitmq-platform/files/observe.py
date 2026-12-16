@@ -173,7 +173,7 @@ def bounded_probe() -> int:
 
 if __name__ == "__main__":
     server = HTTPServer(("", 9108), Handler)
-    payload = b"socrat_rabbitmq_canary 0\n"
+    payload = b""
     Thread(target=server.serve_forever, daemon=True).start()
     while True:
         try:
