@@ -4,9 +4,10 @@ import base64
 import json
 import os
 import ssl
+from http import HTTPStatus
 from pathlib import Path
 from urllib.parse import quote
-from urllib.request import ProxyHandler, Request, HTTPSHandler, build_opener
+from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 
 sa = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 source = Path("/source")
@@ -15,13 +16,14 @@ if tenant := os.getenv("TENANT"):
     user = (source / "username").read_text()
     password = (source / "password").read_text()
     host = os.environ["HOST"]
+    credentials = f"{quote(user, safe='')}:{quote(password, safe='')}"
     values.update(
         RABBITMQ_HOST=host,
         RABBITMQ_PORT="5671",
         RABBITMQ_USERNAME=user,
         RABBITMQ_PASSWORD=password,
         RABBITMQ_VHOST=tenant,
-        RABBITMQ_URL=f"amqps://{quote(user, safe='')}:{quote(password, safe='')}@{host}:5671/{tenant}",
+        RABBITMQ_URL=f"amqps://{credentials}@{host}:5671/{tenant}",
     )
 body = {"data": {k: base64.b64encode(v.encode()).decode() for k, v in values.items()}}
 request = Request(
@@ -38,5 +40,6 @@ client = build_opener(
     HTTPSHandler(context=ssl.create_default_context(cafile=str(sa / "ca.crt"))),
 )
 with client.open(request, timeout=10) as response:
-    if response.status != 200:
-        raise RuntimeError("Secret delivery failed")
+    if response.status != HTTPStatus.OK:
+        message = "Secret delivery failed"
+        raise RuntimeError(message)
