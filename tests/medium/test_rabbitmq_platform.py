@@ -22,16 +22,21 @@ def field(item: object, *path: str | int) -> object:
 
 def render(*args: str, reject: str = "") -> dict[tuple[str, str], dict[str, object]]:
     """Use the production catalog and optionally override the next rollout gate."""
+    app = yaml.safe_load((ROOT / "deploy/argocd/apps/rabbitmq-platform.yaml").read_text())
+    source = app["spec"]["source"]
+    chart = ROOT / source["path"]
+    values = [(chart / value).resolve() for value in source["helm"]["valueFiles"]]
+    assert values == [CATALOG]
     result = subprocess.run(
         [
             "helm",
             "template",
             "rabbitmq-platform",
-            str(ROOT / "charts/rabbitmq-platform"),
+            str(chart),
             "-n",
             "rabbitmq",
             "-f",
-            str(CATALOG),
+            str(values[0]),
             *args,
         ],
         capture_output=True,
