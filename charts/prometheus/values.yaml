@@ -1,5 +1,5 @@
 ---
-rabbitmqTiers: []
+rabbitmqTiers: [common]
 kube-prometheus-stack:
   grafana:
     enabled: false
