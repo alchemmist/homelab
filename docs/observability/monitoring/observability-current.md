@@ -426,7 +426,11 @@ kubectl --context Socrat --request-timeout=45s -n cattle-monitoring-system \
 ```
 
 The check requires 361 real HTTP 200 samples, including both endpoints.
-It checks every code and timestamp, then compares grouped HTTP classes.
+It compares each stored code and timestamp with both Prometheus and Thanos
+range queries. On mismatch it reports three pairwise counts, including keys
+missing on either side. They can overlap; do not sum them. Agreement between
+the two read paths does not prove that the same samples were available when
+the rule ran. Only after code parity does it compare grouped classes in Thanos.
 A range selector reads stored samples without lookback filling gaps. The raw
 queries run only after the recording window passes the initial coverage check.
 A failure or partial response means keep the raw queries. A passing result
