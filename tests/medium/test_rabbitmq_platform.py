@@ -154,6 +154,10 @@ def test_consumer_and_opt_in_ui() -> None:
     assert monitor["vhost"] == "demo"
     assert monitor["userReference"] == {"name": "monitor-common"}
     assert monitor["permissions"] == dict.fromkeys(("configure", "write", "read"), "^$")
+    owner = resources["ConfigMap", "rabbitmq-owner-demo"]
+    assert owner["immutable"] is True
+    assert owner["data"] == {"namespace": "example", "tier": "common"}
+    assert field(owner, "metadata", "annotations", "argocd.argoproj.io/sync-wave") == "-2"
     role = resources["Role", "deliver-socrat-rabbitmq-demo"]
     assert view(role["metadata"])["namespace"] == "example"
     assert role["rules"] == [
