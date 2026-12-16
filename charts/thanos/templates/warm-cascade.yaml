@@ -16,6 +16,9 @@ metadata: {namespace: {{ $.Release.Namespace | quote }}, name: thanos-cascade, l
 spec:
   schedule: '30 * * * *'
   timeZone: Europe/Moscow
+  {{- if has .Values.warmColdMove (list "drain" "offline") }}
+  suspend: true
+  {{- end }}
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 7200
   successfulJobsHistoryLimit: 3
@@ -55,6 +58,9 @@ metadata: {namespace: {{ $.Release.Namespace | quote }}, name: thanos-hour-inven
 spec:
   schedule: '*/15 * * * *'
   timeZone: Europe/Moscow
+  {{- if has .Values.warmColdMove (list "drain" "offline") }}
+  suspend: true
+  {{- end }}
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 7200
   successfulJobsHistoryLimit: 3

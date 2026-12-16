@@ -1,0 +1,20 @@
+{{- $phase := .Values.warmColdMove -}}
+{{- if not (has $phase (list "source" "prepare" "drain" "offline")) -}}
+{{- fail "invalid warmColdMove phase" -}}
+{{- end -}}
+{{- if ne $phase "source" -}}
+{{- if not (and (eq .Values.workshopHold true) (eq .Values.warmCascade true) (eq .Values.fivePhase "shared")) -}}
+{{- fail "cold move requires fenced workshop, warm cascade and stable shared 5m storage" -}}
+{{- end -}}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: thanos-warm-s5-cold-v1
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  storageClassName: local-hdd
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 300Gi}
+{{- end }}

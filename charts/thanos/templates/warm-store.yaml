@@ -51,7 +51,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata: {namespace: {{ $.Release.Namespace | quote }}, name: thanos-warm-api}
 spec:
-  replicas: 1
+  replicas: {{ ternary 0 1 (eq .Values.warmColdMove "offline") }}
   selector: {matchLabels: {app: thanos-warm-api}}
   strategy: {type: Recreate}
   template:
