@@ -25,10 +25,11 @@ def _check(alert: str, time: str, *, firing: bool) -> dict[str, object]:
 
 def _scenario(mode: str, targets: list[str], collector_expr: str) -> dict[str, object]:
     """One scrape per service per exporter. A zero probe result is valid telemetry."""
+    incomplete = {"missing", "empty", "rollout_short", "exporter_missing", "substitution"}
     expected = []
     if mode == "fanout":
         expected = [{"labels": "{}", "value": 0}]
-    elif mode in {"missing", "stale", "empty", "rollout_short", "exporter_missing"}:
+    elif mode in incomplete | {"stale"}:
         expected = [{"labels": "{}", "value": 1}]
     series = []
     pods = ("a", "b", "c") if mode in {"rollout", "rollout_short"} else ("a", "b")
@@ -46,7 +47,9 @@ def _scenario(mode: str, targets: list[str], collector_expr: str) -> dict[str, o
         if mode in {"empty", "rollout"} and pod == "a":
             continue
         for target in targets:
-            labels = f'{{job="service-probes",pod="{pod}",service_id="{target}"}}'
+            substitute = mode == "substitution" and pod == "a" and target == "blog"
+            observed = "blog-old" if substitute else target
+            labels = f'{{job="service-probes",pod="{pod}",service_id="{observed}"}}'
             if mode == "missing" and pod == "a" and target == "blog":
                 continue
             series.append({"series": "up" + labels, "values": "0x4 1x3" if failed else "1x8"})
@@ -71,13 +74,13 @@ def _scenario(mode: str, targets: list[str], collector_expr: str) -> dict[str, o
             _check(
                 COLLECTOR,
                 "2m",
-                firing=mode in {"fanout", "missing", "empty", "rollout_short", "exporter_missing"},
+                firing=mode in incomplete | {"fanout"},
             ),
             _check(BLOG, "2m", firing=mode in {"fanout", "endpoint"}),
             _check(
                 COLLECTOR,
                 "3m",
-                firing=mode in {"stale", "missing", "empty", "rollout_short", "exporter_missing"},
+                firing=mode in incomplete | {"stale"},
             ),
             _check(BLOG, "3m", firing=False),
         ],
@@ -117,6 +120,7 @@ def test_collector_scope(tmp_path: Path) -> None:
             "fanout",
             "endpoint",
             "missing",
+            "substitution",
             "stale",
             "empty",
             "rollout",

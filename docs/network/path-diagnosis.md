@@ -68,3 +68,34 @@ source time, unchanged reachability labels, reply counts, nonnegative mean
 no greater than maximum where available, and textfile scrape errors before
 expanding. Roll back by restoring the previous reviewed script through the
 same scoped copy and waiting for the next scheduled publication.
+
+## Service VPN bootstrap stalls before application startup (#1040)
+
+When `prepare-service-vpn` fails, check init termination times, ready Service
+endpoints and the actual source node. A healthy existing client may already
+have a prepared runtime config. Do not restart it to test bootstrap. A Ready
+node, successful mesh ping or TCP connection does not verify HTTPS.
+
+For an approved source with Python 3, run one copy of the reviewed
+[bootstrap diagnostic](../../scripts/service_vpn_bootstrap.py) from the
+repository root. Prefer the same image digest and network policy on affected
+and control nodes. Verify placement and Pod identity before and after.
+
+```bash
+kubectl --context Socrat --request-timeout=30s -n "$NS" exec -i "$POD" -c "$CONTAINER" -- \
+  python -I -B -S - < scripts/service_vpn_bootstrap.py
+```
+
+This opens at most one TCP connection to the pinned public IPv4 address on
+443 after checking the A answers. It uses the original hostname for SNI and
+certificate verification, sends no HTTP request and never reads a subscription.
+Record UTC, placement and the bounded phase timings only. TCP and TLS each
+have an eight-second socket timeout; DNS uses the system resolver timeout.
+A missing result or exec failure is unknown, not a negative TLS observation.
+
+`verified_tls` (exit 0) does not test HTTP, panel health, credentials, the VPN
+tunnel or IPv6. Other reported outcomes exit 1. For `unexpected_ipv4`, check
+address ownership and DNS before proceeding. Distinguish trust store problems
+from certificate rejection. A `tls_timeout` after TCP success warrants matching
+source and ingress transport evidence, not disabling verification or changing
+MTU on speculation. Check actual init completion and ready endpoints separately.
