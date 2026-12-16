@@ -332,3 +332,22 @@ def test_public_management_requires_bearer_api(tier: str) -> None:
     match = plain(field(api, "match"))
     assert "PathPrefix(`/api/`) && !Path(`/api/login`)" in match
     assert "HeaderRegexp(`Authorization`, `^Bearer " in match
+
+
+def test_authentik_mounts_only_staged_common_blueprint() -> None:
+    """Keep the worker dependency satisfiable without activating Critical or admitting users."""
+    identity = yaml.safe_load((ROOT / "deploy/platform/authentik/values.yaml").read_text())
+    mounts = identity["blueprints"]["configMaps"]
+    assert [m for m in mounts if m.startswith("authentik-rabbitmq-")] == [
+        "authentik-rabbitmq-common"
+    ]
+    config = render()["ConfigMap", "authentik-rabbitmq-common"]
+    data = plain(field(config, "data", "rabbitmq-common.yaml"))
+    blueprint = yaml.safe_load(data.replace("!Find ", "").replace("!KeyOf ", ""))
+    groups = [e for e in blueprint["entries"] if e["model"] == "authentik_core.group"]
+    assert {g["identifiers"]["name"] for g in groups} == {
+        "rabbitmq-common-administrators",
+        "rabbitmq-common-monitors",
+    }
+    assert all(g["attrs"] == {"is_superuser": False} for g in groups)
+    assert not any(e["model"] == "authentik_core.user" for e in blueprint["entries"])
