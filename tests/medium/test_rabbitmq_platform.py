@@ -101,6 +101,9 @@ def test_tiers_and_runtime_rights() -> None:
             view(view(resources["OperatorPolicy", user]["spec"])["definition"])["overflow"]
             == "reject-publish"
         )
+        assert (
+            field(resources["Policy", user], "spec", "definition", "overflow") == "reject-publish"
+        )
         policy = view(resources["NetworkPolicy", "amqp-" + user]["spec"])
         assert view(entries(policy["ingress"])[0])["ports"] == [{"port": 5671}]
         assert view(view(policy["podSelector"])["matchLabels"])["app.kubernetes.io/name"] == cluster
