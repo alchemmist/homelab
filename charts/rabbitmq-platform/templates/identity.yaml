@@ -58,7 +58,7 @@ data:
           access_token_validity: minutes=5
           redirect_uris:
             - {matching_mode: strict, redirect_uri_type: authorization, url: https://{{ $host }}/js/oidc-oauth/login-callback.html}
-            - {matching_mode: strict, redirect_uri_type: logout, url: https://{{ $host }}/js/oidc-oauth/logout-callback.html}
+            - {matching_mode: strict, redirect_uri_type: logout, url: https://{{ $host }}/}
           property_mappings:
             - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
             - !KeyOf profile

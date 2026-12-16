@@ -94,7 +94,7 @@ def test_trust_bootstrap_needs_no_topology_webhook() -> None:
             }
         }
     ]
-    common = render("--set", "stage=common")
+    common = render("--set", "stage=common,tiers.common.ui=false,tiers.common.publicUI=false")
     assert ("RabbitmqCluster", "rabbitmq-common") in common
     assert ("RabbitmqCluster", "rabbitmq-critical") not in common
     assert not any(kind == "IngressRoute" for kind, _ in common)
@@ -102,7 +102,7 @@ def test_trust_bootstrap_needs_no_topology_webhook() -> None:
 
 def test_tiers_and_runtime_rights() -> None:
     """Only platform-owned topology may be configured; writes use verified AMQP."""
-    resources = render("--set", "stage=both")
+    resources = render("--set", "stage=both,tiers.common.ui=false,tiers.common.publicUI=false")
     assert resources["StorageClass", "rabbitmq-local-retain"]["reclaimPolicy"] == "Retain"
     for tier, replicas, queue in [("common", 1, "classic"), ("critical", 3, "quorum")]:
         cluster = "rabbitmq-" + tier
@@ -171,7 +171,7 @@ def test_consumer_and_opt_in_ui() -> None:
     """Cross-namespace delivery is a single-Secret patch, never a secret reader."""
     resources = render(
         "--set",
-        "stage=both,tiers.common.ui=true,privateCIDRs[0]=10.10.0.0/24",
+        "stage=both,tiers.common.ui=true,tiers.common.publicUI=false,privateCIDRs[0]=10.10.0.0/24",
         "--set",
         "tenants[2].name=demo,tenants[2].namespace=example,tenants[2].app=worker,tenants[2].tier=common,tenants[2].queues=4,tenants[2].connections=5",
     )
@@ -244,12 +244,18 @@ def test_consumer_and_opt_in_ui() -> None:
 )
 def test_reject_unsafe_catalog(bad: str, diagnostic: str) -> None:
     """Require a schema or template diagnostic, not just a failed Helm invocation."""
-    render("--set", "stage=both", "--set", bad, reject=diagnostic)
+    render(
+        "--set",
+        "stage=both,tiers.common.ui=false,tiers.common.publicUI=false",
+        "--set",
+        bad,
+        reject=diagnostic,
+    )
 
 
 def test_critical_placement_matches_storage() -> None:
     """Require one critical pod per eligible hostname, not a zone assumption."""
-    resources = render("--set", "stage=both")
+    resources = render("--set", "stage=both,tiers.common.ui=false,tiers.common.publicUI=false")
     storage = resources["StorageClass", "rabbitmq-local-retain"]
     nodes = field(storage, "allowedTopologies", 0, "matchLabelExpressions", 0, "values")
     assert nodes == ["socrat-0", "socrat-1", "socrat-5"]
@@ -284,7 +290,7 @@ def test_catalog_and_collector_enable_only_common() -> None:
     resources = render()
     observed = {name for kind, name in resources if kind == "RabbitmqCluster"}
     assert observed == {"rabbitmq-common"}
-    assert not any(kind == "IngressRoute" for kind, _ in resources)
+    assert {name for kind, name in resources if kind == "IngressRoute"} == observed
     values = yaml.safe_load((ROOT / "charts/prometheus/values.yaml").read_text())
     assert values["rabbitmqTiers"] == ["common"]
     assert ("Service", "rabbitmq-common-metrics") in resources
@@ -293,20 +299,57 @@ def test_catalog_and_collector_enable_only_common() -> None:
 
 def test_stage_common_identity_without_opening_management() -> None:
     """The first promotion adds only an unmounted blueprint, never a live route."""
-    staged = render()
+    disabled = "tiers.common.ui=false,tiers.common.publicUI=false"
+    staged = render("--set", disabled)
     blueprint = staged.pop(("ConfigMap", "authentik-rabbitmq-common"))
     assert field(blueprint, "metadata", "namespace") == "identity"
-    assert staged == render("--set", "tiers.common.stageIdentity=false")
+    assert staged == render("--set", disabled + ",tiers.common.stageIdentity=false")
     assert ("IngressRoute", "rabbitmq-common") not in staged
     assert ("ConfigMap", "authentik-rabbitmq-critical") not in staged
     assert ("ConfigMap", "authentik-rabbitmq-common") not in render("--set", "stage=trust")
+
+
+def test_catalog_opens_only_common_after_certificate() -> None:
+    """The merged catalog must not expose Critical or enable a password route."""
+    resources = render()
+    name = "rabbitmq-common"
+    assert [n for kind, n in resources if kind == "IngressRoute"] == [name]
+    assert ("RabbitmqCluster", "rabbitmq-critical") not in resources
+    assert ("ConfigMap", "authentik-rabbitmq-critical") not in resources
+    cert = resources["Certificate", name + "-ui"]
+    route = resources["IngressRoute", name]
+    wave = "argocd.argoproj.io/sync-wave"
+    assert field(cert, "metadata", "annotations", wave) == "-2"
+    for key in (
+        ("RabbitmqCluster", name),
+        ("Middleware", name + "-bootstrap"),
+        ("ServersTransport", name),
+    ):
+        metadata = view(resources[key]["metadata"])
+        assert view(metadata.get("annotations", {})).get(wave, "0") == "0"
+    assert field(route, "metadata", "annotations", wave) == "2"
+    assert field(cert, "spec", "issuerRef", "name") == "letsencrypt-http01"
+    assert field(route, "spec", "tls", "secretName") == field(cert, "spec", "secretName")
+    shell, api = entries(field(route, "spec", "routes"))
+    assert field(shell, "middlewares") == [{"name": name + "-bootstrap"}]
+    assert "HeaderRegexp(`Authorization`, `^Bearer " in plain(field(api, "match"))
+    settings = plain(
+        field(resources["RabbitmqCluster", name], "spec", "rabbitmq", "additionalConfig")
+    )
+    issuer = f"https://auth.socrat.alchemmist.xyz/application/o/{name}/"
+    assert "management.oauth_enabled = true\n" in settings
+    assert "management.oauth_disable_basic_auth = true\n" in settings
+    assert "!Path(`/api/login`)" in plain(field(api, "match"))
+    assert f"auth_oauth2.issuer = {issuer}\n" in settings
+    assert f"auth_oauth2.jwks_uri = {issuer}jwks/" in settings
+    assert f"management.oauth_metadata_url = {issuer}.well-known/openid-configuration" in settings
 
 
 def test_official_ui_hosts_match_exact_authentik_callbacks() -> None:
     """Bind each tier to one host across TLS, routing and OIDC."""
     resources = render(
         "--set",
-        "stage=both,tiers.common.ui=true,tiers.critical.ui=true,privateCIDRs[0]=10.10.0.0/24",
+        "stage=both,tiers.common.ui=true,tiers.critical.ui=true,tiers.common.publicUI=false,privateCIDRs[0]=10.10.0.0/24",
     )
     for tier in ("common", "critical"):
         name = f"rabbitmq-{tier}"
@@ -324,11 +367,17 @@ def test_official_ui_hosts_match_exact_authentik_callbacks() -> None:
             {
                 "matching_mode": "strict",
                 "redirect_uri_type": kind,
-                "url": f"https://{host}/js/oidc-oauth/{action}-callback.html",
+                "url": f"https://{host}{path}",
             }
-            for action, kind in (("login", "authorization"), ("logout", "logout"))
+            for path, kind in (
+                ("/js/oidc-oauth/login-callback.html", "authorization"),
+                ("/", "logout"),
+            )
         ]
         broker = resources["RabbitmqCluster", name]
+        assert field(broker, "spec", "image") == "rabbitmq:4.4.2-management", (
+            "Recheck oidc_settings_from login and logout URIs before upgrading the broker"
+        )
         settings = plain(field(broker, "spec", "rabbitmq", "additionalConfig"))
         assert "management.oauth_disable_basic_auth = true" in settings
         assert f"management.oauth_client_id = {name}" in settings
