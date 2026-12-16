@@ -92,12 +92,12 @@ spec:
   pattern: '^work$'
   applyTo: queues
   definition:
+    overflow: reject-publish
     dead-letter-exchange: events
     dead-letter-routing-key: dead
     {{- if eq $type "quorum" }}
     delivery-limit: 5
     dead-letter-strategy: at-least-once
-    overflow: reject-publish
     {{- end }}
 ---
 apiVersion: rabbitmq.com/v1beta1
