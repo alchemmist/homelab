@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import TYPE_CHECKING, cast
+from urllib.parse import urlencode
 
 from .check_job import NAMESPACE
 from .observer import MAX_GAP_SECONDS, RECOVERY_SECONDS, REQUIRED
@@ -165,6 +167,135 @@ def database_status() -> bool:
     )
 
 
+VOTERS = frozenset({"socrat-0", "socrat-2", "socrat-4"})
+MAX_PEER_SECONDS = 0.25
+PROM_API = (
+    f"/api/v1/namespaces/{NAMESPACE}/services/"
+    "http:kube-prometheus-stack-prometheus:9090/proxy/api/v1/query?"
+)
+PEER_QUERY = """
+(timestamp(etcd_server_id{job="kube-etcd"}) and (etcd_server_id{job="kube-etcd"} == 1))
+or
+(
+ histogram_quantile(0.99,
+   sum by(node,To,le)(rate(etcd_network_peer_round_trip_time_seconds_bucket{job="kube-etcd"}[5m]))
+ )
+ and on(node,To)
+ (min by(node,To)(
+    timestamp(etcd_network_peer_round_trip_time_seconds_bucket{job="kube-etcd"})
+ ) >= time()-8)
+)
+"""
+
+
+STREAM_FLOOR = (15 + 4 * 5) * GIB
+HOUR_SECONDS = 3600
+HISTORY_GAP = 20
+POINT_FIELDS = 2
+STREAM_HISTORY = (
+    'node_filesystem_avail_bytes{job="node-exporter",instance="192.168.0.24:9100",'
+    'mountpoint="/",fstype="ext4",device="/dev/nvme0n1p5"}[1h]'
+)
+
+
+def _history_safe(rows: list[object], evaluated: float, now: float, available: int) -> bool:
+    previous = evaluated - HOUR_SECONDS
+    peak = 0
+    for point in rows:
+        if not isinstance(point, list) or len(point) != POINT_FIELDS:
+            return False
+        stamp, raw = point
+        if (
+            type(stamp) not in (int, float)
+            or stamp > evaluated
+            or not 0 < stamp - previous <= HISTORY_GAP
+            or not isinstance(raw, str)
+            or not re.fullmatch("[0-9]+", raw)
+        ):
+            return False
+        previous = stamp
+        free = int(raw)
+        peak = max(peak, free)
+        if free < STREAM_FLOOR or peak - free >= GIB:
+            return False
+    return 0 <= now - previous <= MAX_GAP_SECONDS and peak - available < GIB
+
+
+def comparison_disk() -> bool:
+    """Check S1 headroom only for the S5 one-object streaming comparison."""
+    evaluated = time.time()
+    result = _get("--raw", PROM_API + urlencode({"query": STREAM_HISTORY, "time": evaluated}))
+    if result.get("status") != "success" or result.get("warnings") or result.get("infos"):
+        return False
+    data = cast("dict[str,object]", result["data"])
+    rows = data["result"]
+    if data["resultType"] != "matrix" or not isinstance(rows, list) or len(rows) != 1:
+        return False
+    history = rows[0]["values"]
+    node = cast(
+        "dict[str,object]", _get("--raw", "/api/v1/nodes/socrat-1/proxy/stats/summary")["node"]
+    )
+    fs = cast("dict[str,object]", node["fs"])
+    free = fs["availableBytes"]
+    now = time.time()
+    return (
+        node["nodeName"] == "socrat-1"
+        and type(free) is int
+        and free >= STREAM_FLOOR
+        and 0 <= _age(str(fs["time"]), now) <= MAX_GAP_SECONDS
+        and isinstance(history, list)
+        and 0 <= now - evaluated <= MAX_GAP_SECONDS
+        and _history_safe(history, evaluated, now, free)
+    )
+
+
+def peer_latency() -> bool:
+    """Require fresh identities and bounded p99 on every directed current voter path."""
+    result = _get("--raw", PROM_API + urlencode({"query": PEER_QUERY}))
+    if result.get("status") != "success" or result.get("warnings") or result.get("infos"):
+        return False
+    data = cast("dict[str,object]", result["data"])
+    rows = data["result"]
+    if data["resultType"] != "vector" or not isinstance(rows, list):
+        return False
+    now = time.time()
+    ids: dict[str, str] = {}
+    paths: dict[tuple[str, str], float] = {}
+    for row in rows:
+        labels = row["metric"]
+        node = labels["node"]
+        stamp, value = row["value"]
+        if (
+            node not in VOTERS
+            or not 0 <= now - float(stamp) <= MAX_GAP_SECONDS
+            or not isinstance(value, str)
+        ):
+            return False
+        if "server_id" in labels:
+            if (
+                node in ids
+                or not re.fullmatch("[a-f0-9]{1,16}", labels["server_id"])
+                or not 0 <= now - float(value) <= MAX_GAP_SECONDS
+            ):
+                return False
+            ids[node] = labels["server_id"]
+        else:
+            pair = (node, labels["To"])
+            if pair in paths:
+                return False
+            paths[pair] = float(value)
+    return (
+        ids.keys() == VOTERS
+        and len(set(ids.values())) == len(VOTERS)
+        and all(
+            0 <= paths.get((src, ids[dst]), -1) < MAX_PEER_SECONDS
+            for src in VOTERS
+            for dst in VOTERS
+            if src != dst
+        )
+    )
+
+
 def _sample(check: Callable[[], bool]) -> bool:
     started = time.monotonic()
     try:
@@ -188,6 +319,7 @@ def main() -> int:
         "no_probe_failures": probes,
         "scheduled_reads": scheduled_reads,
         "cnpg_status": database_status,
+        "etcd_peer_latency": peer_latency,
         "authentik_replicas": lambda: _deployed({"authentik-server": 3}),
         "relay_replicas": lambda: _deployed({"netbird-relay-home": 1, "netbird-relay-vps": 1}),
     }
@@ -195,7 +327,12 @@ def main() -> int:
         results = dict(zip(checks, pool.map(_sample, checks.values()), strict=True))
     print(
         json.dumps(
-            {"checks": results, "missing": sorted(REQUIRED - checks.keys()), "authorized": False},
+            {
+                "comparison_source_disk_only": _sample(comparison_disk),
+                "checks": results,
+                "missing": sorted(REQUIRED - checks.keys()),
+                "authorized": False,
+            },
             sort_keys=True,
         )
     )

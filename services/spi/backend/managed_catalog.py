@@ -98,6 +98,16 @@ def _policy_object(value: object) -> dict[str, object]:
     return value
 
 
+def valid_topic_marker(body: object, topic: str) -> bool:
+    """Require a single standalone catalog declaration in the raw issue body."""
+    marker = f"<!-- socrat-spi-catalog:v1:{topic} -->"
+    return (
+        isinstance(body, str)
+        and body.count("socrat-spi-catalog:") == 1
+        and marker in body.replace("\r\n", "\n").split("\n")
+    )
+
+
 class ManagedCatalog:
     """The reviewed fixed routing table; every topic alias is bound to one durable issue."""
 
@@ -238,13 +248,12 @@ class ManagedCatalog:
             msg = "INVALID_CATALOG_TARGET"
             raise Failure(msg)
         row = github.request("GET", "/issues/" + str(route["issue"]))
-        marker = "<!-- socrat-spi-catalog:v1:" + key + " -->"
         if (
             row.get("number") != route["issue"]
             or row.get("state") != "open"
             or "pull_request" in row
             or not str(row.get("title", "")).startswith("[SPI]")
-            or marker not in (str(row.get("body") or ""))
+            or not valid_topic_marker(row.get("body"), key)
         ):
             msg = "CATALOG_TARGET_UNAVAILABLE"
             raise Failure(msg)
