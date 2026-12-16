@@ -219,3 +219,16 @@ def test_critical_placement_matches_storage() -> None:
     assert field(spread, "labelSelector", "matchLabels") == {
         "app.kubernetes.io/name": "rabbitmq-critical"
     }
+
+
+def test_delivery_namespace_is_a_string() -> None:
+    """Preserve a valid namespace even when YAML would coerce its name."""
+    resources = render(
+        "--set",
+        "stage=common,tenants[2].name=demo,tenants[2].tier=common,tenants[2].app=worker,tenants[2].queues=2,tenants[2].connections=3",
+        "--set-string",
+        "tenants[2].namespace=true",
+    )
+    for kind in ("Secret", "Role", "RoleBinding"):
+        name = "socrat-rabbitmq-demo" if kind == "Secret" else "deliver-socrat-rabbitmq-demo"
+        assert field(resources[kind, name], "metadata", "namespace") == "true"
