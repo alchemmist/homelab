@@ -96,3 +96,5 @@ exercise is scheduled until the operator approves the source and destination.
 
 See the [PostgreSQL copy options and capacity scenarios](postgres-copy-options.md)
 for the first sizing sample. These calculations are not restore receipts.
+
+See the [PostgreSQL maintenance stop conditions and reconciliation tests](postgres-failover.md) before host or relay work.

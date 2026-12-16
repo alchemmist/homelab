@@ -20,6 +20,7 @@ def _metrics(n: int) -> list[str]:
         "etcd_server_leader_changes_seen_total 3",
         f"etcd_server_proposals_committed_total {n + 1}",
         f"etcd_server_proposals_applied_total {n}",
+        "etcd_server_proposals_failed_total 3",
         f'etcd_disk_wal_fsync_duration_seconds_bucket{{le="0.016"}} {n}',
         f'etcd_disk_wal_fsync_duration_seconds_bucket{{le="+Inf"}} {n}',
         f"etcd_disk_wal_fsync_duration_seconds_count {n}",
@@ -42,6 +43,7 @@ def test_current_voters(node: str) -> None:
         "observations": 100,
         "committed_delta": 100,
         "applied_delta": 100,
+        "failed_delta": 0,
         "p95_upper_ms": 16,
         "p99_upper_ms": 16,
         "max_upper_ms": 16,
@@ -67,6 +69,7 @@ def test_non_voter_refused_before_connect(node: str) -> None:
         "process_start_time_seconds",
         "etcd_server_proposals_committed_total",
         "etcd_server_proposals_applied_total",
+        "etcd_server_proposals_failed_total",
         "etcd_server_leader_changes_seen_total",
     ],
 )
@@ -118,3 +121,21 @@ def test_cli_rejects_non_voter_before_timing() -> None:
     ):
         WAL.main()
     clock.assert_not_called()
+
+
+def test_failed_proposals_visible_despite_progress() -> None:
+    with patch.object(WAL, "local_metrics", side_effect=[_metrics(10), _metrics(110)]):
+        first, second = WAL.sample(), WAL.sample()
+    second[1]["etcd_server_proposals_failed_total"] += 2
+    result = WAL.summarize(first, second)
+    assert result["failed_delta"] == 2
+    assert result["leader_at_both_ends"] and result["applied_delta"] == 100
+
+
+def test_duplicate_failure_counter_is_ambiguous() -> None:
+    lines = [*_metrics(10), "etcd_server_proposals_failed_total 0"]
+    with (
+        patch.object(WAL, "local_metrics", return_value=lines),
+        pytest.raises(ValueError, match="duplicate voter scalar"),
+    ):
+        WAL.sample()
