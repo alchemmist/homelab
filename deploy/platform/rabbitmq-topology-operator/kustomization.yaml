@@ -3,6 +3,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - release.manifest
+  - scope.yaml
 patches:
   - patch: |-
       $patch: delete
@@ -18,9 +19,16 @@ patches:
           spec:
             containers:
               - name: manager
-                env: [{name: SSL_CERT_DIR, value: /etc/ssl/certs:/trust}]
+                env:
+                  - {name: SSL_CERT_DIR, value: /etc/ssl/certs:/trust}
+                  - {name: OPERATOR_SCOPE_NAMESPACE, value: rabbitmq}
                 volumeMounts: [{name: trust, mountPath: /trust, readOnly: true}]
             volumes:
               - name: trust
                 secret: {secretName: socrat-rabbitmq-ca, items: [{key: ca.crt, path: ca.crt}]}
+  - patch: |-
+      $patch: delete
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRoleBinding
+      metadata: {name: messaging-topology-manager-rolebinding}
 ...
