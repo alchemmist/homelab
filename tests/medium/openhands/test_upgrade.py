@@ -1,6 +1,7 @@
 """Tests for the OpenHands upgrade safety checks."""
 
 import pathlib
+import shutil
 import subprocess
 import unittest
 
@@ -68,6 +69,7 @@ class UpgradeSafety(unittest.TestCase):
             "PRIVATE KEY" not in (ROOT / "charts/openhands/files/backup-recipient.pem").read_text()
         )
 
+    @unittest.skipUnless(shutil.which("helm"), "OTel chart rendering requires Helm")
     def test_otel_remains_sole_scraper(self) -> None:
         """Verify OTEL stays the sole Prometheus scraper after upgrades."""
         v = yaml.safe_load((ROOT / "charts/prometheus/values.yaml").read_text())[
