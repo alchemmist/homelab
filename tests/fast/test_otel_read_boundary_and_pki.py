@@ -41,7 +41,7 @@ class ReadBoundaryTests(unittest.TestCase):
         certificates = [item for item in resources if item["kind"] == "Certificate"]
         assert {c["spec"]["commonName"] for c in certificates} == {
             "otel-app-" + app
-            for app in ("harbor", "litellm", "vllm", "open-webui", "lms", "wishlist")
+            for app in ("harbor", "litellm", "vllm", "open-webui", "lms", "wishlist", "monori")
         }
         for certificate in certificates:
             assert certificate["spec"]["usages"] == ["digital signature", "client auth"]
