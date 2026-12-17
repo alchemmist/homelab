@@ -435,7 +435,7 @@ the entire run. The independent recovery window still requires every live
 signal, S5 workspace review and an operator-controlled lease; never substitute
 this diagnostic for the observer or relax freshness to compensate for lag.
 
-## Cold relocation: preparation and source stop only
+## Cold relocation: preparation and source stop
 
 `warmColdMove: source` keeps the serving chart unchanged. These stages are
 not a transfer, a target start or a retirement mechanism. Use separate GitOps
@@ -535,3 +535,42 @@ preclude a hard upper bound. These observations neither override the 120 GiB
 floor nor extend the comparison-only exception. Keep production on `source`
 until capacity, recovery evidence, throughput and rollback are independently
 qualified.
+
+### Cold relocation: authorized destination only
+
+The default remains `source`. Never jump phases. Before staging, confirm
+`offline` is live, source pods and endpoints are absent, all workers have
+exited and the new S5 claim is not mounted. Require matching private tree
+receipts, isolated restore and inventory/marker/identity checks, and enough
+time to roll back. Verify the source UID and S5 bound PV, claim UID, mount
+UUID, device and `Retain` again. The partial S5 candidate is never eligible.
+
+After independent acceptance the operator must place the private restore
+receipt at the root of the new S5 claim as `cold-restore.json`, **outside**
+`workshop-s3`, regular file 10001:10001 mode 0600, single link, exclusive
+creation. Include run identity, source and destination PV/PVC identities,
+matching source and readback SHA-256, restore evidence and decision time.
+Pin only its SHA-256 in `warmColdRestoreReceiptSHA256` in the same revision
+as `stage-s5`. The init container checks that file against Git, not the
+truth of its contents. It does not replace independent acceptance or rescan
+the entire mutable store on restart. The RustFS process sees only the data
+subdirectory. Keep the receipt on the retained PVC for future restarts.
+
+1. `stage-s5`: change only the stopped Deployment's node, claim and init
+   guard. Both CronJobs remain suspended. Verify zero replicas and zero
+   endpoints, the exact new claim and the unchanged Service, certificate,
+   root identity and Recreate strategy. Do not mount the source again.
+2. `start-s5`: raise that Deployment to one replica with both schedules
+   still suspended. This is a **production write boundary**: the sidecar
+   can resume as soon as the endpoint is Ready. Confirm exactly one S5
+   endpoint, verified TLS, historical Store and strict query parity, new
+   uploads, backlog recovery and healthy TSDB ingestion. If validation
+   fails, return to `stage-s5` to fence writes and reconcile all deltas
+   before any rollback. Never route back automatically.
+3. `serve-s5`: after reviewing missed executions, resume the two schedules.
+   Verify the next inventory, natural cascade and hourly archive
+   (socrat-3). Keep the compactor fenced. No phase deletes the source.
+
+Helm cannot check the previous revision or attest a real receipt. Protect
+all phase changes through Git and targeted reconciliation, not live scaling.
+Reverting a Git revision alone is not safe after a target write.

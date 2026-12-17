@@ -1,6 +1,14 @@
 {{- $phase := .Values.warmColdMove -}}
-{{- if not (has $phase (list "source" "prepare" "drain" "offline")) -}}
+{{- if not (has $phase (list "source" "prepare" "drain" "offline" "stage-s5" "start-s5" "serve-s5")) -}}
 {{- fail "invalid warmColdMove phase" -}}
+{{- end -}}
+{{- $receipt := .Values.warmColdRestoreReceiptSHA256 -}}
+{{- if has $phase (list "stage-s5" "start-s5" "serve-s5") -}}
+{{- if not (and (kindIs "string" $receipt) (regexMatch "^[0-9a-f]{64}$" $receipt) (ne $receipt (repeat 64 "0"))) -}}
+{{- fail "S5 requires the SHA-256 of an independently verified cold restore receipt" -}}
+{{- end -}}
+{{- else if ne $receipt "" -}}
+{{- fail "source phases cannot carry an S5 restore receipt" -}}
 {{- end -}}
 {{- if ne $phase "source" -}}
 {{- if not (and (eq .Values.workshopHold true) (eq .Values.warmCascade true) (eq .Values.fivePhase "shared")) -}}

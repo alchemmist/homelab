@@ -1,3 +1,4 @@
+{{- $s5 := has .Values.warmColdMove (list "stage-s5" "start-s5" "serve-s5") -}}
 # Warm destination. No production writer, compactor or Query endpoint is attached yet.
 apiVersion: cert-manager.io/v1
 kind: Issuer
@@ -51,22 +52,50 @@ apiVersion: apps/v1
 kind: Deployment
 metadata: {namespace: {{ $.Release.Namespace | quote }}, name: thanos-warm-api}
 spec:
-  replicas: {{ ternary 0 1 (eq .Values.warmColdMove "offline") }}
+  replicas: {{ ternary 0 1 (has .Values.warmColdMove (list "offline" "stage-s5")) }}
   selector: {matchLabels: {app: thanos-warm-api}}
   strategy: {type: Recreate}
   template:
     metadata: {labels: {app: thanos-warm-api}}
     spec:
       automountServiceAccountToken: false
-      nodeSelector: {kubernetes.io/hostname: socrat-1}
+      nodeSelector: {kubernetes.io/hostname: {{ ternary "socrat-5" "socrat-1" $s5 }}}
       securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
       initContainers:
         - name: prepare
           image: rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2
+          {{- if $s5 }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              cd /candidate
+              test "$(stat -c %d .)" = 2065
+              test -f cold-restore.json && test ! -L cold-restore.json || exit 1
+              test "$(stat -c '%u:%g:%a:%h' cold-restore.json)" = 10001:10001:600:1
+              test -s cold-restore.json
+              printf '%s  cold-restore.json\n' '{{ .Values.warmColdRestoreReceiptSHA256 }}' | sha256sum -c -
+              cd workshop-s3
+              test "$(pwd -P)" = /candidate/workshop-s3
+              for d in .rustfs .rustfs/events .rustfs/audit .rustfs.sys thanos-workshop; do
+                test -d "$d"
+                test ! -L "$d"
+                test "$(stat -c '%d:%u:%g' "$d")" = 2065:10001:10001
+              done
+              test ! -L .rustfs.sys/format.json
+              test -f .rustfs.sys/format.json
+              test -s .rustfs.sys/format.json
+              test -n "$(find thanos-workshop -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          {{- else }}
           command: [/bin/sh, -ec, 'mkdir -p /candidate/workshop-s3/.rustfs/events /candidate/workshop-s3/.rustfs/audit']
+          {{- end }}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 32Mi}}
+          {{- if $s5 }}
+          volumeMounts: [{name: data, mountPath: /candidate, readOnly: true}]
+          {{- else }}
           volumeMounts: [{name: data, mountPath: /candidate}]
+          {{- end }}
       containers:
         - name: rustfs
           image: rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2
@@ -89,7 +118,7 @@ spec:
             - {name: tls, mountPath: /tls, readOnly: true}
             - {name: root-credentials, mountPath: /run/rustfs-root, readOnly: true}
       volumes:
-        - {name: data, persistentVolumeClaim: {claimName: thanos-warm-s1-candidate}}
+        - {name: data, persistentVolumeClaim: {claimName: {{ ternary "thanos-warm-s5-cold-v1" "thanos-warm-s1-candidate" $s5 }}}}
         - {name: tmp, emptyDir: {sizeLimit: 256Mi}}
         - name: root-credentials
           secret:
