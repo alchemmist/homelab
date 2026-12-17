@@ -495,6 +495,20 @@ def test_spi_alert_tenant_is_scoped_to_worker() -> None:
         assert field(queue, "spec", "type") == "classic"
         assert field(queue, "spec", "durable") is True
         assert field(queue, "spec", "deletionPolicy") == "retain"
+    policy = resources["Policy", name]
+    assert field(policy, "spec", "vhost") == name
+    assert field(policy, "spec", "pattern") == "^work$"
+    assert field(policy, "spec", "definition", "dead-letter-exchange") == "failures"
+    assert field(policy, "spec", "definition", "dead-letter-routing-key") == "dead"
+    binding = resources["Binding", name + "-dead"]
+    assert field(binding, "spec", "vhost") == name
+    assert field(binding, "spec", "source") == "failures"
+    assert (
+        field(binding, "spec", "destination")
+        == field(resources["Queue", name + "-dead"], "spec", "name")
+        == "dead"
+    )
+    assert field(binding, "spec", "routingKey") == "dead"
     assert field(resources["Permission", name], "spec", "permissions") == {
         "configure": "^$",
         "write": "^events$",
