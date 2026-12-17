@@ -252,3 +252,47 @@ class AlertTransportTests(unittest.TestCase):
             self.store.claim()
         self.channel.basic_get.return_value = SimpleNamespace(delivery_tag=1), None, ticket
         assert self.claim()["job_id"] == self.key
+
+    def test_deadline_interrupts_setup_and_live_adapter(self) -> None:
+        """The poll-loop timer aborts transport even without a blocked notification."""
+        terminate = MagicMock()
+
+        class FakeAdapter:
+            """Minimal underlying Pika handshake and stream."""
+
+            is_closed = False
+            _terminate_stream = terminate
+
+            @classmethod
+            def create_connection(
+                cls, _configs: object, opened: object, _loop: object, _workflow: object
+            ) -> object:
+                """Defer establishment until the test completes setup."""
+                return opened
+
+        self.driver.SelectConnection = FakeAdapter
+        clock = self.transport.time
+        loop = MagicMock()
+        with patch.object(clock, "monotonic", return_value=10.0):
+            remaining = 2.0
+            adapter = self.transport.timed_adapter(clock.monotonic() + remaining)
+            complete = adapter.create_connection([], MagicMock(), loop)
+            delay, abort = loop.call_later.call_args.args
+            assert delay == remaining
+            with pytest.raises(TimeoutError):
+                abort()
+            complete(adapter())
+            abort()
+            terminate.assert_called_once()
+            assert isinstance(terminate.call_args.args[0], TimeoutError)
+            with pytest.raises(TimeoutError):
+                self.transport.timed_adapter(9.0).create_connection([], MagicMock(), loop)
+
+    def test_dispatch_has_one_shared_deadline(self) -> None:
+        """Recovery and publication share the same absolute deadline."""
+        with (
+            patch.object(self.transport, "consume") as drain,
+            patch.object(self.transport, "publish") as publish,
+        ):
+            self.transport.dispatch("fixture", lambda _: True)
+        assert drain.call_args.kwargs["deadline"] == publish.call_args.kwargs["deadline"]
