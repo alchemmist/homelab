@@ -311,15 +311,21 @@ class WaitOwners:
         else:
             from alert_transport import consume
 
+        committed: dict[str, object] | None = None
+
         def admit(ticket: str) -> tuple[dict[str, object] | None, bool]:
             """Recheck replay and the current generation inside the transaction."""
-            return self._admit(execution_id, revision, time.time(), ticket)
+            nonlocal committed
+            committed, settle = self._admit(execution_id, revision, time.time(), ticket)
+            return committed, settle
 
         try:
             result = consume(admit)
         except Failure:
             raise
         except Exception as error:
+            if committed is not None:
+                return committed
             msg = "ALERT_TRANSPORT_UNAVAILABLE"
             raise OSError(msg) from error
         if result is None:
