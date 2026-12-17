@@ -1187,6 +1187,12 @@ class Store:
             reserved: float | None = deadline
             return token, reserved
 
+    def dispatch_current(self, reservation: str) -> bool:
+        """Check the live generation after pulling a potentially superseded delivery."""
+        with self.read_db() as c:
+            row = c.execute("SELECT token FROM dispatch WHERE singleton=1").fetchone()
+            return bool(row and row[0] == reservation)
+
     def dispatch_status(self) -> dict[str, object]:
         """Return the durable dispatcher wake state for liveness checks."""
         with self.read_db() as c:
