@@ -74,7 +74,11 @@ def publish(ticket: str) -> None:
 def consume(
     admit: Callable[[str], tuple[dict[str, object] | None, bool]],
 ) -> dict[str, object] | None:
-    """Settle after the ownership transaction, never on a webhook response."""
+    """Drain only stale or malformed deliveries; stop at any requeue.
+
+    If admission raises, connection teardown requeues the outstanding delivery
+    without risking a second failure masking the original transaction error.
+    """
     with connection() as client:
         channel = client.channel()
         for _ in range(MAX_DRAIN):
@@ -89,6 +93,7 @@ def consume(
                 channel.basic_ack(method.delivery_tag)
             else:
                 channel.basic_reject(method.delivery_tag, requeue=True)
+                return receipt
             if receipt is not None:
                 return receipt
     return None
