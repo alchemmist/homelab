@@ -468,3 +468,39 @@ while a voter is unavailable or the independent recovery checks are failing.
    `prepare` to resume schedules. Watch for missed executions on unsuspend.
    After target writes, never switch back without a reconciled delta. Neither
    rollback nor a successful copy authorizes deletion or pruning of either PVC.
+
+### Stopped tree stream and isolated restore rehearsal (17 December 2026 UTC)
+
+`scripts/thanos_migration/cold_tree.py` is the payload layer, not a transport
+or an admission decision. `digest` sends canonical records and file bytes;
+`receive` exclusively creates the destination root, fsyncs the tree and
+reopens every file to compute a separate SHA-256. Require matching private
+sender and receiver receipts. A trailer is not authentication. Use exclusive
+mounts, a physically read-only stopped source, a new empty destination parent,
+UID/GID 10001, authenticated bounded transport with clean EOF, and a live
+independent lease guard on **both** workers. Never use an always-true test
+guard outside isolated fixtures. A guard must return exactly `True`; a failed
+read, expired lease or interrupted stream leaves a rejected destination, not
+an invitation to overwrite or serve it. Readback can hit filesystem cache;
+it does not prove physical durability or TSDB validity.
+
+The observed contract is directories 0755, regular files 0644, no hardlinks,
+no nested devices. Compare nanosecond mtimes and native SELinux labels; never
+write labels supplied by a peer. Reject other xattrs, symlinks, special files
+and unexpected ownership. Include hidden RustFS state, event directories,
+fixture buckets and every marker. Verify the source inventory again offline.
+The 06:36 live metadata-only sample counted 7,509 files, 3,492 directories,
+146,790,290,216 logical bytes and no multiply linked regular files. This is
+not a frozen inventory. A sustained 8 MiB/s would need 4.86 hours for payload
+alone before verification, restore and rollback. It is not a measured rate.
+
+An isolated Docker rehearsal used the production Linux amd64 RustFS 1.0.4
+manifest `sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2`.
+With synthetic credentials only, create a bucket and four fixtures (large
+chunk, metadata, marker, empty object), stop cleanly, mount that volume
+read-only in a networkless Linux Python worker and stream into a second
+volume as 10001:10001. In the final run all 54 entries matched on source,
+readback and source recheck. Restart the pinned server with only volume two
+and the same synthetic identity. Listing and GET compared exactly for four
+objects totaling 12,583,038 bytes. This exercised neither production identity
+recovery nor network throughput, tenant IAM, historical queries or cutover.
