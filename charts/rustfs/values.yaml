@@ -35,6 +35,8 @@ authViaTraefik: false
 spiWriter:
   enabled: false
 
+monoriPreviews: false
+
 # Public cat photos only. Anonymous GetObject; reachable from the cats app, not the internet.
 catsMedia:
   enabled: false

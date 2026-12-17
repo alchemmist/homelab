@@ -64,7 +64,7 @@ def test_monori_trace_scope(*, enabled: bool) -> None:
             if other is not container:
                 assert not trace_keys.intersection(item["name"] for item in other.get("env", []))
                 assert "otel-client" not in str(other.get("volumeMounts", []))
-    env = {item["name"]: item["value"] for item in container["env"]}
+    env = {item["name"]: item.get("value") for item in container["env"]}
     assert "MONORI_CONNECTOR_DEBUG" not in env
     assert env["MONORI_TBANK_RANGE_PILOT"] == env["MONORI_YANDEX_HISTORY_PILOT"] == "1"
     if enabled:
