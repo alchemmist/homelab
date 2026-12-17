@@ -52,7 +52,7 @@ spec:
       match: >-
         Host(`{{ $host }}`) && Method(`GET`) &&
         (Path(`/`) || Path(`/index.html`) || Path(`/favicon.ico`) || PathPrefix(`/js/`) ||
-        PathPrefix(`/css/`) || PathPrefix(`/img/`) || Path(`/api/auth`))
+        PathPrefix(`/css/`) || PathPrefix(`/img/`) || Path(`/api/version`))
       middlewares: [{name: {{ $name }}-bootstrap}]
       services: [{name: {{ $name }}, port: 15671, scheme: https, serversTransport: {{ $name }}}]
     - kind: Rule
