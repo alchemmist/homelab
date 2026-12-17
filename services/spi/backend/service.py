@@ -1531,7 +1531,7 @@ def serve() -> None:
         and not (
             os.environ.get("SPI_POSTGRES_URL")
             and os.environ.get("SPI_DURABLE_WAIT_ENABLED") == "true"
-            and os.environ.get("SPI_DISPATCH_ENABLED") == "true"
+            and os.environ.get("SPI_DISPATCH_ENABLED") in {"true", "false"}
         )
     ):
         msg = "INVALID_RABBITMQ_DISPATCH_CONFIGURATION"

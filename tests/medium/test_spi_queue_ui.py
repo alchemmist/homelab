@@ -144,7 +144,12 @@ def test_rabbit_dispatch_is_opt_in_and_worker_only() -> None:
         ],
         "ports": [{"port": 5671, "protocol": "TCP"}],
     } in docs["NetworkPolicy", "spi-triage"]["spec"]["egress"]
-    for flag in ("postgresEnabled", "dispatchEnabled", "durableWaitEnabled"):
+    paused = subprocess.check_output([*enabled, "--set", "dispatchEnabled=false"])
+    assert b'SPI_RABBITMQ_DISPATCH, value: "true"' in paused
+    assert b'SPI_DISPATCH_ENABLED\n              value: "false"' in paused
+    assert b"socrat-rabbitmq-spi-triage" in paused
+    assert b"port: 5671" in paused
+    for flag in ("postgresEnabled", "durableWaitEnabled"):
         failed = subprocess.run(
             [*enabled, "--set", flag + "=false"], capture_output=True, check=False
         )

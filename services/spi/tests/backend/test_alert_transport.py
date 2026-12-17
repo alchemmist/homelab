@@ -241,3 +241,14 @@ class AlertTransportTests(unittest.TestCase):
         self.channel.basic_reject.assert_called_once_with(1, requeue=True)
         self.channel.basic_ack.assert_not_called()
         self.channel.basic_publish.assert_called_once()
+
+    def test_paused_dispatch_still_honors_tickets(self) -> None:
+        """Stop making reservations without losing an in-flight workflow."""
+        ticket = self.send()
+        self.dispatcher.enabled = False
+        self.dispatcher.tick()
+        self.post.assert_called_once_with()
+        with pytest.raises(Failure, match="DURABLE_CLAIM_REQUIRED"):
+            self.store.claim()
+        self.channel.basic_get.return_value = SimpleNamespace(delivery_tag=1), None, ticket
+        assert self.claim()["job_id"] == self.key
