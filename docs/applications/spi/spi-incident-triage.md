@@ -11,6 +11,14 @@ The [Common tenant](../../data/rabbitmq/README.md) is provisioned. The [SPI rele
 3. **Rollback:** first pause new dispatch with `dispatchEnabled: false` while keeping the compatible image and `rabbitDispatchEnabled: true`. Reconcile outstanding generations, owners, pending workflows and both queue depths. Only then return to database-only dispatch in a reviewed change. Preserve all queues, Secrets, retained data and evidence. Never purge or blindly replay tickets.
 4. **Separate storage migration:** externalize private graph checkpoints, including observation and collection timestamps. Backfill and verify existing references before removing the volume mount and host constraint. Do not publish private checkpoints to public evidence paths. Retain the original PVC.
 
+### Confirmed ticket without an n8n wake
+
+Pausing does not drain `work`. If the worker stopped after confirmation but before the webhook, keep the compatible worker paused. Record the reservation fingerprint, deadline, queued job state and queue counts privately. Verify the old dispatcher has stopped, no claim or webhook is in flight, no pending n8n execution or live owner exists and `work` has zero unacknowledged deliveries. If attribution is uncertain, stay paused and investigate. A deadline alone does not invalidate a ticket.
+
+For an isolated orphan, retain the ready message and switch to `rabbitDispatchEnabled: false` with `dispatchEnabled: false` through reviewed GitOps. Verify the old worker is gone and the queued job and reservation remain intact. Then resume **only** database dispatch through a second reviewed change. After the existing deadline, the normal scheduler replaces the reservation with a fresh database-only nonce once work is eligible. Verify supersession or committed ownership, one durable claim and unchanged broker ACK counts. Never edit the row, send a webhook manually or consume the orphan for recovery.
+
+Keep the retained ticket accounted for until a later reviewed Common cutover. Require no outstanding reservation or owner before reactivation. Verify normal pre-publish cleanup acknowledges the stale generation against a new live reservation, not as a new claim. If supersession cannot be verified, stop before reactivation.
+
 ## Historical placement checkpoint —16 November 2026
 
 The SPI worker, storage and queue UI passed acceptance on `socrat-5`; the GitHub broker runs separately on `socrat-1`. The [stateful handoff](https://github.com/alchemmist/homelab/blob/2fd1179442b3c7b05c9049dfa4bbaa47bfbc3790/docs/vm105-stateful-20261116.md) records the queue, leases, history, rollback limits and retained failed execution. See `deploy/spi-triage/values.yaml` for the worker configuration and the [system overview](../../platform/system-overview.md) for current placement.
