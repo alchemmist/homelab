@@ -1542,6 +1542,7 @@ def serve() -> None:
     store = Store(
         os.environ.get("SPI_DATABASE", "/data/spi.sqlite"),
         minute_token_limit=int(os.environ.get("SPI_LLM_MINUTE_TOKENS", "30000")),
+        rabbit_dispatch=rabbit == "true",
     )
     model.store = store
     admin: QueueAdminApi | None = None
@@ -1602,7 +1603,6 @@ def serve() -> None:
             from services.spi.backend.alert_transport import publish
         else:
             from alert_transport import publish
-        store.rabbit_dispatch = True
         dispatcher.publish = publish
     dispatcher.start()
     delivery.start()
