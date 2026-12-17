@@ -24,4 +24,10 @@ tenants:
     app: probe-critical
     connections: 4
     queues: 4
+  - name: spi-triage
+    namespace: automation
+    tier: common
+    app: spi-triage
+    connections: 4
+    queues: 2
 ...
