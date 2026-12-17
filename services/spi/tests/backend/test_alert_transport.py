@@ -187,3 +187,23 @@ class AlertTransportTests(unittest.TestCase):
         self.channel.basic_reject.assert_called_once_with(1, requeue=False)
         assert self.store.dispatch_status()["attempts"] == 1
         assert self.claim()["job_id"] == self.key
+
+    def test_bounded_drain_leaves_next_delivery_for_next_pull(self) -> None:
+        """Every stale delivery makes progress even across a full drain window."""
+        ticket = self.send()
+        limit = self.transport.MAX_DRAIN
+        stale = b"0" * 32 + ticket[32:]
+        self.channel.basic_get.side_effect = [
+            (SimpleNamespace(delivery_tag=n), None, stale) for n in range(1, limit + 1)
+        ] + [(SimpleNamespace(delivery_tag=limit + 1), None, ticket)]
+        with pytest.raises(OSError, match="ALERT_TICKET_UNAVAILABLE"):
+            self.claim()
+        assert self.channel.basic_get.call_count == self.channel.basic_ack.call_count == limit
+        assert self.claim()["job_id"] == self.key
+
+    def test_no_spin_after_release(self) -> None:
+        """Do not fetch a delivery we just requeued."""
+        self.channel.basic_get.return_value = SimpleNamespace(delivery_tag=1), None, self.send()
+        assert self.transport.consume(lambda _: (None, False)) is None
+        self.channel.basic_reject.assert_called_once_with(1, requeue=True)
+        self.channel.basic_get.assert_called_once_with("work", auto_ack=False)
