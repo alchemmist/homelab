@@ -32,7 +32,7 @@ data:
           expression: |
             groups = {g.name for g in request.user.ak_groups.all()}
             roles = []
-            if "{{ $name }}-administrators" in groups:
+            if "homelab-owner" in groups or "{{ $name }}-administrators" in groups:
                 roles.extend(["tag:administrator", "configure:*/*", "read:*/*", "write:*/*"])
             if "{{ $name }}-monitors" in groups:
                 roles.append("tag:monitoring")
@@ -70,6 +70,11 @@ data:
           provider: !KeyOf provider
           policy_engine_mode: any
           meta_launch_url: https://{{ $host }}/
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf app
+          group: !Find [authentik_core.group, [name, homelab-owner]]
+        attrs: {order: 10000, enabled: true, negate: false, failure_result: false}
       {{- range $i, $group := $groups }}
       - model: authentik_policies.policybinding
         identifiers: {target: !KeyOf app, group: !KeyOf {{ $group }}, order: {{ $i }}}
