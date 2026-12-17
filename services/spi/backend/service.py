@@ -1600,10 +1600,10 @@ def serve() -> None:
     )
     if rabbit == "true":
         if TYPE_CHECKING:
-            from services.spi.backend.alert_transport import publish
+            from services.spi.backend.alert_transport import dispatch
         else:
-            from alert_transport import publish
-        dispatcher.publish = publish
+            from alert_transport import dispatch
+        dispatcher.publish = lambda ticket: dispatch(ticket, store.dispatch_current)
     dispatcher.start()
     delivery.start()
     threading.Thread(target=_heartbeat, args=(store,), name="spi-health", daemon=True).start()

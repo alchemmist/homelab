@@ -215,3 +215,29 @@ class AlertTransportTests(unittest.TestCase):
         assert receipt["job_id"] == self.key
         assert self.claim() == receipt
         self.channel.basic_ack.assert_called_once_with(1)
+
+    def test_capacity_recovery_precedes_publish(self) -> None:
+        """Clear a full window of stale work before asking for any capacity."""
+        ticket, _ = self.store.reserve_dispatch()
+        assert ticket is not None
+        limit = self.transport.MAX_DRAIN
+        stale = b"0" * 32 + ticket.encode()[32:]
+        self.channel.basic_get.side_effect = [
+            (SimpleNamespace(delivery_tag=n), None, stale) for n in range(1, limit + 1)
+        ]
+        self.channel.basic_publish.side_effect = TimeoutError
+        with pytest.raises(TimeoutError):
+            self.transport.dispatch(ticket, self.store.dispatch_current)
+        assert self.channel.basic_ack.call_count == limit
+        assert self.channel.method_calls[-1][0] == "basic_publish"
+        self.post.assert_not_called()
+
+    def test_superseded_publisher_cannot_drain_a_new_generation(self) -> None:
+        """Requeue rather than steal the new publisher's work."""
+        ticket = self.send()
+        self.channel.basic_get.return_value = SimpleNamespace(delivery_tag=1), None, ticket
+        with pytest.raises(OSError, match="DISPATCH_SUPERSEDED"):
+            self.transport.dispatch("0" * 32 + ticket.decode()[32:], self.store.dispatch_current)
+        self.channel.basic_reject.assert_called_once_with(1, requeue=True)
+        self.channel.basic_ack.assert_not_called()
+        self.channel.basic_publish.assert_called_once()

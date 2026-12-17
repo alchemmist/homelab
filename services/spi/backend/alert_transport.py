@@ -97,3 +97,21 @@ def consume(
             if receipt is not None:
                 return receipt
     return None
+
+
+def dispatch(ticket: str, current: Callable[[str], bool]) -> None:
+    """Free superseded work before publication, including under reject-publish pressure.
+
+    Recheck the committed reservation after each get. An intervening publisher
+    may own that delivery; in that case release it and abandon this wake.
+    """
+
+    def stale(delivery: str) -> tuple[None, bool]:
+        """Never remove a current or concurrently superseding ticket."""
+        return None, delivery != ticket and current(ticket)
+
+    consume(stale)
+    if not current(ticket):
+        msg = "DISPATCH_SUPERSEDED"
+        raise OSError(msg)
+    publish(ticket)
