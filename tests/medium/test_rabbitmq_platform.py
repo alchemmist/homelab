@@ -400,8 +400,11 @@ def test_public_management_requires_bearer_api(tier: str) -> None:
         assert field(rule, "services") == [
             {"name": name, "port": 15671, "scheme": "https", "serversTransport": name}
         ]
-    assert "Method(`GET`)" in plain(field(shell, "match"))
-    assert "PathPrefix(`/api/`)" not in plain(field(shell, "match"))
+    bootstrap = plain(field(shell, "match"))
+    assert "Method(`GET`)" in bootstrap
+    assert "Path(`/api/version`)" in bootstrap
+    assert bootstrap.count("/api/") == 1
+    assert "PathPrefix(`/api/`)" not in bootstrap
     assert field(shell, "middlewares") == [{"name": name + "-bootstrap"}]
     strip = resources["Middleware", name + "-bootstrap"]
     assert field(strip, "spec", "headers", "customRequestHeaders", "Authorization") == ""
