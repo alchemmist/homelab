@@ -4,7 +4,7 @@ fivePhase: shared
 warmCascade: true
 # Explicitly set true to fence the raw writer without reverting its placement.
 workshopHold: true
-warmColdMove: source
+warmColdMove: prepare
 warmColdRestoreReceiptSHA256: ""
 warmWorkshopDeleteDelay: 48h
 images:

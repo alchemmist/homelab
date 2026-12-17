@@ -538,7 +538,7 @@ qualified.
 
 ### Cold relocation: authorized destination only
 
-The default remains `source`. Never jump phases. Before staging, confirm
+The `prepare` phase only adds the retained destination claim. Never jump phases. Before staging, confirm
 `offline` is live, source pods and endpoints are absent, all workers have
 exited and the new S5 claim is not mounted. Require matching private tree
 receipts, isolated restore and inventory/marker/identity checks, and enough

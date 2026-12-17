@@ -9,7 +9,15 @@ from ci.quality.common import command
 @pytest.mark.parametrize("phase", ["local", "local-hold", "cold", "shared-hold", "shared"])
 def test_only_store_gateways_mount_the_shelf_read_only(phase: str) -> None:
     rendered = command(
-        ["helm", "template", "thanos", "charts/thanos", "--set", f"fivePhase={phase}"],
+        [
+            "helm",
+            "template",
+            "thanos",
+            "charts/thanos",
+            "--set",
+            f"fivePhase={phase}",
+            "--set=warmColdMove=source",
+        ],
         timeout=60,
     )
     seen = set()
