@@ -36,7 +36,8 @@ class AlertTransportTests(unittest.TestCase):
         self.transport = importlib.import_module("alert_transport")
         self.channel = MagicMock()
         client = patch.object(self.transport, "connection")
-        client.start().return_value.__enter__.return_value.channel.return_value = self.channel
+        self.connection = client.start().return_value
+        self.connection.__enter__.return_value.channel.return_value = self.channel
         self.addCleanup(client.stop)
         self.post = MagicMock()
         self.dispatcher = Dispatcher(self.store, "unused", enabled=True, post=self.post)
@@ -108,9 +109,9 @@ class AlertTransportTests(unittest.TestCase):
         ticket = self.send()
         self.channel.basic_get.return_value = SimpleNamespace(delivery_tag=1), None, ticket
         self.channel.basic_ack.side_effect = TimeoutError
-        with pytest.raises(OSError, match="ALERT_TRANSPORT_UNAVAILABLE"):
-            self.claim()
-        assert self.claim()["job_id"] == self.key
+        original = self.claim()
+        assert original["job_id"] == self.key
+        assert self.claim() == original
         self.channel.basic_get.assert_called_once_with("work", auto_ack=False)
         assert self.store.get(str(self.key))["attempts"] == 1
 
@@ -205,3 +206,12 @@ class AlertTransportTests(unittest.TestCase):
         assert self.transport.consume(lambda _: (None, False)) is None
         self.channel.basic_reject.assert_called_once_with(1, requeue=True)
         self.channel.basic_get.assert_called_once_with("work", auto_ack=False)
+
+    def test_close_failure_after_commit_preserves_receipt(self) -> None:
+        """Return the durable owner even when graceful teardown fails."""
+        self.channel.basic_get.return_value = SimpleNamespace(delivery_tag=1), None, self.send()
+        self.connection.__exit__.side_effect = TimeoutError
+        receipt = self.claim()
+        assert receipt["job_id"] == self.key
+        assert self.claim() == receipt
+        self.channel.basic_ack.assert_called_once_with(1)
