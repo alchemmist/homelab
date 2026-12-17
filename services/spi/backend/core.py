@@ -442,7 +442,13 @@ class Store:
     60000 at the reviewed cutover).
     """
 
-    def __init__(self, path: object, minute_token_limit: int = LLM_MINUTE_TOKEN_LIMIT) -> None:
+    def __init__(
+        self,
+        path: object,
+        minute_token_limit: int = LLM_MINUTE_TOKEN_LIMIT,
+        *,
+        rabbit_dispatch: bool = False,
+    ) -> None:
         """Open (or create) the store file and mount the durable wait owners."""
         if type(minute_token_limit) is not int or minute_token_limit not in (
             30000,
@@ -453,7 +459,7 @@ class Store:
         self.minute_token_limit = minute_token_limit
         self.path = str(path)
         self.pg_url = os.environ.get("SPI_POSTGRES_URL")
-        self.rabbit_dispatch = False
+        self.rabbit_dispatch = rabbit_dispatch
         if not self.pg_url:
             with closing(sqlite3.connect(self.path)) as c:
                 c.execute("PRAGMA temp_store=MEMORY")

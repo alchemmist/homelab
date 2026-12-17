@@ -27,8 +27,7 @@ class AlertTransportTests(unittest.TestCase):
         """Allocate one job and a fresh channel for each handoff."""
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.store = Store(directory.name + "/db")
-        self.store.rabbit_dispatch = True
+        self.store = Store(directory.name + "/db", rabbit_dispatch=True)
         self.key = self.store.enqueue(event())["job_id"]
         self.driver = MagicMock()
         modules = patch.dict(sys.modules, pika=self.driver)
@@ -132,8 +131,7 @@ class AlertTransportTests(unittest.TestCase):
         with pytest.raises(TimeoutError):
             self.dispatcher.tick()
         original = self.channel.basic_publish.call_args.args[2]
-        self.store = Store(self.store.path)
-        self.store.rabbit_dispatch = True
+        self.store = Store(self.store.path, rabbit_dispatch=True)
         with self.store.db() as db:
             db.execute("UPDATE dispatch SET deadline=0")
         replacement, _ = self.store.reserve_dispatch()
