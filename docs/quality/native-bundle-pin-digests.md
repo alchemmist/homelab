@@ -8,6 +8,14 @@ reference or object set changed unless the text says otherwise.
 
 ## spi-triage
 
+The Common dispatch promotion moves `27d1963b0d72` to `c8d2c457c60e`.
+The worker, its two init containers, the queue UI and the GitHub broker
+CronJob move to the shared `2930296b6058` image index. Only the worker gets
+`SPI_RABBITMQ_DISPATCH=true`, a read-only projection of the SPI tenant CA,
+username and password at `/rabbitmq`, and TCP 5671 egress to RabbitMQ Common.
+The previous values reproduce the previous pin. The rendered HTTP entry,
+selectors, ingress rules, ports and service identities are unchanged.
+
 The worker NetworkPolicy adds `10.250.0.41/32` (socrat-5) to the existing
 Kubernetes API egress rule on TCP 6443 for evidence reads. Removing just
 that peer from the rendered manifests reproduces the previous digest
