@@ -18,11 +18,7 @@ def test_tbank_trust_scope() -> None:
         assert "monori-tbank-" not in output
     output = command(production, timeout=60).stdout
     manifests = [item for item in yaml.safe_load_all(output) if item]
-    (trust,) = [
-        item
-        for item in manifests
-        if item["kind"] == "ConfigMap" and "binaryData" in item
-    ]
+    (trust,) = [item for item in manifests if item["kind"] == "ConfigMap" and "binaryData" in item]
     assert trust["immutable"] is True
     assert list(trust["binaryData"]) == ["cert9.db"]
     db = base64.b64decode(trust["binaryData"]["cert9.db"], validate=True)
