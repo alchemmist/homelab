@@ -33,6 +33,7 @@ backReplicaCount: 1
 postgresEnabled: true
 syncReplicaCount: 1
 manualPeriodPilots: true
+monoriPreviews: true
 tbankFirefoxTrust: true
 observability:
   dashboard: true
