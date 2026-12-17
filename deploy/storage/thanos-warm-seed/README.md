@@ -504,3 +504,34 @@ readback and source recheck. Restart the pinned server with only volume two
 and the same synthetic identity. Listing and GET compared exactly for four
 objects totaling 12,583,038 bytes. This exercised neither production identity
 recovery nor network throughput, tenant IAM, historical queries or cutover.
+
+### Cold transport and capacity observations (17 December 2026 UTC)
+
+`cold_channel.send_tree` consumes one connected source socket;
+`receive_tree` consumes one accepted destination socket. Use fresh, dedicated
+run certificates and independent CA-verified TLS contexts with reciprocal
+leaf pins. The sender checks the DNS/IP SAN. Both endpoints require TLS 1.3,
+no session reuse, a matching role-specific run header and clean TLS shutdown.
+Timeouts are per operation, not a bulk deadline. The receiver acknowledges
+TLS shutdown before performing its final disk readback. A returned sender
+hash does **not** mean acceptance. Compare both receipts independently and
+terminate both workers before the retention budget expires. Neither this
+library nor a successful local rehearsal grants production access.
+
+Two Linux Python processes (UID/GID 10001, no external network, 512 MiB
+container) transferred 7,509 synthetic files in 3,492 directories, including
+a chunk larger than 512 MiB. Transfer took 18.9 seconds and the receiver
+finished readback at 30.5 seconds. The source recheck matched. These are
+loopback numbers, not a measurement of S1 to S5 or the shared HDD.
+
+At 06:52 UTC all 16 visible closed Prometheus blocks appeared in the shipper
+journal, latest block end 06:00 UTC. Recheck at drain; this is not S3 parity.
+The Prometheus TSDB and proposed destination share `/dev/sdb1`, not two
+independent capacity pools. A 15-minute grid over 72 hours ending around
+06:50 UTC returned 288 of 289 points for the S1 root filesystem. Among
+observed pairs, maximum losses were 0.353 GiB in one hour, 1.793 GiB in
+12 hours and 3.376 GiB in 24 hours. Missing points and unmeasured bursts
+preclude a hard upper bound. These observations neither override the 120 GiB
+floor nor extend the comparison-only exception. Keep production on `source`
+until capacity, recovery evidence, throughput and rollback are independently
+qualified.
