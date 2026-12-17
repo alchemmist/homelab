@@ -11,6 +11,7 @@ import json
 import math
 import re
 import secrets
+import time
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -251,18 +252,18 @@ class WaitOwners:
         execution_id: object,
         revision: object,
         now: float,
+        expected_job: str | None,
     ) -> dict[str, object]:
         """Claim the next runnable job for a fresh wake, or record an empty claim.
 
         A fresh callback acknowledges its wake just like legacy claim(); replayed
         execution/empty claims handled above must not clear a newer wake.
         """
-        c.execute("DELETE FROM dispatch WHERE singleton=1")
         if c.execute("SELECT 1 FROM jobs WHERE state='processing' AND lease>?", (now,)).fetchone():
             c.execute("INSERT INTO workflow_empty_claim VALUES(?,?)", (execution_id, revision))
             return dict(EMPTY_CLAIM)
         row, _ = self.store._schedule(c, now)
-        if not row:
+        if not row or (expected_job is not None and row["id"] != expected_job):
             c.execute("INSERT INTO workflow_empty_claim VALUES(?,?)", (execution_id, revision))
             return dict(EMPTY_CLAIM)
         c.execute(
@@ -302,6 +303,40 @@ class WaitOwners:
     def claim(self, execution_id: object, revision: object, now: float) -> dict[str, object]:
         """Answer one workflow callback: replay, resume or fresh claim."""
         self.validate_identity(execution_id, revision)
+        receipt, _ = self._admit(execution_id, revision, now)
+        if receipt is not None:
+            return receipt
+        if TYPE_CHECKING:
+            from services.spi.backend.alert_transport import consume
+        else:
+            from alert_transport import consume
+
+        committed: dict[str, object] | None = None
+
+        def admit(ticket: str) -> tuple[dict[str, object] | None, bool]:
+            """Recheck replay and the current generation inside the transaction."""
+            nonlocal committed
+            committed, settle = self._admit(execution_id, revision, time.time(), ticket)
+            return committed, settle
+
+        try:
+            result = consume(admit)
+        except Failure:
+            raise
+        except Exception as error:
+            if committed is not None:
+                return committed
+            msg = "ALERT_TRANSPORT_UNAVAILABLE"
+            raise OSError(msg) from error
+        if result is None:
+            msg = "ALERT_TICKET_UNAVAILABLE"
+            raise OSError(msg)
+        return result
+
+    def _admit(
+        self, execution_id: object, revision: object, now: float, ticket: str | None = None
+    ) -> tuple[dict[str, object] | None, bool]:
+        """Return the durable receipt and whether this delivery is safe to settle."""
         with self.store.db() as c:
             self.store._reconcile_owners(c, now)
             empty = c.execute(
@@ -311,7 +346,7 @@ class WaitOwners:
                 if empty["revision"] != revision:
                     msg = "STALE_WAIT_OWNER"
                     raise Failure(msg)
-                return dict(EMPTY_CLAIM)
+                return dict(EMPTY_CLAIM), False
             if c.execute(
                 "SELECT 1 FROM workflow_execution_tombstone WHERE execution_id=?", (execution_id,)
             ).fetchone():
@@ -321,8 +356,21 @@ class WaitOwners:
                 "SELECT * FROM workflow_wait_owner WHERE execution_id=?", (execution_id,)
             ).fetchone()
             if old:
-                return self._claim_replay(old, revision)
-            return self._claim_fresh(c, execution_id, revision, now)
+                return self._claim_replay(old, revision), False
+            expected_job = None
+            if self.store.rabbit_dispatch:
+                if ticket is None:
+                    return None, False
+                generation, separator, expected_job = ticket.partition(":")
+                if not separator or not generation or not expected_job:
+                    msg = "INVALID_DISPATCH_TICKET"
+                    raise ValueError(msg)
+                removed = c.execute("DELETE FROM dispatch WHERE singleton=1 AND token=?", (ticket,))
+                if removed.rowcount != 1:
+                    return None, True
+            else:
+                c.execute("DELETE FROM dispatch WHERE singleton=1")
+            return self._claim_fresh(c, execution_id, revision, now, expected_job), True
 
     @staticmethod
     def envelope(row: dict[str, object], status: object = "ready") -> dict[str, object]:

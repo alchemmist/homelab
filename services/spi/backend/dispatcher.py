@@ -65,6 +65,7 @@ class Dispatcher:
         self.store = store
         self.token = token
         self.enabled = enabled
+        self.publish: Callable[[str], None] | None = None
         self.post = post or self._post
         self.busy = busy or (lambda: False)
         self.wake = threading.Event()
@@ -126,6 +127,8 @@ class Dispatcher:
             return None
         reservation, deadline = cast("_StoreContract", self.store).reserve_dispatch()
         if reservation:
+            if self.publish is not None:
+                self.publish(reservation)
             self._dispatch_reserved()
             return 0
         return deadline

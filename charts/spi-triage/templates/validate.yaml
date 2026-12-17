@@ -1,3 +1,13 @@
+{{- if not (kindIs "bool" .Values.rabbitDispatchEnabled) }}
+{{- fail "rabbitDispatchEnabled must be boolean" }}
+{{- end }}
+{{- if .Values.rabbitDispatchEnabled }}
+{{- $pg := and (kindIs "bool" .Values.postgresEnabled) .Values.postgresEnabled }}
+{{- $dispatch := kindIs "bool" .Values.dispatchEnabled }}
+{{- if not (and (eq .Release.Namespace "automation") $pg $dispatch .Values.durableWaitEnabled) }}
+{{- fail "RabbitMQ dispatch requires automation, PostgreSQL, boolean dispatchEnabled and durable wait" }}
+{{- end }}
+{{- end }}
 {{- if not (kindIs "bool" .Values.s3Evidence.enabled) }}
 {{- fail "s3Evidence.enabled must be boolean" }}
 {{- end }}
