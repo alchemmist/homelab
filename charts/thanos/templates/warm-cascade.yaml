@@ -16,7 +16,7 @@ metadata: {namespace: {{ $.Release.Namespace | quote }}, name: thanos-cascade, l
 spec:
   schedule: '30 * * * *'
   timeZone: Europe/Moscow
-  {{- if has .Values.warmColdMove (list "drain" "offline") }}
+  {{- if has .Values.warmColdMove (list "drain" "offline" "stage-s5" "start-s5") }}
   suspend: true
   {{- end }}
   concurrencyPolicy: Forbid
@@ -58,7 +58,7 @@ metadata: {namespace: {{ $.Release.Namespace | quote }}, name: thanos-hour-inven
 spec:
   schedule: '*/15 * * * *'
   timeZone: Europe/Moscow
-  {{- if has .Values.warmColdMove (list "drain" "offline") }}
+  {{- if has .Values.warmColdMove (list "drain" "offline" "stage-s5" "start-s5") }}
   suspend: true
   {{- end }}
   concurrencyPolicy: Forbid
