@@ -186,15 +186,31 @@ def _expect_monori_period_pilots(container: dict[str, object]) -> None:
         {"name": "MONORI_TBANK_RANGE_PILOT", "value": "1"},
         {"name": "MONORI_YANDEX_HISTORY_PILOT", "value": "1"},
     ]
+
+    def preview(name: str, key: str) -> dict[str, object]:
+        return {
+            "name": name,
+            "valueFrom": {"secretKeyRef": {"name": "monori-bank-preview", "key": key}},
+        }
+
+    transport = preview("MONORI_BANK_PREVIEW_KEY", "transport")
     if container["name"] == "sync":
         assert container["env"] == [{"name": "MONORI_CONNECTOR_DEBUG", "value": "1"}]
-        container["env"] = pilots
+        container["env"] = [*pilots, transport]
     elif container["name"] == "back":
         env = _sequence(container["env"])
         (insert_at,) = [
             i + 1 for i, entry in enumerate(env) if _mapping(entry)["name"] == "MONORI_SYNC_URL"
         ]
-        env[insert_at:insert_at] = [{"name": "MONORI_MANUAL_PERIODS", "value": "1"}, *pilots]
+        env[insert_at:insert_at] = [
+            {"name": "MONORI_MANUAL_PERIODS", "value": "1"},
+            *pilots,
+            transport,
+            {"name": "MONORI_PREVIEW_S3_ENDPOINT", "value": "rustfs.rustfs.svc.cluster.local:9000"},
+            preview("MONORI_PREVIEW_STORAGE_KEY", "storage"),
+            preview("MONORI_PREVIEW_S3_ACCESS", "access"),
+            preview("MONORI_PREVIEW_S3_SECRET", "secret"),
+        ]
         container["env"] = env
 
 
