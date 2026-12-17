@@ -304,8 +304,10 @@ def expect_spi_transport(
     )
     worker["env"] = env
     mounts = _sequence(worker["volumeMounts"])
+    names = [_mapping(item)["name"] for item in mounts]
+    assert names.count("tmp") == 1, "Expected one temporary mount in the pinned SPI worker"
     mounts.insert(
-        next(i for i, item in enumerate(mounts) if _mapping(item)["name"] == "tmp"),
+        names.index("tmp"),
         {"name": "rabbitmq", "mountPath": "/rabbitmq", "readOnly": True},
     )
     worker["volumeMounts"] = mounts
