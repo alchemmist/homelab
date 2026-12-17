@@ -10,21 +10,32 @@ def test_preview_scope() -> None:
     args = ["helm", "template", "monori", "charts/monori", "-n", "monori"]
     assert "monori-bank-preview" not in command(args, timeout=60).stdout
     live = command([*args, "-f", "deploy/monori/values.yaml"], timeout=60).stdout
-    assert live.count("name: monori-bank-preview") == 5
     assert "MONORI_LOCAL_PREVIEW" not in live
+    expected = {
+        ("Deployment", "monori-sync", "sync"): {"MONORI_BANK_PREVIEW_KEY": "transport"},
+        ("Deployment", "monori-back", "back"): {
+            "MONORI_BANK_PREVIEW_KEY": "transport",
+            "MONORI_PREVIEW_STORAGE_KEY": "storage",
+            "MONORI_PREVIEW_S3_ACCESS": "access",
+            "MONORI_PREVIEW_S3_SECRET": "secret",
+        },
+    }
     for obj in yaml.safe_load_all(live):
-        if obj and obj["kind"] == "Deployment":
-            spec = obj["spec"]["template"]["spec"]
-            for container in [*spec.get("initContainers", []), *spec["containers"]]:
-                refs = [
-                    entry.get("valueFrom", {}).get("secretKeyRef", {})
-                    for entry in container.get("env", [])
-                ]
-                keys = [ref["key"] for ref in refs if ref.get("name") == "monori-bank-preview"]
-                assert keys == {
-                    "sync": ["transport"],
-                    "back": ["transport", "storage", "access", "secret"],
-                }.get(container["name"], [])
+        if not obj or obj["kind"] not in {"Deployment", "Job"}:
+            continue
+        spec = obj["spec"]["template"]["spec"]
+        assert "monori-bank-preview" not in str(spec.get("volumes", []))
+        for container in [*spec.get("initContainers", []), *spec.get("containers", [])]:
+            assert "monori-bank-preview" not in str(container.get("envFrom", []))
+            refs = []
+            for entry in container.get("env", []):
+                ref = entry.get("valueFrom", {}).get("secretKeyRef", {})
+                if ref.get("name") == "monori-bank-preview":
+                    assert not ref.get("optional", False)
+                    refs.append((entry["name"], ref["key"]))
+            identity = (obj["kind"], obj["metadata"]["name"], container["name"])
+            assert sorted(refs) == sorted(expected.pop(identity, {}).items()), identity
+    assert not expected
 
 
 def test_preview_ingress() -> None:
