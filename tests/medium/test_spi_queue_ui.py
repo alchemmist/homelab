@@ -147,10 +147,15 @@ def test_rabbit_dispatch_is_production_worker_only() -> None:
         "ports": [{"port": 5671, "protocol": "TCP"}],
     } in docs["NetworkPolicy", "spi-triage"]["spec"]["egress"]
     paused = subprocess.check_output([*base, "--set", "dispatchEnabled=false"])
-    assert b'SPI_RABBITMQ_DISPATCH, value: "true"' in paused
-    assert b'SPI_DISPATCH_ENABLED\n              value: "false"' in paused
-    assert b"socrat-rabbitmq-spi-triage" in paused
-    assert b"port: 5671" in paused
+    paused_docs = {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(paused) if d}
+    paused_pod = paused_docs["Deployment", "spi-triage"]["spec"]["template"]["spec"]
+    (paused_worker,) = [c for c in paused_pod["containers"] if c["name"] == "worker"]
+    assert {"name": "SPI_DISPATCH_ENABLED", "value": "false"} in paused_worker["env"]
+    assert {"name": "SPI_RABBITMQ_DISPATCH", "value": "true"} in paused_worker["env"]
+    assert paused_worker["volumeMounts"] == worker["volumeMounts"]
+    assert paused_pod["volumes"] == pod["volumes"]
+    policy = ("NetworkPolicy", "spi-triage")
+    assert paused_docs[policy]["spec"] == docs[policy]["spec"]
     for flag in ("postgresEnabled", "durableWaitEnabled"):
         failed = subprocess.run([*base, "--set", flag + "=false"], capture_output=True, check=False)
         assert failed.returncode != 0
