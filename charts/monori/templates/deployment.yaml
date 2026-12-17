@@ -50,6 +50,10 @@ spec:
         {{- else }}
         - { name: MONORI_CONNECTOR_DEBUG, value: "1" }
         {{- end }}
+        {{- if .Values.monoriPreviews }}
+        - name: MONORI_BANK_PREVIEW_KEY
+          valueFrom: {secretKeyRef: {name: monori-bank-preview, key: transport}}
+        {{- end }}
         {{- if .Values.observability.traces }}
         - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: {{ .Values.observability.tracesEndpoint | quote }} }
         - { name: OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE, value: /etc/otel-client/ca.crt }
@@ -172,6 +176,17 @@ spec:
         - { name: MONORI_MANUAL_PERIODS, value: "1" }
         - { name: MONORI_TBANK_RANGE_PILOT, value: "1" }
         - { name: MONORI_YANDEX_HISTORY_PILOT, value: "1" }
+        {{- end }}
+        {{- if .Values.monoriPreviews }}
+        - name: MONORI_BANK_PREVIEW_KEY
+          valueFrom: {secretKeyRef: {name: monori-bank-preview, key: transport}}
+        - { name: MONORI_PREVIEW_S3_ENDPOINT, value: rustfs.rustfs.svc.cluster.local:9000 }
+        - name: MONORI_PREVIEW_STORAGE_KEY
+          valueFrom: {secretKeyRef: {name: monori-bank-preview, key: storage}}
+        - name: MONORI_PREVIEW_S3_ACCESS
+          valueFrom: {secretKeyRef: {name: monori-bank-preview, key: access}}
+        - name: MONORI_PREVIEW_S3_SECRET
+          valueFrom: {secretKeyRef: {name: monori-bank-preview, key: secret}}
         {{- end }}
         {{- if hasKey .Values.oidc "onlyUserIds" }}
         - name: MONORI_SSO_ONLY_USER_IDS

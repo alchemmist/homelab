@@ -49,3 +49,28 @@ key database. Do not copy in an unrelated key database. Then check with
 The DER SHA-256 is `d26d2d0231b7c39f92cc738512ba54103519e4405d68b5bd703e9788ca8ecf31`;
 verify independently before replacing it. The root expires 2032-02-27. The
 ConfigMap name hashes the entire database so updates roll the worker.
+
+## Owner-requested masked screenshots
+
+Enable `monoriPreviews` only after deploying the storage-aware API and masked
+worker. Never enable local preview flags. This feature is independent of tracing;
+do not attach images, object keys or signed headers to telemetry or tickets.
+
+1. Provision an unversioned, non-public RustFS bucket `monori-bank-previews`.
+   Use a dedicated machine identity with **only** `s3:PutObject` on
+   `arn:aws:s3:::monori-bank-previews/v1/*`. No public reader, ACL, listing,
+   delete or GET grant. Require an enabled S3 expiration rule with prefix `v1/`
+   and `Days: 1` before accepting writes. Confirm lifecycle by reading it back;
+   expiration is asynchronous, not a hard 24-hour deletion guarantee. Check a
+   synthetic object after the expiration window and monitor storage usage.
+2. Provision immutable Secret `monori-bank-preview` in namespace `monori` out of
+   band. Use two independently generated Fernet keys (`transport` and `storage`)
+   plus the writer credentials (`access`, `secret`). Do not reuse bank session,
+   platform or root keys. Only `transport` is shared with the sync worker.
+3. Reconcile only the new `rustfs-monori-previews` NetworkPolicy in the manual
+   RustFS application, not unrelated pending resources. The API uses signed HTTP
+   inside the cluster on TCP 9000; screenshots are encrypted before transit.
+   Then enable the Monori values. Each capture replaces one opaque object per
+   run. Closing a tab clears the view, not the lifecycle-managed object.
+4. Disable Monori previews first to roll back. Remove only the dedicated ingress
+   after the API stops writing. Preserve the lifecycle policy for existing objects.
