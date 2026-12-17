@@ -1,6 +1,15 @@
 # Socrat SPI incident triage
 
-## Current placement checkpoint —16 November 2026
+## RabbitMQ Common migration
+
+[Issue #1059](https://github.com/alchemmist/homelab/issues/1059) tracks the transition. The deployed worker uses PostgreSQL (`spi_triage`) for jobs, durable wait ownership, dispatch reservations and receipts. SQLite is the fallback in the source, not a migration source for this rollout. The worker still mounts `spi-triage-socrat5` at `/data/graphs` for private PNG and observation-time checkpoints. Existing references must survive a pod replacement.
+
+1. Stage only the `spi-triage` tenant on [RabbitMQ Common](../../data/rabbitmq/README.md). Check for a conflicting Secret or IAM group before reconciliation. Verify the immutable owner, the restricted `automation` delivery, both retained queues, the empty developer group and monitoring. No SPI credential mount, worker egress, workflow edit or live alert replay in this step.
+2. Before activation, implement a transactional outbox for runnable job IDs and generations, not raw alerts. Publish persistent mandatory messages to `events` with routing key `work` and require confirms. Recover unconfirmed sends after restart. Bind the exact delivery to durable n8n claim ownership before ACK; an HTTP 2xx alone is not a claim. Fence stale generations and duplicate callbacks. Preserve PostgreSQL history, retries, deadlines, budgets and manual controls. Bound retries and isolate malformed messages in `dead`. Never allow the old scheduler to compete with the new consumer.
+3. Externalize private graph checkpoints, including observation timestamps. Backfill and verify existing references before removing the volume mount and host constraint. Do not publish private checkpoints to public evidence paths. Retain the original PVC.
+4. Exercise redelivery, unavailable broker, ambiguous callback, lost worker, restart and rollback with isolated fixtures. Drain in-flight work before a reviewed cutover. Stop new dispatch and reconcile outstanding IDs against durable ownership before any rollback. Never purge the queues or blindly re-run n8n executions.
+
+## Historical placement checkpoint —16 November 2026
 
 The SPI worker, storage and queue UI passed acceptance on `socrat-5`; the GitHub broker runs separately on `socrat-1`. The [stateful handoff](https://github.com/alchemmist/homelab/blob/2fd1179442b3c7b05c9049dfa4bbaa47bfbc3790/docs/vm105-stateful-20261116.md) records the queue, leases, history, rollback limits and retained failed execution. See `deploy/spi-triage/values.yaml` for the worker configuration and the [system overview](../../platform/system-overview.md) for current placement.
 

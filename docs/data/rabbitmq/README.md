@@ -1,6 +1,6 @@
 # Socrat RabbitMQ
 
-The [bootstrap receipt](../../records/handoffs/rabbitmq-trust-20261216.md) covers the trust stage only. The catalog requests Common; check the current Argo operation and live broker before onboarding. No application migration, uptime target, independent restore or RPO is implied. See [operational boundaries](../../platform/operational-boundaries.md). The [catalog](../../../deploy/platform/rabbitmq-platform/messaging-access.yaml) is the source of truth. Only synthetic tenants are registered.
+The [bootstrap receipt](../../records/handoffs/rabbitmq-trust-20261216.md) covers the trust stage only. The catalog requests Common; check the current Argo operation and live broker before onboarding. No application migration, uptime target, independent restore or RPO is implied. See [operational boundaries](../../platform/operational-boundaries.md). The [catalog](../../../deploy/platform/rabbitmq-platform/messaging-access.yaml) is the source of truth. Besides the synthetic probes, the catalog stages [SPI alert processing](../../applications/spi/spi-incident-triage.md#rabbitmq-common-migration) on Common. Registration does not switch the worker.
 
 ## Placement and guarantees
 
