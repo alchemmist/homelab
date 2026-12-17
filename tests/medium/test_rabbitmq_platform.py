@@ -414,7 +414,7 @@ def test_public_management_requires_bearer_api(tier: str) -> None:
 
 
 def test_authentik_mounts_only_staged_common_blueprint() -> None:
-    """Keep the worker dependency satisfiable without activating Critical or admitting users."""
+    """Keep the worker dependency satisfiable without activating Critical or managing users."""
     identity = yaml.safe_load((ROOT / "deploy/platform/authentik/values.yaml").read_text())
     assert not any(
         m.startswith("authentik-rabbitmq-") for m in identity["blueprints"]["configMaps"]
@@ -438,3 +438,40 @@ def test_authentik_mounts_only_staged_common_blueprint() -> None:
     }
     assert all(g["attrs"] == {"is_superuser": False} for g in groups)
     assert not any(e["model"] == "authentik_core.user" for e in blueprint["entries"])
+
+
+@pytest.mark.parametrize("tier", ["common", "critical"])
+def test_owner_admission_and_administrator_scopes(tier: str) -> None:
+    """Use the existing owner group in both IAM layers without provisioning identities."""
+    resources = render("--set", "stage=both,tiers.critical.stageIdentity=true")
+    name = f"rabbitmq-{tier}"
+    config = resources["ConfigMap", "authentik-" + name]
+    data = plain(field(config, "data", name + ".yaml"))
+    assert "group: !Find [authentik_core.group, [name, homelab-owner]]" in data
+    items = yaml.safe_load(without_reference_tags(data))["entries"]
+    entries_by_id = {entry["id"]: entry for entry in items if "id" in entry}
+    assert entries_by_id["app"]["attrs"]["policy_engine_mode"] == "any"
+    bindings = [e for e in items if e["model"] == "authentik_policies.policybinding"]
+    (owner,) = [b for b in bindings if isinstance(b["identifiers"]["group"], list)]
+    assert owner["identifiers"] == {
+        "target": "app",
+        "group": ["authentik_core.group", ["name", "homelab-owner"]],
+    }
+    assert owner["attrs"] == {
+        "order": 10000,
+        "enabled": True,
+        "negate": False,
+        "failure_result": False,
+    }
+    assert {e["identifiers"]["name"] for e in items if e["model"] == "authentik_core.group"} == {
+        name + "-administrators",
+        name + "-monitors",
+    }
+    expression = entries_by_id["profile"]["attrs"]["expression"]
+    assert f'if "homelab-owner" in groups or "{name}-administrators" in groups:' in expression
+    assert (
+        'roles.extend(["tag:administrator", "configure:*/*", "read:*/*", "write:*/*"])'
+        in expression
+    )
+    assert f'"{name}." + role' in expression
+    assert "is_superuser" not in expression and "username" not in expression
