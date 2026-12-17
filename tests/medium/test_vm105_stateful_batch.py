@@ -262,7 +262,7 @@ def render(
     if values:
         cmd += ["-f", str(root / values)]
     if sqlite_with_retired_handoff:
-        cmd += ["--set", "postgresEnabled=false,pgHandoff=true"]
+        cmd += ["--set", "postgresEnabled=false,rabbitDispatchEnabled=false,pgHandoff=true"]
     if release_image is not None:
         for key, value in release_image.items():
             cmd += ["--set-string", f"image.{key}={value}"]
@@ -283,6 +283,49 @@ def expect_ordinary_issuer_dns(deployment: dict[str, object]) -> None:
     assert pod.pop("hostAliases") == [
         {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
     ]
+
+
+def expect_spi_transport(
+    policy: dict[str, object], pod: dict[str, object], worker: dict[str, object]
+) -> None:
+    """Apply only the reviewed Common transport delta to the historical PG render."""
+    peer = {
+        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "rabbitmq"}},
+        "podSelector": {"matchLabels": {"app.kubernetes.io/name": "rabbitmq-common"}},
+    }
+    policy["egress"] = [
+        {"to": [peer], "ports": [{"port": 5671, "protocol": "TCP"}]},
+        *_sequence(policy["egress"]),
+    ]
+    env = _sequence(worker["env"])
+    env.insert(
+        env.index({"name": "SPI_DISPATCH_ENABLED", "value": "true"}),
+        {"name": "SPI_RABBITMQ_DISPATCH", "value": "true"},
+    )
+    worker["env"] = env
+    mounts = _sequence(worker["volumeMounts"])
+    mounts.insert(
+        mounts.index({"name": "tmp", "mountPath": "/tmp"}),
+        {"name": "rabbitmq", "mountPath": "/rabbitmq", "readOnly": True},
+    )
+    worker["volumeMounts"] = mounts
+    volumes = _sequence(pod["volumes"])
+    index = next(i for i, item in enumerate(volumes) if _mapping(item)["name"] == "tmp")
+    volumes.insert(
+        index,
+        {
+            "name": "rabbitmq",
+            "secret": {
+                "secretName": "socrat-rabbitmq-spi-triage",
+                "defaultMode": 0o440,
+                "items": [
+                    {"key": key, "path": key}
+                    for key in ("ca.crt", "RABBITMQ_USERNAME", "RABBITMQ_PASSWORD")
+                ],
+            },
+        },
+    )
+    pod["volumes"] = volumes
 
 
 def expect_spi_cutover(
@@ -384,6 +427,7 @@ def expect_spi_cutover(
         "subPath": "graphs",
     }
     worker["volumeMounts"] = [ca_mount, *mounts]
+    expect_spi_transport(_mapping(expected["NetworkPolicy", "spi-triage"]["spec"]), pod, worker)
 
 
 def expect_project_pull_secret(pod: dict[str, object], release: str) -> None:
