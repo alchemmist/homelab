@@ -43,6 +43,7 @@ imagePullSecrets:
 backReplicaCount: 1
 syncReplicaCount: 1
 manualPeriodPilots: false
+tbankFirefoxTrust: false
 observability:
   dashboard: false
   traces: false
