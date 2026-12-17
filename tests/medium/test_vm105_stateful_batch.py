@@ -1,6 +1,8 @@
 """Offline source boundaries. No kube/credentials/workflow/model calls."""
 
+import base64
 import copy
+import hashlib
 import json
 import pathlib
 import subprocess
@@ -194,6 +196,22 @@ def _expect_monori_period_pilots(container: dict[str, object]) -> None:
         ]
         env[insert_at:insert_at] = [{"name": "MONORI_MANUAL_PERIODS", "value": "1"}, *pilots]
         container["env"] = env
+
+
+def _expect_tbank_trust(pod: dict[str, object], worker: dict[str, object], name: str) -> None:
+    """Apply the approved worker-only NSS mount without copying from the rendered candidate."""
+    pod["volumes"] = [
+        {"name": "tbank-trust", "configMap": {"name": name}},
+        *_sequence(pod["volumes"]),
+    ]
+    worker["volumeMounts"] = [
+        *_sequence(worker["volumeMounts"]),
+        {"name": "tbank-trust", "mountPath": "/etc/monori-tbank", "readOnly": True},
+    ]
+    worker["env"] = [
+        {"name": "MONORI_TBANK_FIREFOX_CERT_DB", "value": "/etc/monori-tbank/cert9.db"},
+        *_sequence(worker["env"]),
+    ]
 
 
 def _sequence(value: object) -> list[object]:
@@ -714,6 +732,15 @@ class StatefulBoundaries(unittest.TestCase):
                 if chart in CUTOVERS:
                     expected = historical(CUTOVERS[chart])
                     if chart == "charts/monori":
+                        database = (R / chart / "files/tbank-cert9.db").read_bytes()
+                        trust_name = f"monori-tbank-{hashlib.sha256(database).hexdigest()[:16]}"
+                        expected[("ConfigMap", trust_name)] = {
+                            "apiVersion": "v1",
+                            "kind": "ConfigMap",
+                            "metadata": {"name": trust_name, "namespace": ns},
+                            "immutable": True,
+                            "binaryData": {"cert9.db": base64.b64encode(database).decode("ascii")},
+                        }
                         dashboard = "monori-bank-sync.json"
                         expected[("ConfigMap", "monori-bank-sync")] = {
                             "apiVersion": "v1",
@@ -797,6 +824,8 @@ class StatefulBoundaries(unittest.TestCase):
                             _cname = _MONORI_PROBED_CONTAINER[_workload]
                             expected_target = _container_by_name(expected_pod, _cname)
                             _expect_monori_period_pilots(expected_target)
+                            if _workload == "monori-sync":
+                                _expect_tbank_trust(expected_pod, expected_target, trust_name)
                             current_source = _container_by_name(current_pod, _cname)
                             for _kind in ("readinessProbe", "livenessProbe"):
                                 assert _kind in current_source, f"{_workload} lost {_kind}"
