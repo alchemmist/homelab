@@ -173,3 +173,17 @@ class AlertTransportTests(unittest.TestCase):
                 path.write_bytes(invalid)
                 with pytest.raises(ValueError, match="INVALID_RABBITMQ_CREDENTIAL_FILE"):
                     self.transport.projected_credential(path.name)
+
+    def test_bare_nonce_never_clears_the_current_reservation(self) -> None:
+        """Reject a legacy UUID and leave a current ticket usable."""
+        current = self.send()
+        self.channel.basic_get.side_effect = [
+            (SimpleNamespace(delivery_tag=1), None, current.partition(b":")[0]),
+            (None, None, None),
+            (SimpleNamespace(delivery_tag=2), None, current),
+        ]
+        with pytest.raises(OSError, match="ALERT_TICKET_UNAVAILABLE"):
+            self.claim()
+        self.channel.basic_reject.assert_called_once_with(1, requeue=False)
+        assert self.store.dispatch_status()["attempts"] == 1
+        assert self.claim()["job_id"] == self.key
