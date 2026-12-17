@@ -252,19 +252,18 @@ class WaitOwners:
         execution_id: object,
         revision: object,
         now: float,
-        ticket: str | None,
+        expected_job: str | None,
     ) -> dict[str, object]:
         """Claim the next runnable job for a fresh wake, or record an empty claim.
 
         A fresh callback acknowledges its wake just like legacy claim(); replayed
         execution/empty claims handled above must not clear a newer wake.
         """
-        c.execute("DELETE FROM dispatch WHERE singleton=1")
         if c.execute("SELECT 1 FROM jobs WHERE state='processing' AND lease>?", (now,)).fetchone():
             c.execute("INSERT INTO workflow_empty_claim VALUES(?,?)", (execution_id, revision))
             return dict(EMPTY_CLAIM)
         row, _ = self.store._schedule(c, now)
-        if not row or (ticket is not None and row["id"] != ticket.partition(":")[2]):
+        if not row or (expected_job is not None and row["id"] != expected_job):
             c.execute("INSERT INTO workflow_empty_claim VALUES(?,?)", (execution_id, revision))
             return dict(EMPTY_CLAIM)
         c.execute(
@@ -352,13 +351,20 @@ class WaitOwners:
             ).fetchone()
             if old:
                 return self._claim_replay(old, revision), False
+            expected_job = None
             if self.store.rabbit_dispatch:
                 if ticket is None:
                     return None, False
-                current = c.execute("SELECT token FROM dispatch WHERE singleton=1").fetchone()
-                if not current or current[0] != ticket:
+                generation, separator, expected_job = ticket.partition(":")
+                if not separator or not generation or not expected_job:
+                    msg = "INVALID_DISPATCH_TICKET"
+                    raise ValueError(msg)
+                removed = c.execute("DELETE FROM dispatch WHERE singleton=1 AND token=?", (ticket,))
+                if removed.rowcount != 1:
                     return None, True
-            return self._claim_fresh(c, execution_id, revision, now, ticket), True
+            else:
+                c.execute("DELETE FROM dispatch WHERE singleton=1")
+            return self._claim_fresh(c, execution_id, revision, now, expected_job), True
 
     @staticmethod
     def envelope(row: dict[str, object], status: object = "ready") -> dict[str, object]:
