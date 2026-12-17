@@ -158,3 +158,18 @@ class AlertTransportTests(unittest.TestCase):
         self.channel.basic_ack.assert_not_called()
         assert self.store.get(str(self.key))["attempts"] == 0
         assert self.claim()["job_id"] == self.key
+
+    def test_projected_credentials(self) -> None:
+        """Preserve spaces, tolerate one terminal newline, reject empty or multiline files."""
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch.object(self.transport, "ROOT", pathlib.Path(root)),
+        ):
+            path = pathlib.Path(root) / "credential"
+            for ending in ("", "\n", "\r\n"):
+                path.write_bytes(b" value " + ending.encode())
+                assert self.transport.projected_credential(path.name) == " value "
+            for invalid in (b"", b"\n", b"a\nb", b"a\n\n"):
+                path.write_bytes(invalid)
+                with pytest.raises(ValueError, match="INVALID_RABBITMQ_CREDENTIAL_FILE"):
+                    self.transport.projected_credential(path.name)

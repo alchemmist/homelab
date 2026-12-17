@@ -21,13 +21,22 @@ MAX_DRAIN = 16
 TICKET = re.compile(rb"[0-9a-f]{32}:[0-9a-f]{64}")
 
 
+def projected_credential(name: str) -> str:
+    """Accept one optional line ending without trimming significant spaces."""
+    value = (ROOT / name).read_text(encoding="utf-8").removesuffix("\n")
+    if not value or "\n" in value:
+        msg = "INVALID_RABBITMQ_CREDENTIAL_FILE"
+        raise ValueError(msg)
+    return value
+
+
 @contextmanager
 def connection() -> Iterator[pika.BlockingConnection]:
     """Reload projected trust and credentials for each bounded handoff."""
     logging.getLogger("pika").setLevel(logging.CRITICAL)
     tls = ssl.create_default_context(cafile=str(ROOT / "ca.crt"))
     credentials = pika.PlainCredentials(
-        (ROOT / "RABBITMQ_USERNAME").read_text(), (ROOT / "RABBITMQ_PASSWORD").read_text()
+        projected_credential("RABBITMQ_USERNAME"), projected_credential("RABBITMQ_PASSWORD")
     )
     params = pika.ConnectionParameters(
         host=HOST,
