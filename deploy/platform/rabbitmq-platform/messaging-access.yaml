@@ -30,4 +30,10 @@ tenants:
     app: spi-triage
     connections: 4
     queues: 2
+  - name: wishlist
+    namespace: wishlist
+    tier: common
+    app: wishlist
+    connections: 4
+    queues: 2
 ...

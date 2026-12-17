@@ -1,5 +1,6 @@
 ---
 publicWeb: false
+wishlistNotifications: false
 replicaCount: 1
 telegramRelay:
   routeBot: true

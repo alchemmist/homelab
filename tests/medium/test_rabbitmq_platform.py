@@ -436,6 +436,7 @@ def test_authentik_mounts_only_staged_common_blueprint() -> None:
         "rabbitmq-common-administrators",
         "rabbitmq-common-monitors",
         "rabbitmq-common-developers-spi-triage",
+        "rabbitmq-common-developers-wishlist",
     }
     assert all(g["attrs"] == {"is_superuser": False} for g in groups)
     assert not any(e["model"] == "authentik_core.user" for e in blueprint["entries"])
@@ -467,6 +468,7 @@ def test_owner_admission_and_administrator_scopes(tier: str) -> None:
     expected = {name + "-administrators", name + "-monitors"}
     if tier == "common":
         expected.add("rabbitmq-common-developers-spi-triage")
+        expected.add("rabbitmq-common-developers-wishlist")
     assert {
         e["identifiers"]["name"] for e in items if e["model"] == "authentik_core.group"
     } == expected
@@ -480,15 +482,20 @@ def test_owner_admission_and_administrator_scopes(tier: str) -> None:
     assert "is_superuser" not in expression and "username" not in expression
 
 
-def test_spi_alert_tenant_is_scoped_to_worker() -> None:
+@pytest.mark.parametrize(
+    ("name", "namespace"), [("spi-triage", "automation"), ("wishlist", "wishlist")]
+)
+def test_application_tenant_is_scoped_to_worker(name: str, namespace: str) -> None:
     """Keep the SPI alert transport separate from n8n and the queue UI."""
     resources = render()
-    name = "spi-triage"
     assert (
         field(resources["Vhost", name], "spec", "rabbitmqClusterReference", "name")
         == "rabbitmq-common"
     )
-    assert field(resources["Vhost", name], "spec", "limits") == {"connections": 4, "queues": 2}
+    assert field(resources["Vhost", name], "spec", "limits") == {
+        "connections": 4,
+        "queues": 2,
+    }
     for suffix in ("work", "dead"):
         queue = resources["Queue", name + "-" + suffix]
         assert field(queue, "spec", "vhost") == name
@@ -519,7 +526,7 @@ def test_spi_alert_tenant_is_scoped_to_worker() -> None:
             "from": [
                 {
                     "namespaceSelector": {
-                        "matchLabels": {"kubernetes.io/metadata.name": "automation"}
+                        "matchLabels": {"kubernetes.io/metadata.name": namespace}
                     },
                     "podSelector": {"matchLabels": {"app": name}},
                 }
@@ -528,5 +535,37 @@ def test_spi_alert_tenant_is_scoped_to_worker() -> None:
         }
     ]
     secret = resources["Secret", "socrat-rabbitmq-" + name]
-    assert field(secret, "metadata", "namespace") == "automation"
+    assert field(secret, "metadata", "namespace") == namespace
     assert "data" not in secret and "stringData" not in secret
+
+
+@pytest.mark.parametrize("app", ["wishlist", "socrat-bot"])
+def test_wishlist_notifications_are_opt_in(app: str) -> None:
+    """Only the opt-in worker receives AMQP credentials. Link data stays with the bot."""
+    args = [
+        "helm",
+        "template",
+        app,
+        str(ROOT / "charts" / app),
+        "-n",
+        app,
+        "-f",
+        str(ROOT / "deploy" / app / "values.yaml"),
+        "--show-only",
+        "templates/deployment.yaml",
+    ]
+    default = subprocess.check_output(args, text=True)
+    assert "wishlist-notifications" not in default
+    rendered = subprocess.check_output([*args, "--set", "wishlistNotifications=true"], text=True)
+    doc = yaml.safe_load(rendered)
+    template = doc["spec"]["template"]
+    pod = template["spec"]
+    mounts = {c["name"]: {v["name"] for v in c.get("volumeMounts", [])} for c in pod["containers"]}
+    if app == "wishlist":
+        assert template["metadata"]["labels"]["app"] == "wishlist"
+        assert "socrat-rabbitmq-wishlist" in rendered and "links.json" not in rendered
+        assert mounts["wishlist-notifications"] == {"pg-ca", "rabbitmq", "notify"}
+        assert not mounts["wishlist"].intersection({"rabbitmq", "notify"})
+    else:
+        assert "links.json" in rendered and "notify" in mounts[app]
+        assert "socrat-rabbitmq-wishlist" not in rendered
