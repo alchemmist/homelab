@@ -1,0 +1,52 @@
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: thanos-warm-bind-s5-v1
+  namespace: cattle-monitoring-system
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  activeDeadlineSeconds: 180
+  restartPolicy: Never
+  nodeSelector:
+    kubernetes.io/hostname: socrat-5
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: inspect
+      image: >-
+        python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+      command:
+        - python3
+        - -I
+        - -B
+        - -c
+        - |
+          import os
+          path = '/target'
+          s = os.stat(path)
+          fs = os.statvfs(path)
+          free = fs.f_bavail * fs.f_frsize
+          count = len(os.listdir(path))
+          print('device inode free entries', s.st_dev, s.st_ino, free, count)
+          if not fs.f_flag & os.ST_RDONLY or s.st_dev != 2065 or count or free < 300 * 1024**3:
+              raise SystemExit(1)
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {cpu: 100m, memory: 64Mi}
+      volumeMounts:
+        - {name: target, mountPath: /target, readOnly: true}
+  volumes:
+    - name: target
+      persistentVolumeClaim:
+        claimName: thanos-warm-s5-cold-v1
+        readOnly: true
+...
