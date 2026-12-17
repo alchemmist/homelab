@@ -141,6 +141,9 @@ spec:
               value: "false"
             - name: SPI_TELEGRAM_LINKS_ENABLED
               value: {{ .Values.telegramLinksEnabled | quote }}
+            {{- if .Values.rabbitDispatchEnabled }}
+            - {name: SPI_RABBITMQ_DISPATCH, value: "true"}
+            {{- end }}
             - name: SPI_DISPATCH_ENABLED
               value: {{ .Values.dispatchEnabled | quote }}
             {{- if .Values.graphs.enabled }}
@@ -205,6 +208,9 @@ spec:
               mountPath: /s3-writer
               readOnly: true
             {{- end }}
+            {{- if .Values.rabbitDispatchEnabled }}
+            - {name: rabbitmq, mountPath: /rabbitmq, readOnly: true}
+            {{- end }}
             - name: tmp
               mountPath: /tmp
             - name: data
@@ -246,6 +252,16 @@ spec:
             items:
               - key: credentials.json
                 path: credentials.json
+        {{- end }}
+        {{- if .Values.rabbitDispatchEnabled }}
+        - name: rabbitmq
+          secret:
+            secretName: socrat-rabbitmq-spi-triage
+            defaultMode: 0440
+            items:
+              - {key: ca.crt, path: ca.crt}
+              - {key: RABBITMQ_USERNAME, path: RABBITMQ_USERNAME}
+              - {key: RABBITMQ_PASSWORD, path: RABBITMQ_PASSWORD}
         {{- end }}
         - name: tmp
           emptyDir:
@@ -303,6 +319,12 @@ spec:
       ports:
         - port: 8080
   egress:
+    {{- if .Values.rabbitDispatchEnabled }}
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: rabbitmq}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: rabbitmq-common}}
+      ports: [{port: 5671, protocol: TCP}]
+    {{- end }}
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: postgres}}
           podSelector: {matchLabels: {cnpg.io/cluster: pg-common}}

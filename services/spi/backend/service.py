@@ -1525,6 +1525,17 @@ def serve() -> None:
     dispatch can run.
     """
     os.umask(0o077)
+    rabbit = os.environ.get("SPI_RABBITMQ_DISPATCH", "false")
+    if rabbit not in {"true", "false"} or (
+        rabbit == "true"
+        and not (
+            os.environ.get("SPI_POSTGRES_URL")
+            and os.environ.get("SPI_DURABLE_WAIT_ENABLED") == "true"
+            and os.environ.get("SPI_DISPATCH_ENABLED") == "true"
+        )
+    ):
+        msg = "INVALID_RABBITMQ_DISPATCH_CONFIGURATION"
+        raise ValueError(msg)
     storage, storage_backend = load_storage()
     model = Model(HTTP(), os.environ["LITELLM_KEY"])
     http = HTTP()
@@ -1586,6 +1597,13 @@ def serve() -> None:
         enabled=os.environ.get("SPI_DISPATCH_ENABLED", "false") == "true",
         busy=engine.lock.locked,
     )
+    if rabbit == "true":
+        if TYPE_CHECKING:
+            from services.spi.backend.alert_transport import publish
+        else:
+            from alert_transport import publish
+        store.rabbit_dispatch = True
+        dispatcher.publish = publish
     dispatcher.start()
     delivery.start()
     threading.Thread(target=_heartbeat, args=(store,), name="spi-health", daemon=True).start()

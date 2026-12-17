@@ -434,7 +434,7 @@ FIELD_UPDATES = {
 
 
 class Store:
-    """SQLite-backed durable job ledger with one worker slot per store file.
+    """Durable PostgreSQL or SQLite job ledger with one execution slot.
 
     The context/work bound (``LLM_REQUEST_TOKEN_LIMIT``) and the minute
     throughput bound are deliberately independent; the legacy store default is
@@ -453,6 +453,7 @@ class Store:
         self.minute_token_limit = minute_token_limit
         self.path = str(path)
         self.pg_url = os.environ.get("SPI_POSTGRES_URL")
+        self.rabbit_dispatch = False
         if not self.pg_url:
             with closing(sqlite3.connect(self.path)) as c:
                 c.execute("PRAGMA temp_store=MEMORY")
@@ -947,6 +948,9 @@ class Store:
 
     def claim(self) -> dict[str, object]:
         """Claim the next runnable job for the legacy non-durable wake."""
+        if self.rabbit_dispatch:
+            msg = "DURABLE_CLAIM_REQUIRED"
+            raise Failure(msg)
         now = time.time()
         with self.db() as c:
             self._reconcile_owners(c, now)
@@ -1153,7 +1157,7 @@ class Store:
             if active:
                 busy: float | None = active
                 return None, busy
-            _, due = self._schedule(c, now)
+            selected, due = self._schedule(c, now)
             if due is None:
                 return None, None
             r = c.execute("SELECT * FROM dispatch WHERE singleton=1").fetchone()
@@ -1164,6 +1168,10 @@ class Store:
             import uuid
 
             token = uuid.uuid4().hex
+            if self.rabbit_dispatch:
+                if selected is None:
+                    return None, now + 30
+                token += ":" + selected["id"]
             attempts = (r["attempts"] if r else 0) + 1
             deadline = now + min(300, 30 * 2 ** min(attempts - 1, 4))
             c.execute(
