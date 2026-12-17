@@ -6,6 +6,7 @@ import time
 from typing import TYPE_CHECKING, cast
 
 from .channel import TIMEOUT, Peer
+from .cold_budget import Meter, Window
 from .cold_tree import digest, receive, require
 
 if TYPE_CHECKING:
@@ -45,27 +46,33 @@ def send_tree(
     hostname: str,
     root: Path,
     guard: Callable[[], bool],
+    *,
+    cutoff: int,
+    mib_per_second: int,
 ) -> str:
     """Consume a connected socket, returning the source hash, not restore acceptance."""
     with connection:
+        guard = Window(guard, cutoff)
         require(valid=destination.tls.check_hostname and guard() is True)
         connection.settimeout(TIMEOUT)
         with destination.tls.wrap_socket(
             connection, server_hostname=hostname, suppress_ragged_eofs=False
         ) as stream:
             _bind(stream, destination, sender=True)
-            with stream.makefile("wb") as writer:
-                receipt = digest(root, guard, cast("BinaryIO", writer))
+            with stream.makefile("wb", buffering=0) as writer:
+                meter = Meter(cast("BinaryIO", writer), guard, mib_per_second)
+                receipt = digest(root, guard, cast("BinaryIO", meter))
             stream.unwrap().close()
             require(valid=guard() is True)
             return receipt
 
 
 def receive_tree(
-    connection: socket.socket, source: Peer, root: Path, guard: Callable[[], bool]
+    connection: socket.socket, source: Peer, root: Path, guard: Callable[[], bool], *, cutoff: int
 ) -> str:
     """Require both run identities and TLS close notification before full local readback."""
     with connection:
+        guard = Window(guard, cutoff)
         require(valid=guard() is True)
         connection.settimeout(TIMEOUT)
         with source.tls.wrap_socket(
