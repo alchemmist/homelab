@@ -574,3 +574,24 @@ subdirectory. Keep the receipt on the retained PVC for future restarts.
 Helm cannot check the previous revision or attest a real receipt. Protect
 all phase changes through Git and targeted reconciliation, not live scaling.
 Reverting a Git revision alone is not safe after a target write.
+
+### Cold worker time and traffic budget
+
+Use the same immutable UTC epoch-second `cutoff` for sender and receiver,
+including destination readback. Derive it **before drain** from the oldest
+unshipped data, verified effective retention, remaining disk, measured
+restore and shipping catch-up costs, and rollback margin. Never reset it on
+retry. The library rejects windows longer than 36h, not an authorization to
+use 36h. Reserve at least 12h of the 48h retention for recovery and shorten
+the window further for preexisting backlog and other constraints. Confirm
+`storageRetention` in Prometheus runtime info, not only the desired CR.
+Do not start if projected transfer and verification cannot fit. A blocked
+system call cannot be cancelled by the cooperative window: enforce a separate
+worker deadline and monitor completion independently.
+
+`mib_per_second` is a mandatory integer ceiling (1–8 MiB/s), not a minimum
+throughput. The source charges every frame with at most one chunk of burst.
+Both workers stop accepting results on UTC or monotonic expiry or observer
+veto. A 148,489,650,176-byte tree needs over 39h at 1 MiB/s before verification;
+the earlier rate-limited shelf backup is not a qualifying throughput test.
+This does not change the source disk, independent lease or recovery gates.

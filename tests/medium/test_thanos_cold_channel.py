@@ -2,6 +2,7 @@
 
 import os
 import socket
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -46,7 +47,13 @@ def test_channel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> 
 
     def accept() -> str:
         connection, _ = listener.accept()
-        return receive_tree(connection, server, target, lambda: case != "receiver-revoked")
+        return receive_tree(
+            connection,
+            server,
+            target,
+            lambda: case != "receiver-revoked",
+            cutoff=int(time.time()) + 30,
+        )
 
     with socket.socket() as listener, ThreadPoolExecutor(max_workers=1) as pool:
         listener.bind((HOST, 0))
@@ -56,7 +63,15 @@ def test_channel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> 
         with socket.create_connection(listener.getsockname(), timeout=5) as connection:
 
             def send() -> str:
-                return send_tree(connection, client, host, source, lambda: case != "sender-revoked")
+                return send_tree(
+                    connection,
+                    client,
+                    host,
+                    source,
+                    lambda: case != "sender-revoked",
+                    cutoff=int(time.time()) + 30,
+                    mib_per_second=8,
+                )
 
             if case == "success":
                 assert send() == pending.result(timeout=7) == digest(source, lambda: True)
@@ -95,7 +110,9 @@ def test_valid_payload_without_tls_shutdown_is_not_accepted(
         listener.listen(1)
         with socket.create_connection(listener.getsockname(), timeout=5) as connection:
             incoming, _ = listener.accept()
-            pending = pool.submit(receive_tree, incoming, server, target, lambda: True)
+            pending = pool.submit(
+                receive_tree, incoming, server, target, lambda: True, cutoff=int(time.time()) + 30
+            )
             with client.tls.wrap_socket(connection, server_hostname=HOST) as stream:
                 _bind(stream, client, sender=True)
                 stream.sendall(payload.getvalue())
