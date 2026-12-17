@@ -67,8 +67,8 @@ class _Container(TypedDict, total=False):
 
 
 class _Spec(TypedDict, total=False):
-    storage: dict[str, dict[str, object]]
     retention: str
+    storage: dict[str, dict[str, object]]
     nodeSelector: dict[str, str]
     containers: list[_Container]
     type: str
@@ -368,12 +368,10 @@ def _placement_patch(spec: _Spec, kind: str, name: str) -> None:
 
 
 def _shipper_patch(document: _RenderedDoc) -> "dict[str, object]":
-    """Reverse the verified shipper and S5 retention changes (2948f0e2, 71bec42d4)."""
+    """Reverse only the verified warm-S3 shipper delta (2948f0e2)."""
     result = copy.deepcopy(document)
     reviewed = result["spec"]
     assert reviewed["nodeSelector"]["kubernetes.io/hostname"] == "socrat-5"
-    assert reviewed["retention"] == "48h"
-    reviewed["retention"] = "12h"
     reviewed["nodeSelector"]["kubernetes.io/hostname"] = "socrat-0"
     claim = reviewed["storage"]["volumeClaimTemplate"]
     assert claim.pop("metadata") == {"name": "metrics-s5-tsdb"}
@@ -492,7 +490,9 @@ def migration_payload(document: _RenderedDoc) -> dict[str, object]:
     elif kind in {"Alertmanager", "Deployment"}:
         _placement_patch(spec, kind, name)
     else:
-        return _shipper_patch(document)
+        assert spec["retention"] == "48h"
+        spec["retention"] = "12h"
+        return _shipper_patch(result)
     return cast("dict[str, object]", result)
 
 
@@ -639,7 +639,7 @@ def test_aggregate_application_and_values_are_gone() -> None:
 
 @pytest.mark.parametrize(
     "violation",
-    ["scrape-target", "second-owner", "otel-image", "otel-mount", "probe", "retention", "service"],
+    ["scrape-target", "second-owner", "otel-image", "otel-mount", "probe", "service", "retention"],
 )
 def test_current_extension_projection_rejects_mutations(violation: str) -> None:
     """The historical comparison stays strict after validating each new input."""
@@ -659,12 +659,12 @@ def test_current_extension_projection_rejects_mutations(violation: str) -> None:
         )
     elif violation == "second-owner":
         graphs["alertmanager"].append(copy.deepcopy(config))
+    elif violation == "retention":
+        prom["spec"]["retention"] = "12h"
     elif violation == "otel-image":
         prom["spec"]["containers"][0]["image"] = "unreviewed:latest"
     elif violation == "otel-mount":
         prom["spec"]["containers"][0]["volumeMounts"][0]["readOnly"] = False
-    elif violation == "retention":
-        prom["spec"]["retention"] = "12h"
     elif violation == "probe":
         prom["spec"]["containers"][1]["readinessProbe"]["exec"]["command"][-1] = (
             "--url=http://unreviewed:9090"
