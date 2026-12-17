@@ -435,6 +435,7 @@ def test_authentik_mounts_only_staged_common_blueprint() -> None:
     assert {g["identifiers"]["name"] for g in groups} == {
         "rabbitmq-common-administrators",
         "rabbitmq-common-monitors",
+        "rabbitmq-common-developers-spi-triage",
     }
     assert all(g["attrs"] == {"is_superuser": False} for g in groups)
     assert not any(e["model"] == "authentik_core.user" for e in blueprint["entries"])
@@ -463,10 +464,12 @@ def test_owner_admission_and_administrator_scopes(tier: str) -> None:
         "negate": False,
         "failure_result": False,
     }
-    assert {e["identifiers"]["name"] for e in items if e["model"] == "authentik_core.group"} == {
-        name + "-administrators",
-        name + "-monitors",
-    }
+    expected = {name + "-administrators", name + "-monitors"}
+    if tier == "common":
+        expected.add("rabbitmq-common-developers-spi-triage")
+    assert {
+        e["identifiers"]["name"] for e in items if e["model"] == "authentik_core.group"
+    } == expected
     expression = entries_by_id["profile"]["attrs"]["expression"]
     assert f'if "homelab-owner" in groups or "{name}-administrators" in groups:' in expression
     assert (
@@ -475,3 +478,41 @@ def test_owner_admission_and_administrator_scopes(tier: str) -> None:
     )
     assert f'"{name}." + role' in expression
     assert "is_superuser" not in expression and "username" not in expression
+
+
+def test_spi_alert_tenant_is_scoped_to_worker() -> None:
+    """Keep the SPI alert transport separate from n8n and the queue UI."""
+    resources = render()
+    name = "spi-triage"
+    assert (
+        field(resources["Vhost", name], "spec", "rabbitmqClusterReference", "name")
+        == "rabbitmq-common"
+    )
+    assert field(resources["Vhost", name], "spec", "limits") == {"connections": 4, "queues": 2}
+    for suffix in ("work", "dead"):
+        queue = resources["Queue", name + "-" + suffix]
+        assert field(queue, "spec", "vhost") == name
+        assert field(queue, "spec", "type") == "classic"
+        assert field(queue, "spec", "durable") is True
+        assert field(queue, "spec", "deletionPolicy") == "retain"
+    assert field(resources["Permission", name], "spec", "permissions") == {
+        "configure": "^$",
+        "write": "^events$",
+        "read": "^work$",
+    }
+    assert field(resources["NetworkPolicy", "amqp-" + name], "spec", "ingress") == [
+        {
+            "from": [
+                {
+                    "namespaceSelector": {
+                        "matchLabels": {"kubernetes.io/metadata.name": "automation"}
+                    },
+                    "podSelector": {"matchLabels": {"app": name}},
+                }
+            ],
+            "ports": [{"port": 5671}],
+        }
+    ]
+    secret = resources["Secret", "socrat-rabbitmq-" + name]
+    assert field(secret, "metadata", "namespace") == "automation"
+    assert "data" not in secret and "stringData" not in secret
