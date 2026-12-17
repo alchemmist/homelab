@@ -4,6 +4,8 @@ serviceClusterIP: 10.43.194.185
 # Canonical full-service cluster values. No secret values.
 tokenAccountingMode: local-qwen-v1
 durableWaitEnabled: true
+dispatchEnabled: true
+rabbitDispatchEnabled: true
 llmMinuteTokens: 30000
 llmRetryModel: v-deepseek-uc
 s3Evidence:
@@ -25,8 +27,8 @@ queueUI:
     - 192.168.0.250/32
 image:
   repository: harbor.socrat.alchemmist.xyz/homelab/spi-triage
-  tag: 022580e342667ee0f90d5231b42d52d30d31d674
-  digest: sha256:5639c57de93f7dcc492258b45c2ae6317d1463d0e3a8cada66d9e103e1e03758
+  tag: b5f322c6b40ad64f29268319b55a730911f3b27e
+  digest: sha256:2930296b605897a91444945e962be28a101cc31d47f013a91ece11416d8948bc
 imagePullSecrets:
   - name: spi-triage-harbor-pull
 

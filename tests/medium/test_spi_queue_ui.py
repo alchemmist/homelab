@@ -101,8 +101,8 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_rabbit_dispatch_is_opt_in_and_worker_only() -> None:
-    """Keep the old image unchanged until explicit PostgreSQL-backed activation."""
+def test_rabbit_dispatch_is_production_worker_only() -> None:
+    """Require RabbitMQ only on the production worker and preserve an explicit rollback."""
     base = [
         "helm",
         "template",
@@ -113,15 +113,17 @@ def test_rabbit_dispatch_is_opt_in_and_worker_only() -> None:
         "-f",
         str(ROOT / "deploy/spi-triage/values.yaml"),
     ]
-    enabled = [*base, "--set", "rabbitDispatchEnabled=true"]
-    disabled = subprocess.check_output(base)
+    disabled = subprocess.check_output([*base, "--set", "rabbitDispatchEnabled=false"])
     assert b"socrat-rabbitmq-spi-triage" not in disabled
     assert b"SPI_RABBITMQ_DISPATCH" not in disabled
     assert b"port: 5671" not in disabled
-    raw = subprocess.check_output(enabled)
+    raw = subprocess.check_output(base)
     docs = {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(raw) if d}
     pod = docs["Deployment", "spi-triage"]["spec"]["template"]["spec"]
     (worker,) = [c for c in pod["containers"] if c["name"] == "worker"]
+    assert {"name": "SPI_DISPATCH_ENABLED", "value": "true"} in worker["env"]
+    assert {"name": "SPI_DURABLE_WAIT_ENABLED", "value": "true"} in worker["env"]
+    assert {"secretRef": {"name": "spi-triage-postgres"}} in worker["envFrom"]
     assert {"name": "SPI_RABBITMQ_DISPATCH", "value": "true"} in worker["env"]
     assert {"name": "rabbitmq", "mountPath": "/rabbitmq", "readOnly": True} in worker[
         "volumeMounts"
@@ -144,14 +146,12 @@ def test_rabbit_dispatch_is_opt_in_and_worker_only() -> None:
         ],
         "ports": [{"port": 5671, "protocol": "TCP"}],
     } in docs["NetworkPolicy", "spi-triage"]["spec"]["egress"]
-    paused = subprocess.check_output([*enabled, "--set", "dispatchEnabled=false"])
+    paused = subprocess.check_output([*base, "--set", "dispatchEnabled=false"])
     assert b'SPI_RABBITMQ_DISPATCH, value: "true"' in paused
     assert b'SPI_DISPATCH_ENABLED\n              value: "false"' in paused
     assert b"socrat-rabbitmq-spi-triage" in paused
     assert b"port: 5671" in paused
     for flag in ("postgresEnabled", "durableWaitEnabled"):
-        failed = subprocess.run(
-            [*enabled, "--set", flag + "=false"], capture_output=True, check=False
-        )
+        failed = subprocess.run([*base, "--set", flag + "=false"], capture_output=True, check=False)
         assert failed.returncode != 0
         assert b"RabbitMQ dispatch requires" in failed.stderr
