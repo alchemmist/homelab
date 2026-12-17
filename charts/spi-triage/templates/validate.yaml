@@ -3,9 +3,9 @@
 {{- end }}
 {{- if .Values.rabbitDispatchEnabled }}
 {{- $pg := and (kindIs "bool" .Values.postgresEnabled) .Values.postgresEnabled }}
-{{- $dispatch := and (kindIs "bool" .Values.dispatchEnabled) .Values.dispatchEnabled }}
+{{- $dispatch := kindIs "bool" .Values.dispatchEnabled }}
 {{- if not (and (eq .Release.Namespace "automation") $pg $dispatch .Values.durableWaitEnabled) }}
-{{- fail "RabbitMQ dispatch requires automation, PostgreSQL, dispatch and durable wait" }}
+{{- fail "RabbitMQ dispatch requires automation, PostgreSQL, boolean dispatchEnabled and durable wait" }}
 {{- end }}
 {{- end }}
 {{- if not (kindIs "bool" .Values.s3Evidence.enabled) }}
