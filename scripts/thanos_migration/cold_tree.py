@@ -115,7 +115,7 @@ def chunks(source: BinaryIO, size: int, guard: Callable[[], bool]) -> Iterator[b
     while size > 0:
         require(valid=guard() is True)
         block = source.read(min(CHUNK, size))
-        require(valid=bool(block) and len(block) <= size)
+        require(valid=bool(block) and len(block) <= size and guard() is True)
         size -= len(block)
         yield block
 
@@ -147,7 +147,13 @@ def digest(root: Path, guard: Callable[[], bool], stream: BinaryIO | None = None
     return sha.hexdigest()
 
 
-def receive(root: Path, stream: BinaryIO, guard: Callable[[], bool]) -> str:
+def receive(
+    root: Path,
+    stream: BinaryIO,
+    guard: Callable[[], bool],
+    *,
+    end_stream: Callable[[], None] | None = None,
+) -> str:
     """Create a fresh tree, fsync, then independently read it back before acceptance."""
     require(valid=guard() is True)
     root.mkdir(mode=0o755)
@@ -157,8 +163,11 @@ def receive(root: Path, stream: BinaryIO, guard: Callable[[], bool]) -> str:
     for number in range(MAX_ENTRIES + 1):
         require(valid=guard() is True)
         line = stream.readline(HEADER + 1)
+        require(valid=guard() is True)
         if line.startswith(b"="):
             require(valid=stream.read(1) == b"" and total > 0)
+            if end_stream is not None:
+                end_stream()
             break
         require(valid=number < MAX_ENTRIES)
         entry = Entry.parse(line)
