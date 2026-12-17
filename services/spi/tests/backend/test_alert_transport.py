@@ -164,6 +164,33 @@ class AlertTransportTests(unittest.TestCase):
         self.channel.basic_get.assert_not_called()
         self.channel.basic_ack.assert_not_called()
 
+    def test_orphan_cleanup_after_interrupted_legacy_reservation(self) -> None:
+        """Only a new Common generation may clean up the orphan before publishing."""
+        ticket, deadline = self.store.reserve_dispatch()
+        assert ticket
+        assert deadline
+        self.transport.publish(ticket)
+        legacy = Store(self.store.path, rabbit_dispatch=False)
+        nonce, retry = legacy.reserve_dispatch(deadline + 1)
+        assert nonce
+        assert retry
+        self.store = Store(self.store.path, rabbit_dispatch=True)
+        fresh, _ = self.store.reserve_dispatch(retry + 1)
+        assert fresh
+        assert fresh != ticket
+        self.channel.reset_mock()
+        self.channel.basic_get.side_effect = [
+            (SimpleNamespace(delivery_tag=1), None, ticket.encode()),
+            (None, None, None),
+        ]
+        self.transport.dispatch(fresh, self.store.dispatch_current)
+        self.channel.basic_ack.assert_called_once_with(1)
+        calls = [c[0] for c in self.channel.method_calls]
+        assert calls.index("basic_ack") < calls.index("basic_publish")
+        assert self.channel.basic_publish.call_args.args[2] == fresh.encode()
+        assert self.store.dispatch_current(fresh)
+        assert self.store.get(str(self.key))["attempts"] == 0
+
     def test_commit_failure_leaves_ticket_unacked(self) -> None:
         """A failed ownership transaction cannot consume the ticket."""
         ticket = self.send()
