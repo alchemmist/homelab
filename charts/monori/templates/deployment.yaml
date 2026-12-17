@@ -41,6 +41,9 @@ spec:
         image: {{ include "monori.image" .Values.images.sync }}
         imagePullPolicy: IfNotPresent
         env:
+        {{- if .Values.tbankFirefoxTrust }}
+        - { name: MONORI_TBANK_FIREFOX_CERT_DB, value: /etc/monori-tbank/cert9.db }
+        {{- end }}
         {{- if .Values.manualPeriodPilots }}
         - { name: MONORI_TBANK_RANGE_PILOT, value: "1" }
         - { name: MONORI_YANDEX_HISTORY_PILOT, value: "1" }
@@ -80,10 +83,18 @@ spec:
           timeoutSeconds: 3
         volumeMounts:
         - { name: data, mountPath: /app/data }
+        {{- if .Values.tbankFirefoxTrust }}
+        - { name: tbank-trust, mountPath: /etc/monori-tbank, readOnly: true }
+        {{- end }}
         {{- if .Values.observability.traces }}
         - { name: otel-client, mountPath: /etc/otel-client, readOnly: true }
         {{- end }}
       volumes:
+      {{- if .Values.tbankFirefoxTrust }}
+      - name: tbank-trust
+        configMap:
+          name: monori-tbank-{{ .Files.Get "files/tbank-cert9.db" | sha256sum | trunc 16 }}
+      {{- end }}
       {{- if .Values.observability.traces }}
       - name: otel-client
         secret: { secretName: otel-app-tls-monori }
