@@ -82,7 +82,10 @@ Sources: [Prometheus](../../../charts/prometheus/values.yaml), [Thanos placement
 
 **Reading rule:** the live sidecar Prometheus serves the last 6 hours. Only the
 raw Store Gateway (`thanos-store`) has `--max-time=-6h`; the local Prometheus
-stores 12 hours, so about 6 hours of overlap remain at the boundary. This is a
+now retains 48 hours for the warm relocation (previously 12 hours). The larger
+window fills gradually; it does not restore expired blocks. Check actual oldest
+blocks, disk use, upload lag and runtime retention before any outage. The
+6h Store cutoff is unchanged; verify overlap with strict queries. This is a
 read filter, not block deletion. If the sidecar is unavailable, do not rely on
 the raw archive as a fallback for the last 6 hours. If retention changes,
 re-verify the overlap. Sources: [Thanos](../../../charts/thanos/values.yaml),
