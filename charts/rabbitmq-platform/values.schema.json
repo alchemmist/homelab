@@ -139,6 +139,9 @@
         "publicUI": {
           "type": "boolean"
         },
+        "stageConsole": {
+          "type": "boolean"
+        },
         "stageIdentity": {
           "type": "boolean"
         },

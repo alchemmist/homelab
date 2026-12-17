@@ -8,6 +8,7 @@ tiers:
     storage: rabbitmq-local-retain
     ui: true
   critical:
+    stageConsole: true
     nodes: [socrat-0, socrat-1, socrat-5]
     storage: rabbitmq-local-retain
     ui: false

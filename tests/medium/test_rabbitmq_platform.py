@@ -102,7 +102,10 @@ def test_trust_bootstrap_needs_no_topology_webhook() -> None:
 
 def test_tiers_and_runtime_rights() -> None:
     """Only platform-owned topology may be configured; writes use verified AMQP."""
-    resources = render("--set", "stage=both,tiers.common.ui=false,tiers.common.publicUI=false")
+    resources = render(
+        "--set",
+        "stage=both,tiers.common.ui=false,tiers.common.publicUI=false,tiers.critical.stageConsole=false",
+    )
     assert resources["StorageClass", "rabbitmq-local-retain"]["reclaimPolicy"] == "Retain"
     for tier, replicas, queue in [("common", 1, "classic"), ("critical", 3, "quorum")]:
         cluster = "rabbitmq-" + tier
@@ -172,6 +175,8 @@ def test_consumer_and_opt_in_ui() -> None:
     resources = render(
         "--set",
         "stage=both,tiers.common.ui=true,tiers.common.publicUI=false,privateCIDRs[0]=10.10.0.0/24",
+        "--set",
+        "tiers.critical.stageConsole=false",
         "--set",
         "tenants[2].name=demo,tenants[2].namespace=example,tenants[2].app=worker,tenants[2].tier=common,tenants[2].queues=4,tenants[2].connections=5",
     )
@@ -305,7 +310,7 @@ def test_stage_common_identity_without_opening_management() -> None:
     assert field(blueprint, "metadata", "namespace") == "identity"
     assert staged == render("--set", disabled + ",tiers.common.stageIdentity=false")
     assert ("IngressRoute", "rabbitmq-common") not in staged
-    assert ("ConfigMap", "authentik-rabbitmq-critical") not in staged
+    assert ("IngressRoute", "rabbitmq-critical") not in staged
     assert ("ConfigMap", "authentik-rabbitmq-common") not in render("--set", "stage=trust")
 
 
@@ -315,7 +320,7 @@ def test_catalog_opens_only_common_after_certificate() -> None:
     name = "rabbitmq-common"
     assert [n for kind, n in resources if kind == "IngressRoute"] == [name]
     assert ("RabbitmqCluster", "rabbitmq-critical") not in resources
-    assert ("ConfigMap", "authentik-rabbitmq-critical") not in resources
+    assert ("IngressRoute", "rabbitmq-critical") not in resources
     cert = resources["Certificate", name + "-ui"]
     route = resources["IngressRoute", name]
     wave = "argocd.argoproj.io/sync-wave"
@@ -475,3 +480,37 @@ def test_owner_admission_and_administrator_scopes(tier: str) -> None:
     )
     assert f'"{name}." + role' in expression
     assert "is_superuser" not in expression and "username" not in expression
+
+
+def test_critical_console_preparation_is_isolated() -> None:
+    """Only TLS, its alerts and an unmounted blueprint may precede the broker."""
+    current = render()
+    before = render("--set", "tiers.critical.stageConsole=false")
+    cert = current.pop(("Certificate", "rabbitmq-critical-ui"))
+    assert field(cert, "spec", "dnsNames") == ["rabbitmq.critical.socrat.alchemmist.xyz"]
+    assert field(cert, "spec", "issuerRef", "name") == "letsencrypt-http01"
+    config = current.pop(("ConfigMap", "authentik-rabbitmq-critical"))
+    assert field(config, "metadata", "namespace") == "identity"
+    data = plain(field(config, "data", "rabbitmq-critical.yaml"))
+    assert "homelab-owner" in data and "rabbitmq-common" not in data
+    assert "client_id: rabbitmq-critical" in data
+    key = ("PrometheusRule", "socrat-rabbitmq")
+    rules = entries(field(current.pop(key), "spec", "groups", 0, "rules"))
+    original = entries(field(before.pop(key), "spec", "groups", 0, "rules"))
+    added = [r for r in rules if r not in original]
+    assert [r for r in rules if r in original] == original
+    assert [field(r, "alert") for r in added] == [
+        "RabbitMQCertificateMetricsMissing",
+        "RabbitMQCertificateExpiring",
+    ]
+    assert all(field(r, "labels", "certificate") == "rabbitmq-critical-ui" for r in added)
+    assert current == before
+    assert ("IngressRoute", "rabbitmq-critical") not in render(
+        "--set", "tiers.critical.ui=true,tiers.critical.publicUI=true"
+    )
+    promoted = render("--set", "stage=both,tiers.critical.ui=true,tiers.critical.publicUI=true")
+    assert promoted["Certificate", "rabbitmq-critical-ui"] == cert
+    assert promoted["ConfigMap", "authentik-rabbitmq-critical"] == config
+    assert render("--set", "stage=trust") == render(
+        "--set", "stage=trust,tiers.critical.stageConsole=false"
+    )

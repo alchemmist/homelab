@@ -1,6 +1,6 @@
 {{- $active := include "rabbitmq.active" . | fromJson }}
-{{- range $tier, $cfg := $active.tiers }}
-{{- if or $cfg.ui $cfg.stageIdentity }}
+{{- range $tier, $cfg := .Values.tiers }}
+{{- if or (hasKey $active.consoles $tier) (and (hasKey $active.tiers $tier) $cfg.stageIdentity) }}
 {{- $name := printf "rabbitmq-%s" $tier }}
 {{- $host := include "rabbitmq.uiHost" $tier }}
 {{- $groups := list "administrators" "monitors" }}

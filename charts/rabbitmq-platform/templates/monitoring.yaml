@@ -41,9 +41,9 @@ spec:
         {{- $certificates := dict "rabbitmq-ca" "shared" }}
         {{- range $tier, $cfg := $tiers }}
         {{- $_ := set $certificates (printf "rabbitmq-%s" $tier) $tier }}
-        {{- if $cfg.ui }}
-        {{- $_ := set $certificates (printf "rabbitmq-%s-ui" $tier) $tier }}
         {{- end }}
+        {{- range $tier, $_ := $active.consoles }}
+        {{- $_ := set $certificates (printf "rabbitmq-%s-ui" $tier) $tier }}
         {{- end }}
         {{- range $cert, $owner := $certificates }}
         - alert: RabbitMQCertificateMetricsMissing

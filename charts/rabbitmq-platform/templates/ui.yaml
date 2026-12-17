@@ -1,9 +1,5 @@
 {{- $active := include "rabbitmq.active" . | fromJson }}
-{{- $tiers := $active.tiers }}
-{{- range $tier, $cfg := $tiers }}
-{{- if $cfg.ui }}
-{{- if and $cfg.publicUI $.Values.privateCIDRs }}{{ fail "public UI cannot use private CIDRs" }}{{ end }}
-{{- if and (not $cfg.publicUI) (empty $.Values.privateCIDRs) }}{{ fail "private operator CIDRs required" }}{{ end }}
+{{- range $tier, $cfg := $active.consoles }}
 {{- $name := printf "rabbitmq-%s" $tier }}
 {{- $host := include "rabbitmq.uiHost" $tier }}
 ---
@@ -16,6 +12,9 @@ spec:
   dnsNames: [{{ $host }}]
   secretName: {{ $name }}-ui
   issuerRef: {name: letsencrypt-http01, kind: ClusterIssuer}
+{{- if and (hasKey $active.tiers $tier) $cfg.ui }}
+{{- if and $cfg.publicUI $.Values.privateCIDRs }}{{ fail "public UI cannot use private CIDRs" }}{{ end }}
+{{- if and (not $cfg.publicUI) (empty $.Values.privateCIDRs) }}{{ fail "private operator CIDRs required" }}{{ end }}
 ---
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
