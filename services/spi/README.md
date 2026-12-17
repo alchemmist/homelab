@@ -34,7 +34,7 @@ Public source does **not** make incident data, queue APIs or evidence public.
 
 For Job diagnostics see [attempt identity and evidence gaps](docs/job-evidence.md).
 
-* `backend/`: durable SQLite queue and checkpoints; owner/fence/deadline handling;
+* `backend/`: PostgreSQL job ledger (SQLite fallback) and checkpoints; owner/fence/deadline handling;
   Match/Collect/Analyze/Publish; model/token admission and offline tokenizer;
   read-only evidence collection; immutable private S3 publication; GitHub intent
   reconciliation and scoped broker; Telegram receipt/link delivery; queue admin.
@@ -58,7 +58,7 @@ counter and broker dependencies. Existing isolated roles select an entrypoint:
 
 | Role | Command | State / credentials |
 | --- | --- | --- |
-| Worker/API | `python -B /app/service.py` | Existing `/data/spi.sqlite` PVC; existing worker/evidence credentials |
+| Worker/API | `python -B /app/service.py` | PostgreSQL and private `/data/graphs` checkpoints in production; existing worker/evidence credentials |
 | Web | `python -B /ui/queue_web.py` | No PVC, worker/model/GitHub/S3 secrets or service-account token; dedicated queue-control token only |
 | Token broker | `python -B /app/spi/github_broker.py` | Existing scoped App identity, one-hour repository token and exact Secret-patch RBAC |
 
@@ -75,7 +75,17 @@ for eligible pending jobs only; no active/Wait/terminal resurrection, force retr
 physical deletion or issue closure. Browser cookies go only to the fixed trusted
 TLS auth endpoint, never the worker API. Caller identity headers cannot authorize.
 Existing n8n workflow/node/credential IDs and same-execution Wait remain unchanged.
-Do not replace the queue with Redis/Postgres or recreate its PVC during packaging.
+Do not switch storage or recreate the PVC during packaging.
+
+### RabbitMQ alert dispatch (opt-in)
+
+The production catalog still defaults to the PostgreSQL dispatcher. `rabbitDispatchEnabled` requires an image containing the AMQP adapter, PostgreSQL, the durable v1 workflow and dispatch enabled in `automation`. It projects only the dedicated user, password and CA into the worker and allows AMQPS to Common. It does not configure n8n as an AMQP client or touch n8n's own execution queue.
+
+The PostgreSQL ledger retains pending jobs, timing, priority, retries and audit history. Its singleton `dispatch` row doubles as a transactional outbox for the one runnable slot. Each reservation commits a random generation and event digest before publishing those two fields to `events` / `work`. No alert content or credentials enter messages. The dispatcher wakes n8n only after mandatory persistent publish confirmation. A timeout, including an ambiguous confirmation, leaves the reservation for the existing 30–300 second backoff and a new generation. Older deliveries are stale. A webhook response alone never settles work.
+
+A fresh `/claim` pulls from `work` without auto-ack. It rechecks generation and eligible job under the writer lock. A different eligible job cannot be substituted. A committed workflow owner takes responsibility for retries and stage completion before the broker ACK. Previously committed execution IDs replay without needing RabbitMQ. Stale generations are acknowledged, malformed tickets go to `dead`, and a competing replay releases its unclaimed delivery. Each callback checks at most 16 deliveries. The SPI UI, not the RabbitMQ ready count, shows the entire scheduled backlog. Business failures remain in the SPI ledger; `dead` is not a copy of every failed job.
+
+Keep this flag off until the [cutover checks](../../docs/applications/spi/spi-incident-triage.md#rabbitmq-common-migration) pass. This transport does not migrate graph files, remove the PVC, enable parallel processing or change the workflow. Roll back only after draining or reconciling outstanding generations and workflow owners; retained messages must not be replayed manually.
 Actual model quota remains30000TPM/3RPM/parallel1; no inference probes in tests.
 
 ## Checks and build

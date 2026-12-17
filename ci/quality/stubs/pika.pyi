@@ -35,6 +35,24 @@ class _Channel:
 
 class BlockingConnection:
     is_open: bool
-    def __init__(self, parameters: URLParameters) -> None: ...
+    def __init__(self, parameters: URLParameters | ConnectionParameters) -> None: ...
     def channel(self) -> _Channel: ...
     def close(self) -> None: ...
+
+class PlainCredentials:
+    def __init__(self, username: str, password: str) -> None: ...
+
+class ConnectionParameters:
+    def __init__(
+        self,
+        *,
+        host: str,
+        port: int,
+        virtual_host: str,
+        credentials: PlainCredentials,
+        ssl_options: SSLOptions,
+        socket_timeout: float,
+        stack_timeout: float,
+        blocked_connection_timeout: float,
+        heartbeat: int,
+    ) -> None: ...
