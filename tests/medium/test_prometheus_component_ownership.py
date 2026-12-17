@@ -67,6 +67,7 @@ class _Container(TypedDict, total=False):
 
 
 class _Spec(TypedDict, total=False):
+    retention: str
     storage: dict[str, dict[str, object]]
     nodeSelector: dict[str, str]
     containers: list[_Container]
@@ -489,7 +490,9 @@ def migration_payload(document: _RenderedDoc) -> dict[str, object]:
     elif kind in {"Alertmanager", "Deployment"}:
         _placement_patch(spec, kind, name)
     else:
-        return _shipper_patch(document)
+        assert spec["retention"] == "48h"
+        spec["retention"] = "12h"
+        return _shipper_patch(result)
     return cast("dict[str, object]", result)
 
 
@@ -635,7 +638,8 @@ def test_aggregate_application_and_values_are_gone() -> None:
 
 
 @pytest.mark.parametrize(
-    "violation", ["scrape-target", "second-owner", "otel-image", "otel-mount", "probe", "service"]
+    "violation",
+    ["scrape-target", "second-owner", "otel-image", "otel-mount", "probe", "service", "retention"],
 )
 def test_current_extension_projection_rejects_mutations(violation: str) -> None:
     """The historical comparison stays strict after validating each new input."""
@@ -655,6 +659,8 @@ def test_current_extension_projection_rejects_mutations(violation: str) -> None:
         )
     elif violation == "second-owner":
         graphs["alertmanager"].append(copy.deepcopy(config))
+    elif violation == "retention":
+        prom["spec"]["retention"] = "12h"
     elif violation == "otel-image":
         prom["spec"]["containers"][0]["image"] = "unreviewed:latest"
     elif violation == "otel-mount":
