@@ -145,6 +145,25 @@ class AlertTransportTests(unittest.TestCase):
         assert self.claim()["job_id"] == self.key
         assert [c.args for c in self.channel.basic_ack.call_args_list] == [(1,), (2,)]
 
+    def test_confirmed_without_wake_database_rollback(self) -> None:
+        """Leave the orphan on Common; a legacy reservation fences it without a replay."""
+        ticket, deadline = self.store.reserve_dispatch()
+        assert ticket
+        assert deadline
+        self.transport.publish(ticket)
+        self.post.assert_not_called()
+        self.store = Store(self.store.path, rabbit_dispatch=False)
+        assert self.store.reserve_dispatch(deadline - 1) == (None, deadline)
+        replacement, _ = self.store.reserve_dispatch(deadline + 1)
+        assert replacement
+        assert ":" not in replacement
+        assert not self.store.dispatch_current(ticket)
+        receipt = self.claim()
+        assert receipt["job_id"] == self.key
+        assert self.claim() == receipt
+        self.channel.basic_get.assert_not_called()
+        self.channel.basic_ack.assert_not_called()
+
     def test_commit_failure_leaves_ticket_unacked(self) -> None:
         """A failed ownership transaction cannot consume the ticket."""
         ticket = self.send()
