@@ -33,7 +33,7 @@ kube-prometheus-stack:
         requests:
           cpu: 500m
           memory: 4Gi
-      retention: 12h
+      retention: 48h
       ruleNamespaceSelector:
         matchLabels:
           kubernetes.io/metadata.name: cattle-monitoring-system
