@@ -437,8 +437,6 @@ class ImmutableStore:
         if time.monotonic() >= deadline:
             raise StorageTransient(reason="OPERATION_DEADLINE")
         status, response_headers, body = result
-        if len(body) > self._limit:
-            raise StoragePermanent
         if status in (408, 429) or _HTTP_SERVER_ERROR_MIN <= status <= _HTTP_SERVER_ERROR_MAX:
             raise StorageTransient(
                 retry_after(
@@ -449,6 +447,8 @@ class ImmutableStore:
                 ),
                 reason="HTTP_5XX" if status >= _HTTP_SERVER_ERROR_MIN else "HTTP_" + str(status),
             )
+        if len(body) > self._limit:
+            raise StoragePermanent
         if status not in (200, 201, 204, 404, 409, 412):
             raise StoragePermanent
         return status, body
