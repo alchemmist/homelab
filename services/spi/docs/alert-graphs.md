@@ -250,3 +250,28 @@ commit to avoid an automatic stateful release, then dispatch this existing CI
 workflow with the explicit stateless target. Its full native constrained tests
 and protected publication environment still apply. Do not manually override live
 images, invoke a stateful target as a shortcut, or bypass environment approval.
+
+## Private checkpoint format (staged, not enabled)
+
+`GraphCheckpoints` targets `spi-evidence/spi-checkpoints/v1/<event_key>/capture`
+and `spi-evidence/spi-checkpoints/v1/<event_key>/<render_digest>`. Both identifiers
+are lowercase SHA-256 hex. Neither key is under the published `spi/v1/` prefix.
+Do not expand the evidence reader, console reader or existing writer grants.
+Before use, require a dedicated worker identity limited to GetObject and PutObject
+on the checkpoint prefix. Verify conditional creation, private transport, missing
+object semantics and negative access for the evidence identities on an isolated
+fixture. A denied read must not be interpreted as a missing checkpoint.
+
+Each object starts with 32 raw SHA-256 bytes over the ASCII object key (without
+bucket or leading slash) followed by the remaining payload. Capture payloads start with one LF
+and the exact canonical `capture.json` bytes. The timestamp slot is empty:
+`observed_at` comes only from the JSON. PNG payloads start with a required
+UTC ISO timestamp, one LF and the exact PNG bytes. This timestamp preserves
+the historical `collected_at` computed from
+file mtime, not the upload time. A mismatch is a conflict, not an overwrite.
+The checksum detects corruption or misplacement, not malicious writes.
+
+The production worker still uses its PVC. Backfill, independent readback of
+all bytes and timestamps, final reconciliation with writes quiesced, and a
+reviewed runtime switch must precede detaching the volume. Keep the original
+claim. Never expose these objects through evidence links or the public gateway.
