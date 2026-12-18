@@ -263,10 +263,11 @@ object semantics and negative access for the evidence identities on an isolated
 fixture. A denied read must not be interpreted as a missing checkpoint.
 
 Each object starts with 32 raw SHA-256 bytes over the ASCII object key (without
-bucket or leading slash) followed by the remaining payload. The payload is a
-UTC ISO timestamp or empty string, one LF and the exact source bytes. Capture
-records keep the timestamp line empty and preserve canonical `capture.json`
-including `observed_at`. PNGs use the historical `collected_at` computed from
+bucket or leading slash) followed by the remaining payload. Capture payloads start with one LF
+and the exact canonical `capture.json` bytes. The timestamp slot is empty:
+`observed_at` comes only from the JSON. PNG payloads start with a required
+UTC ISO timestamp, one LF and the exact PNG bytes. This timestamp preserves
+the historical `collected_at` computed from
 file mtime, not the upload time. A mismatch is a conflict, not an overwrite.
 The checksum detects corruption or misplacement, not malicious writes.
 
