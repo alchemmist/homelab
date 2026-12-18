@@ -73,8 +73,14 @@ spec:
       securityContext:
         fsGroup: 65532
       {{- end }}
-      {{- if or $.Values.databaseSecret $.Values.telegramPathProbes.enabled (and $.Values.graphs.enabled (eq $component.component "bot")) }}
+      {{- if or $.Values.wishlistNotifications $.Values.databaseSecret $.Values.telegramPathProbes.enabled (and $.Values.graphs.enabled (eq $component.component "bot")) }}
       volumes:
+        {{- if $.Values.wishlistNotifications }}
+        - name: notify
+          secret:
+            secretName: wishlist-notifications
+            items: [{key: key, path: key}, {key: links.json, path: links.json}]
+        {{- end }}
         {{- if $.Values.telegramPathProbes.enabled }}
         {{- include "socrat-bot.pathProbeVolumes" $ | nindent 8 }}
         {{- end }}
@@ -98,8 +104,11 @@ spec:
           ports:
             - name: http
               containerPort: {{ $component.port }}
-          {{- if or $.Values.databaseSecret (and $.Values.graphs.enabled (eq $component.component "bot")) }}
+          {{- if or $.Values.wishlistNotifications $.Values.databaseSecret (and $.Values.graphs.enabled (eq $component.component "bot")) }}
           volumeMounts:
+            {{- if $.Values.wishlistNotifications }}
+            - {name: notify, mountPath: /run/notify, readOnly: true}
+            {{- end }}
             {{- if $.Values.databaseSecret }}
             - {name: pg-common-ca, mountPath: /etc/pg-common, readOnly: true}
             {{- end }}
