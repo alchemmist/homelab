@@ -595,3 +595,19 @@ Both workers stop accepting results on UTC or monotonic expiry or observer
 veto. A 148,489,650,176-byte tree needs over 39h at 1 MiB/s before verification;
 the earlier rate-limited shelf backup is not a qualifying throughput test.
 This does not change the source disk, independent lease or recovery gates.
+
+### One-time expired compaction input cleanup, 2026-12-18
+
+`expired-inputs-20261218.yaml` is a destructive one-shot Pod outside Argo.
+Do not replay it. The operator approved reclaiming S1 history. Use only the
+native Thanos cleanup command, not compact, mark, object deletion scripts or
+filesystem edits. No root identity, volume mount, retries or change of TTL.
+The command acts on current bucket state, not an embedded allowlist, and can
+also remove old malformed partials. Recheck the entire inventory immediately
+before creation. Require no partials, no competing writer of marks, no active
+compactor, no quarantined inputs and exactly the reviewed 94 expired raw
+compaction inputs, each covered by an unmarked, non-quarantined successor at
+the same resolution, with matching labels, enclosing interval, nonzero samples
+and source inclusion. Compare the full surviving key, size and ETag inventory
+and actual root free space afterwards. This is not a data migration or proof
+of sample parity. Keep the 48h delay, compactor hold and all PVCs intact.

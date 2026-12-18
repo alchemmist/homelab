@@ -1,0 +1,52 @@
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: thanos-expired-inputs-20261218
+  namespace: cattle-monitoring-system
+  labels:
+    thanos-warm-client: seed
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 600
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  nodeSelector:
+    kubernetes.io/hostname: socrat-1
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: cleanup
+      image: >-
+        quay.io/thanos/thanos:v0.42.4@sha256:b567818fe608067eb0f1d7c2c4fe361e7ad83c8a256234c97685f1d0bf670cc8
+      args:
+        - tools
+        - bucket
+        - cleanup
+        - --objstore.config-file=/etc/thanos/objstore.yml
+        - --delete-delay=48h
+        - --consistency-delay=30m
+        - --block-sync-concurrency=2
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+      resources:
+        requests: {cpu: 50m, memory: 64Mi}
+        limits: {cpu: 500m, memory: 512Mi}
+      volumeMounts:
+        - {name: objstore, mountPath: /etc/thanos, readOnly: true}
+        - {name: trust, mountPath: /trust, readOnly: true}
+  volumes:
+    - name: objstore
+      secret:
+        secretName: thanos-warm-compactor
+        items: [{key: objstore.yml, path: objstore.yml}]
+    - name: trust
+      secret:
+        secretName: thanos-warm-api-tls
+        items: [{key: ca.crt, path: ca.crt}]
+...
