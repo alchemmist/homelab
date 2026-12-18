@@ -616,3 +616,28 @@ The first process received a TCP refusal on the initial bucket location GET
 before listing. A separate inventory verified identical keys, sizes and ETags.
 Revision `-b` waits 25 seconds for network initialization before invoking the
 single native command. Do not retry an uncertain delete.
+
+### Explicit one-time raw history retirement, 2026-12-18
+
+The operator explicitly requested permanent loss of the 99.2 GiB raw cohort
+on S1, without requiring downsampled replacements. This exception is not
+scheduled retention or authorization to remove any other cohort. The frozen
+set has 381 raw block IDs and 106,527,464,928 object bytes. SHA-256 of sorted
+concatenated ASCII ULIDs without separators:
+`8a0f70fa2c0b3a81157b6673168abb2c86db5988ce8469edfa37b21dcc829aaa`.
+Do not select by time alone. Exclude all later arrivals, all special markers,
+all other resolutions and both quarantines. Keep private manifests outside Git.
+
+Require stable complete inventory and unchanged metadata, sizes and ETags for
+every target; zero prior deletion marks, no competing compaction or cascade,
+healthy ongoing local ingestion and preserved WAL and shipper journal. Use the
+pinned one-shot Pod security envelope of the expired-inputs operation with
+`tools bucket mark`, the tier marker identity, explicit repeated `--id` and
+`--marker=deletion-mark.json`. Validate every marker and every original object
+before proceeding. Allow the raw Store to drop marked inputs before physical
+cleanup; temporarily shorten only its mark visibility delay, then restore 1h.
+For this explicit purge only, use a separate native `tools bucket cleanup`
+invocation with a 1s delete delay after verifying the exact expired set and
+no partials; do not change the 48h compactor policy. No automated retry.
+Verify all non-target objects, shipper and root disk after cleanup. This creates
+intentional historical gaps; current local Prometheus overlap is not a backup.
