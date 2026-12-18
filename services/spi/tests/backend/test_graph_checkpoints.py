@@ -23,13 +23,16 @@ class Checkpoints(unittest.TestCase):
     def setUp(self) -> None:
         """Start with an empty private prefix."""
         self.objects: dict[str, bytes] = {}
+        self.lost_response = True
+        self.methods: list[str] = []
         self.status = 404
         self.client = GraphCheckpoints("access", "secret", transport=self.wire)
 
     def wire(
         self, method: str, path: str, headers: dict[str, str], body: bytes, seconds: float
     ) -> tuple[int, dict[str, str], bytes]:
-        """Simulate a lost PUT response after a successful conditional creation."""
+        """Simulate conditional creation with an optional lost PUT response."""
+        self.methods.append(method)
         assert seconds > 0
         assert path.startswith("/spi-evidence/spi-checkpoints/v1/")
         if method == "GET":
@@ -38,7 +41,15 @@ class Checkpoints(unittest.TestCase):
         assert headers["If-None-Match"] == "*"
         assert path not in self.objects
         self.objects[path] = body
-        raise TimeoutError
+        if self.lost_response:
+            raise TimeoutError
+        return 200, {}, b""
+
+    def test_confirmed_create(self) -> None:
+        """Even a clean PUT response requires a verifying GET."""
+        self.lost_response = False
+        self.client.save(EVENT, None, CAPTURE, None)
+        assert self.methods == ["GET", "PUT", "GET"]
 
     def test_roundtrip(self) -> None:
         """Replay original timestamps and bytes after a restart without overwrites."""
