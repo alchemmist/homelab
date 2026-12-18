@@ -5,14 +5,14 @@ from typing import override
 
 import pytest
 from graph_checkpoints import GraphCheckpoints
-from graph_contract import GraphError
+from graph_contract import GraphError, canonical, parse_annotation
 from s3_evidence import S3Evidence, StorageConflict, StoragePermanent, StorageTransient
-from test_graph_contract import png
+from test_graph_contract import annotation, png
 
 EVENT = "a" * 64
 RENDER = "b" * 64
 WHEN = "2026-12-18T10:09:43.123456+00:00"
-CAPTURE = b'{"observed_at":"2026-12-18T10:09:43+00:00","specs":[{"panel_id":1}]}'
+CAPTURE = canonical({"specs": parse_annotation(annotation()), "observed_at": WHEN}).encode("ascii")
 
 
 class Checkpoints(unittest.TestCase):
@@ -52,7 +52,7 @@ class Checkpoints(unittest.TestCase):
         with pytest.raises(StorageConflict):
             self.client.save(EVENT, RENDER, data, WHEN.replace("123456", "654321"))
         with pytest.raises(StorageConflict):
-            self.client.save(EVENT, None, CAPTURE.replace(b'":1}', b'":2}'), None)
+            self.client.save(EVENT, None, CAPTURE.replace(b"Latency", b"Throughput"), None)
 
     def test_integrity(self) -> None:
         """A different key or altered byte must never be treated as a cache miss."""
@@ -71,6 +71,8 @@ class Checkpoints(unittest.TestCase):
                 self.client.load(EVENT, bad)
         with pytest.raises(StoragePermanent):
             self.client.save(EVENT, None, b"{}", None)
+        with pytest.raises(StoragePermanent):
+            self.client.save(EVENT, None, CAPTURE.replace(b'"panel_id":12', b'"panel_id":0'), None)
         with pytest.raises(GraphError):
             self.client.save(EVENT, RENDER, b"bad", WHEN)
         with pytest.raises(StoragePermanent):

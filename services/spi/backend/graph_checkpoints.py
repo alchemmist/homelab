@@ -9,10 +9,15 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from services.spi.backend.graph_contract import canonical, validate_png
+    from services.spi.backend.graph_contract import (
+        MAX_GRAPHS,
+        canonical,
+        validate_graph,
+        validate_png,
+    )
     from services.spi.backend.s3_evidence import MAX_BYTES, ImmutableStore, StoragePermanent
 else:
-    from graph_contract import canonical, validate_png
+    from graph_contract import MAX_GRAPHS, canonical, validate_graph, validate_png
     from s3_evidence import MAX_BYTES, ImmutableStore, StoragePermanent
 
 _HEX = re.compile(r"[0-9a-f]{64}")
@@ -56,7 +61,13 @@ def _validate(data: bytes, collected: str | None) -> None:
         if not isinstance(state, dict) or set(state) != {"observed_at", "specs"}:
             raise StoragePermanent
         _timestamp(state["observed_at"])
-        if not isinstance(state["specs"], list) or canonical(state).encode("ascii") != data:
+        specs = state["specs"]
+        if not isinstance(specs, list) or not 1 <= len(specs) <= MAX_GRAPHS:
+            raise StoragePermanent
+        normalized = [validate_graph(spec) for spec in specs]
+        if len({spec["id"] for spec in normalized}) != len(specs):
+            raise StoragePermanent
+        if normalized != specs or canonical(state).encode("ascii") != data:
             raise StoragePermanent
     except (ValueError, RecursionError):
         raise StoragePermanent from None
