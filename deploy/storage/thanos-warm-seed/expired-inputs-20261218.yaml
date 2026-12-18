@@ -2,7 +2,7 @@
 apiVersion: v1
 kind: Pod
 metadata:
-  name: thanos-expired-inputs-20261218
+  name: thanos-expired-inputs-20261218-b
   namespace: cattle-monitoring-system
   labels:
     thanos-warm-client: seed
@@ -22,6 +22,13 @@ spec:
     - name: cleanup
       image: >-
         quay.io/thanos/thanos:v0.42.4@sha256:b567818fe608067eb0f1d7c2c4fe361e7ad83c8a256234c97685f1d0bf670cc8
+      command:
+        - /bin/sh
+        - -ec
+        - |
+          sleep 25
+          exec /bin/thanos "$@"
+        - cleanup
       args:
         - tools
         - bucket
