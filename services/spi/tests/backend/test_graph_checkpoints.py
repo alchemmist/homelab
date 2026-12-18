@@ -1,5 +1,6 @@
 """Isolated checkpoint contract tests using the real signer and an in-memory wire."""
 
+import hashlib
 import unittest
 from typing import override
 
@@ -53,6 +54,21 @@ class Checkpoints(unittest.TestCase):
             self.client.save(EVENT, RENDER, data, WHEN.replace("123456", "654321"))
         with pytest.raises(StorageConflict):
             self.client.save(EVENT, None, CAPTURE.replace(b"Latency", b"Throughput"), None)
+
+    def test_header_kind(self) -> None:
+        """Reject wrong envelope types even with a valid key-bound checksum."""
+        for render, header, data in (
+            (None, WHEN.encode(), CAPTURE),
+            (RENDER, b"", png()),
+            (None, b"\xff", CAPTURE),
+        ):
+            key = f"spi-checkpoints/v1/{EVENT}/{render or 'capture'}"
+            payload = header + b"\n" + data
+            self.objects["/spi-evidence/" + key] = (
+                hashlib.sha256(key.encode() + payload).digest() + payload
+            )
+            with pytest.raises(StoragePermanent):
+                self.client.load(EVENT, render)
 
     def test_integrity(self) -> None:
         """A different key or altered byte must never be treated as a cache miss."""
