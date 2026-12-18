@@ -70,6 +70,14 @@ class Checkpoints(unittest.TestCase):
             with pytest.raises(StoragePermanent):
                 self.client.load(EVENT, render)
 
+    def test_large_transient_body(self) -> None:
+        """An injected transport returning an oversized 503 body still permits retries."""
+        client = GraphCheckpoints(
+            "access", "secret", transport=lambda *_: (503, {}, bytes(3 * 1024 * 1024))
+        )
+        with pytest.raises(StorageTransient):
+            client.load(EVENT, None)
+
     def test_integrity(self) -> None:
         """A different key or altered byte must never be treated as a cache miss."""
         self.client.save(EVENT, None, CAPTURE, None)
