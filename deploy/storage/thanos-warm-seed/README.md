@@ -641,3 +641,11 @@ invocation with a 1s delete delay after verifying the exact expired set and
 no partials; do not change the 48h compactor policy. No automated retry.
 Verify all non-target objects, shipper and root disk after cleanup. This creates
 intentional historical gaps; current local Prometheus overlap is not a backup.
+
+At 11:48:14 UTC the one-shot cleanup reported 381 deletions. The independent
+S3 listing contained exactly the 63 expected surviving objects across 12
+blocks, unchanged sizes and ETags, no remaining deletion marks. S1 root free
+space reached 182,806,528,000 bytes. Target block bounds spanned December 1
+00:00 through December 18 10:00 UTC, not every block in that time range.
+The local TSDB and three later arrivals were excluded. The Store visibility
+override is reverted; the normal 48h compactor policy was never changed.

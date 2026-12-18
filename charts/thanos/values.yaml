@@ -57,7 +57,7 @@ components:
       # 6h of overlap at the raw archive handoff. Read filter only.
       - --max-time=-6h
       - --consistency-delay=30m
-      - --ignore-deletion-marks-delay=1s
+      - --ignore-deletion-marks-delay=1h
       - --http-address=0.0.0.0:10902
       - --grpc-address=0.0.0.0:10901
     resources:
