@@ -17,6 +17,10 @@ spec:
   template:
     metadata:
       labels:
+        {{- if .Values.wishlistNotifications }}
+        {{- if not .Values.postgresEnabled }}{{ fail "Wishlist notifications require PostgreSQL" }}{{ end }}
+        app: wishlist
+        {{- end }}
         app.kubernetes.io/name: {{ .Chart.Name }}
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
@@ -109,6 +113,9 @@ spec:
             - name: IMAGE_OPTIMIZER_URL
               value: http://{{ .Release.Name }}-image-optimizer:{{ .Values.images.optimizerPort }}
           {{- end }}
+          {{- if .Values.wishlistNotifications }}
+            - {name: WISHLIST_NOTIFICATIONS, value: "1"}
+          {{- end }}
             - name: DATA_DIR
               value: /data
             - name: PUBLIC_URL
@@ -136,7 +143,32 @@ spec:
               mountPath: /etc/otel-client
               readOnly: true
           {{- end }}
+      {{- if .Values.wishlistNotifications }}
+        - name: wishlist-notifications
+          image: {{ .Values.image.repository }}@{{ required "Notifications require a pinned digest" .Values.image.digest }}
+          command: [python, -m, app.notification_worker]
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: 250m, memory: 192Mi}
+          env:
+            - name: WISHLIST_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: wishlist-postgres, key: url}}
+            - name: OIDC_ISSUER
+              valueFrom: {secretKeyRef: {name: wishlist-secrets, key: OIDC_ISSUER}}
+          volumeMounts:
+            - {name: pg-ca, mountPath: /pg-ca, readOnly: true}
+            - {name: rabbitmq, mountPath: /run/rabbitmq, readOnly: true}
+            - {name: notify, mountPath: /run/notify, readOnly: true}
+      {{- end }}
       volumes:
+      {{- if .Values.wishlistNotifications }}
+        - name: rabbitmq
+          secret: {secretName: socrat-rabbitmq-wishlist}
+        - name: notify
+          secret:
+            secretName: wishlist-notifications
+            items: [{key: key, path: key}]
+      {{- end }}
       {{- if .Values.postgresEnabled }}
         - {name: pg-ca, configMap: {name: pg-common-ca}}
       {{- end }}
