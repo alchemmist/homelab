@@ -60,3 +60,16 @@ Keep interrupted transfers separate and unaccepted. Do not mount production
 PVCs, publish into Store, remove either original or reuse the warm candidate.
 After verification remove only the temporary Pod and NetworkPolicy by UID;
 keep the recovery PVC. This copy does not satisfy the warm migration gates.
+
+## S1 duplicate retirement, December 18
+
+The operator authorized releasing metrics space on S1 after the sealed copy.
+The original copy procedure above still cannot remove data. As a separate
+step, use `readback-v1.yaml` once against the retained S5 recovery claim,
+verify its PV identity and HDD UUID and require successful re-hashing of both
+files against the pinned source hashes and the prior member verification
+receipt. Recheck S1 hostname, directory and regular file identities, ownership,
+sizes, link counts and both hashes with stable timestamps. Only the matching
+3,986,391,040-byte S1 `state.tar` duplicate may be unlinked; keep the local
+inventory, the full retained S5 archive, the NFS shelf and every active block.
+Never treat this as permission to remove any other archive or PVC.
