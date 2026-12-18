@@ -31,21 +31,62 @@ kube-prometheus-stack:
                   (
                     kube_job_status_start_time{job="kube-state-metrics"}
                     * on(namespace, job_name) group_left(owner_name) (
-                      kube_job_owner{job="kube-state-metrics",namespace="pr-agent",owner_kind="CronJob",owner_name=~"spi-github-broker|wiki-openapi-broker"}
-                      or kube_job_owner{job="kube-state-metrics",namespace="rabbitmq",owner_kind="CronJob",owner_name=~"deliver-socrat-rabbitmq(-broker)?-ca"}
-                      or kube_job_owner{job="kube-state-metrics",namespace="wishlist-beta",owner_kind="CronJob",owner_name="beta-reconciler"}
-                      or kube_job_owner{job="kube-state-metrics",namespace="cattle-monitoring-system",owner_kind="CronJob",owner_name="metrics-evidence-canary-v1"}
+                      kube_job_owner{
+                        job="kube-state-metrics",
+                        namespace="pr-agent",
+                        owner_kind="CronJob",
+                        owner_name=~"spi-github-broker|wiki-openapi-broker"
+                      }
+                      or kube_job_owner{
+                        job="kube-state-metrics",
+                        namespace="rabbitmq",
+                        owner_kind="CronJob",
+                        owner_name=~"deliver-socrat-rabbitmq(-broker)?-ca"
+                      }
+                      or kube_job_owner{
+                        job="kube-state-metrics",
+                        namespace="wishlist-beta",
+                        owner_kind="CronJob",
+                        owner_name="beta-reconciler"
+                      }
+                      or kube_job_owner{
+                        job="kube-state-metrics",
+                        namespace="cattle-monitoring-system",
+                        owner_kind="CronJob",
+                        owner_name="metrics-evidence-canary-v1"
+                      }
                     )
                   ) < on(namespace, owner_name) group_left() max by(namespace, owner_name) (
                     (
                       kube_job_status_start_time{job="kube-state-metrics"}
                       * on(namespace, job_name) group_left(owner_name) (
-                        kube_job_owner{job="kube-state-metrics",namespace="pr-agent",owner_kind="CronJob",owner_name=~"spi-github-broker|wiki-openapi-broker"}
-                        or kube_job_owner{job="kube-state-metrics",namespace="rabbitmq",owner_kind="CronJob",owner_name=~"deliver-socrat-rabbitmq(-broker)?-ca"}
-                        or kube_job_owner{job="kube-state-metrics",namespace="wishlist-beta",owner_kind="CronJob",owner_name="beta-reconciler"}
-                        or kube_job_owner{job="kube-state-metrics",namespace="cattle-monitoring-system",owner_kind="CronJob",owner_name="metrics-evidence-canary-v1"}
+                        kube_job_owner{
+                          job="kube-state-metrics",
+                          namespace="pr-agent",
+                          owner_kind="CronJob",
+                          owner_name=~"spi-github-broker|wiki-openapi-broker"
+                        }
+                        or kube_job_owner{
+                          job="kube-state-metrics",
+                          namespace="rabbitmq",
+                          owner_kind="CronJob",
+                          owner_name=~"deliver-socrat-rabbitmq(-broker)?-ca"
+                        }
+                        or kube_job_owner{
+                          job="kube-state-metrics",
+                          namespace="wishlist-beta",
+                          owner_kind="CronJob",
+                          owner_name="beta-reconciler"
+                        }
+                        or kube_job_owner{
+                          job="kube-state-metrics",
+                          namespace="cattle-monitoring-system",
+                          owner_kind="CronJob",
+                          owner_name="metrics-evidence-canary-v1"
+                        }
                       )
-                    ) and on(namespace, job_name) (kube_job_status_succeeded{job="kube-state-metrics"} == 1)
+                    ) and on(namespace, job_name)
+                    (kube_job_status_succeeded{job="kube-state-metrics"} == 1)
                   )
                 )
               for: 15m
