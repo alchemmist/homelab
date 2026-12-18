@@ -6,6 +6,13 @@ measured delta its render digest moved on and the reviewed reason; no
 image, port, probe, arg, env, mount, volume, selector, credential
 reference or object set changed unless the text says otherwise.
 
+## Socrat bot image promotion 12d18200d
+
+The bot owner digest moves from `90762f8309e8` to `9e0426ef8376`.
+Replacing the single rendered `9ab36b302e73` image digest with its prior
+`df6da29b4e21` value exactly reproduces the previous pin. The tag is not
+rendered; routes, credentials and all other manifest fields are unchanged.
+
 ## spi-triage
 
 The Common dispatch promotion moves `27d1963b0d72` to `c8d2c457c60e`.
