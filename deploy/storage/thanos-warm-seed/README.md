@@ -611,3 +611,8 @@ the same resolution, with matching labels, enclosing interval, nonzero samples
 and source inclusion. Compare the full surviving key, size and ETag inventory
 and actual root free space afterwards. This is not a data migration or proof
 of sample parity. Keep the 48h delay, compactor hold and all PVCs intact.
+
+The first process received a TCP refusal on the initial bucket location GET
+before listing. A separate inventory verified identical keys, sizes and ETags.
+Revision `-b` waits 25 seconds for network initialization before invoking the
+single native command. Do not retry an uncertain delete.
