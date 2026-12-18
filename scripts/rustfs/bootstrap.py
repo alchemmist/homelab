@@ -210,14 +210,29 @@ def create_missing_policies(
             mc("admin", "policy", "create", "store", name, str(path))
 
 
+def read_policy(path: Path, name: str) -> dict[str, object]:
+    """Accept raw policy JSON or the exact named RustFS 1.0.4 mc envelope."""
+    doc = json.loads(path.read_text())
+    if isinstance(doc, dict) and set(doc) == {
+        "policy_name",
+        "policy",
+        "create_date",
+        "update_date",
+    }:
+        if doc["policy_name"] != name:
+            msg = "unexpected policy name"
+            raise PolicyFormatError(msg)
+        doc = doc["policy"]
+    return canonical_policy(doc)
+
+
 def verify_existing_policies(mc: Command, tmp: Path, policy_names: set[str]) -> None:
     """Require every existing pinned policy to match its pinned document."""
     for name, document in POLICIES.items():
         if name in policy_names:
             path = tmp / (name + ".existing.json")
             mc("admin", "policy", "info", "store", name, "--policy-file", str(path))
-            actual = json.loads(path.read_text())
-            if canonical_policy(actual) != canonical_policy(document):
+            if read_policy(path, name) != canonical_policy(document):
                 msg = "existing policy mismatch; no overwrite"
                 raise ValueError(msg)
 

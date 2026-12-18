@@ -254,3 +254,43 @@ verification is claimed. No n8n identities/workflows/credentials/PVC/encryption,
 calendar/Yandex/blog WRITE_ENABLED, NetBird/Mac/VPN/DNS/shared edge, human IAM or
 RBAC changes were made by activation. Final acceptance report:
 `/tmp/spi-s3-final-live-acceptance.md` (PENDING until real publication proof).
+
+## Private graph checkpoint identity (staged, not deployed)
+
+[Issue #1059](https://github.com/alchemmist/homelab/issues/1059) separates
+[private graph working state](../../../services/spi/docs/alert-graphs.md#private-checkpoint-format-staged-not-enabled)
+from evidence. Only `spi-checkpoints` receives `s3:GetObject` and `s3:PutObject`
+on `arn:aws:s3:::spi-evidence/spi-checkpoints/v1/*`. No bucket listing,
+delete, admin or evidence grant. Do not extend the gateway, console, evidence
+writer or Authentik mappings. This is a separate machine identity, not a group.
+
+Use the reviewed [foundation mc binary and private inventory](../../rustfs/live-foundation-20261105.md#machine-results-actual-live-not-mocks).
+From the repository root, plan without requests or local credential generation:
+
+```sh
+python3 -m scripts.rustfs.checkpoint_identity --credentials "$PRIVATE/storage.json" \
+  --mc "$ABSOLUTE_MC" --mc-sha256 "$REVIEWED_SHA256"
+```
+
+Only after separate operational approval, verify the existing private foundation
+and ownership journal, exclusive IAM change window and trusted Socrat RustFS
+port-forward on loopback `127.0.0.1:19000`. Do not trust an existing listener.
+Keep the directory outside Git at 0700, files 0600. Append `--apply` only for
+this dedicated command. Do not rerun the foundation bootstrap. The first run
+creates `checkpoint-credentials.json` and `checkpoint-journal.json` before
+creating the scoped policy, user and binding. A subsequent journaled run only
+verifies state. If interrupted or mismatched, stop and inspect privately; do
+not reset the journal, adopt, rotate or blindly repeat mutations. Preserve both
+files off-node. Never copy `storage.json` to SPI.
+
+The local RustFS 1.0.4 fixture used synthetic identities, disposable storage
+and the pinned mc client. Missing checkpoint GET returned 404, conditional
+PUT returned 200 then 412, original bytes survived, and capture/PNG retries
+and timestamp conflicts behaved as expected. Reader and writer GET/PUT of
+checkpoints, checkpoint GET/PUT of evidence, bucket listing and checkpoint
+DELETE each returned 403 AccessDenied. These are isolated results, not live
+acceptance. Before worker activation, review transport confidentiality, verify
+actual grants and denial boundaries, and deliver only the new machine credentials
+through a separately reviewed Secret. No checkpoint is published or copied by
+this IAM command. Roll back by keeping the worker on the retained PVC; preserve
+all objects and identities pending explicit revocation review.
