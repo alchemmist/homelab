@@ -88,6 +88,18 @@ class Checkpoints(unittest.TestCase):
             with pytest.raises(StoragePermanent):
                 self.client.load(event, None)
 
+    def test_render_integrity(self) -> None:
+        """Swapping render digests within one event must not reuse a PNG."""
+        self.client.save(EVENT, RENDER, png(), WHEN)
+        other = "c" * 64
+        path = f"/spi-evidence/spi-checkpoints/v1/{EVENT}/"
+        self.objects[path + other] = self.objects[path + RENDER]
+        with pytest.raises(StoragePermanent):
+            self.client.load(EVENT, other)
+        self.objects[path + RENDER] += b"x"
+        with pytest.raises(StoragePermanent):
+            self.client.load(EVENT, RENDER)
+
     def test_reject_invalid(self) -> None:
         """Reject unsafe paths, formats and ambiguous responses."""
         for bad in ("../spi/v1", "", EVENT + "\n"):
