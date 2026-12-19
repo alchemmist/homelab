@@ -90,6 +90,23 @@ class GraphBackfill(unittest.TestCase):
             migration.transfer(self.root, self.client, expected=self.expected, mode="copy")
         self.client.save.assert_called_once_with(EVENT, None, CAPTURE, None)
 
+    def test_final_scan_detects_late_source_change(self) -> None:
+        """Detect drift in an already verified event while reading the last capture."""
+        timestamp = datetime.datetime.fromtimestamp(self.image.stat().st_mtime, datetime.UTC)
+
+        def load(event: str, render: str | None) -> tuple[bytes, str | None]:
+            """Change the first event only once its directory has closed."""
+            if event == RENDER:
+                os.utime(self.image, (1, 1))
+            if render is not None:
+                return self.data, timestamp.isoformat()
+            return CAPTURE, None
+
+        self.client.load.side_effect = load
+        with pytest.raises(ValueError, match="GRAPH_BACKFILL_REFUSED"):
+            migration.transfer(self.root, self.client, expected=self.expected, mode="verify")
+        self.client.save.assert_not_called()
+
     def test_bad_readback(self) -> None:
         """Missing or altered checkpoint data must stop a copy immediately."""
         self.client.load.return_value = None
