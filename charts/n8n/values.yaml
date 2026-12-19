@@ -87,8 +87,8 @@ queue:
     # fail.
     extraReplica: true
     # Mains are pinned to exactly these nodes; required pod anti-affinity
-    # spreads one main per node. The legacy PVC stays on the first node.
-    mainNodes: [socrat-5, socrat-0]
+    # spreads one main per node. The legacy PVC stays on socrat-5.
+    mainNodes: [socrat-1, socrat-0]
   worker:
     replicas: 1
     nodeName: socrat-1
