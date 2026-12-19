@@ -7,9 +7,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-SCRIPT = (
-    Path(__file__).resolve().parents[2] / "deploy/wishlist-beta/config/reconcile.py"
-)
+SCRIPT = Path(__file__).resolve().parents[2] / "deploy/wishlist-beta/config/reconcile.py"
 
 
 @pytest.mark.parametrize("annotation", [None, "b" * 40, "a" * 40])
@@ -79,7 +77,4 @@ def test_cleanup_boundary(state: str, merged_at: str | None, expected: bool) -> 
         "merged_at": merged_at,
         "base": {"repo": {"full_name": module["REPO"]}},
     }
-    assert (
-        module["cleanup_due"](record, datetime.fromisoformat("2026-12-04T10:00:00Z"))
-        is expected
-    )
+    assert module["cleanup_due"](record, datetime.fromisoformat("2026-12-04T10:00:00Z")) is expected
