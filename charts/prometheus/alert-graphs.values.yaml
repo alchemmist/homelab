@@ -41,7 +41,7 @@ kube-prometheus-stack:
                         job="kube-state-metrics",
                         namespace="rabbitmq",
                         owner_kind="CronJob",
-                        owner_name=~"deliver-socrat-rabbitmq(-broker)?-ca"
+                        owner_name=~"deliver-socrat-rabbitmq-((broker-)?ca|probe-common)"
                       }
                       or kube_job_owner{
                         job="kube-state-metrics",
@@ -70,7 +70,7 @@ kube-prometheus-stack:
                           job="kube-state-metrics",
                           namespace="rabbitmq",
                           owner_kind="CronJob",
-                          owner_name=~"deliver-socrat-rabbitmq(-broker)?-ca"
+                          owner_name=~"deliver-socrat-rabbitmq-((broker-)?ca|probe-common)"
                         }
                         or kube_job_owner{
                           job="kube-state-metrics",

@@ -554,7 +554,7 @@ def test_disjoint_complete_payload_identical_handoff() -> None:
                 payload = json.dumps(d, sort_keys=True, separators=(",", ":")).encode()
                 assert (
                     hashlib.sha256(payload).hexdigest()
-                    == "b185a3e22c945776986705c1b74398c86b6f4ff88c6697cd59948bb4adb23d53"
+                    == "dbb48365afbd48f734ff279119d9458c1eecf79fa94fa199fe40e292033494cf"
                 )
                 continue
             actual[k] = {
