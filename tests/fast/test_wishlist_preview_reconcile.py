@@ -1,12 +1,15 @@
 """Exercise preview reconciliation without GitHub, Harbor or Kubernetes access."""
 
 import runpy
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[2] / "deploy/wishlist-beta/config/reconcile.py"
+SCRIPT = (
+    Path(__file__).resolve().parents[2] / "deploy/wishlist-beta/config/reconcile.py"
+)
 
 
 @pytest.mark.parametrize("annotation", [None, "b" * 40, "a" * 40])
@@ -19,8 +22,16 @@ def test_head_annotation_tracks_even_an_unchanged_image(annotation: str | None) 
     key = "wishlist.alchemmist.xyz/head-sha"
     metadata = {"name": name, "uid": "service-id"}
     existing = {
-        "metadata": {**metadata, **({"annotations": {key: annotation}} if annotation else {})},
-        "spec": {"image": ref, "port": 8000},
+        "metadata": {
+            **metadata,
+            **({"annotations": {key: annotation}} if annotation else {}),
+        },
+        "spec": {
+            "image": ref,
+            "port": 8000,
+            "postgres": "pg-internal",
+            "retention": "delete",
+        },
     }
     kube = Mock(return_value={"items": [existing]})
     pull = {
@@ -49,3 +60,26 @@ def test_head_annotation_tracks_even_an_unchanged_image(annotation: str | None) 
                 "spec": existing["spec"],
             },
         )
+
+
+@pytest.mark.parametrize(
+    ("state", "merged_at", "expected"),
+    [
+        ("open", None, False),
+        ("closed", None, True),
+        ("closed", "2026-12-01T10:00:01Z", False),
+        ("closed", "2026-12-01T10:00:00Z", True),
+    ],
+)
+def test_cleanup_boundary(state: str, merged_at: str | None, expected: bool) -> None:
+    """Only a completed 72-hour merge window or unmerged closure permits deletion."""
+    module = runpy.run_path(str(SCRIPT))
+    record = {
+        "state": state,
+        "merged_at": merged_at,
+        "base": {"repo": {"full_name": module["REPO"]}},
+    }
+    assert (
+        module["cleanup_due"](record, datetime.fromisoformat("2026-12-04T10:00:00Z"))
+        is expected
+    )

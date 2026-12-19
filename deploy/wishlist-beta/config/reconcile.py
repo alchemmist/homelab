@@ -3,6 +3,7 @@
 import json
 import re
 import ssl
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 from urllib.error import HTTPError
@@ -43,6 +44,7 @@ class ClosedPull(TypedDict):
     """One pull request as served by the single-pull endpoint."""
 
     state: str
+    merged_at: str | None
     base: Base
 
 
@@ -178,6 +180,14 @@ def sync_preview(existing: dict[str, KubeItem], name: str, sha: str, ref: str) -
         kube("/" + name, "PATCH", obj)
 
 
+def cleanup_due(record: ClosedPull, now: datetime) -> bool:
+    """Keep merged previews and their databases for three full days after merge."""
+    if record["state"] != "closed" or record["base"]["repo"]["full_name"] != REPO:
+        return False
+    merged_at = record["merged_at"]
+    return merged_at is None or now >= datetime.fromisoformat(merged_at) + timedelta(days=3)
+
+
 def reconcile() -> None:
     """Mirror every open pull request onto the beta Kosm services it published."""
     existing = {
@@ -216,7 +226,7 @@ def reconcile() -> None:
             "ClosedPull",
             fetch(f"https://api.github.com/repos/{REPO}/pulls/{name.split('-')[-1]}"),
         )
-        if record["state"] == "closed" and record["base"]["repo"]["full_name"] == REPO:
+        if cleanup_due(record, datetime.now(UTC)):
             kube(
                 "/" + name,
                 "DELETE",
