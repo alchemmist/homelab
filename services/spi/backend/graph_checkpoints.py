@@ -48,7 +48,7 @@ def _timestamp(value: object) -> str:
     return value
 
 
-def _validate(data: bytes, collected: str | None) -> None:
+def validate_checkpoint(data: bytes, collected: str | None) -> None:
     """Check the legacy capture or PNG format before upload and after download."""
     if collected is not None:
         _timestamp(collected)
@@ -83,7 +83,7 @@ class GraphCheckpoints(ImmutableStore):
         key = _key(event, render)
         if (render is None) != (collected is None) or type(data) is not bytes:
             raise StoragePermanent
-        _validate(data, collected)
+        validate_checkpoint(data, collected)
         payload = (collected or "").encode("ascii") + b"\n" + data
         digest = hashlib.sha256(key.encode("ascii") + payload).digest()
         self._ensure(key, digest + payload, time.monotonic() + self._seconds)
@@ -104,5 +104,5 @@ class GraphCheckpoints(ImmutableStore):
         if not separator or not header.isascii() or bool(header) != (render is not None):
             raise StoragePermanent
         collected = header.decode("ascii") or None
-        _validate(data, collected)
+        validate_checkpoint(data, collected)
         return data, collected

@@ -275,3 +275,32 @@ The production worker still uses its PVC. Backfill, independent readback of
 all bytes and timestamps, final reconciliation with writes quiesced, and a
 reviewed runtime switch must precede detaching the volume. Keep the original
 claim. Never expose these objects through evidence links or the public gateway.
+
+### Historical checkpoint transfer (library only)
+
+`graph_backfill.inventory(path)` validates the entire service-owned graph
+spool without changing permissions or following event or file symlinks.
+Use only a trusted, read-only mount with trusted parent directories and
+the worker's UID and GID. Capture-only events are valid. Missing captures,
+unknown files, hard links, nonregular files, invalid images and empty
+inventories stop the operation. Only one event directory is opened at a time.
+The inventory retains per-object metadata, not image bodies. Treat the
+inventory, digest and exceptions as private; never log source paths or bytes.
+
+A separately approved runner must record `digest(entries)` alongside the
+source PVC UID, snapshot identity, revision and counts in a private receipt.
+Check an independent backup and quiesce writes before the final transfer.
+Pass that reviewed digest as `expected` to `transfer` with an isolated
+`GraphCheckpoints` client. The module has no credentials, CLI or startup hook.
+It does not replace the required IAM, transport and recovery reviews.
+
+- `mode="copy"` recomputes the inventory before writing, compares each
+  item again before conditional creation and verifies bytes and timestamps
+  via a separate read. Original observation records are copied first.
+- `mode="verify"` uses only reads. Run it independently with the same
+  receipt. Both modes rescan the source before returning success. This
+  verifies the specified references, not the absence of other bucket keys.
+- A mismatch or interrupted copy can leave a verified subset in storage.
+  Stop, retain both sides and inspect private receipts before resuming.
+  Never regenerate the expected digest to bypass a difference. A successful
+  scan is not a write lock, deletion authorization or runtime acceptance.
