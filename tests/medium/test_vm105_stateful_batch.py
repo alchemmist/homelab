@@ -216,6 +216,31 @@ def _expect_monori_period_pilots(container: dict[str, object]) -> None:
         container["env"] = env
 
 
+def _expect_api_traces(pod: dict[str, object], backend: dict[str, object]) -> None:
+    """Require the exact API-only mTLS delta, independently of the current render."""
+    pod["volumes"] = [
+        {"name": "otel-api-client", "secret": {"secretName": "otel-app-tls-monori-api"}},
+        *_sequence(pod["volumes"]),
+    ]
+    backend["volumeMounts"] = [
+        {"name": "otel-api-client", "mountPath": "/etc/otel-client", "readOnly": True},
+        *_sequence(backend["volumeMounts"]),
+    ]
+    settings = {
+        "ENDPOINT": "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces",
+        "CERTIFICATE": "/etc/otel-client/ca.crt",
+        "CLIENT_CERTIFICATE": "/etc/otel-client/tls.crt",
+        "CLIENT_KEY": "/etc/otel-client/tls.key",
+    }
+    backend["env"] = [
+        *(
+            {"name": f"OTEL_EXPORTER_OTLP_TRACES_{key}", "value": value}
+            for key, value in settings.items()
+        ),
+        *_sequence(backend["env"]),
+    ]
+
+
 def _expect_tbank_trust(pod: dict[str, object], worker: dict[str, object], name: str) -> None:
     """Apply the approved worker-only NSS mount without copying from the rendered candidate."""
     pod["volumes"] = [
@@ -888,6 +913,8 @@ class StatefulBoundaries(unittest.TestCase):
                             _cname = _MONORI_PROBED_CONTAINER[_workload]
                             expected_target = _container_by_name(expected_pod, _cname)
                             _expect_monori_period_pilots(expected_target)
+                            if _workload == "monori-back":
+                                _expect_api_traces(expected_pod, expected_target)
                             if _workload == "monori-sync":
                                 _expect_tbank_trust(expected_pod, expected_target, trust_name)
                             current_source = _container_by_name(current_pod, _cname)
