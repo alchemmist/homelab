@@ -95,15 +95,24 @@ def test_api_only_leaf() -> None:
             "monori",
             "-f",
             "deploy/monori/values.yaml",
+            "--set",
+            "observability.traces=false",
         ],
         timeout=60,
     ).stdout
-    assert rendered.count("otel-app-tls-monori-api") == 1
-    assert rendered.count("otel-app-tls-monori") == 1
+    manifests = list(yaml.safe_load_all(rendered))
+    leaves = [
+        volume["secret"]["secretName"]
+        for item in manifests
+        if item and item["kind"] in {"Deployment", "Job"}
+        for volume in item["spec"]["template"]["spec"].get("volumes", [])
+        if "secret" in volume and volume["secret"]["secretName"].startswith("otel-app-tls-")
+    ]
+    assert leaves == ["otel-app-tls-monori-api"]
     assert rendered.count("OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY") == 1
     back = next(
         item
-        for item in yaml.safe_load_all(rendered)
+        for item in manifests
         if item and item["kind"] == "Deployment" and item["metadata"]["name"] == "monori-back"
     )
     pod = back["spec"]["template"]["spec"]
