@@ -48,7 +48,9 @@ class ApplicationCredentialTests(unittest.TestCase):
             ("application", "unknown"),
         ]:
             bad = {**good, field: value}
-            with pytest.raises(ValueError, match="Unexpected application leaf destination"):
+            with pytest.raises(
+                ValueError, match="Unexpected application leaf destination"
+            ):
                 module.validate_destination(bad)
 
     def test_unrelated_workload_cannot_be_reloaded(self) -> None:
@@ -68,21 +70,34 @@ class ApplicationCredentialTests(unittest.TestCase):
         """The rendered mirror code matches the maintained source."""
         resources = list(
             yaml.safe_load_all(
-                (ROOT / "deploy/monitoring/otel-application-credentials.yaml").read_text()
+                (
+                    ROOT / "deploy/monitoring/otel-application-credentials.yaml"
+                ).read_text()
             )
         )
-        config = next(resource for resource in resources if resource["kind"] == "ConfigMap")
+        config = next(
+            resource for resource in resources if resource["kind"] == "ConfigMap"
+        )
         assert (
             config["data"]["mirror.py"]
             == (ROOT / "scripts/otel-application-credentials.py").read_text()
         )
-        reloads = {"lms": ["lms"], "wishlist": ["wishlist"], "monori": ["monori-sync"]}
+        reloads = {
+            "lms": ["lms"],
+            "wishlist": ["wishlist"],
+            "monori": ["monori-sync"],
+            "monori-api": ["monori-back"],
+        }
         destinations = json.loads(config["data"]["destinations.json"])
         module = load("otel-application-credentials")
-        assert {entry["application"] for entry in destinations} == set(module.DESTINATIONS)
+        assert {entry["application"] for entry in destinations} == set(
+            module.DESTINATIONS
+        )
         for destination in destinations:
             module.validate_destination(destination)
-            assert destination["reloadDeployments"] == reloads.get(destination["application"], [])
+            assert destination["reloadDeployments"] == reloads.get(
+                destination["application"], []
+            )
         for role in (resource for resource in resources if resource["kind"] == "Role"):
             for rule in role["rules"]:
                 assert rule["resources"] in [["secrets"], ["deployments"]]
@@ -90,11 +105,21 @@ class ApplicationCredentialTests(unittest.TestCase):
                 assert rule["resourceNames"]
                 namespace = role["metadata"]["namespace"]
                 if rule["resources"] == ["secrets"]:
-                    assert all(name.startswith("otel-app-tls-") for name in rule["resourceNames"])
+                    assert all(
+                        name.startswith("otel-app-tls-")
+                        for name in rule["resourceNames"]
+                    )
                     if namespace == "monori":
-                        assert rule["resourceNames"] == ["otel-app-tls-monori"]
+                        assert rule["resourceNames"] == [
+                            "otel-app-tls-monori",
+                            "otel-app-tls-monori-api",
+                        ]
                 else:
-                    assert rule["resourceNames"] == reloads[namespace]
+                    assert rule["resourceNames"] == (
+                        reloads[namespace] + reloads["monori-api"]
+                        if namespace == "monori"
+                        else reloads[namespace]
+                    )
 
     def test_sdk_scope_matches_service_dns_not_the_receiver_bind(self) -> None:
         """Keep the shared client contract aligned with both defaults and SDK overlays."""
@@ -113,7 +138,9 @@ class ApplicationCredentialTests(unittest.TestCase):
         ):
             assert yaml.safe_load((ROOT / path).read_text())[section][field] == endpoint
         for app in ("open-webui", "vllm"):
-            values = yaml.safe_load((monitoring / f"otel-{app}-sdk-values.yaml").read_text())
+            values = yaml.safe_load(
+                (monitoring / f"otel-{app}-sdk-values.yaml").read_text()
+            )
             env = values["otel"]["environment"]
             assert env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] == endpoint
             assert env["OTEL_EXPORTER_OTLP_INSECURE"] == "false"
@@ -143,9 +170,12 @@ class ApplicationCredentialTests(unittest.TestCase):
         config = yaml.safe_load(
             (ROOT / "deploy/monitoring/otel/application-ingress.yaml").read_text()
         )
-        gateway = yaml.safe_load((ROOT / "deploy/monitoring/otel/trace-gateway.yaml").read_text())
+        gateway = yaml.safe_load(
+            (ROOT / "deploy/monitoring/otel/trace-gateway.yaml").read_text()
+        )
         assert (
-            config["processors"]["transform/privacy"] == gateway["processors"]["transform/privacy"]
+            config["processors"]["transform/privacy"]
+            == gateway["processors"]["transform/privacy"]
         )
         assert config["service"]["pipelines"]["traces"]["processors"] == [
             "memory_limiter",
@@ -192,14 +222,20 @@ class ApplicationCredentialTests(unittest.TestCase):
 
         def document_spans(source: dict[str, object]) -> list[dict[str, object]]:
             resource_spans = cast("list[dict[str, object]]", source["resourceSpans"])
-            scope_spans = cast("list[dict[str, object]]", resource_spans[0]["scopeSpans"])
+            scope_spans = cast(
+                "list[dict[str, object]]", resource_spans[0]["scopeSpans"]
+            )
             return cast("list[dict[str, object]]", scope_spans[0]["spans"])
 
         proof = module.summarize(document, trace_id, parent_id)
         assert cast("dict[str, object]", proof)["success"]
-        assert not cast("dict[str, object]", proof)["productionApplicationSdkCoverageVerified"]
+        assert not cast("dict[str, object]", proof)[
+            "productionApplicationSdkCoverageVerified"
+        ]
         bad = copy.deepcopy(document)
-        document_spans(bad)[1]["prompt"] = "OTEL_CANARY_PRIVATE_CONTENT_MUST_NOT_BE_CAPTURED"
+        document_spans(bad)[1]["prompt"] = (
+            "OTEL_CANARY_PRIVATE_CONTENT_MUST_NOT_BE_CAPTURED"
+        )
         assert not module.summarize(bad, trace_id, parent_id)["success"]
         no_child = copy.deepcopy(document)
         document_spans(no_child).pop()
@@ -209,4 +245,6 @@ class ApplicationCredentialTests(unittest.TestCase):
                 if key in span:
                     encoded = base64.b64encode(bytes.fromhex(cast("str", span[key])))
                     span[key] = encoded.decode()
-        assert cast("dict[str, object]", module.summarize(document, trace_id, parent_id))["success"]
+        assert cast(
+            "dict[str, object]", module.summarize(document, trace_id, parent_id)
+        )["success"]
