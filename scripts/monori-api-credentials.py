@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import cast
 
 import yaml
 
@@ -12,7 +12,24 @@ LEAF = "otel-app-tls-monori-api"
 SOURCE = "cattle-monitoring-system"
 
 
-def resources() -> list[dict[str, Any]]:
+def mapping(value: object) -> dict[str, object]:
+    """Require a YAML mapping before changing a template field."""
+    if not isinstance(value, dict):
+        msg = "Expected a credential mapping"
+        raise TypeError(msg)
+    return cast("dict[str, object]", value)
+
+
+def named(items: object, name: str) -> dict[str, object]:
+    """Require exactly one matching list entry, independent of template order."""
+    if not isinstance(items, list):
+        msg = "Expected a credential sequence"
+        raise TypeError(msg)
+    (match,) = [mapping(item) for item in items if mapping(item)["name"] == name]
+    return match
+
+
+def resources() -> list[dict[str, object]]:
     """Reuse the reviewed application templates with a separate service account."""
     result = []
     for suffix in ("pki", "credentials"):
@@ -33,19 +50,19 @@ def resources() -> list[dict[str, Any]]:
     return result
 
 
-def scope(item: dict[str, Any]) -> None:
+def scope(item: dict[str, object]) -> None:
     """Keep the mirror unable to modify workloads or access other leaves."""
     kind = item["kind"]
     if kind == "Role":
-        verbs = ["get"] if item["metadata"]["namespace"] == SOURCE else ["get", "patch"]
+        verbs = ["get"] if mapping(item["metadata"])["namespace"] == SOURCE else ["get", "patch"]
         item["rules"] = [
             {"apiGroups": [""], "resources": ["secrets"], "resourceNames": [LEAF], "verbs": verbs}
         ]
     elif kind == "RoleBinding":
-        item["roleRef"]["name"] = NAME
-        item["subjects"][0]["name"] = NAME
+        mapping(item["roleRef"])["name"] = NAME
+        named(item["subjects"], "otel-application-credentials")["name"] = NAME
     elif kind == "ConfigMap":
-        item["data"]["destinations.json"] = json.dumps(
+        mapping(item["data"])["destinations.json"] = json.dumps(
             [
                 {
                     "application": "monori-api",
@@ -56,12 +73,16 @@ def scope(item: dict[str, Any]) -> None:
             ]
         )
     elif kind == "CronJob":
-        template = item["spec"]["jobTemplate"]["spec"]["template"]
-        template["metadata"]["labels"]["app"] = NAME
-        pod = template["spec"]
+        template = item
+        for key in ("spec", "jobTemplate", "spec", "template"):
+            template = mapping(template[key])
+        mapping(mapping(template["metadata"])["labels"])["app"] = NAME
+        pod = mapping(template["spec"])
         pod["serviceAccountName"] = NAME
-        pod["volumes"][0]["configMap"]["name"] = NAME
-        pod["containers"][0]["env"] = [{"name": "OTEL_MIRROR_SCOPE", "value": "monori-api"}]
+        mapping(named(pod["volumes"], "script")["configMap"])["name"] = NAME
+        named(pod["containers"], "mirror")["env"] = [
+            {"name": "OTEL_MIRROR_SCOPE", "value": "monori-api"}
+        ]
     elif kind != "ServiceAccount":
         msg = "Unexpected credential template"
         raise ValueError(msg)

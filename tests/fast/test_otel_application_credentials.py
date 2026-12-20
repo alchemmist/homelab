@@ -247,3 +247,16 @@ def test_api_credential_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
             assert pod["containers"][0]["env"] == [
                 {"name": "OTEL_MIRROR_SCOPE", "value": "monori-api"}
             ]
+
+
+def test_api_mirror_uses_named_entries() -> None:
+    renderer = load("monori-api-credentials")
+    shared = ROOT / "deploy/monitoring/otel-application-credentials.yaml"
+    job = next(item for item in yaml.safe_load_all(shared.read_text()) if item["kind"] == "CronJob")
+    pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    pod["volumes"].reverse()
+    pod["containers"].insert(0, {"name": "sidecar"})
+    renderer.scope(job)
+    assert pod["volumes"][-1]["configMap"]["name"] == renderer.NAME
+    assert pod["containers"][0] == {"name": "sidecar"}
+    assert pod["containers"][1]["env"][0]["value"] == "monori-api"
