@@ -50,6 +50,7 @@ tbankFirefoxTrust: false
 observability:
   dashboard: false
   traces: false
+  apiTraces: false
   tracesEndpoint: >-
     https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces
 statefulNodeName: socrat-0

@@ -41,6 +41,7 @@ tbankFirefoxTrust: true
 observability:
   dashboard: true
   traces: false
+  apiTraces: true
 statefulRecreate: true
 
 statefulNodeName: socrat-5

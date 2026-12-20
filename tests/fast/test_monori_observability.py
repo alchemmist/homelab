@@ -20,6 +20,8 @@ def test_monori_trace_scope(*, enabled: bool) -> None:
         "monori",
         "-f",
         "deploy/monori/values.yaml",
+        "--set",
+        "observability.apiTraces=false",
     ]
     if enabled:
         args.extend(["--set", "observability.traces=true"])
@@ -79,3 +81,48 @@ def test_monori_trace_scope(*, enabled: bool) -> None:
         assert env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] == (
             "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces"
         )
+
+
+def test_api_only_leaf() -> None:
+    """The API does not borrow the sync identity or expose its leaf to hooks."""
+    rendered = command(
+        [
+            "helm",
+            "template",
+            "monori",
+            "charts/monori",
+            "-n",
+            "monori",
+            "-f",
+            "deploy/monori/values.yaml",
+            "--set",
+            "observability.traces=false",
+        ],
+        timeout=60,
+    ).stdout
+    manifests = list(yaml.safe_load_all(rendered))
+    leaves = [
+        volume["secret"]["secretName"]
+        for item in manifests
+        if item and item["kind"] in {"Deployment", "Job"}
+        for volume in item["spec"]["template"]["spec"].get("volumes", [])
+        if "secret" in volume and volume["secret"]["secretName"].startswith("otel-app-tls-")
+    ]
+    assert leaves == ["otel-app-tls-monori-api"]
+    assert rendered.count("OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY") == 1
+    back = next(
+        item
+        for item in manifests
+        if item and item["kind"] == "Deployment" and item["metadata"]["name"] == "monori-back"
+    )
+    pod = back["spec"]["template"]["spec"]
+    assert "otel-api-client" not in str(pod.get("initContainers"))
+    api = next(item for item in pod["containers"] if item["name"] == "back")
+    assert {
+        "name": "otel-api-client",
+        "mountPath": "/etc/otel-client",
+        "readOnly": True,
+    } in api["volumeMounts"]
+    assert {item["name"]: item.get("value") for item in api["env"]}[
+        "OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY"
+    ] == "/etc/otel-client/tls.key"

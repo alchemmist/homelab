@@ -176,6 +176,12 @@ spec:
         - secretRef: {name: monori-postgres}
         {{- end }}
         env:
+        {{- if .Values.observability.apiTraces }}
+        - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: {{ .Values.observability.tracesEndpoint | quote }} }
+        - { name: OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE, value: /etc/otel-client/ca.crt }
+        - { name: OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE, value: /etc/otel-client/tls.crt }
+        - { name: OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY, value: /etc/otel-client/tls.key }
+        {{- end }}
         - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
         - { name: MONORI_SYNC_URL, value: "http://monori-sync:{{ $.Values.syncHealthPort }}" }
         {{- with .Values.adminEmails }}
@@ -221,6 +227,9 @@ spec:
         {{- end }}
         ports: [{ name: http, containerPort: {{ $.Values.backHealthPort }} }]
         volumeMounts:
+        {{- if .Values.observability.apiTraces }}
+        - { name: otel-api-client, mountPath: /etc/otel-client, readOnly: true }
+        {{- end }}
         - {name: data, mountPath: /app/data}
         {{- if .Values.postgresEnabled }}
         - {name: pg-ca, mountPath: /pg-ca, readOnly: true}
@@ -244,6 +253,10 @@ spec:
           periodSeconds: 30
           timeoutSeconds: 3
       volumes:
+      {{- if .Values.observability.apiTraces }}
+      - name: otel-api-client
+        secret: { secretName: otel-app-tls-monori-api }
+      {{- end }}
       {{- if .Values.postgresEnabled }}
       - {name: pg-ca, configMap: {name: pg-common-ca}}
       {{- end }}
