@@ -1,5 +1,6 @@
 ---
 publicWebHost: monori.alchemmist.xyz
+adminEmails: [anton.ingrish@gmail.com]
 oidc:
   enabled: true
   onlyUserIds: [1, 3]
@@ -33,6 +34,8 @@ backReplicaCount: 1
 postgresEnabled: true
 syncReplicaCount: 1
 manualPeriodPilots: true
+bankLinks: true
+tbankDom: true
 monoriPreviews: true
 tbankFirefoxTrust: true
 observability:
