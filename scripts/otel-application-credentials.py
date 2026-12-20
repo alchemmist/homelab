@@ -68,6 +68,26 @@ def validate_destination(entry: "dict[str, object]") -> None:
         raise ValueError(msg)
 
 
+def mounts_leaf(template: dict[str, object], secret: str) -> bool:
+    """Check whether a pod template actually references this projected Secret."""
+    spec = cast("dict[str, object]", template.get("spec", {}))
+    volumes = cast("list[dict[str, object]]", spec.get("volumes", []))
+    return any(
+        cast("dict[str, object]", volume.get("secret", {})).get("secretName") == secret
+        for volume in volumes
+    )
+
+
+def needs_reload(template: dict[str, object], entry: dict[str, str], certificate_hash: str) -> bool:
+    """Avoid restarting disabled Monori consumers when their leaves are first staged."""
+    if entry["namespace"] == "monori" and not mounts_leaf(template, entry["secret"]):
+        return False
+    metadata = cast("dict[str, object]", template.get("metadata", {}))
+    annotations = cast("dict[str, object]", metadata.get("annotations", {}))
+    annotation = annotations.get(CERTIFICATE_ANNOTATION)
+    return annotation != certificate_hash
+
+
 def run() -> None:
     """Distribute each application client leaf after validation.
 
@@ -175,10 +195,7 @@ def run() -> None:
             workload = api(entry["namespace"], "deployments", deployment)
             spec = cast("dict[str, object]", workload["spec"])
             template = cast("dict[str, object]", spec["template"])
-            metadata = cast("dict[str, object]", template.get("metadata", {}))
-            annotations = cast("dict[str, object]", metadata.get("annotations", {}))
-            annotation = annotations.get(CERTIFICATE_ANNOTATION)
-            if annotation != certificate_hash:
+            if needs_reload(template, entry, certificate_hash):
                 api(
                     entry["namespace"],
                     "deployments",

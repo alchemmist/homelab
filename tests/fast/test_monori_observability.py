@@ -28,9 +28,7 @@ def test_monori_trace_scope(*, enabled: bool) -> None:
     dashboard = next(
         item["data"]
         for item in manifests
-        if item
-        and item["kind"] == "ConfigMap"
-        and item["metadata"]["name"] == "monori-bank-sync"
+        if item and item["kind"] == "ConfigMap" and item["metadata"]["name"] == "monori-bank-sync"
     )
     panels = json.loads(dashboard["monori-bank-sync.json"])["panels"]
     assert {panel["datasource"]["uid"] for panel in panels} == {"loki", "tempo"}
@@ -53,9 +51,7 @@ def test_monori_trace_scope(*, enabled: bool) -> None:
     worker = next(
         item
         for item in manifests
-        if item
-        and item["kind"] == "Deployment"
-        and item["metadata"]["name"] == "monori-sync"
+        if item and item["kind"] == "Deployment" and item["metadata"]["name"] == "monori-sync"
     )
     pod = worker["spec"]["template"]["spec"]
     assert "otel-client" not in str(pod["initContainers"])
@@ -66,9 +62,7 @@ def test_monori_trace_scope(*, enabled: bool) -> None:
         spec = manifest["spec"]["template"]["spec"]
         for other in [*spec.get("initContainers", []), *spec["containers"]]:
             if other is not container:
-                assert not trace_keys.intersection(
-                    item["name"] for item in other.get("env", [])
-                )
+                assert not trace_keys.intersection(item["name"] for item in other.get("env", []))
                 assert "otel-client" not in str(other.get("volumeMounts", []))
     env = {item["name"]: item.get("value") for item in container["env"]}
     assert "MONORI_CONNECTOR_DEBUG" not in env
@@ -80,10 +74,7 @@ def test_monori_trace_scope(*, enabled: bool) -> None:
             "readOnly": True,
         } in container["volumeMounts"]
         assert env["OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY"] == "/etc/otel-client/tls.key"
-        assert (
-            env["OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE"]
-            == "/etc/otel-client/tls.crt"
-        )
+        assert env["OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE"] == "/etc/otel-client/tls.crt"
         assert env["OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE"] == "/etc/otel-client/ca.crt"
         assert env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] == (
             "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces"
@@ -113,9 +104,7 @@ def test_api_only_leaf() -> None:
     back = next(
         item
         for item in yaml.safe_load_all(rendered)
-        if item
-        and item["kind"] == "Deployment"
-        and item["metadata"]["name"] == "monori-back"
+        if item and item["kind"] == "Deployment" and item["metadata"]["name"] == "monori-back"
     )
     pod = back["spec"]["template"]["spec"]
     assert "otel-api-client" not in str(pod.get("initContainers"))
