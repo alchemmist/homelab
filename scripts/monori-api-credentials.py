@@ -80,9 +80,10 @@ def scope(item: dict[str, object]) -> None:
         pod = mapping(template["spec"])
         pod["serviceAccountName"] = NAME
         mapping(named(pod["volumes"], "script")["configMap"])["name"] = NAME
-        named(pod["containers"], "mirror")["env"] = [
-            {"name": "OTEL_MIRROR_SCOPE", "value": "monori-api"}
-        ]
+        mirror = named(pod["containers"], "mirror")
+        env = cast("list[dict[str, object]]", mirror.setdefault("env", []))
+        env[:] = [entry for entry in env if entry["name"] != "OTEL_MIRROR_SCOPE"]
+        env.append({"name": "OTEL_MIRROR_SCOPE", "value": "monori-api"})
     elif kind != "ServiceAccount":
         msg = "Unexpected credential template"
         raise ValueError(msg)

@@ -255,8 +255,13 @@ def test_api_mirror_uses_named_entries() -> None:
     job = next(item for item in yaml.safe_load_all(shared.read_text()) if item["kind"] == "CronJob")
     pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
     pod["volumes"].reverse()
+    existing = {"name": "EXISTING", "value": "keep"}
+    pod["containers"][0]["env"] = [existing, {"name": "OTEL_MIRROR_SCOPE", "value": "old"}]
     pod["containers"].insert(0, {"name": "sidecar"})
     renderer.scope(job)
     assert pod["volumes"][-1]["configMap"]["name"] == renderer.NAME
     assert pod["containers"][0] == {"name": "sidecar"}
-    assert pod["containers"][1]["env"][0]["value"] == "monori-api"
+    assert pod["containers"][1]["env"] == [
+        existing,
+        {"name": "OTEL_MIRROR_SCOPE", "value": "monori-api"},
+    ]
