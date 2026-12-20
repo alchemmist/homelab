@@ -26,9 +26,10 @@ DESTINATIONS = {
     "lms": "lms",
     "wishlist": "wishlist",
     "monori": "monori",
-    "monori-api": "monori",
     "n8n": "automation",
 }
+if os.getenv("OTEL_MIRROR_SCOPE") == "monori-api":
+    DESTINATIONS = {"monori-api": "monori"}
 OBSERVED_PHASE = {"stage": "bootstrap", "application": None}
 CERTIFICATE_ANNOTATION = "homelab.alchemmist.xyz/client-certificate-sha256"
 TRACE_GATEWAY_HOST = "otel-trace-gateway.cattle-monitoring-system.svc.cluster.local"
@@ -60,32 +61,12 @@ def validate_destination(entry: "dict[str, object]") -> None:
         "lms": {"lms"},
         "wishlist": {"wishlist"},
         "monori": {"monori-sync"},
-        "monori-api": {"monori-back"},
+        "monori-api": set(),
         "n8n": {"n8n"},
     }
     if not set(cast("list[str]", entry.get("reloadDeployments", []))) <= approved[app]:
         msg = "Unexpected application reload target"
         raise ValueError(msg)
-
-
-def mounts_leaf(template: dict[str, object], secret: str) -> bool:
-    """Check whether a pod template actually references this projected Secret."""
-    spec = cast("dict[str, object]", template.get("spec", {}))
-    volumes = cast("list[dict[str, object]]", spec.get("volumes", []))
-    return any(
-        cast("dict[str, object]", volume.get("secret", {})).get("secretName") == secret
-        for volume in volumes
-    )
-
-
-def needs_reload(template: dict[str, object], entry: dict[str, str], certificate_hash: str) -> bool:
-    """Avoid restarting disabled Monori consumers when their leaves are first staged."""
-    if entry["namespace"] == "monori" and not mounts_leaf(template, entry["secret"]):
-        return False
-    metadata = cast("dict[str, object]", template.get("metadata", {}))
-    annotations = cast("dict[str, object]", metadata.get("annotations", {}))
-    annotation = annotations.get(CERTIFICATE_ANNOTATION)
-    return annotation != certificate_hash
 
 
 def run() -> None:
@@ -195,7 +176,10 @@ def run() -> None:
             workload = api(entry["namespace"], "deployments", deployment)
             spec = cast("dict[str, object]", workload["spec"])
             template = cast("dict[str, object]", spec["template"])
-            if needs_reload(template, entry, certificate_hash):
+            metadata = cast("dict[str, object]", template.get("metadata", {}))
+            annotations = cast("dict[str, object]", metadata.get("annotations", {}))
+            annotation = annotations.get(CERTIFICATE_ANNOTATION)
+            if annotation != certificate_hash:
                 api(
                     entry["namespace"],
                     "deployments",
