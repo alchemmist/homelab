@@ -204,6 +204,7 @@ def _expect_monori_period_pilots(container: dict[str, object]) -> None:
             i + 1 for i, entry in enumerate(env) if _mapping(entry)["name"] == "MONORI_SYNC_URL"
         ]
         env[insert_at:insert_at] = [
+            {"name": "MONORI_ADMIN_EMAILS", "value": "anton.ingrish@gmail.com"},
             {"name": "MONORI_MANUAL_PERIODS", "value": "1"},
             *pilots,
             transport,

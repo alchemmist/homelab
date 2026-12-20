@@ -1,5 +1,6 @@
 ---
 publicWebHost: monori.alchemmist.xyz
+adminEmails: [anton.ingrish@gmail.com]
 oidc:
   enabled: true
   onlyUserIds: [1, 3]
