@@ -20,6 +20,8 @@ def test_monori_trace_scope(*, enabled: bool) -> None:
         "monori",
         "-f",
         "deploy/monori/values.yaml",
+        "--set",
+        "observability.apiTraces=false",
     ]
     if enabled:
         args.extend(["--set", "observability.traces=true"])
@@ -93,13 +95,11 @@ def test_api_only_leaf() -> None:
             "monori",
             "-f",
             "deploy/monori/values.yaml",
-            "--set",
-            "observability.apiTraces=true",
         ],
         timeout=60,
     ).stdout
     assert rendered.count("otel-app-tls-monori-api") == 1
-    assert "otel-app-tls-monori " not in rendered
+    assert rendered.count("otel-app-tls-monori") == 1
     assert rendered.count("OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY") == 1
     back = next(
         item
