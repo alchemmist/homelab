@@ -28,6 +28,8 @@ DESTINATIONS = {
     "monori": "monori",
     "n8n": "automation",
 }
+if os.getenv("OTEL_MIRROR_SCOPE") == "monori-api":
+    DESTINATIONS = {"monori-api": "monori"}
 OBSERVED_PHASE = {"stage": "bootstrap", "application": None}
 CERTIFICATE_ANNOTATION = "homelab.alchemmist.xyz/client-certificate-sha256"
 TRACE_GATEWAY_HOST = "otel-trace-gateway.cattle-monitoring-system.svc.cluster.local"
@@ -59,6 +61,7 @@ def validate_destination(entry: "dict[str, object]") -> None:
         "lms": {"lms"},
         "wishlist": {"wishlist"},
         "monori": {"monori-sync"},
+        "monori-api": set(),
         "n8n": {"n8n"},
     }
     if not set(cast("list[str]", entry.get("reloadDeployments", []))) <= approved[app]:
