@@ -74,3 +74,15 @@ do not attach images, object keys or signed headers to telemetry or tickets.
    run. Closing a tab clears the view, not the lifecycle-managed object.
 4. Disable Monori previews first to roll back. Remove only the dedicated ingress
    after the API stops writing. Preserve the lifecycle policy for existing objects.
+
+## API startup traces
+
+The API uses a separate `otel-app-tls-monori-api` client leaf and the independent
+`observability.apiTraces` switch. Never reuse the worker identity. Release the
+instrumented API before activation. Review shared credential playbook changes
+and schedule an idle window: initial provisioning and leaf renewal can roll
+`monori-back`. Verify the named Certificate is Ready, the mirror reports
+`monori-api` verified and the target Secret exists, without reading key values.
+Only then enable `observability.apiTraces` in `deploy/monori/values.yaml` via
+reviewed GitOps. Check readiness and match `monori_load` log trace IDs to
+Tempo service `monori-api`. Disable the same switch to roll back API export.
