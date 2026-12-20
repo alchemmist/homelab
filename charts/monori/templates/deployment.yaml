@@ -50,6 +50,12 @@ spec:
         {{- else }}
         - { name: MONORI_CONNECTOR_DEBUG, value: "1" }
         {{- end }}
+        {{- if .Values.bankLinks }}
+        - { name: MONORI_BANK_LINKS, value: "1" }
+        {{- end }}
+        {{- if .Values.tbankDom }}
+        - { name: MONORI_TBANK_DOM, value: "1" }
+        {{- end }}
         {{- if .Values.monoriPreviews }}
         - name: MONORI_BANK_PREVIEW_KEY
           valueFrom: {secretKeyRef: {name: monori-bank-preview, key: transport}}
@@ -178,10 +184,17 @@ spec:
         {{- end }}
         - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
         - { name: MONORI_SYNC_URL, value: "http://monori-sync:{{ $.Values.syncHealthPort }}" }
+        {{- with .Values.adminEmails }}
+        - name: MONORI_ADMIN_EMAILS
+          value: {{ join "," . | quote }}
+        {{- end }}
         {{- if .Values.manualPeriodPilots }}
         - { name: MONORI_MANUAL_PERIODS, value: "1" }
         - { name: MONORI_TBANK_RANGE_PILOT, value: "1" }
         - { name: MONORI_YANDEX_HISTORY_PILOT, value: "1" }
+        {{- end }}
+        {{- if .Values.bankLinks }}
+        - { name: MONORI_BANK_LINKS, value: "1" }
         {{- end }}
         {{- if .Values.monoriPreviews }}
         - name: MONORI_BANK_PREVIEW_KEY
