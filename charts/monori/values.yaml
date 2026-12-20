@@ -43,6 +43,8 @@ imagePullSecrets:
 backReplicaCount: 1
 syncReplicaCount: 1
 manualPeriodPilots: false
+bankLinks: false
+tbankDom: false
 monoriPreviews: false
 tbankFirefoxTrust: false
 observability:

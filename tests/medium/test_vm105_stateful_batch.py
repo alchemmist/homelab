@@ -185,6 +185,7 @@ def _expect_monori_period_pilots(container: dict[str, object]) -> None:
     pilots = [
         {"name": "MONORI_TBANK_RANGE_PILOT", "value": "1"},
         {"name": "MONORI_YANDEX_HISTORY_PILOT", "value": "1"},
+        {"name": "MONORI_BANK_LINKS", "value": "1"},
     ]
 
     def preview(name: str, key: str) -> dict[str, object]:
@@ -196,7 +197,7 @@ def _expect_monori_period_pilots(container: dict[str, object]) -> None:
     transport = preview("MONORI_BANK_PREVIEW_KEY", "transport")
     if container["name"] == "sync":
         assert container["env"] == [{"name": "MONORI_CONNECTOR_DEBUG", "value": "1"}]
-        container["env"] = [*pilots, transport]
+        container["env"] = [*pilots, {"name": "MONORI_TBANK_DOM", "value": "1"}, transport]
     elif container["name"] == "back":
         env = _sequence(container["env"])
         (insert_at,) = [
