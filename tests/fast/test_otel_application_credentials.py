@@ -51,19 +51,6 @@ class ApplicationCredentialTests(unittest.TestCase):
             with pytest.raises(ValueError, match="Unexpected application leaf destination"):
                 module.validate_destination(bad)
 
-    def test_reload_requires_the_selected_monori_leaf(self) -> None:
-        module = load("otel-application-credentials")
-        leaf = "otel-app-tls-monori-api"
-        template = {"spec": {"volumes": [{"name": "db"}, {"secret": {"secretName": leaf}}]}}
-        assert module.mounts_leaf(template, leaf)
-        assert not module.mounts_leaf(template, "otel-app-tls-monori")
-        assert not module.mounts_leaf({}, leaf)
-        entry = {"namespace": "monori", "secret": leaf}
-        assert not module.needs_reload({}, entry, "new")
-        assert module.needs_reload(template, entry, "new")
-        template["metadata"] = {"annotations": {module.CERTIFICATE_ANNOTATION: "new"}}
-        assert not module.needs_reload(template, entry, "new")
-
     def test_unrelated_workload_cannot_be_reloaded(self) -> None:
         """Unrelated workloads cannot trigger a reload."""
         module = load("otel-application-credentials")
@@ -89,12 +76,7 @@ class ApplicationCredentialTests(unittest.TestCase):
             config["data"]["mirror.py"]
             == (ROOT / "scripts/otel-application-credentials.py").read_text()
         )
-        reloads = {
-            "lms": ["lms"],
-            "wishlist": ["wishlist"],
-            "monori": ["monori-sync"],
-            "monori-api": ["monori-back"],
-        }
+        reloads = {"lms": ["lms"], "wishlist": ["wishlist"], "monori": ["monori-sync"]}
         destinations = json.loads(config["data"]["destinations.json"])
         module = load("otel-application-credentials")
         assert {entry["application"] for entry in destinations} == set(module.DESTINATIONS)
@@ -110,16 +92,9 @@ class ApplicationCredentialTests(unittest.TestCase):
                 if rule["resources"] == ["secrets"]:
                     assert all(name.startswith("otel-app-tls-") for name in rule["resourceNames"])
                     if namespace == "monori":
-                        assert rule["resourceNames"] == [
-                            "otel-app-tls-monori",
-                            "otel-app-tls-monori-api",
-                        ]
+                        assert rule["resourceNames"] == ["otel-app-tls-monori"]
                 else:
-                    assert rule["resourceNames"] == (
-                        reloads[namespace] + reloads["monori-api"]
-                        if namespace == "monori"
-                        else reloads[namespace]
-                    )
+                    assert rule["resourceNames"] == reloads[namespace]
 
     def test_sdk_scope_matches_service_dns_not_the_receiver_bind(self) -> None:
         """Keep the shared client contract aligned with both defaults and SDK overlays."""
@@ -235,3 +210,40 @@ class ApplicationCredentialTests(unittest.TestCase):
                     encoded = base64.b64encode(bytes.fromhex(cast("str", span[key])))
                     span[key] = encoded.decode()
         assert cast("dict[str, object]", module.summarize(document, trace_id, parent_id))["success"]
+
+
+def test_api_credential_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
+    renderer = load("monori-api-credentials")
+    monkeypatch.setenv("OTEL_MIRROR_SCOPE", "monori-api")
+    mirror = load("otel-application-credentials")
+    assert mirror.DESTINATIONS == {"monori-api": "monori"}
+    items = renderer.resources()
+    assert len(items) == 8
+    for item in items:
+        if item["kind"] == "Certificate":
+            assert item["spec"]["secretName"] == renderer.LEAF
+            assert item["spec"]["commonName"] == "otel-app-monori-api"
+            continue
+        assert item["metadata"]["name"] == renderer.NAME
+        if item["kind"] == "Role":
+            (rule,) = item["rules"]
+            assert rule["resources"] == ["secrets"]
+            assert rule["resourceNames"] == [renderer.LEAF]
+            assert rule["verbs"] == (
+                ["get"] if item["metadata"]["namespace"] == renderer.SOURCE else ["get", "patch"]
+            )
+        if item["kind"] == "RoleBinding":
+            assert item["subjects"][0]["name"] == renderer.NAME
+            assert item["roleRef"]["name"] == renderer.NAME
+        if item["kind"] == "ConfigMap":
+            (destination,) = json.loads(item["data"]["destinations.json"])
+            mirror.validate_destination(destination)
+            with pytest.raises(ValueError, match="reload target"):
+                mirror.validate_destination({**destination, "reloadDeployments": ["monori-back"]})
+        if item["kind"] == "CronJob":
+            pod = item["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+            assert pod["serviceAccountName"] == renderer.NAME
+            assert pod["volumes"][0]["configMap"]["name"] == renderer.NAME
+            assert pod["containers"][0]["env"] == [
+                {"name": "OTEL_MIRROR_SCOPE", "value": "monori-api"}
+            ]

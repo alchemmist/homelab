@@ -79,10 +79,20 @@ do not attach images, object keys or signed headers to telemetry or tickets.
 
 The API uses a separate `otel-app-tls-monori-api` client leaf and the independent
 `observability.apiTraces` switch. Never reuse the worker identity. Release the
-instrumented API before activation. Review shared credential playbook changes
-and schedule an idle window: initial provisioning and leaf renewal can roll
-`monori-back`. Verify the named Certificate is Ready, the mirror reports
-`monori-api` verified and the target Secret exists, without reading key values.
+instrumented API before activation.
+
+Use `python scripts/monori-api-credentials.py` to render only the dedicated
+Certificate, ServiceAccount, named Roles, RoleBindings, ConfigMap and CronJob.
+Review a server-side dry run in Socrat. Create the empty target Secret only if
+absent (`kubectl -n monori create secret generic otel-app-tls-monori-api`), then
+apply the reviewed render. Do not apply the shared credential playbook for this
+API-only operation. The independent `otel-monori-api-credentials` mirror can
+read one source leaf and update one target, not deployments. It runs every 30
+minutes; use a named Job from that CronJob for commissioning. Check Ready status,
+verified job output and the target annotation by metadata only. After renewal,
+verify new TLS connections and trace receipt; use a reviewed GitOps restart of
+`monori-back` if a stale connection persists.
+
 Only then enable `observability.apiTraces` in `deploy/monori/values.yaml` via
 reviewed GitOps. Check readiness and match `monori_load` log trace IDs to
 Tempo service `monori-api`. Disable the same switch to roll back API export.
