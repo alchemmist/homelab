@@ -43,6 +43,12 @@
     dest: /usr/local/libexec/public_dns_zone.py
     mode: "0755"
 
+- name: Install the Kosm zone publisher
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../scripts/kosm-public-zones.py"
+    dest: /usr/local/libexec/kosm-public-zones.py
+    mode: "0644"
+
 - name: Install the refresh script
   ansible.builtin.template:
     src: public-dns-refresh.sh.j2
