@@ -16,7 +16,7 @@
       - public_dns_self_ip_owners | unique | length == public_dns_self_ip_owners | length
       - >-
         public_dns_self_ip_owners |
-        select('match', '^(?:@|[*][.]apps[.]socrat|[a-z0-9-]+(?:[.][a-z0-9-]+)*)$') |
+        select('match', '^(?:@|[*][.]kosm[.]socrat|[a-z0-9-]+(?:[.][a-z0-9-]+)*)$') |
         list | length == public_dns_self_ip_owners | length
       - >-
         priority_inputs.results | map(attribute='stat.isreg', default=false)
@@ -42,6 +42,12 @@
     src: "{{ public_dns_zone_source }}"
     dest: /usr/local/libexec/public_dns_zone.py
     mode: "0755"
+
+- name: Install the Kosm zone publisher
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../scripts/kosm-public-zones.py"
+    dest: /usr/local/libexec/kosm-public-zones.py
+    mode: "0644"
 
 - name: Install the refresh script
   ansible.builtin.template:

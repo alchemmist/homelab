@@ -68,7 +68,7 @@ SELF_IP_BY_NODE = {
 SELF_IP_ONLY = {"sync.socrat"}
 SELF_IP_OWNERS = (frozenset(FAILOVER) - {"2.socrat", "3.socrat", "sso.socrat"}) | SELF_IP_ONLY
 
-KOSM_WILDCARD = "*.apps.socrat"
+KOSM_WILDCARD = "*.kosm.socrat"
 
 
 def managed_web_owners(cohort: str) -> "list[str]":

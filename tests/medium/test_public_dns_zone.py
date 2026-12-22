@@ -315,7 +315,7 @@ def test_site_cohort_matches_managed_catalog_and_reverses_without_neighbor_chang
 
 def test_kosm_wildcard_requires_managed_decision() -> None:
     """Only a successful or retained managed decision can publish the wildcard."""
-    wildcard = "*.apps.socrat"
+    wildcard = "*.kosm.socrat"
     cohort = f"www,{wildcard}"
     assert zone.managed_web_owners(cohort) == ["www", wildcard]
     local = zone.local_web_answers(cohort, "socrat-0")
@@ -340,11 +340,11 @@ def test_kosm_wildcard_probes_api_canary(monkeypatch: pytest.MonkeyPatch) -> Non
         return "matched" if ip == priority.SITES["moscow"] else "tls-verification-failed"
 
     monkeypatch.setattr(priority, "check", probe)
-    assert priority.choose("*.apps.socrat") == ("*.apps.socrat", "moscow")
+    assert priority.choose("*.kosm.socrat") == ("*.kosm.socrat", "moscow")
     assert attempted == [
-        ("kosm.apps.socrat.alchemmist.xyz", priority.SITES["home"]),
-        ("kosm.apps.socrat.alchemmist.xyz", priority.SITES["moscow"]),
-        ("canary.apps.socrat.alchemmist.xyz", priority.SITES["moscow"]),
+        ("api.kosm.socrat.alchemmist.xyz", priority.SITES["home"]),
+        ("api.kosm.socrat.alchemmist.xyz", priority.SITES["moscow"]),
+        ("canary.kosm.socrat.alchemmist.xyz", priority.SITES["moscow"]),
     ]
 
 
@@ -357,7 +357,7 @@ def test_kosm_wildcard_retains_verified_cache(
     from tools.public_web_dns import fetch
 
     monkeypatch.setattr(fetch, "Path", lambda *_args: tmp_path)
-    wildcard = "*.apps.socrat"
+    wildcard = "*.kosm.socrat"
     owners = ["www", wildcard]
     local = {"www": zone.HOME}
 
@@ -368,7 +368,7 @@ def test_kosm_wildcard_retains_verified_cache(
     monkeypatch.setattr(subprocess, "check_output", unavailable)
     assert fetch.answers(local, owners) == local
 
-    raw = b'{"www":"home","*.apps.socrat":"moscow"}'
+    raw = b'{"www":"home","*.kosm.socrat":"moscow"}'
     monkeypatch.setattr(subprocess, "check_output", lambda *_args, **_kwargs: raw)
     expected = {"www": zone.HOME, wildcard: zone.MOSCOW}
     assert fetch.answers(local, owners) == expected

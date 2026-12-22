@@ -45,7 +45,7 @@ spec:
                 - -ec
                 - |
                   dig @127.0.0.1 -p 1053 +tcp +norecurse +time=1 +tries=1 +short \
-                    _acme-challenge.apps.socrat.alchemmist.xyz SOA |
+                    _acme-challenge.kosm.socrat.alchemmist.xyz SOA |
                     grep -q '^ns3[.]alchemmist[.]xyz[.] '
             timeoutSeconds: 3
           resources:

@@ -8,10 +8,10 @@ spec:
   tls:
     - secretName: kosm-wildcard-tls
       hosts:
-        - kosm.apps.socrat.alchemmist.xyz
-        - canary.apps.socrat.alchemmist.xyz
+        - api.kosm.socrat.alchemmist.xyz
+        - canary.kosm.socrat.alchemmist.xyz
   rules:
-    - host: kosm.apps.socrat.alchemmist.xyz
+    - host: api.kosm.socrat.alchemmist.xyz
       http:
         paths:
           - path: /
@@ -20,7 +20,7 @@ spec:
               service:
                 name: kosm-api
                 port: {number: 80}
-    - host: canary.apps.socrat.alchemmist.xyz
+    - host: canary.kosm.socrat.alchemmist.xyz
       http:
         paths:
           - path: /healthz
