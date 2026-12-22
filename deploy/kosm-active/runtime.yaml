@@ -26,6 +26,8 @@ spec:
       containers:
         - name: api
           env:
+            - name: KOSM_DOMAIN_NAMESERVERS
+              value: ns1.alchemmist.xyz ns2.alchemmist.xyz ns3.alchemmist.xyz
             - name: KOSM_POSTGRES_CLUSTERS
               value: pg-internal
 ...

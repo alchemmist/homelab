@@ -44,8 +44,8 @@ TLS_SOURCE_MAX_CHARS = 253
 DNS_LABEL_RE = r"[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?"
 
 KOSM_PUBLIC_API_HOSTS = {
-    "kosm.apps.socrat.alchemmist.xyz",
-    "canary.apps.socrat.alchemmist.xyz",
+    "api.kosm.socrat.alchemmist.xyz",
+    "canary.kosm.socrat.alchemmist.xyz",
 }
 
 HOME_ONLY = {
