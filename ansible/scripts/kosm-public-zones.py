@@ -10,7 +10,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-FEED = "https://kosm.apps.socrat.alchemmist.xyz/v1/public-domains"
+FEED = "https://api.kosm.socrat.alchemmist.xyz/v1/public-domains"
 NAMESERVERS = tuple(f"ns{number}.alchemmist.xyz." for number in (1, 2, 3))
 LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 DOMAIN = re.compile(rf"{LABEL}(?:\.{LABEL})+")

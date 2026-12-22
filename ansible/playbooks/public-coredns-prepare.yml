@@ -80,7 +80,7 @@
         mode: "0644"
         content: |
           {% if public_dns_kosm_challenge | default(false) %}
-          _acme-challenge.apps.socrat.alchemmist.xyz:53 {
+          _acme-challenge.kosm.socrat.alchemmist.xyz:53 {
               bind {{ addresses[inventory_hostname] }}
               errors
               forward . {{ public_dns_kosm_challenge_service_ip }} {
@@ -88,7 +88,7 @@
               }
           }
           {% if inventory_hostname == 'socrat-2' %}
-          _acme-challenge.apps.socrat.alchemmist.xyz:{{ public_dns_nl_transit_port }} {
+          _acme-challenge.kosm.socrat.alchemmist.xyz:{{ public_dns_nl_transit_port }} {
               bind {{ public_dns_nl_transit_address }}
               errors
               forward . {{ public_dns_kosm_challenge_service_ip }} {
