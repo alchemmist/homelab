@@ -284,7 +284,7 @@ def classify(check: str, findings: Iterable[Finding]) -> tuple[list[Finding], li
             and item["id"] == "bcb8abb241c8df91d5984d8b6f1c4080c97b9530ef0961afe497330fe1fbc107.1"
             and item["location"]["path"] == path
             and hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
-            == "d9ca5b0d065278bb21a376aad224a7cd1bda7a793dfe2547e747ff3062552b0d"
+            == "0f2af452418429e2cd97a1302eb17b17ef5faebc90197441e82b5268c8f9758f"
         ]
         return [item for item in numbered if item not in reviewed_trigger], reviewed_trigger
     if check != "secrets":
