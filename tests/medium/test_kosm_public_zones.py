@@ -22,9 +22,7 @@ def test_kosm_domains_use_shared_nameservers(tmp_path: Path) -> None:
     publish(tmp_path, ["example.ru"], ipaddress.IPv4Address("192.0.2.2"))
     second = path.read_text()
     assert "@ IN A 192.0.2.2" in second
-    assert int(second.splitlines()[2].split()[5]) > int(
-        first.splitlines()[2].split()[5]
-    )
+    assert int(second.splitlines()[2].split()[5]) > int(first.splitlines()[2].split()[5])
 
     publish(tmp_path, [], ipaddress.IPv4Address("192.0.2.2"))
     assert not path.exists()
