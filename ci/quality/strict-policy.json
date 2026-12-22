@@ -189,6 +189,7 @@
         ],
         "types": [
           "requested",
+          "in_progress",
           "completed"
         ]
       },
