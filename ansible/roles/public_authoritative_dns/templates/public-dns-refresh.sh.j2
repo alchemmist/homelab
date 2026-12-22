@@ -14,3 +14,8 @@ python3 /usr/local/libexec/public_dns_zone.py \
   --home-target {{ public_dns_local_probe[inventory_hostname] if inventory_hostname in ['socrat-0', 'socrat-1'] else public_dns_home_address }} \
   --vps-target {{ '127.0.0.1' if inventory_hostname == 'socrat-2' else public_dns_vps_address }}
 chmod 0644 "$out"
+if ! python3 /usr/local/libexec/kosm-public-zones.py \
+  --directory /var/lib/public-authoritative-dns/kosm \
+  --address {{ public_dns_home_address | quote }}; then
+  logger -t public-dns-refresh 'Kosm zone refresh failed; retaining the last available zones'
+fi
