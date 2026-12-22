@@ -198,3 +198,10 @@ Owners, aliases, hosts, routes, services and refusal codes are unchanged;
 membership/bridge/probe behavior tests pass byte-identically.
 
 SPI release promotion and transport adapter: full render `86d0ec815aa0e9a11adcebeefecbd8fe9b35c4925e19900fd048abedb7a57c02` → `cafdce7613ed93972ca1de50723cd8065131a2c6bc38d3f0d29590d1767c2751`. Comparison against `a71586d40` changes five image references and only the retarget-bot init command argument; route, auth and Service objects are identical.
+
+## Socrat bot Quality Graph upgrade
+
+The image rollout in `e7c181394` follows the CI dependency update in
+`socrat-bot@5db2360`. The complete render moves to `41059ebe85af`.
+Substituting only the previous image tag and digest reproduces the exact
+prior `9e0426ef8376` render. Routing, ports and workload placement are unchanged.
