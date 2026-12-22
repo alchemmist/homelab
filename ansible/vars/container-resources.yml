@@ -582,7 +582,7 @@ container_resource_policy_profiles:
           memory: 96Mi
           ephemeral-storage: 64Mi
         limits:
-          memory: 1536Mi
+          memory: 4Gi
           ephemeral-storage: 1Gi
         removeCpuLimit: true
   - namespace: remark42
