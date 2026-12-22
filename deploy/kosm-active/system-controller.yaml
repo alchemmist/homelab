@@ -39,7 +39,7 @@ spec:
             - name: KOSM_NAMESPACE
               value: kosm-test
             - name: KOSM_DOMAIN
-              value: apps.socrat.alchemmist.xyz
+              value: kosm.socrat.alchemmist.xyz
             - name: KOSM_INGRESS_CLASS
               value: traefik
             - name: KOSM_WILDCARD_CERTIFICATE

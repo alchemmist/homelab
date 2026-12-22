@@ -28,7 +28,7 @@ WRITERS = {
     "socrat-2": SITES["nl"],
     "socrat-4": SITES["moscow"],
 }
-CHALLENGE = "_acme-challenge.apps.socrat.alchemmist.xyz"
+CHALLENGE = "_acme-challenge.kosm.socrat.alchemmist.xyz"
 WRITER_INVENTORY = ROOT / "ansible/inventory/group_vars/public_zone_writers.yml"
 PARENT = "alchemmist.xyz"
 SOA_RECOVERY_ATTEMPTS = 10
@@ -236,7 +236,7 @@ def publish_wildcard(ansible_env: dict[str, str]) -> None:
 
 def verify_wildcard() -> None:
     """Require the same wildcard destination on all authorities and public HTTPS."""
-    hosts = (KOSM_CANARY, "kosm-rollout-probe.apps.socrat.alchemmist.xyz")
+    hosts = (KOSM_CANARY, "kosm-rollout-probe.kosm.socrat.alchemmist.xyz")
     for attempt in range(DNS_AGREEMENT_ATTEMPTS):
         answers = [
             (host, query(authority, host, "A", transport))

@@ -35,6 +35,6 @@ def test_kosm_domain_feed_validation() -> None:
     valid = PUBLISHER["valid_domain"]
     assert valid("example.ru")
     assert not valid("alchemmist.xyz")
-    assert not valid("apps.socrat.alchemmist.xyz")
+    assert not valid("kosm.socrat.alchemmist.xyz")
     assert not valid("../other.example")
     assert not valid("example.ru\n@ IN A 127.0.0.1")
