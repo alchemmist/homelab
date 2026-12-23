@@ -1,0 +1,34 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kosm-mcp
+  namespace: kosm-test
+spec:
+  ingressClassName: traefik
+  tls:
+    - secretName: kosm-wildcard-tls
+      hosts: [mcp.kosm.socrat.alchemmist.xyz]
+  rules:
+    - host: mcp.kosm.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /mcp
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: mcp}
+          - path: /.well-known/oauth-protected-resource/mcp
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: mcp}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: oauth}
+...
