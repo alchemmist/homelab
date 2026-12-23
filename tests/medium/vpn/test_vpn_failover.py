@@ -752,6 +752,27 @@ class ReturnTransactionTests(unittest.TestCase):
                 attempt.assert_called_once_with()
 
 
+@pytest.mark.parametrize("cold_start", [False, True])
+def test_only_cold_ingress_can_retry_after_eight_seconds(tmp_path: Path, *, cold_start: bool) -> None:
+    import subprocess
+
+    controller = MODULE.Watchdog({"state_dir": str(tmp_path), "listen_ports": []})
+    with (
+        mock.patch.object(MODULE.time, "monotonic", side_effect=[0, 0, 0, 9, 9]),
+        mock.patch.object(MODULE.time, "sleep"),
+        mock.patch.object(
+            MODULE.subprocess, "run", side_effect=[subprocess.TimeoutExpired("probe", 8), None]
+        ) as cmd,
+    ):
+        if cold_start:
+            controller.confirm_return_path("probe", cold_start=True)
+        else:
+            with pytest.raises(RuntimeError, match="deadline expired"):
+                controller.confirm_return_path("probe")
+    assert cmd.call_count == 1 + int(cold_start)
+    assert all(call.kwargs["timeout"] <= 8 for call in cmd.call_args_list)
+
+
 @pytest.mark.parametrize("missing_binary", [False, True])
 def test_unavailable_external_witness_is_not_a_return_receipt(
     tmp_path: Path, *, missing_binary: bool
