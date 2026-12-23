@@ -261,6 +261,7 @@ def test_chart_registry_covers_all_local_roots_and_consumed_values() -> None:
     assert postgres["values"] == [ROOT / "deploy/platform/postgres-platform/database-access.yaml"]
     assert postgres["inline_values"] == {
         "enabled": True,
+        "kosmProvisioner": True,
         "wishlistReader": True,
         "wishlistReaderLogin": True,
     }
@@ -551,7 +552,9 @@ def test_nonsecret_tokenizer_exception_cannot_hide_other_values(
 def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     import yaml
 
-    graph = yaml.safe_load((ROOT / "qg.yaml").read_text())["nodes"]
+    declaration = yaml.safe_load((ROOT / "qg.yaml").read_text())
+    assert declaration["administration"] == {"roles": ["admin"]}
+    graph = declaration["nodes"]
     assert len({n["title"] for n in graph.values()}) == len(graph)
     needs = {
         "canary-decision": ["reconciliation-evidence"],
@@ -603,7 +606,7 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     policy = graph["graph"]["policy"]
     assert policy == {
         "blocking": True,
-        "approvals": {"files": False, "findings": False, "node": False},
+        "approvals": {"files": True, "findings": True, "node": True},
     }
     for name, prerequisites in needs.items():
         assert graph[name]["needs"] == prerequisites
