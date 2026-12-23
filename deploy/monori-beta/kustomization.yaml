@@ -4,6 +4,7 @@ resources:
   - platform.yaml
   - reconciler.yaml
   - admission.yaml
+  - pod-memory.yaml
   - postgres-network.yaml
   - system-controller.yaml
 configMapGenerator:
