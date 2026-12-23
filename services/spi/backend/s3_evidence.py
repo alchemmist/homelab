@@ -378,6 +378,10 @@ class ImmutableStore:
         self._access, self._secret = access, secret
         self._seconds, self._transport = operation_seconds, transport
 
+    def _connection(self, timeout: float) -> HTTPConnection:
+        """Dial only the in-cluster endpoint for service clients."""
+        return HTTPConnection("rustfs.rustfs.svc.cluster.local", 9000, timeout=timeout)
+
     def _wire(
         self,
         method: str,
@@ -387,7 +391,7 @@ class ImmutableStore:
         remaining: float,
     ) -> tuple[int, dict[str, str], bytes]:
         """Perform one request/response round trip on the in-cluster socket."""
-        conn = HTTPConnection("rustfs.rustfs.svc.cluster.local", 9000, timeout=min(5, remaining))
+        conn = self._connection(min(5, remaining))
         conn.budget = remaining
         response = None
         try:

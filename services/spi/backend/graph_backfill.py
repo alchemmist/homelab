@@ -41,6 +41,8 @@ def _open(parent: int | None, name: str, *, directory: bool) -> Iterator[int]:
     fd = os.open(name, flags | (os.O_DIRECTORY if directory else 0), dir_fd=parent)
     try:
         info = os.fstat(fd)
+        if parent is not None and info.st_dev != os.fstat(parent).st_dev:
+            raise ValueError(_STOP)
         if info.st_uid != os.getuid() or info.st_mode & 0o007:
             raise ValueError(_STOP)
         if info.st_mode & 0o070 and info.st_gid != os.getegid():
@@ -110,6 +112,8 @@ def digest(entries: list[Entry]) -> str:
 
 def inventory(path: Path) -> list[Entry]:
     """Validate the entire local tree before contacting object storage."""
+    if not path.is_absolute() or ".." in path.parts:
+        raise ValueError(_STOP)
     with _open(None, str(path), directory=True) as root:
         entries = [item for item, _ in _scan(root)]
     if not entries:
@@ -125,12 +129,13 @@ def transfer(
     if mode not in ("copy", "verify") or digest(entries) != expected:
         raise ValueError(_STOP)
     with _open(None, str(path), directory=True) as root:
-        for original, (item, data) in zip(entries, _scan(root), strict=True):
-            if original != item:
+        remaining = iter(entries)
+        for item, data in _scan(root):
+            if next(remaining, None) != item:
                 raise ValueError(_STOP)
             if mode == "copy":
                 client.save(item.event, item.render, data, item.collected)
             if client.load(item.event, item.render) != (data, item.collected):
                 raise ValueError(_STOP)
-    if inventory(path) != entries:
+    if next(remaining, None) is not None or inventory(path) != entries:
         raise ValueError(_STOP)
