@@ -36,7 +36,11 @@ class Migration(unittest.TestCase):
         self.backup = self.root / "backup"
         shutil.copytree(source, self.backup)
         self.request = runner.Request(
-            source, self.root / "receipt", "12345678-1234-1234-1234-123456789abc", "a" * 40
+            source,
+            self.root / "receipt",
+            "12345678-1234-1234-1234-123456789abc",
+            "a" * 40,
+            "snapshot-001",
         )
         self.write(
             self.root / "checkpoint-credentials.json",
@@ -65,6 +69,19 @@ class Migration(unittest.TestCase):
             assert action.call_args.kwargs["mode"] == "copy"
             runner.run(replace(copy, mode="verify", backup=None))
             assert action.call_args.kwargs["mode"] == "verify"
+
+    def test_snapshot_identity(self) -> None:
+        """Identical content cannot authorize a different snapshot for copy or verify."""
+        runner.run(self.request)
+        assert json.loads(self.request.receipt.read_bytes())["snapshot_id"] == "snapshot-001"
+        with patch.object(runner, "transfer") as action:
+            other = replace(
+                self.request, snapshot_id="snapshot-002", identity=self.root, backup=self.backup
+            )
+            for request in (replace(other, mode="copy"), replace(other, mode="verify")):
+                with pytest.raises(ValueError, match="SPI_GRAPH_MIGRATION_REFUSED"):
+                    runner.run(request)
+            action.assert_not_called()
 
     def test_reject_unsafe(self) -> None:
         """No writes after source, authority or backup mismatch."""

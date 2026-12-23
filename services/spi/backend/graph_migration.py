@@ -79,6 +79,7 @@ class Request:
     receipt: Path
     pvc_uid: str
     revision: str
+    snapshot_id: str
     mode: Literal["inventory", "copy", "verify"] = "inventory"
     identity: Path | None = None
     backup: Path | None = None
@@ -94,6 +95,8 @@ def run(request: Request) -> None:
         r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", pvc_uid
     ):
         raise ValueError(_STOP)
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", request.snapshot_id):
+        raise ValueError(_STOP)
     _private(source, directory=True)
     if receipt.is_relative_to(source):
         raise ValueError(_STOP)
@@ -101,6 +104,7 @@ def run(request: Request) -> None:
     expected = digest(items)
     summary = {
         "pvc_uid": pvc_uid,
+        "snapshot_id": request.snapshot_id,
         "revision": revision,
         "sha256": expected,
         "objects": len(items),
@@ -136,6 +140,7 @@ def main() -> None:
     parser.add_argument("--receipt", type=Path, required=True)
     parser.add_argument("--pvc-uid", required=True)
     parser.add_argument("--revision", required=True)
+    parser.add_argument("--snapshot-id", required=True)
     parser.add_argument("--mode", choices=("inventory", "copy", "verify"), default="inventory")
     parser.add_argument("--identity", type=Path)
     parser.add_argument("--backup", type=Path)

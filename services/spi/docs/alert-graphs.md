@@ -322,10 +322,14 @@ From `services/spi/backend`, first run without network access:
 
 ```sh
 python3 -B -m graph_migration --source "$SNAPSHOT" --receipt "$PRIVATE/receipt.json" \
-  --pvc-uid "$PVC_UID" --revision "$MERGED_SHA"
+  --pvc-uid "$PVC_UID" --snapshot-id "$SNAPSHOT_ID" --revision "$MERGED_SHA"
 ```
 
-Review counts, total bytes and digest privately against the source. Never
+Use the immutable snapshot identifier from the independently reviewed source
+record, not a mutable mount path. The receipt binds `snapshot_id` alongside
+PVC UID and revision. Copy and verify reject a different ID even if the bytes
+match. Receipts without an ID are not accepted. Review counts, total bytes
+and digest privately against the source. Never
 replace a receipt on mismatch. After separate approval use only a dedicated
 operator host with a fresh, exclusive loopback `kubectl --context Socrat`
 port-forward to the verified RustFS pod on `127.0.0.1:19000` to port 9000.
