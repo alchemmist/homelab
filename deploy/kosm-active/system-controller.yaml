@@ -42,6 +42,8 @@ spec:
               value: kosm.socrat.alchemmist.xyz
             - name: KOSM_INGRESS_CLASS
               value: traefik
+            - name: KOSM_ISSUER
+              value: letsencrypt-http01
             - name: KOSM_WILDCARD_CERTIFICATE
               value: kosm-wildcard-tls
             - name: KOSM_IMAGE_PREFIX
