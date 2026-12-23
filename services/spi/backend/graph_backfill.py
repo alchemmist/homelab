@@ -41,6 +41,8 @@ def _open(parent: int | None, name: str, *, directory: bool) -> Iterator[int]:
     fd = os.open(name, flags | (os.O_DIRECTORY if directory else 0), dir_fd=parent)
     try:
         info = os.fstat(fd)
+        if parent is not None and info.st_dev != os.fstat(parent).st_dev:
+            raise ValueError(_STOP)
         if info.st_uid != os.getuid() or info.st_mode & 0o007:
             raise ValueError(_STOP)
         if info.st_mode & 0o070 and info.st_gid != os.getegid():

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING, override
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 from test_graph_contract import png
@@ -49,6 +49,16 @@ class GraphBackfill(unittest.TestCase):
         """Never depend on the caller's working directory between inventory passes."""
         with pytest.raises(ValueError, match="GRAPH_BACKFILL_REFUSED"):
             migration.inventory(Path("graphs"))
+
+    def test_device_boundary(self) -> None:
+        """Stop before opening children of an event on another filesystem."""
+        info = self.root.stat()
+        foreign = Mock(st_dev=info.st_dev + 1)
+        with (
+            patch.object(os, "fstat", side_effect=[info, foreign, info]),
+            pytest.raises(ValueError, match="GRAPH_BACKFILL_REFUSED"),
+        ):
+            migration.inventory(self.root)
 
     def test_roundtrip(self) -> None:
         """Never upload on verification; preserve references, capture-only records and mtime."""
