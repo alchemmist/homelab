@@ -45,6 +45,8 @@ entries:
       redirect_uris:
         - matching_mode: strict
           url: http://127.0.0.1:43873/callback
+        - matching_mode: strict
+          url: https://mcp.kosm.socrat.alchemmist.xyz/identity/callback
       property_mappings:
         - !Find
           - authentik_providers_oauth2.scopemapping

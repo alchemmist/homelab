@@ -1,0 +1,17 @@
+{
+  "socrat": {
+    "issuer": "https://auth.socrat.alchemmist.xyz/application/o/kosm/",
+    "client_id": "kosm-cli",
+    "token_endpoint_auth_method": "none",
+    "scopes": ["openid", "profile", "offline_access"],
+    "downstream_token_strategy": "upstream_session",
+    "allowed_upstream_callback_uris": [
+      "https://mcp.kosm.socrat.alchemmist.xyz/identity/callback"
+    ],
+    "allowed_client_redirect_uris": [
+      "http://127.0.0.1:*",
+      "http://localhost:*",
+      "http://[::1]:*"
+    ]
+  }
+}

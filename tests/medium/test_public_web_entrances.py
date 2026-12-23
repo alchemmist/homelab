@@ -43,9 +43,12 @@ WATCH = set(cast("list[str]", _g(yaml.safe_load(VALUES.read_text()))["watchNames
 TLS_SOURCE_MAX_CHARS = 253
 DNS_LABEL_RE = r"[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?"
 
-KOSM_PUBLIC_API_HOSTS = {
-    "api.kosm.socrat.alchemmist.xyz",
-    "canary.kosm.socrat.alchemmist.xyz",
+KOSM_PUBLIC_HOSTS = {
+    ("kosm-test", "kosm-public-api"): {
+        "api.kosm.socrat.alchemmist.xyz",
+        "canary.kosm.socrat.alchemmist.xyz",
+    },
+    ("kosm-test", "kosm-mcp"): {"mcp.kosm.socrat.alchemmist.xyz"},
 }
 
 HOME_ONLY = {
@@ -118,8 +121,8 @@ def check_ingress(doc: Doc, fallback: str) -> None:
     ns = metadata.get("namespace", fallback)
     spec = _g(doc["spec"])
     key = (ns, metadata.get("name"))
-    if key == ("kosm-test", "kosm-public-api"):
-        allowed = KOSM_PUBLIC_API_HOSTS
+    if key in KOSM_PUBLIC_HOSTS:
+        allowed = KOSM_PUBLIC_HOSTS[key]
         (tls,) = _l(spec["tls"])
         assert _g(tls)["secretName"] == "kosm-wildcard-tls"
         assert set(_l(_g(tls)["hosts"])) == allowed
@@ -375,7 +378,8 @@ def test_public_https() -> None:
         if _g(policy).get("route", "web") == "web"
     }
     expected.update(HOME_ONLY.values())
-    expected.update(KOSM_PUBLIC_API_HOSTS)
+    for hosts in KOSM_PUBLIC_HOSTS.values():
+        expected.update(hosts)
     routes: set[str] = set()
     certificates: set[str] = set()
     errors: list[str] = []

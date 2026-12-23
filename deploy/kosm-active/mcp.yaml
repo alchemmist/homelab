@@ -1,0 +1,178 @@
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kosm-mcp-oauth
+  namespace: kosm-test
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kosm-mcp
+  namespace: kosm-test
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kosm-mcp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kosm-mcp
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: kosm-harbor-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp
+          image: harbor.socrat.alchemmist.xyz/kosm/mcp:bootstrap
+          ports:
+            - name: mcp
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: mcp
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: KOSM_MCP_ORIGIN
+              value: https://mcp.kosm.socrat.alchemmist.xyz
+            - name: KOSM_MCP_OAUTH_ISSUER
+              value: https://mcp.kosm.socrat.alchemmist.xyz
+            - name: KOSM_API_URL
+              value: https://api.kosm.socrat.alchemmist.xyz
+            - name: KOSM_MCP_OAUTH_CLIENT_ID
+              value: kosm-mcp
+            - name: KOSM_MCP_OAUTH_KEY_FILE
+              value: /resource/private-key.pem
+          volumeMounts:
+            - name: resource-key
+              mountPath: /resource
+              readOnly: true
+        - name: oauth
+          image: >-
+            docker.io/princekrroshan01/mcp-auth-server@sha256:ce0274387bee366db2041cbe9a27afac6f3ec467ae9ad2cd7896af558b3c1454
+          ports:
+            - name: oauth
+              containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: oauth
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: MCP_AUTH_LISTEN_ADDR
+              value: 0.0.0.0:8081
+            - name: MCP_AUTH_ISSUER
+              value: https://mcp.kosm.socrat.alchemmist.xyz
+            - name: MCP_AUTH_RESOURCES
+              value: https://mcp.kosm.socrat.alchemmist.xyz/mcp
+            - name: MCP_AUTH_ALLOWED_SCOPES
+              value: kosm
+            - name: MCP_AUTH_RESOURCE_SCOPES
+              value: >-
+                {"https://mcp.kosm.socrat.alchemmist.xyz/mcp":["kosm"]}
+            - name: MCP_AUTH_REGISTRATION_ENABLED
+              value: "true"
+            - name: MCP_AUTH_TRUST_PROXY_TLS
+              value: "true"
+            - name: MCP_AUTH_CONNECTORS_FILE
+              value: /connector/mcp-connector.json
+            - name: MCP_AUTH_CONNECTOR
+              value: socrat
+            - name: MCP_AUTH_PRIVATE_KEY_FILE
+              value: /oauth/signing-key.pem
+            - name: MCP_AUTH_RESOURCE_CLIENTS_FILE
+              value: /oauth/resource-clients.json
+            - name: MCP_AUTH_STORE
+              value: sqlite
+            - name: MCP_AUTH_DATABASE_URL
+              value: /state/oauth.db
+          volumeMounts:
+            - name: connector
+              mountPath: /connector
+              readOnly: true
+            - name: oauth-config
+              mountPath: /oauth
+              readOnly: true
+            - name: oauth-state
+              mountPath: /state
+      volumes:
+        - name: connector
+          configMap:
+            name: kosm-mcp-oauth
+        - name: oauth-config
+          secret:
+            secretName: kosm-mcp-oauth
+            defaultMode: 288
+        - name: resource-key
+          secret:
+            secretName: kosm-mcp-resource
+            defaultMode: 288
+        - name: oauth-state
+          persistentVolumeClaim:
+            claimName: kosm-mcp-oauth
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kosm-mcp
+  namespace: kosm-test
+spec:
+  selector:
+    app.kubernetes.io/name: kosm-mcp
+  ports:
+    - {name: mcp, port: 8080, targetPort: mcp}
+    - {name: oauth, port: 8081, targetPort: oauth}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kosm-mcp-ingress
+  namespace: kosm-test
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kosm-mcp
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - {protocol: TCP, port: 8080}
+        - {protocol: TCP, port: 8081}
+...
