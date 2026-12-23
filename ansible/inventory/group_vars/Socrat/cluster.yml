@@ -34,7 +34,9 @@ wg_socrat_peer_endpoint_overrides:
     # Same verified Moscow -> NL UDP relay used by HOME0 and worker3.
     socrat-2: 91.189.82.238:51832
     socrat-3: 10.250.0.1:51837
+    socrat-4: 10.250.0.1:51839
   socrat-4:
+    socrat-5: 10.250.0.1:51842
     socrat-0: 109.173.40.247:51830
     socrat-1: 109.173.40.247:51831
   socrat-1:

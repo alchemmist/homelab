@@ -88,6 +88,10 @@ if __name__ == "__main__":
         FRONT = ("10.250.0.1", 51837)
         BACK = ("10.250.0.1", 51838)
         TARGET = ("10.250.0.5", 51830)
+    elif sys.argv[1:] == ["--peer45"]:
+        FRONT = ("10.250.0.1", 51839)
+        BACK = ("10.250.0.1", 51842)
+        TARGET = ("10.250.0.40", 51830)
     elif sys.argv[1:]:
         msg = "Unknown relay profile"
         raise SystemExit(msg)
