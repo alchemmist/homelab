@@ -46,7 +46,7 @@ working route. No transitive routing through arbitrary peers is assumed.
 | Scenario | Voter pairs | API candidates | Pinned | Residual risk |
 | --- | --- | --- | --- | --- |
 | Baseline | 02 04 24 | 015 | possible | Three API scrapes do not certify a client transaction |
-| Host 0 | 24 | 15 | blocked | Loss of the 1–5, 3–5 and 4–5 relays; client pin and workload paths at risk |
+| Host 0 | 24 | 15 | blocked | Loss of 1–5, 3–5 and 4–5 relays; client pin and workload paths at risk |
 | Host 1 | 02 04 24 | 05 | possible | HOME ingress and workflow worker exposure |
 | Host 2 | 04 | 015 | possible | No spare vote; NL dependencies affected |
 | Host 3 | 02 04 24 | 015 | possible | Worker loss still needs workload capacity |
