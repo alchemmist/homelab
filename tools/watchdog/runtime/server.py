@@ -772,7 +772,7 @@ class Watchdog:
                 return False
         return True
 
-    def confirm_return_path(self, probe: str) -> None:
+    def confirm_return_path(self, probe: str, *, cold_start: bool = False) -> None:
         """Probe the external VPN path until it accepts a fresh connection.
 
         A cold ingress may not accept the first connection, so the whole
@@ -780,7 +780,7 @@ class Watchdog:
         Missing evidence neither condemns the serving owner nor admits a new
         one: an unavailable witness defers the decision.
         """
-        until = time.monotonic() + 8
+        until = time.monotonic() + (40 if cold_start else 8)
         while time.monotonic() < until:
             try:
                 subprocess.run(
@@ -788,7 +788,7 @@ class Watchdog:
                     check=True,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
-                    timeout=max(0.01, until - time.monotonic()),
+                    timeout=min(8, max(0.01, until - time.monotonic())),
                 )
             except FileNotFoundError as error:
                 self.write("external-validation.json", {"status": "unavailable", "at": time.time()})
@@ -1005,7 +1005,7 @@ class Watchdog:
             if any(self.service_active(u) for u in self.units) or self.occupied():
                 fail("Native runtime did not release ownership")
             self.owner_permit.touch(exist_ok=False)
-            self.confirm_return_path(probe)
+            self.confirm_return_path(probe, cold_start=True)
             if not self.health()["healthy"]:
                 fail("Cluster ingress not healthy")
             (self.state / "active").unlink()
