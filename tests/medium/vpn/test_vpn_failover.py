@@ -753,7 +753,7 @@ class ReturnTransactionTests(unittest.TestCase):
 
 
 @pytest.mark.parametrize("cold_start", [False, True])
-def test_only_cold_ingress_can_retry_after_eight_seconds(tmp_path: Path, *, cold_start: bool) -> None:
+def test_only_cold_ingress_retries_after_eight_seconds(tmp_path: Path, *, cold_start: bool) -> None:
     import subprocess
 
     controller = MODULE.Watchdog({"state_dir": str(tmp_path), "listen_ports": []})
