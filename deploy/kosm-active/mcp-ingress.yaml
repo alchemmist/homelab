@@ -25,8 +25,56 @@ spec:
               service:
                 name: kosm-mcp
                 port: {name: mcp}
-          - path: /
-            pathType: Prefix
+          - path: /.well-known/oauth-authorization-server
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: oauth}
+          - path: /.well-known/openid-configuration
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: oauth}
+          - path: /.well-known/jwks.json
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: oauth}
+          - path: /authorize
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: oauth}
+          - path: /authorize/consent
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: oauth}
+          - path: /identity/callback
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: oauth}
+          - path: /register
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: oauth}
+          - path: /revoke
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: oauth}
+          - path: /token
+            pathType: Exact
             backend:
               service:
                 name: kosm-mcp

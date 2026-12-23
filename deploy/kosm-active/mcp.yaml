@@ -95,6 +95,8 @@ spec:
               value: https://mcp.kosm.socrat.alchemmist.xyz
             - name: MCP_AUTH_RESOURCES
               value: https://mcp.kosm.socrat.alchemmist.xyz/mcp
+            - name: MCP_AUTH_ALLOWED_SCOPES
+              value: kosm
             - name: MCP_AUTH_RESOURCE_SCOPES
               value: '{"https://mcp.kosm.socrat.alchemmist.xyz/mcp":["kosm"]}'
             - name: MCP_AUTH_REGISTRATION_ENABLED
