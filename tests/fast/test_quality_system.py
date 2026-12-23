@@ -261,6 +261,7 @@ def test_chart_registry_covers_all_local_roots_and_consumed_values() -> None:
     assert postgres["values"] == [ROOT / "deploy/platform/postgres-platform/database-access.yaml"]
     assert postgres["inline_values"] == {
         "enabled": True,
+        "kosmProvisioner": True,
         "wishlistReader": True,
         "wishlistReaderLogin": True,
     }
