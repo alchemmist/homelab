@@ -304,3 +304,42 @@ It does not replace the required IAM, transport and recovery reviews.
   Stop, retain both sides and inspect private receipts before resuming.
   Never regenerate the expected digest to bypass a difference. A successful
   scan is not a write lock, deletion authorization or runtime acceptance.
+
+### Operator runner for private snapshots
+
+`graph_migration` is an explicit operator command, never run by the worker.
+It does not export the PVC or establish a tunnel. Work only on a trusted
+operator machine with encrypted storage. Use a reviewed, quiesced read-only
+snapshot and a separately restored private backup with original PNG mtimes.
+Verify PVC UID, snapshot provenance, independent storage and the merged
+revision separately: the receipt binds supplied values, not Kubernetes API
+attestations. Use absolute physical paths, trusted parents, owner-only 0700
+roots and receipt directory, 0600 files. Nested filesystems are rejected;
+same-device bind mounts cannot be distinguished by device number. Inspect
+mounts independently. Never place private material in the checkout.
+
+From `services/spi/backend`, first run without network access:
+
+```sh
+python3 -B -m graph_migration --source "$SNAPSHOT" --receipt "$PRIVATE/receipt.json" \
+  --pvc-uid "$PVC_UID" --revision "$MERGED_SHA"
+```
+
+Review counts, total bytes and digest privately against the source. Never
+replace a receipt on mismatch. After separate approval use only a dedicated
+operator host with a fresh, exclusive loopback `kubectl --context Socrat`
+port-forward to the verified RustFS pod on `127.0.0.1:19000` to port 9000.
+Reject an occupied port or changed pod UID. Keep the tunnel under supervision
+throughout; abort on any disconnect. The operator client signs the fixed
+service Host but connects only to this loopback port. SigV4 is not encryption;
+the trusted tunnel and local host are part of the confidentiality boundary.
+
+Repeat the same command with `--mode copy --backup "$RESTORED"` and `--identity`
+pointing at `"$CHECKPOINT_DIR"`. The identity directory must contain the dedicated
+`checkpoint-credentials.json` and `checkpoint-journal.json` only, copied
+privately from the operator inventory. Never stage foundation credentials.
+The copy requires a distinct matching backup tree. Run a separate process
+with `--mode verify --identity "$CHECKPOINT_DIR"` and the same receipt.
+No network calls occur during inventory. Verification makes no PUT requests.
+A partial run does not authorize cutover; keep the PVC and verify any later
+delta under a separate reviewed receipt before switching the worker.
