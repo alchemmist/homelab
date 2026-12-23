@@ -29,7 +29,7 @@ jobs:
       - name: Collect Graph integrity result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: graph
@@ -37,10 +37,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Graph integrity result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -78,7 +78,7 @@ jobs:
       - name: Collect Public HTTPS coverage result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: public-https
@@ -86,10 +86,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Public HTTPS coverage result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -125,7 +125,7 @@ jobs:
       - name: Collect External witness verdict contracts (offline) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: production-witness-contracts
@@ -133,10 +133,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload External witness verdict contracts (offline) result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -176,7 +176,7 @@ jobs:
       - name: Collect Rendered public entrance parity result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: ingress-parity
@@ -184,10 +184,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Rendered public entrance parity result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -226,7 +226,7 @@ jobs:
       - name: Collect Observer access regression tests result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: observer-policy
@@ -234,10 +234,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Observer access regression tests result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -278,7 +278,7 @@ jobs:
       - name: Collect Cluster lifecycle result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: tests-cluster
@@ -286,10 +286,10 @@ jobs:
           adapter: junit
           report-path: reports/tests-cluster.xml
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Cluster lifecycle result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -325,7 +325,7 @@ jobs:
       - name: Collect Documentation language result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: docs-language
@@ -333,10 +333,10 @@ jobs:
           adapter: native
           report-path: reports/docs-language.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Documentation language result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -372,7 +372,7 @@ jobs:
       - name: Collect YAML structure result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: yaml
@@ -380,10 +380,10 @@ jobs:
           adapter: native
           report-path: reports/yaml.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload YAML structure result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -419,7 +419,7 @@ jobs:
       - name: Collect Python correctness result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: python
@@ -427,10 +427,10 @@ jobs:
           adapter: native
           report-path: reports/python.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Python correctness result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -466,7 +466,7 @@ jobs:
       - name: Collect Scoped Python rules result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: python-scopes
@@ -474,10 +474,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Scoped Python rules result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -513,7 +513,7 @@ jobs:
       - name: Collect Python CI, script and test quotes (Q000, D300) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: scripts-q000
@@ -521,10 +521,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Python CI, script and test quotes (Q000, D300) result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -560,7 +560,7 @@ jobs:
       - name: Collect Python import order (I001) and unused CI/script/test imports (F401) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: deploy-i001
@@ -568,10 +568,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Python import order (I001) and unused CI/script/test imports (F401) result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -608,7 +608,7 @@ jobs:
       - name: Collect Credential hygiene result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: secrets
@@ -616,10 +616,10 @@ jobs:
           adapter: native
           report-path: reports/secrets.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Credential hygiene result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -658,7 +658,7 @@ jobs:
       - name: Collect JavaScript syntax result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: javascript
@@ -666,10 +666,10 @@ jobs:
           adapter: native
           report-path: reports/javascript.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload JavaScript syntax result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -709,7 +709,7 @@ jobs:
       - name: Collect Ownership contracts result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: ownership
@@ -717,10 +717,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Ownership contracts result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -759,7 +759,7 @@ jobs:
       - name: Collect Container recipes result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: docker
@@ -767,10 +767,10 @@ jobs:
           adapter: native
           report-path: reports/docker.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Container recipes result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -807,7 +807,7 @@ jobs:
       - name: Collect Deployed image vulnerabilities result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: image-cves
@@ -815,10 +815,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Deployed image vulnerabilities result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -857,7 +857,7 @@ jobs:
       - name: Collect Delivery security result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: workflow
@@ -865,10 +865,10 @@ jobs:
           adapter: native
           report-path: reports/workflow.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Delivery security result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -909,7 +909,7 @@ jobs:
       - name: Collect Shell safety result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: shell
@@ -917,10 +917,10 @@ jobs:
           adapter: native
           report-path: reports/shell.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Shell safety result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -956,7 +956,7 @@ jobs:
       - name: Collect RustFS gateway public return types result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: rustfs-return-types
@@ -964,10 +964,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload RustFS gateway public return types result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1007,7 +1007,7 @@ jobs:
       - name: Collect Dependency audit result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: dependencies
@@ -1015,10 +1015,10 @@ jobs:
           adapter: native
           report-path: reports/dependencies.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Dependency audit result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1068,7 +1068,7 @@ jobs:
       - name: Collect Integration tests result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: tests-medium
@@ -1076,10 +1076,10 @@ jobs:
           adapter: junit
           report-path: reports/tests-medium.xml
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Integration tests result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1119,7 +1119,7 @@ jobs:
       - name: Collect Playbook safety result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: ansible
@@ -1127,10 +1127,10 @@ jobs:
           adapter: native
           report-path: reports/ansible.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Playbook safety result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1167,7 +1167,7 @@ jobs:
       - name: Collect Route bundle invariants result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: route-format
@@ -1175,10 +1175,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Route bundle invariants result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1214,7 +1214,7 @@ jobs:
       - name: Collect DNS baseline provenance result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: dns-baseline
@@ -1222,10 +1222,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload DNS baseline provenance result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1265,7 +1265,7 @@ jobs:
       - name: Collect Content route owners result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: route-content
@@ -1273,10 +1273,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Content route owners result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1316,7 +1316,7 @@ jobs:
       - name: Collect Service route owners result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: route-services
@@ -1324,10 +1324,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Service route owners result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1367,7 +1367,7 @@ jobs:
       - name: Collect Native owner assembly result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: route-assembly
@@ -1375,10 +1375,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Native owner assembly result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1416,7 +1416,7 @@ jobs:
       - name: Collect Endpoint health decisions result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: route-health
@@ -1424,10 +1424,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Endpoint health decisions result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1464,7 +1464,7 @@ jobs:
       - name: Collect Entrance survivor evidence result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: survivor-evidence
@@ -1472,10 +1472,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Entrance survivor evidence result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1512,7 +1512,7 @@ jobs:
       - name: Collect Reconciliation evidence boundary result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: reconciliation-evidence
@@ -1520,10 +1520,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Reconciliation evidence boundary result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1559,7 +1559,7 @@ jobs:
       - name: Collect Synthetic canary decision boundary result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+        uses: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
         with:
           operation: collect
           node-id: canary-decision
@@ -1567,10 +1567,10 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 8ae19ec1468a693d9c661360ea76213768e231ba68c98412d3a3ca0e87bf8b62
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 6f5965f8e6cd1b0d7bca5b787b69058615af811a6eff642c26d9565fd9effc22
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
       - name: Upload Synthetic canary decision boundary result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
