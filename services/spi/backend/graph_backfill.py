@@ -110,6 +110,8 @@ def digest(entries: list[Entry]) -> str:
 
 def inventory(path: Path) -> list[Entry]:
     """Validate the entire local tree before contacting object storage."""
+    if not path.is_absolute() or ".." in path.parts:
+        raise ValueError(_STOP)
     with _open(None, str(path), directory=True) as root:
         entries = [item for item, _ in _scan(root)]
     if not entries:

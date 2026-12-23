@@ -45,6 +45,11 @@ class GraphBackfill(unittest.TestCase):
         path.write_bytes(data)
         path.chmod(0o600)
 
+    def test_relative_root(self) -> None:
+        """Never depend on the caller's working directory between inventory passes."""
+        with pytest.raises(ValueError, match="GRAPH_BACKFILL_REFUSED"):
+            migration.inventory(Path("graphs"))
+
     def test_roundtrip(self) -> None:
         """Never upload on verification; preserve references, capture-only records and mtime."""
         timestamp = datetime.datetime.fromtimestamp(
