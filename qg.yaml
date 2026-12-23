@@ -1,13 +1,15 @@
 ---
 version: 0
+administration:
+  roles: [admin]
 provider:
   name: github
   configuration:
     default-branch: main
     runtime:
-      action: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+      action: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
       publication: workflow-run
-      publisher-action: alchemmist/quality-graph@6d7bfa5c266b4d44b21d5507e31a9ed166d6c491
+      publisher-action: alchemmist/quality-graph@db9821e7ae76a4d4436de4b6e544ed2fb34cf2b8
       upload-artifact-action: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
 profiles:
   default:
@@ -116,9 +118,9 @@ nodes:
     policy: &id001
       blocking: true
       approvals:
-        findings: false
-        files: false
-        node: false
+        findings: true
+        files: true
+        node: true
   public-https:
     title: Public HTTPS coverage
     profile: quality-helm
