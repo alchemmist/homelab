@@ -181,7 +181,7 @@
     "trusted": false,
     "waiver": false,
     "publisher": ".github/workflows/quality-graph-publish.yml",
-    "compiler": "quality-graph-github 0.2.8 (f761872f667fac80fdb189fdb2138b21fcf3aaa6) event-driven publisher",
+    "compiler": "quality-graph-github 0.2.9 (6d7bfa5c266b4d44b21d5507e31a9ed166d6c491) event-driven publisher",
     "triggers": {
       "workflow_run": {
         "workflows": [
