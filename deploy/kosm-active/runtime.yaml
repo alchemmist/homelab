@@ -30,4 +30,37 @@ spec:
               value: ns1.alchemmist.xyz ns2.alchemmist.xyz ns3.alchemmist.xyz
             - name: KOSM_POSTGRES_CLUSTERS
               value: pg-internal
+            - name: KOSM_GITHUB_APP_ID
+              valueFrom:
+                secretKeyRef:
+                  name: kosm-github-app
+                  key: app-id
+                  optional: true
+            - name: KOSM_GITHUB_APP_SLUG
+              valueFrom:
+                secretKeyRef:
+                  name: kosm-github-app
+                  key: app-slug
+                  optional: true
+            - name: KOSM_GITHUB_REPOSITORIES
+              valueFrom:
+                secretKeyRef:
+                  name: kosm-github-app
+                  key: repositories.json
+                  optional: true
+            - name: KOSM_GITHUB_APP_KEY_FILE
+              value: /github-app/private-key.pem
+          volumeMounts:
+            - name: github-app
+              mountPath: /github-app
+              readOnly: true
+      volumes:
+        - name: github-app
+          secret:
+            secretName: kosm-github-app
+            optional: true
+            defaultMode: 288
+            items:
+              - key: private-key.pem
+                path: private-key.pem
 ...
