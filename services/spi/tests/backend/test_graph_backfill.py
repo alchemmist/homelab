@@ -60,6 +60,23 @@ class GraphBackfill(unittest.TestCase):
         ):
             migration.inventory(self.root)
 
+    def test_count_mismatch(self) -> None:
+        """Both a truncated and extended second scan return the stable refusal code."""
+        entries = migration.inventory(self.root)
+        for changed in (entries[:-1], [*entries, entries[-1]]):
+            self.client.load.side_effect = [
+                (CAPTURE, None),
+                (self.data, entries[1].collected),
+                (CAPTURE, None),
+            ]
+            with (
+                patch.object(migration, "inventory", return_value=changed),
+                pytest.raises(ValueError, match="GRAPH_BACKFILL_REFUSED"),
+            ):
+                migration.transfer(
+                    self.root, self.client, expected=migration.digest(changed), mode="verify"
+                )
+
     def test_roundtrip(self) -> None:
         """Never upload on verification; preserve references, capture-only records and mtime."""
         timestamp = datetime.datetime.fromtimestamp(

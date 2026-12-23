@@ -129,12 +129,13 @@ def transfer(
     if mode not in ("copy", "verify") or digest(entries) != expected:
         raise ValueError(_STOP)
     with _open(None, str(path), directory=True) as root:
-        for original, (item, data) in zip(entries, _scan(root), strict=True):
-            if original != item:
+        remaining = iter(entries)
+        for item, data in _scan(root):
+            if next(remaining, None) != item:
                 raise ValueError(_STOP)
             if mode == "copy":
                 client.save(item.event, item.render, data, item.collected)
             if client.load(item.event, item.render) != (data, item.collected):
                 raise ValueError(_STOP)
-    if inventory(path) != entries:
+    if next(remaining, None) is not None or inventory(path) != entries:
         raise ValueError(_STOP)
