@@ -72,7 +72,8 @@ spec:
               mountPath: /resource
               readOnly: true
         - name: oauth
-          image: docker.io/princekrroshan01/mcp-auth-server@sha256:ce0274387bee366db2041cbe9a27afac6f3ec467ae9ad2cd7896af558b3c1454
+          image: >-
+            docker.io/princekrroshan01/mcp-auth-server@sha256:ce0274387bee366db2041cbe9a27afac6f3ec467ae9ad2cd7896af558b3c1454
           ports:
             - name: oauth
               containerPort: 8081
@@ -98,7 +99,8 @@ spec:
             - name: MCP_AUTH_ALLOWED_SCOPES
               value: kosm
             - name: MCP_AUTH_RESOURCE_SCOPES
-              value: '{"https://mcp.kosm.socrat.alchemmist.xyz/mcp":["kosm"]}'
+              value: >-
+                {"https://mcp.kosm.socrat.alchemmist.xyz/mcp":["kosm"]}
             - name: MCP_AUTH_REGISTRATION_ENABLED
               value: "true"
             - name: MCP_AUTH_TRUST_PROXY_TLS
