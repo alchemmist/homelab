@@ -6,7 +6,7 @@
     ]
   },
   "defaultBranch": "main",
-  "graphDigest": "c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3",
+  "graphDigest": "0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2",
   "graphVersion": 0,
   "labels": {
     "enabled": false
@@ -19,9 +19,9 @@
       "needs": [],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -46,9 +46,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -73,9 +73,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -100,9 +100,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -127,9 +127,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -154,9 +154,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -182,9 +182,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -210,9 +210,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -238,9 +238,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -266,9 +266,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -293,9 +293,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -320,9 +320,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -347,9 +347,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -375,9 +375,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -405,9 +405,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -432,9 +432,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -460,9 +460,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -490,9 +490,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -521,9 +521,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -550,9 +550,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -578,9 +578,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -609,9 +609,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -638,9 +638,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -666,9 +666,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -693,9 +693,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -720,9 +720,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -747,9 +747,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -776,9 +776,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -804,9 +804,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -832,9 +832,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -859,9 +859,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -886,9 +886,9 @@
       ],
       "policy": {
         "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
+          "files": true,
+          "findings": true,
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -1334,7 +1334,7 @@
   "provider": "github",
   "resultSchemaVersion": 0,
   "runtime": {
-    "action": "alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6",
+    "action": "alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e",
     "uploadArtifactAction": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"
   }
 }

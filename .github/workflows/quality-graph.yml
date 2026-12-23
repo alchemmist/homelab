@@ -17,20 +17,30 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: "false"
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: graph
       - run: make graph
         name: Run Graph integrity
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Graph integrity result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: graph
@@ -38,10 +48,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Graph integrity result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -62,6 +73,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -72,14 +84,23 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
         with:
           version: v3.19.0
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: public-https
       - run: make public-https
         name: Run Public HTTPS coverage
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Public HTTPS coverage result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: public-https
@@ -87,10 +108,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Public HTTPS coverage result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -113,20 +135,30 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: "false"
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: production-witness-contracts
       - run: make production-witness-contracts
         name: Run External witness verdict contracts (offline)
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect External witness verdict contracts (offline) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: production-witness-contracts
@@ -134,10 +166,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload External witness verdict contracts (offline) result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -160,6 +193,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -170,14 +204,23 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
         with:
           version: v3.19.0
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: ingress-parity
       - run: make ingress-parity
         name: Run Rendered public entrance parity
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Rendered public entrance parity result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: ingress-parity
@@ -185,10 +228,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Rendered public entrance parity result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -211,6 +255,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -220,14 +265,23 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
         with:
           version: v3.19.0
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: observer-policy
       - run: make observer-policy
         name: Run Observer access regression tests
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Observer access regression tests result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: observer-policy
@@ -235,10 +289,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Observer access regression tests result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -261,6 +316,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -272,14 +328,23 @@ jobs:
         with:
           version: v3.19.0
       - run: uv run python -m ci.quality.install_tools --tools kind kubectl
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: tests-cluster
       - run: make tests-cluster
         name: Run Cluster lifecycle
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Cluster lifecycle result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: tests-cluster
@@ -287,10 +352,11 @@ jobs:
           adapter: junit
           report-path: reports/tests-cluster.xml
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Cluster lifecycle result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -313,20 +379,30 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: "false"
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: docs-language
       - run: make docs-language
         name: Run Documentation language
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Documentation language result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: docs-language
@@ -334,10 +410,11 @@ jobs:
           adapter: native
           report-path: reports/docs-language.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Documentation language result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -360,20 +437,30 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: "false"
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: yaml
       - run: make yaml
         name: Run YAML structure
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect YAML structure result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: yaml
@@ -381,10 +468,11 @@ jobs:
           adapter: native
           report-path: reports/yaml.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload YAML structure result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -407,20 +495,30 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: "false"
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: python
       - run: make python
         name: Run Python correctness
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Python correctness result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: python
@@ -428,10 +526,11 @@ jobs:
           adapter: native
           report-path: reports/python.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Python correctness result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -454,20 +553,30 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: "false"
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: python-scopes
       - run: make python-scopes
         name: Run Scoped Python rules
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Scoped Python rules result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: python-scopes
@@ -475,10 +584,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Scoped Python rules result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -501,20 +611,30 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: "false"
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: scripts-q000
       - run: make scripts-q000
         name: Run Python CI, script and test quotes (Q000, D300)
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Python CI, script and test quotes (Q000, D300) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: scripts-q000
@@ -522,10 +642,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Python CI, script and test quotes (Q000, D300) result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -548,20 +669,30 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: "false"
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: deploy-i001
       - run: make deploy-i001
         name: Run Python import order (I001) and unused CI/script/test imports (F401)
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Python import order (I001) and unused CI/script/test imports (F401) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: deploy-i001
@@ -569,10 +700,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Python import order (I001) and unused CI/script/test imports (F401) result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -595,6 +727,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -602,14 +735,23 @@ jobs:
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
       - run: uv run python -m ci.quality.install_tools --tools gitleaks
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: secrets
       - run: make secrets
         name: Run Credential hygiene
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Credential hygiene result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: secrets
@@ -617,10 +759,11 @@ jobs:
           adapter: native
           report-path: reports/secrets.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Credential hygiene result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -643,6 +786,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -652,14 +796,23 @@ jobs:
       - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
         with:
           node-version: 24.11.1
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: javascript
       - run: make javascript
         name: Run JavaScript syntax
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect JavaScript syntax result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: javascript
@@ -667,10 +820,11 @@ jobs:
           adapter: native
           report-path: reports/javascript.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload JavaScript syntax result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -693,6 +847,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -703,14 +858,23 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
         with:
           version: v3.19.0
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: ownership
       - run: make ownership
         name: Run Ownership contracts
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Ownership contracts result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: ownership
@@ -718,10 +882,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Ownership contracts result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -746,6 +911,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -753,14 +919,23 @@ jobs:
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
       - run: uv run python -m ci.quality.install_tools --tools hadolint
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: docker
       - run: make docker
         name: Run Container recipes
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Container recipes result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: docker
@@ -768,10 +943,11 @@ jobs:
           adapter: native
           report-path: reports/docker.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Container recipes result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -794,6 +970,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -801,14 +978,23 @@ jobs:
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
       - run: uv run python -m ci.quality.install_tools --tools trivy
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: image-cves
       - run: make image-cves
         name: Run Deployed image vulnerabilities
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Deployed image vulnerabilities result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: image-cves
@@ -816,10 +1002,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Deployed image vulnerabilities result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -842,6 +1029,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -849,16 +1037,25 @@ jobs:
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
       - run: uv run python -m ci.quality.install_tools --tools actionlint shellcheck
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: workflow
       - run: make workflow
         env:
           GH_TOKEN: ${{ github.token }}
         name: Run Delivery security
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Delivery security result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: workflow
@@ -866,10 +1063,11 @@ jobs:
           adapter: native
           report-path: reports/workflow.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Delivery security result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -895,6 +1093,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -903,14 +1102,23 @@ jobs:
       - run: uv sync --locked
       - run: uv run python -m ci.quality.install_tools --tools shellcheck
       - run: .quality-tools/bin/shellcheck --version
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: shell
       - run: make shell
         name: Run Shell safety
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Shell safety result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: shell
@@ -918,10 +1126,11 @@ jobs:
           adapter: native
           report-path: reports/shell.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Shell safety result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -944,20 +1153,30 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: "false"
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: rustfs-return-types
       - run: make rustfs-return-types
         name: Run RustFS gateway public return types
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect RustFS gateway public return types result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: rustfs-return-types
@@ -965,10 +1184,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload RustFS gateway public return types result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -992,6 +1212,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -1001,14 +1222,23 @@ jobs:
       - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
         with:
           node-version: 24.11.1
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: dependencies
       - run: make dependencies
         name: Run Dependency audit
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Dependency audit result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: dependencies
@@ -1016,10 +1246,11 @@ jobs:
           adapter: native
           report-path: reports/dependencies.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Dependency audit result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1043,6 +1274,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -1062,14 +1294,23 @@ jobs:
           set -euo pipefail
           read -r image < ci/quality/nginx-syntax-image.txt
           docker pull "${image}"
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: tests-medium
       - run: make tests-medium
         name: Run Integration tests
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Integration tests result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: tests-medium
@@ -1077,10 +1318,11 @@ jobs:
           adapter: junit
           report-path: reports/tests-medium.xml
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Integration tests result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1106,6 +1348,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -1113,14 +1356,23 @@ jobs:
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
       - run: uv run python -m ci.quality.install_collections
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: ansible
       - run: make ansible
         name: Run Playbook safety
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Playbook safety result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: ansible
@@ -1128,10 +1380,11 @@ jobs:
           adapter: native
           report-path: reports/ansible.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Playbook safety result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1155,20 +1408,30 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: "false"
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: route-format
       - run: make route-format
         name: Run Route bundle invariants
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Route bundle invariants result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: route-format
@@ -1176,10 +1439,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Route bundle invariants result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1202,20 +1466,30 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: "false"
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: dns-baseline
       - run: make dns-baseline
         name: Run DNS baseline provenance
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect DNS baseline provenance result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: dns-baseline
@@ -1223,10 +1497,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload DNS baseline provenance result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1249,6 +1524,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -1259,14 +1535,23 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
         with:
           version: v3.19.0
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: route-content
       - run: make route-content
         name: Run Content route owners
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Content route owners result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: route-content
@@ -1274,10 +1559,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Content route owners result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1300,6 +1586,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -1310,14 +1597,23 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
         with:
           version: v3.19.0
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: route-services
       - run: make route-services
         name: Run Service route owners
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Service route owners result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: route-services
@@ -1325,10 +1621,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Service route owners result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1351,6 +1648,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -1361,14 +1659,23 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
         with:
           version: v3.19.0
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: route-assembly
       - run: make route-assembly
         name: Run Native owner assembly
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Native owner assembly result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: route-assembly
@@ -1376,10 +1683,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Native owner assembly result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1404,20 +1712,30 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: "false"
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: route-health
       - run: make route-health
         name: Run Endpoint health decisions
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Endpoint health decisions result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: route-health
@@ -1425,10 +1743,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Endpoint health decisions result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1452,20 +1771,30 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: "false"
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: survivor-evidence
       - run: make survivor-evidence
         name: Run Entrance survivor evidence
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Entrance survivor evidence result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: survivor-evidence
@@ -1473,10 +1802,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Entrance survivor evidence result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1500,20 +1830,30 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: "false"
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: reconciliation-evidence
       - run: make reconciliation-evidence
         name: Run Reconciliation evidence boundary
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Reconciliation evidence boundary result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: reconciliation-evidence
@@ -1521,10 +1861,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Reconciliation evidence boundary result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -1547,20 +1888,30 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read  # Read the PR approval ledger before running this check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: "false"
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
       - run: uv sync --locked
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: canary-decision
       - run: make canary-decision
         name: Run Synthetic canary decision boundary
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Synthetic canary decision boundary result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
         with:
           operation: collect
           node-id: canary-decision
@@ -1568,10 +1919,11 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c91b0ed455eab6e3ed96c8a3901ab5d3db28a52cdef107854f474f124ee6dfa3
-          approval-findings: "false"
-          approval-files: "false"
-          approval-node: "false"
+          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          approval-findings: "true"
+          approval-files: "true"
+          approval-node: "true"
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Synthetic canary decision boundary result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

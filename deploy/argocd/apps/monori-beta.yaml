@@ -1,0 +1,18 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monori-beta
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/alchemmist/homelab.git
+    targetRevision: main
+    path: deploy/monori-beta
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monori-beta
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true

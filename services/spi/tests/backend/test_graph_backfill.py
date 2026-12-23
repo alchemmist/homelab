@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING, override
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 from test_graph_contract import png
@@ -44,6 +44,38 @@ class GraphBackfill(unittest.TestCase):
         """Write only private test data."""
         path.write_bytes(data)
         path.chmod(0o600)
+
+    def test_relative_root(self) -> None:
+        """Never depend on the caller's working directory between inventory passes."""
+        with pytest.raises(ValueError, match="GRAPH_BACKFILL_REFUSED"):
+            migration.inventory(Path("graphs"))
+
+    def test_device_boundary(self) -> None:
+        """Stop before opening children of an event on another filesystem."""
+        info = self.root.stat()
+        foreign = Mock(st_dev=info.st_dev + 1)
+        with (
+            patch.object(os, "fstat", side_effect=[info, foreign, info]),
+            pytest.raises(ValueError, match="GRAPH_BACKFILL_REFUSED"),
+        ):
+            migration.inventory(self.root)
+
+    def test_count_mismatch(self) -> None:
+        """Both a truncated and extended second scan return the stable refusal code."""
+        entries = migration.inventory(self.root)
+        for changed in (entries[:-1], [*entries, entries[-1]]):
+            self.client.load.side_effect = [
+                (CAPTURE, None),
+                (self.data, entries[1].collected),
+                (CAPTURE, None),
+            ]
+            with (
+                patch.object(migration, "inventory", return_value=changed),
+                pytest.raises(ValueError, match="GRAPH_BACKFILL_REFUSED"),
+            ):
+                migration.transfer(
+                    self.root, self.client, expected=migration.digest(changed), mode="verify"
+                )
 
     def test_roundtrip(self) -> None:
         """Never upload on verification; preserve references, capture-only records and mtime."""

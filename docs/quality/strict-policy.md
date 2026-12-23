@@ -6,6 +6,10 @@ See [active CI scope](README.md#active-ci-scope) for hosted versus local checks.
 
 Monori (`/Users/antonmoss/code/monori`) is the reference for strict Python, read-only. It selects Ruff `ALL` with `strict` mypy. Its test ignores (`D*`, `S105`, `S106`, `S107`, `F401`, `PLR2004`) and its `D212` choice are not copied. Homelab keeps Ruff exceptions in its native configuration.
 
+## PR exceptions
+
+All checks are blocking by default. Only GitHub repository administrators (including the owner) may approve individual findings, files or entire nodes on a PR. For example, `/qg ignore dependencies` approves the dependency audit for that PR; `/qg remove-ignore dependencies` revokes the approval. Quality Graph records the actor and command in the PR ledger. An approval does not fix a vulnerability, change the audit baseline or apply to pushes to `main`.
+
 ## Python
 
 - Ruff `0.15.12` selects `ALL`. The formatter check is mandatory.
@@ -88,7 +92,7 @@ Secret matches still pass only on an exact id, path, and rule in `ci/quality/sec
 
 Source cleanup is not done. Downstream partitions still own `scripts`, `tests`, `ansible`, `manifests`/`services`, and `tools`/`workflows`. Kind acceptance, native reports, and the curated pytest suites stay in place. A strict lint or schema result is not production acceptance.
 
-The QG 0.2.8 recovery job is serialized by its authorized target run ID without
+The QG 0.2.11 recovery job is serialized by its authorized target run ID without
 cancelling active recovery. The repository renderer adds that job-local bound and
 explicit required shell variables. Independent review verified the pinned action's
 role authorization, API-bound current PR/run identity, trusted declarations and
