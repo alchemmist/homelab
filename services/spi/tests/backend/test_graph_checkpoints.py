@@ -51,6 +51,14 @@ class Checkpoints(unittest.TestCase):
         self.client.save(EVENT, None, CAPTURE, None)
         assert self.methods == ["GET", "PUT", "GET"]
 
+    def test_expired_collection_budget(self) -> None:
+        """An expired request cannot start a checkpoint read or write."""
+        with pytest.raises(StorageTransient):
+            self.client.load(EVENT, None, deadline=0)
+        with pytest.raises(StorageTransient):
+            self.client.save(EVENT, None, CAPTURE, None, deadline=0)
+        assert not self.methods
+
     def test_roundtrip(self) -> None:
         """Replay original timestamps and bytes after a restart without overwrites."""
         assert self.client.load(EVENT, None) is None
