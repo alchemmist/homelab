@@ -13,7 +13,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts" / "pr-agent"
-EXPECTED_FALLBACK_MODEL_COUNT = 9
+EXPECTED_FALLBACK_MODEL_COUNT = 2
+EXPECTED_FALLBACK_MODEL = "openai/qwen3.8-27b"
 EXPECTED_REVIEW_MODEL = "openai/v-deepseek-uc"
 
 
@@ -48,7 +49,7 @@ class PrAgentChartTest(unittest.TestCase):
             i for i, line in enumerate(rendered.splitlines()) if "CONFIG__FALLBACK_MODELS" in line
         )
         fallback_value = rendered.splitlines()[fallback_at + 1]
-        assert fallback_value.count(EXPECTED_REVIEW_MODEL) == EXPECTED_FALLBACK_MODEL_COUNT
+        assert fallback_value.count(EXPECTED_FALLBACK_MODEL) == EXPECTED_FALLBACK_MODEL_COUNT
         assert "CONFIG__MAX_MODEL_TOKENS" in rendered
         assert 'value: "24576"' in rendered
         assert 'value: "100"' in rendered
@@ -98,7 +99,7 @@ EXPECTED_MODEL_SETTINGS = {
 
 
 def _review_model_contract(rendered: str) -> None:
-    """Check exact deployment env values and nine same-model fallbacks, without a client."""
+    """Check exact deployment env values and two local fallbacks, without a client."""
     deployments = [
         d
         for d in yaml.safe_load_all(rendered)
@@ -120,7 +121,7 @@ def _review_model_contract(rendered: str) -> None:
     for name, expected in EXPECTED_MODEL_SETTINGS.items():
         assert settings[name] == expected
     assert json.loads(settings["CONFIG__FALLBACK_MODELS"]) == (
-        [EXPECTED_REVIEW_MODEL] * EXPECTED_FALLBACK_MODEL_COUNT
+        [EXPECTED_FALLBACK_MODEL] * EXPECTED_FALLBACK_MODEL_COUNT
     )
 
 
@@ -136,8 +137,12 @@ def _review_model_contract(rendered: str) -> None:
         ("CONFIG__FALLBACK_MODELS", "[]"),
         (
             "CONFIG__FALLBACK_MODELS",
+            json.dumps([EXPECTED_REVIEW_MODEL] * EXPECTED_FALLBACK_MODEL_COUNT),
+        ),
+        (
+            "CONFIG__FALLBACK_MODELS",
             json.dumps(
-                [EXPECTED_REVIEW_MODEL] * EXPECTED_FALLBACK_MODEL_COUNT + ["openai/qwen3.8-27b"]
+                [EXPECTED_FALLBACK_MODEL] * EXPECTED_FALLBACK_MODEL_COUNT + [EXPECTED_REVIEW_MODEL]
             ),
         ),
     ],
@@ -147,7 +152,7 @@ def test_review_model_contract_rejects_drift(field: str, bad_value: str) -> None
     settings = {
         **EXPECTED_MODEL_SETTINGS,
         "CONFIG__FALLBACK_MODELS": json.dumps(
-            [EXPECTED_REVIEW_MODEL] * EXPECTED_FALLBACK_MODEL_COUNT
+            [EXPECTED_FALLBACK_MODEL] * EXPECTED_FALLBACK_MODEL_COUNT
         ),
     }
     settings[field] = bad_value
