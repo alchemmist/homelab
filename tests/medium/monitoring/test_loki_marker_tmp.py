@@ -123,7 +123,7 @@ class LokiMarkerScratchTests(unittest.TestCase):
                             {
                                 "key": "kubernetes.io/hostname",
                                 "operator": "In",
-                                "values": ["socrat-1"],
+                                "values": ["socrat-0"],
                             }
                         ]
                     },
