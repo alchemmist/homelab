@@ -11,6 +11,7 @@ resources:
   - mcp-ingress.yaml
 configMapGenerator:
   - name: kosm-mcp-oauth
+    namespace: kosm-test
     files: [mcp-connector.json, mcp-resource-clients.json]
 images:
   - name: harbor.socrat.alchemmist.xyz/kosm/mcp
