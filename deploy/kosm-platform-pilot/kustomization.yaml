@@ -1,0 +1,47 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: kosm-platform-pilot
+resources:
+  - ../kosm/upstream/install
+  - namespace.yaml
+  - sync-access.yaml
+images:
+  - name: harbor.socrat.alchemmist.xyz/kosm/controller
+    digest: sha256:eb695d5094cd776dc2b972660b884524a9c87af30f435c867f0f7e7ca6ccc1e5
+patches:
+  - target:
+      kind: CustomResourceDefinition
+    patch: |-
+      $patch: delete
+      apiVersion: apiextensions.k8s.io/v1
+      kind: CustomResourceDefinition
+      metadata:
+        name: unchanged
+  - target:
+      kind: Namespace
+      name: kosm-test
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: kosm-test
+  - target:
+      kind: Role
+      name: kosm-developer
+    patch: |-
+      $patch: delete
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: kosm-developer
+  - path: controller.yaml
+  - target:
+      kind: RoleBinding
+      name: kosm-controller
+    patch: |-
+      - op: replace
+        path: /subjects/0/namespace
+        value: kosm-platform-pilot
+...
