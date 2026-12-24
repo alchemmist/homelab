@@ -211,7 +211,7 @@ def eligible(
             (
                 "Deployment",
                 candidate,
-            ): "4430a4c9ff1d1c7d34c0a98c9b643f6b65d279536058a6a48232203b0b7463d5",
+            ): "4ba55cf34fda1208dac7a549798c901ec1184a9320975ec0566202253b0c4165",
             (
                 "Deployment",
                 name,
@@ -401,7 +401,7 @@ def _named_runtime(
             and hashlib.sha256(
                 json.dumps(workloads[0], sort_keys=True, separators=(",", ":")).encode()
             ).hexdigest()
-            == "c02c3da3bc5294469eefcbe35c4e9335b69efbcdcbaaa52a97a4922d9dd412f4"
+            == "719ee35fc08ac8a59f00b7aabfb78163f65793f202b2710292ec170af7331377"
         )
     if ns == "umami":
         return (
