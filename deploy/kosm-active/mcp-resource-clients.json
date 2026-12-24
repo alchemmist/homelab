@@ -1,0 +1,8 @@
+[
+  {
+    "client_id": "kosm-mcp",
+    "name": "Kosm MCP",
+    "resource": "https://mcp.kosm.socrat.alchemmist.xyz/mcp",
+    "public_key_file": "/public-key/resource.pem"
+  }
+]
