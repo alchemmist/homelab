@@ -4,8 +4,8 @@ kind: Application
 metadata:
   name: socrat-home
   namespace: argocd
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    argocd.argoproj.io/skip-reconcile: "true"
 spec:
   project: default
   source:
@@ -20,10 +20,4 @@ spec:
   destination:
     namespace: socrat-home
     server: https://kubernetes.default.svc
-  syncPolicy:
-    automated:
-      prune: false
-      selfHeal: true
-    syncOptions:
-      - CreateNamespace=true
 ...
