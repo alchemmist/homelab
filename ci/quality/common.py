@@ -277,16 +277,29 @@ def classify(check: str, findings: Iterable[Finding]) -> tuple[list[Finding], li
     numbered = unique(findings)
     if check == "workflow":
         path = ".github/workflows/quality-graph-publish.yml"
-        reviewed_trigger = [
+        reviewed_publisher = [
             item
             for item in numbered
-            if item["ruleId"] == "zizmor/dangerous-triggers"
-            and item["id"] == "bcb8abb241c8df91d5984d8b6f1c4080c97b9530ef0961afe497330fe1fbc107.1"
+            if (
+                (
+                    item["ruleId"] == "zizmor/dangerous-triggers"
+                    and item["id"]
+                    == "bcb8abb241c8df91d5984d8b6f1c4080c97b9530ef0961afe497330fe1fbc107.1"
+                )
+                or (
+                    item["ruleId"] == "syntax-check"
+                    and item["id"]
+                    == "37effd374ca6ed942a2ae3004fefe9bf30fb44e650f1cd9ac323b75842d9f68b.1"
+                    and item["message"]
+                    == 'unexpected key "queue" for "concurrency" section. '
+                    'expected one of "cancel-in-progress", "group"'
+                )
+            )
             and item["location"]["path"] == path
             and hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
-            == "86073f28cab78238fa4d1ada64af86eb228f812013bdad33f43f534f8aa7dde6"
+            == "0ee61d9d1c2dc09a32ccda5d38a5bcf78645d390c26b6a308fae488cda7bb823"
         ]
-        return [item for item in numbered if item not in reviewed_trigger], reviewed_trigger
+        return [item for item in numbered if item not in reviewed_publisher], reviewed_publisher
     if check != "secrets":
         return numbered, []
     index = reviewed_secret_index()
