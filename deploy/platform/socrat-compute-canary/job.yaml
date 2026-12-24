@@ -21,13 +21,14 @@ spec:
           type: RuntimeDefault
       containers:
         - name: task
-          image: docker.io/library/busybox@sha256:aa0fa572d0630601cc88d8f42cd617c4703cef2448bef4a1dbfdcd7c64c39e8a
+          image: "docker.io/library/busybox@sha256:\
+            aa0fa572d0630601cc88d8f42cd617c4703cef2448bef4a1dbfdcd7c64c39e8a"
           imagePullPolicy: IfNotPresent
           command: [/bin/sh, -ec]
           args:
             - |
               test ! -e /var/run/secrets/kubernetes.io/serviceaccount/token
-              printf '%s\n' 'SOCRAT_RESULT {"summary":"Production canary without service account token","findings":[]}'
+              printf '%s\n' 'SOCRAT_RESULT {"summary":"No mounted token","findings":[]}'
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
