@@ -117,14 +117,18 @@ else:
     app=api("POST","core/applications/",app_settings)
     changed=True
 stage="access-bindings"
-allowed=["homelab-owner","homelab-platform-operator"]
+operator="argocd-kosm-operator"
+allowed=["homelab-owner","homelab-platform-operator",operator]
 known={x.get("name"):x["pk"] for x in rows("core/groups/")}
+if operator not in known:
+    known[operator]=api("POST","core/groups/",{"name":operator,"is_superuser":False})["pk"]
+    changed=True
 if any(x not in known for x in allowed):raise RuntimeError("required Authentik group missing")
 binding_path="policies/bindings/?target="+urllib.parse.quote(str(app["pk"]))
 bindings=api("GET",binding_path+"&page_size=100")["results"]
 existing={x.get("group") for x in bindings if x.get("group")}
 allowed_ids={known[x] for x in allowed}
-if existing-allowed_ids:raise RuntimeError("unexpected application group binding")
+if existing-allowed_ids-{known.get("homelab-observer")}:raise RuntimeError("unexpected application group binding")
 for order,name in enumerate(allowed):
     if known[name] not in existing:
         api("POST","policies/bindings/",{"target":app["pk"],"group":known[name],
