@@ -5,6 +5,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -31,8 +32,8 @@ class ManagementMove(unittest.TestCase):
         assert v["global"]["nodeSelector"]["kubernetes.io/hostname"] == "socrat-0"
         assert v["controller"]["replicas"] == 1
         assert v["controller"]["resources"]["limits"]["memory"] == "2Gi"
-        app = yaml.safe_load((ROOT / "deploy/argocd/apps/argo-cd.yaml").read_text())
-        assert app["spec"]["sources"][0]["targetRevision"] == "10.11.6"
+        module = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]
+        assert module["chart"] == "charts/_vendor/argo-cd-10.11.6.tgz"
 
     def test_exact_rancher_source_native_route_and_security(self) -> None:
         """Require the pinned Rancher chart, native route, and verified TLS bundle."""
@@ -55,7 +56,9 @@ class ManagementMove(unittest.TestCase):
     def upstream(self, target: Path) -> None:
         """Check every vendored Rancher file against its recorded upstream digest."""
         src = ROOT / "charts/rancher"
-        for name, digest in json.loads((src / "UPSTREAM-SHA256.json").read_text()).items():
+        for name, digest in json.loads(
+            (src / "UPSTREAM-SHA256.json").read_text()
+        ).items():
             data = (src / name).read_bytes()
             if name in NAMESPACE_PATCHES:
                 text = data.decode()
@@ -104,7 +107,9 @@ class ManagementMove(unittest.TestCase):
         """Keep the placement role on annotation, not a Helm upgrade or pod patch."""
         tasks = (ROOT / "ansible/roles/rancher_placement/tasks/main.yml").read_text()
         assert "--reuse-values" not in "\n".join(
-            stripped for stripped in tasks.splitlines() if not stripped.lstrip().startswith("#")
+            stripped
+            for stripped in tasks.splitlines()
+            if not stripped.lstrip().startswith("#")
         )
         assert "helm upgrade" not in tasks
         assert "get application rancher" in tasks

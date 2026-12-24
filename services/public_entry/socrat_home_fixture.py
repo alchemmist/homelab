@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import tomllib
 
 import yaml
 
@@ -22,22 +23,11 @@ def render() -> "dict[str, object]":
         "tlsSourceName": "socrat-home-tls",
     } or hosts["identity"].get(HOST) != {"dns": "managed"}:
         raise ValueError(DRIFT)
-    spec = yaml.safe_load((ROOT / "deploy/argocd/apps/socrat-home.yaml").read_text())["spec"]
+    module = tomllib.loads((ROOT / "kosm.toml").read_text())["socrat-home"]
     if (
-        "sources" in spec
-        or spec["destination"]
-        != {"server": "https://kubernetes.default.svc", "namespace": "socrat-home"}
-        or spec["source"]
-        != {
-            "repoURL": "https://github.com/alchemmist/homelab.git",
-            "targetRevision": "main",
-            "path": "charts/socrat-home",
-            "helm": {
-                "releaseName": "socrat-home",
-                "valueFiles": ["../../deploy/socrat-home/values.yaml"],
-                "parameters": [],
-            },
-        }
+        module["namespace"] != "socrat-home"
+        or module["chart"] != "charts/socrat-home"
+        or module["values"] != "deploy/socrat-home/values.yaml"
     ):
         raise ValueError(DRIFT)
     docs = list(
@@ -57,7 +47,9 @@ def render() -> "dict[str, object]":
         )
     )
     if (
-        hashlib.sha256(json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        hashlib.sha256(
+            json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
         != "69a25fbba50dd96a2c18bbff6018e514ec36dbb8062bd6ff13f729abda7a2f07"
     ):
         raise ValueError(DRIFT)
@@ -81,5 +73,7 @@ def render() -> "dict[str, object]":
             "rule": rule,
             "service": key,
         }
-        services[key] = {"loadBalancer": {"passHostHeader": True, "servers": [{"url": url}]}}
+        services[key] = {
+            "loadBalancer": {"passHostHeader": True, "servers": [{"url": url}]}
+        }
     return {"http": {"routers": routers, "services": services}}
