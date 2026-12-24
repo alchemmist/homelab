@@ -1,5 +1,4 @@
-[[modules]]
-name = "socrat-home"
+[socrat-home]
 chart = "charts/socrat-home"
 namespace = "socrat-home"
 values = "deploy/socrat-home/values.yaml"
