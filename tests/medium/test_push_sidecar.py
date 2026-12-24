@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from services.push_dispatch.sidecar import patches
+from services.push_dispatch.sidecar import loopback_source, patches
 
 ROOT = Path(__file__).resolve().parents[2]
 IMAGE = "harbor.socrat.alchemmist.xyz/homelab/push-dispatch@sha256:" + "a" * 64
@@ -45,7 +45,8 @@ def test_isolation(app: str, secret: str) -> None:
         "WORKER_TOKEN",
         "DATABASE_URL",
     }
-    assert {v["secret"]["secretName"] for v in pod["volumes"]} == {
+    assert pod["volumes"][0] == {"name": "code", "configMap": {"name": tenant + "-loopback-v1"}}
+    assert {v["secret"]["secretName"] for v in pod["volumes"][1:]} == {
         "socrat-rabbitmq-" + tenant,
         tenant + "-ledger",
     }
@@ -59,3 +60,9 @@ def test_isolation(app: str, secret: str) -> None:
 def test_invalid_target(tenant: str, image: str) -> None:
     with pytest.raises(ValueError):
         patches(tenant, image)
+
+
+def test_unreviewed_module_is_rejected(tmp_path: Path) -> None:
+    (tmp_path / "stages.py").write_text("drift")
+    with pytest.raises(ValueError, match="source drift"):
+        loopback_source("blog-updates-worker", tmp_path)

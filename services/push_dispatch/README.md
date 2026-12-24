@@ -49,8 +49,13 @@ proof that the stage was not executed.
    No privilege on n8n tables. Restrict ingress to the n8n runtime and egress to
    the reviewed dependencies. No broker or database credentials in worker mounts.
 3. Build the image from this directory. Review its provenance and digest. Run
-   `python -m services.push_dispatch.sidecar TENANT IMAGE` from the repository
-   root to **print** two strategic merge patches. These are not standalone
+   `python -m services.push_dispatch.sidecar TENANT IMAGE SOURCE OUTPUT` from the repository
+   root to **print** two strategic merge patches. SOURCE is a private directory
+   with the four reviewed Python modules from the live ConfigMap. The deployed
+   servers ignore LISTEN_BIND. The generator verifies each byte digest, changes
+   only the wildcard bind to loopback and writes a new immutable ConfigMap to
+   an exclusive mode-0600 OUTPUT file. Keep this file private, verify the changed
+   listener and required imports before approval; retain the old source for rollback. These are not standalone
    manifests or commands to apply to the cluster. Integrate with the verified
    owner source in a separate reviewed change. Never apply the historical
    deployment scripts. Confirm one Recreate replica, original write settings,
