@@ -6,15 +6,16 @@ resources:
   - ../kosm-public
   - postgres.yaml
   - system-controller.yaml
+  - mcp-keys.yaml
   - mcp.yaml
   - mcp-ingress.yaml
 configMapGenerator:
   - name: kosm-mcp-oauth
     namespace: kosm-test
-    files: [mcp-connector.json]
+    files: [mcp-connector.json, mcp-resource-clients.json]
 images:
   - name: harbor.socrat.alchemmist.xyz/kosm/mcp
-    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    digest: sha256:35e6acea02e0470fe0237e024442a972cb808b3b197334c84a9253efa83869a0
 replacements:
   - source:
       kind: Deployment

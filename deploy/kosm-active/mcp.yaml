@@ -17,7 +17,7 @@ metadata:
   name: kosm-mcp
   namespace: kosm-test
 spec:
-  replicas: 0
+  replicas: 1
   strategy:
     type: Recreate
   selector:
@@ -38,6 +38,26 @@ spec:
         fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        - name: publish-resource-public-key
+          image: >-
+            docker.io/alpine/openssl:3.5.4@sha256:42c7389ef077aed0eb4e96d0abbd094083d701bbaff1313073b061c0c9cd8278
+          command: [openssl]
+          args: [x509, -in, /certificate/tls.crt, -pubkey, -noout, -out, /public-key/resource.pem]
+          resources:
+            requests: {cpu: 10m, memory: 8Mi}
+            limits: {memory: 32Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: resource-certificate
+              mountPath: /certificate
+              readOnly: true
+            - name: resource-public-key
+              mountPath: /public-key
       containers:
         - name: mcp
           image: harbor.socrat.alchemmist.xyz/kosm/mcp:bootstrap
@@ -112,7 +132,7 @@ spec:
             - name: MCP_AUTH_PRIVATE_KEY_FILE
               value: /oauth/signing-key.pem
             - name: MCP_AUTH_RESOURCE_CLIENTS_FILE
-              value: /oauth/resource-clients.json
+              value: /connector/mcp-resource-clients.json
             - name: MCP_AUTH_STORE
               value: sqlite
             - name: MCP_AUTH_DATABASE_URL
@@ -124,6 +144,9 @@ spec:
             - name: oauth-config
               mountPath: /oauth
               readOnly: true
+            - name: resource-public-key
+              mountPath: /public-key
+              readOnly: true
             - name: oauth-state
               mountPath: /state
       volumes:
@@ -132,12 +155,23 @@ spec:
             name: kosm-mcp-oauth
         - name: oauth-config
           secret:
-            secretName: kosm-mcp-oauth
+            secretName: kosm-mcp-broker-key
             defaultMode: 288
+            items:
+              - {key: tls.key, path: signing-key.pem}
         - name: resource-key
           secret:
-            secretName: kosm-mcp-resource
+            secretName: kosm-mcp-client-key
             defaultMode: 288
+            items:
+              - {key: tls.key, path: private-key.pem}
+        - name: resource-certificate
+          secret:
+            secretName: kosm-mcp-client-key
+            items:
+              - {key: tls.crt, path: tls.crt}
+        - name: resource-public-key
+          emptyDir: {}
         - name: oauth-state
           persistentVolumeClaim:
             claimName: kosm-mcp-oauth

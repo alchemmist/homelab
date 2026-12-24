@@ -18,7 +18,9 @@ import graph_evidence as graphs
 import pytest
 from core import Failure
 from evidence_bundle import prepare_bundle, publish_parts, storage_objects
+from graph_checkpoints import GraphCheckpoints
 from graph_contract import GraphError, validate_png
+from s3_evidence import StorageTransient
 from test_graph_contract import annotation, graph, png
 
 GRAPH_CAPTURE_COUNT = 2
@@ -68,6 +70,60 @@ class GraphEvidenceTests(unittest.TestCase):
         assert first == second
         assert self.client.render.call_count == 1
         assert graphs.read_artifact(first[0]["reference"]) == self.raw
+
+    def test_private_remote_retry(self) -> None:
+        """Rehydrate exactly the same references and bytes without opening a local spool."""
+        objects: dict[str, bytes] = {}
+
+        def wire(
+            method: str, path: str, headers: dict[str, str], body: bytes, seconds: float
+        ) -> tuple[int, dict[str, str], bytes]:
+            """Emulate a private conditional store across worker replacements."""
+            assert path.startswith("/spi-evidence/spi-checkpoints/v1/")
+            assert seconds > 0
+            if method == "GET":
+                return (200, {}, objects[path]) if path in objects else (404, {}, b"")
+            assert headers["If-None-Match"] == "*"
+            assert path not in objects
+            objects[path] = body
+            return 200, {}, b""
+
+        with patch.object(
+            graphs,
+            "checkpoint_store",
+            side_effect=lambda: GraphCheckpoints("access", "secret", transport=wire),
+        ):
+            first, missing = graphs.collect(self.event, self.client)
+            assert not missing
+            assert graphs.collect(self.event, self.client) == (first, [])
+            self.client.render.assert_called_once()
+            assert graphs.read_artifact(first[0]["reference"]) == self.raw
+            bundle = graphs.attach(
+                prepare_bundle(self.event, {}, [{"name": "logs.json", "content": "original"}]),
+                first,
+                [],
+            )
+            assert storage_objects(bundle)[-1][1] == self.raw
+            annotations = cast("dict[str,object]", self.event["annotations"])
+            annotations["spi_graphs"] = annotation([graph(panel_id=13)])
+            with pytest.raises(Failure, match="STORAGE_CONFLICT"):
+                graphs.collect(self.event, self.client)
+            objects.clear()
+            with pytest.raises(Failure, match="STORAGE_INTEGRITY"):
+                graphs.read_artifact(first[0]["reference"])
+        assert not graphs.ARTIFACT_ROOT.exists()
+
+    def test_remote_failure_is_not_a_cache_miss(self) -> None:
+        """An unavailable backend must never render or fall back to PVC."""
+        remote = Mock()
+        remote.load.side_effect = StorageTransient()
+        with (
+            patch.object(graphs, "checkpoint_store", return_value=remote),
+            pytest.raises(Failure, match="STORAGE_TRANSIENT"),
+        ):
+            graphs.collect(self.event, self.client)
+        self.client.render.assert_not_called()
+        assert not graphs.ARTIFACT_ROOT.exists()
 
     def test_model_context_and_binary_roundtrip(self) -> None:
         """Attachment upgrades the bundle and round-trips exact PNG bytes.

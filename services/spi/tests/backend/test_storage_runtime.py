@@ -23,6 +23,37 @@ class Runtime(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             assert runtime.load_storage() == (None, "legacy")
 
+    def test_private_checkpoint_selection(self) -> None:
+        """No reuse of published credentials or accidental fallback to the PVC."""
+        env = {
+            "SPI_GRAPH_CHECKPOINT_BACKEND": "rustfs",
+            "SPI_EVIDENCE_BACKEND": "s3",
+            "SPI_POSTGRES_URL": "fixture",
+            "SPI_S3_WRITER_FILE": "/s3-writer/credentials.json",
+        }
+        writer = ("a" * 32, "b" * 64)
+        private = ("c" * 32, "d" * 64)
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(runtime, "_read_pair", return_value=writer),
+            pytest.raises(RuntimeError, match="GRAPH_CHECKPOINT_CONFIGURATION_INVALID"),
+        ):
+            runtime.load_storage()
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(runtime, "_read_pair", side_effect=[private, writer]) as read,
+        ):
+            assert runtime.checkpoint_store() is not None
+            assert [call.args[0] for call in read.call_args_list] == [
+                "/graph-checkpoints/credentials.json",
+                "/s3-writer/credentials.json",
+            ]
+        with (
+            patch.dict(os.environ, {"SPI_GRAPH_CHECKPOINT_BACKEND": "invalid"}, clear=True),
+            pytest.raises(RuntimeError, match="GRAPH_CHECKPOINT_CONFIGURATION_INVALID"),
+        ):
+            runtime.load_storage()
+
     def test_projected_file_and_invalid_inputs(self) -> None:
         """Only the exact projected writer file loads; bad inputs refuse."""
         with tempfile.TemporaryDirectory() as d:

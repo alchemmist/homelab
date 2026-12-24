@@ -30,6 +30,9 @@ configs:
       g, homelab-platform-operator, role:admin
       g, homelab-project-maintainer, role:readonly
       g, homelab-observer, role:readonly
+      g, argocd-kosm-operator, role:kosm-operator
+      p, role:kosm-operator, applications, get, default/kosm, allow
+      p, role:kosm-operator, applications, sync, default/kosm, allow
       g, mcp, role:readonly
       p, mcp, applications, sync, */*, allow
     policy.default: role:unassigned
