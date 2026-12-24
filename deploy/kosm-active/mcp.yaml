@@ -92,6 +92,7 @@ spec:
               mountPath: /resource
               readOnly: true
         - name: oauth
+          terminationMessagePolicy: FallbackToLogsOnError
           image: >-
             docker.io/princekrroshan01/mcp-auth-server@sha256:ce0274387bee366db2041cbe9a27afac6f3ec467ae9ad2cd7896af558b3c1454
           ports:
