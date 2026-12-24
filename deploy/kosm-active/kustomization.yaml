@@ -14,7 +14,7 @@ configMapGenerator:
     files: [mcp-connector.json, mcp-resource-clients.json]
 images:
   - name: harbor.socrat.alchemmist.xyz/kosm/mcp
-    digest: sha256:4c60cbe0702f5351a652c87404ebf9bee049a39d8ef06a0c818d080534d38c6d
+    digest: sha256:35e6acea02e0470fe0237e024442a972cb808b3b197334c84a9253efa83869a0
 replacements:
   - source:
       kind: Deployment
