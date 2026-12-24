@@ -10,3 +10,7 @@ This is template/code reuse, not a combined Application or shared mutable values
 Every component owns its own values and can pin a separately reviewed bundle/version;
 never replace a versioned archive in place. No Helm dependency download is required
 by Argo rendering. Historical release names are deliberate compatibility identities.
+
+Argo CD 10.11.6 is the reviewed upstream chart used for the Socrat
+Kosm stack. The original archive is stored unchanged. Its SHA-256 is
+checked by the Argo CD public TLS contract.

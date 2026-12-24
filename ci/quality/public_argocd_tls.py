@@ -2,10 +2,10 @@
 
 import argparse
 import hashlib
+import tomllib
 from pathlib import Path
 
 import yaml
-
 from ci.quality.common import command
 from ci.quality.public_web import CATALOG, ROOT
 
@@ -19,28 +19,20 @@ MSG_PIN_DIFFERS = "Argo CD TLS pin and upstream render differ"
 
 def owner() -> tuple[str, str, str]:
     """Bind the captured render to the declared chart version and input values."""
-    app = yaml.safe_load((ROOT / "deploy/argocd/apps/argo-cd.yaml").read_text())
-    src, values = app["spec"]["sources"]
-    ns = app["spec"]["destination"]["namespace"]
+    module = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]
+    ns = module["namespace"]
+    chart = ROOT / module["chart"]
     if (
-        src
-        != {
-            "repoURL": "https://argoproj.github.io/argo-helm",
-            "chart": "argo-cd",
-            "targetRevision": VERSION,
-            "helm": {"valueFiles": ["$values/deploy/platform/argo-cd/values.yaml"]},
-        }
-        or values
-        != {
-            "repoURL": "https://github.com/alchemmist/homelab.git",
-            "targetRevision": "main",
-            "ref": "values",
-        }
+        chart.name != f"argo-cd-{VERSION}.tgz"
+        or module["values"] != "deploy/platform/argo-cd/values.yaml"
         or ns != "argocd"
-        or app["metadata"]["name"] != "argo-cd"
     ):
         reason = MSG_NEW_RENDER_REVIEW
         raise ValueError(reason)
+    with chart.open("rb") as source:
+        if hashlib.file_digest(source, "sha256").hexdigest() != ARCHIVE_SHA256:
+            reason = MSG_UNREVIEWED_ARCHIVE
+            raise ValueError(reason)
     ingress = yaml.safe_load((ROOT / "deploy/platform/argo-cd/values.yaml").read_text())["server"][
         "ingress"
     ]

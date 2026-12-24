@@ -1,5 +1,6 @@
 """Offline deployment contracts; no credentials, cluster calls or fixture writes."""
 
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -27,25 +28,32 @@ class ArgoRefreshTests(unittest.TestCase):
         )
         source = (ROOT / "ansible/roles/argocd_oidc/files/configure.py").read_text()
         assert 'required=["openid","profile","email","offline_access"]' in source
-        assert '"access_token_validity":"minutes=5","refresh_token_validity":"hours=8"' in source
+        assert (
+            '"access_token_validity":"minutes=5","refresh_token_validity":"hours=8"'
+            in source
+        )
 
     def test_live_gitops_and_bootstrap_values_cannot_drift(self) -> None:
         """Require live GitOps values to match the bootstrap chart and transport."""
         bootstrap = yaml.safe_load((ROOT / "deploy/argocd/values.yaml").read_text())
-        live = yaml.safe_load((ROOT / "deploy/platform/argo-cd/values.yaml").read_text())
+        live = yaml.safe_load(
+            (ROOT / "deploy/platform/argo-cd/values.yaml").read_text()
+        )
         assert live == bootstrap
-        transport = yaml.safe_load((ROOT / "deploy/argocd/server-transport.yaml").read_text())
+        transport = yaml.safe_load(
+            (ROOT / "deploy/argocd/server-transport.yaml").read_text()
+        )
         assert live["extraObjects"] == [transport]
-        app = yaml.safe_load((ROOT / "deploy/argocd/apps/argo-cd.yaml").read_text())
-        assert app["spec"]["sources"][0]["helm"]["valueFiles"] == [
-            "$values/deploy/platform/argo-cd/values.yaml",
-        ]
+        module = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]
+        assert module["values"] == "deploy/platform/argo-cd/values.yaml"
 
     def test_backend_certificate_verification_is_enabled(self) -> None:
         """Require the named backend certificate and refuse skipped verification."""
         v = yaml.safe_load((ROOT / "deploy/argocd/server-transport.yaml").read_text())
         assert v["metadata"]["namespace"] == "argocd"
-        assert v["metadata"]["labels"]["homelab.alchemmist.xyz/edge-transport"] == "argocd"
+        assert (
+            v["metadata"]["labels"]["homelab.alchemmist.xyz/edge-transport"] == "argocd"
+        )
         assert v["spec"]["serverName"] == "argocd.socrat.alchemmist.xyz"
         assert not v["spec"]["insecureSkipVerify"]
 
