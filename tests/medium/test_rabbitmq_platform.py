@@ -561,11 +561,16 @@ def test_wishlist_notifications_are_opt_in(app: str) -> None:
     template = doc["spec"]["template"]
     pod = template["spec"]
     mounts = {c["name"]: {v["name"] for v in c.get("volumeMounts", [])} for c in pod["containers"]}
+    projections = {v["name"]: {entry["key"] for entry in v.get("secret", {}).get("items", [])}
+                   for v in pod["volumes"]}
+    assert "links.json" not in rendered
     if app == "wishlist":
         assert template["metadata"]["labels"]["app"] == "wishlist"
         assert "socrat-rabbitmq-wishlist" in rendered and "links.json" not in rendered
         assert mounts["wishlist-notifications"] == {"pg-ca", "rabbitmq", "notify"}
         assert not mounts["wishlist"].intersection({"rabbitmq", "notify"})
+        assert "pairing" in mounts[app]
+        assert projections["pairing"] == {"pairing"} and projections["notify"] == {"key"}
     else:
-        assert "links.json" in rendered and "notify" in mounts[app]
+        assert projections["notify"] == {"key", "pairing"} and "notify" in mounts[app]
         assert "socrat-rabbitmq-wishlist" not in rendered

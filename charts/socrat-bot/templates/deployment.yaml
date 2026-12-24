@@ -79,7 +79,7 @@ spec:
         - name: notify
           secret:
             secretName: wishlist-notifications
-            items: [{key: key, path: key}, {key: links.json, path: links.json}]
+            items: [{key: key, path: key}, {key: pairing, path: pairing}]
         {{- end }}
         {{- if $.Values.telegramPathProbes.enabled }}
         {{- include "socrat-bot.pathProbeVolumes" $ | nindent 8 }}
@@ -106,7 +106,7 @@ spec:
               containerPort: {{ $component.port }}
           {{- if or $.Values.wishlistNotifications $.Values.databaseSecret (and $.Values.graphs.enabled (eq $component.component "bot")) }}
           volumeMounts:
-            {{- if $.Values.wishlistNotifications }}
+            {{- if and $.Values.wishlistNotifications (eq $component.component "bot") }}
             - {name: notify, mountPath: /run/notify, readOnly: true}
             {{- end }}
             {{- if $.Values.databaseSecret }}
