@@ -2,10 +2,12 @@
 
 import json
 import os
+import re
 import stat
 from collections.abc import Sequence
 
-from s3_evidence import S3Evidence
+from graph_checkpoints import GraphCheckpoints
+from s3_evidence import S3Evidence, StoragePermanent
 
 MAX_CREDENTIAL_BYTES = 8192
 MAX_CREDENTIAL_VALUE_BYTES = 2048
@@ -60,6 +62,12 @@ def _load_credentials(path: object, backend: str) -> tuple[S3Evidence | None, st
         return None, backend
     if path != CREDENTIALS_PATH:
         raise ValueError(REASON_BAD_PATH)
+    access, secret = _read_pair(CREDENTIALS_PATH)
+    return S3Evidence(access, secret), backend
+
+
+def _read_pair(path: str) -> tuple[str, str]:
+    """Read a bounded projected credential without ambient provider lookup."""
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as stream:
         st = os.fstat(stream.fileno())
@@ -79,7 +87,36 @@ def _load_credentials(path: object, backend: str) -> tuple[S3Evidence | None, st
         )
     ):
         raise ValueError(REASON_BAD_BODY)
-    return S3Evidence(value["access"], value["secret"]), backend
+    return value["access"], value["secret"]
+
+
+def checkpoint_store() -> GraphCheckpoints | None:
+    """Select private working state independently of the published evidence client."""
+    backend = os.environ.get("SPI_GRAPH_CHECKPOINT_BACKEND", "pvc")
+    if backend == "pvc":
+        return None
+    try:
+        return _checkpoint_client(backend)
+    except (OSError, ValueError, RecursionError, StoragePermanent):
+        msg = "GRAPH_CHECKPOINT_CONFIGURATION_INVALID"
+        raise RuntimeError(msg) from None
+
+
+def _checkpoint_client(backend: str) -> GraphCheckpoints:
+    """Reject wrong backends and reuse of the published evidence identity."""
+    if (
+        backend != "rustfs"
+        or os.environ.get("SPI_EVIDENCE_BACKEND") != "s3"
+        or not os.environ.get("SPI_POSTGRES_URL")
+    ):
+        raise ValueError(REASON_BAD_BACKEND)
+    access, secret = _read_pair("/graph-checkpoints/credentials.json")
+    if not re.fullmatch("[0-9a-f]{32}", access) or not re.fullmatch("[0-9a-f]{64}", secret):
+        raise ValueError(REASON_BAD_BODY)
+    writer_access, writer_secret = _read_pair(CREDENTIALS_PATH)
+    if access == writer_access or secret == writer_secret:
+        raise ValueError(REASON_BAD_BODY)
+    return GraphCheckpoints(access, secret, operation_seconds=5)
 
 
 def load_storage() -> tuple[S3Evidence | None, str]:
@@ -87,7 +124,9 @@ def load_storage() -> tuple[S3Evidence | None, str]:
     backend = os.environ.get("SPI_EVIDENCE_BACKEND", "legacy")
     path = os.environ.get("SPI_S3_WRITER_FILE")
     try:
-        return _load_credentials(path, backend)
+        result = _load_credentials(path, backend)
     except Exception:
         msg = CODE_INVALID
         raise RuntimeError(msg) from None
+    checkpoint_store()
+    return result

@@ -347,3 +347,25 @@ with `--mode verify --identity "$CHECKPOINT_DIR"` and the same receipt.
 No network calls occur during inventory. Verification makes no PUT requests.
 A partial run does not authorize cutover; keep the PVC and verify any later
 delta under a separate reviewed receipt before switching the worker.
+
+### Worker checkpoint selection (default PVC)
+
+`SPI_GRAPH_CHECKPOINT_BACKEND` defaults to `pvc`. The opt-in `rustfs`
+backend requires PostgreSQL, S3 evidence publication and a distinct
+`/graph-checkpoints/credentials.json` projected credential. Startup checks
+both credential pairs before job recovery. A missing, malformed or reused
+identity is not permission to fall back to disk. The worker reopens the
+projected credential when selecting a store, so a failed rotation also
+cannot redirect private bytes to the evidence writer.
+
+The remote path preserves the original two-field reference, reads the saved
+observation before resolving a graph, and reuses a stored PNG and collection
+time without another render. Only a missing object during capture allows
+creation. Reading a missing published reference is an integrity failure.
+Checkpoint RPCs have a five-second cap and respect earlier collection deadlines.
+Storage errors are worker failures rather than optional renderer gaps.
+
+This code does not activate the backend. Require a reviewed confidential
+transport, private credential delivery, a verified final snapshot and an
+idle cutover before selecting it. Do not select `pvc` again after new remote
+writes without first reconciling all new references, bytes and timestamps.
