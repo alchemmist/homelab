@@ -27,7 +27,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -40,7 +40,7 @@ jobs:
       - name: Collect Graph integrity result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: graph
@@ -48,7 +48,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -87,7 +87,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -100,7 +100,7 @@ jobs:
       - name: Collect Public HTTPS coverage result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: public-https
@@ -108,7 +108,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -145,7 +145,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -158,7 +158,7 @@ jobs:
       - name: Collect External witness verdict contracts (offline) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: production-witness-contracts
@@ -166,7 +166,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -207,7 +207,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -220,7 +220,7 @@ jobs:
       - name: Collect Rendered public entrance parity result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: ingress-parity
@@ -228,7 +228,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -268,7 +268,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -281,7 +281,7 @@ jobs:
       - name: Collect Observer access regression tests result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: observer-policy
@@ -289,7 +289,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -331,7 +331,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -344,7 +344,7 @@ jobs:
       - name: Collect Cluster lifecycle result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: tests-cluster
@@ -352,7 +352,7 @@ jobs:
           adapter: junit
           report-path: reports/tests-cluster.xml
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -389,7 +389,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -402,7 +402,7 @@ jobs:
       - name: Collect Documentation language result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: docs-language
@@ -410,7 +410,7 @@ jobs:
           adapter: native
           report-path: reports/docs-language.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -447,7 +447,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -460,7 +460,7 @@ jobs:
       - name: Collect YAML structure result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: yaml
@@ -468,7 +468,7 @@ jobs:
           adapter: native
           report-path: reports/yaml.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -505,7 +505,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -518,7 +518,7 @@ jobs:
       - name: Collect Python correctness result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: python
@@ -526,7 +526,7 @@ jobs:
           adapter: native
           report-path: reports/python.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -563,7 +563,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -576,7 +576,7 @@ jobs:
       - name: Collect Scoped Python rules result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: python-scopes
@@ -584,7 +584,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -621,7 +621,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -634,7 +634,7 @@ jobs:
       - name: Collect Python CI, script and test quotes (Q000, D300) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: scripts-q000
@@ -642,7 +642,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -679,7 +679,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -692,7 +692,7 @@ jobs:
       - name: Collect Python import order (I001) and unused CI/script/test imports (F401) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: deploy-i001
@@ -700,7 +700,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -738,7 +738,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -751,7 +751,7 @@ jobs:
       - name: Collect Credential hygiene result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: secrets
@@ -759,7 +759,7 @@ jobs:
           adapter: native
           report-path: reports/secrets.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -799,7 +799,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -812,7 +812,7 @@ jobs:
       - name: Collect JavaScript syntax result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: javascript
@@ -820,7 +820,7 @@ jobs:
           adapter: native
           report-path: reports/javascript.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -861,7 +861,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -874,7 +874,7 @@ jobs:
       - name: Collect Ownership contracts result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: ownership
@@ -882,7 +882,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -922,7 +922,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -935,7 +935,7 @@ jobs:
       - name: Collect Container recipes result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: docker
@@ -943,7 +943,7 @@ jobs:
           adapter: native
           report-path: reports/docker.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -981,7 +981,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -994,7 +994,7 @@ jobs:
       - name: Collect Deployed image vulnerabilities result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: image-cves
@@ -1002,7 +1002,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -1040,7 +1040,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -1055,7 +1055,7 @@ jobs:
       - name: Collect Delivery security result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: workflow
@@ -1063,7 +1063,7 @@ jobs:
           adapter: native
           report-path: reports/workflow.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -1105,7 +1105,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -1118,7 +1118,7 @@ jobs:
       - name: Collect Shell safety result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: shell
@@ -1126,7 +1126,7 @@ jobs:
           adapter: native
           report-path: reports/shell.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -1163,7 +1163,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -1176,7 +1176,7 @@ jobs:
       - name: Collect RustFS gateway public return types result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: rustfs-return-types
@@ -1184,7 +1184,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -1225,7 +1225,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -1238,7 +1238,7 @@ jobs:
       - name: Collect Dependency audit result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: dependencies
@@ -1246,7 +1246,7 @@ jobs:
           adapter: native
           report-path: reports/dependencies.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -1297,7 +1297,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -1310,7 +1310,7 @@ jobs:
       - name: Collect Integration tests result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: tests-medium
@@ -1318,7 +1318,7 @@ jobs:
           adapter: junit
           report-path: reports/tests-medium.xml
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -1359,7 +1359,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -1372,7 +1372,7 @@ jobs:
       - name: Collect Playbook safety result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: ansible
@@ -1380,7 +1380,7 @@ jobs:
           adapter: native
           report-path: reports/ansible.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -1418,7 +1418,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -1431,7 +1431,7 @@ jobs:
       - name: Collect Route bundle invariants result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: route-format
@@ -1439,7 +1439,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -1476,7 +1476,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -1489,7 +1489,7 @@ jobs:
       - name: Collect DNS baseline provenance result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: dns-baseline
@@ -1497,7 +1497,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -1538,7 +1538,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -1551,7 +1551,7 @@ jobs:
       - name: Collect Content route owners result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: route-content
@@ -1559,7 +1559,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -1600,7 +1600,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -1613,7 +1613,7 @@ jobs:
       - name: Collect Service route owners result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: route-services
@@ -1621,7 +1621,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -1662,7 +1662,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -1675,7 +1675,7 @@ jobs:
       - name: Collect Native owner assembly result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: route-assembly
@@ -1683,7 +1683,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -1722,7 +1722,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -1735,7 +1735,7 @@ jobs:
       - name: Collect Endpoint health decisions result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: route-health
@@ -1743,7 +1743,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -1781,7 +1781,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -1794,7 +1794,7 @@ jobs:
       - name: Collect Entrance survivor evidence result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: survivor-evidence
@@ -1802,7 +1802,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -1840,7 +1840,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -1853,7 +1853,7 @@ jobs:
       - name: Collect Reconciliation evidence boundary result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: reconciliation-evidence
@@ -1861,7 +1861,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
@@ -1898,7 +1898,7 @@ jobs:
       - name: Check pending node approval
         id: quality-gate
         if: github.event_name == 'pull_request'
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         continue-on-error: true
         with:
           operation: approval-gate
@@ -1911,7 +1911,7 @@ jobs:
       - name: Collect Synthetic canary decision boundary result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
         with:
           operation: collect
           node-id: canary-decision
@@ -1919,7 +1919,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 0404b6fa6af278bf0ca41272f7df45a522bcb901bd9602d6c501317c992698f2
+          graph-digest: b69dfbf7df9ed17bf821525640664161edab9c850218651f64412b9d446c4ba6
           approval-findings: "true"
           approval-files: "true"
           approval-node: "true"
