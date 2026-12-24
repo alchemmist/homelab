@@ -5,6 +5,7 @@ import yaml
 ns = "socrat-compute-canary"
 selector = {"matchLabels": {"kubernetes.io/metadata.name": ns}}
 counts = []
+roles = set()
 configs = []
 for obj in yaml.safe_load_all(sys.stdin):
     if not obj:
@@ -14,6 +15,31 @@ for obj in yaml.safe_load_all(sys.stdin):
         for k in obj["metadata"].get("labels", {})
     ):
         raise ValueError("Aggregated role")
+    kind, name = obj["kind"], obj["metadata"]["name"]
+    if kind == "ClusterRole" and name == "kueue-manager-role":
+        roles.add(kind)
+        for rule in obj["rules"]:
+            if set(rule["verbs"]) - {"get", "list", "watch"} and rule[
+                "apiGroups"
+            ] not in (["kueue.x-k8s.io"], ["events.k8s.io"]):
+                if not rule.get("resourceNames") or not set(rule["resources"]) <= {
+                    "customresourcedefinitions",
+                    "apiservices",
+                    "mutatingwebhookconfigurations",
+                    "validatingwebhookconfigurations",
+                }:
+                    raise ValueError("Unrestricted manager write")
+    if name == "kueue-job-writer":
+        if obj["metadata"]["namespace"] != ns:
+            raise ValueError("Writer outside canary")
+        roles.add(kind)
+        for rule in obj.get("rules", []):
+            if rule["apiGroups"] != ["batch"] or not set(rule["resources"]) <= {
+                "jobs",
+                "jobs/status",
+                "jobs/finalizers",
+            }:
+                raise ValueError("Unexpected resource")
     if obj["kind"] == "ConfigMap" and "controller_manager_config.yaml" in obj["data"]:
         config = yaml.safe_load(obj["data"]["controller_manager_config.yaml"])
         if (
@@ -41,6 +67,8 @@ for obj in yaml.safe_load_all(sys.stdin):
                 }:
                     raise ValueError(hook["name"])
         counts.append((scoped, len(obj["webhooks"]) - scoped))
+if roles != {"Role", "RoleBinding", "ClusterRole"}:
+    raise ValueError(roles)
 if len(configs) != 1 or sorted(counts) != [(19, 3), (19, 4)]:
     raise ValueError(counts)
 print("Verified batch-only manager, 38 scoped hooks and 7 Kueue-only hooks")
