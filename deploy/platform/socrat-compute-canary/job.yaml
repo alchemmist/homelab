@@ -1,7 +1,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: report-v1
+  name: report-v2
   namespace: socrat-compute-canary
 spec:
   activeDeadlineSeconds: 45
@@ -21,8 +21,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: task
-          image: ghcr.io/alchemmist/monori@sha256:0d1c51dfdea823b2981e4721bee9380e2fe881bdc841066a369b4f6dc8979205
-          imagePullPolicy: Never
+          image: docker.io/library/busybox@sha256:aa0fa572d0630601cc88d8f42cd617c4703cef2448bef4a1dbfdcd7c64c39e8a
+          imagePullPolicy: IfNotPresent
           command: [/bin/sh, -ec]
           args:
             - |
