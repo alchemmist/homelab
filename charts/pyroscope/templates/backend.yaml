@@ -68,6 +68,8 @@ spec:
             - -server.http-listen-address=0.0.0.0
             - -log.level=warn
           env:
+            - name: GOGC
+              value: "60"
             - name: GOMEMLIMIT
               value: 768MiB
             - name: GOMAXPROCS
