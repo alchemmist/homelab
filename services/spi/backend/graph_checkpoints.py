@@ -15,10 +15,15 @@ if TYPE_CHECKING:
         validate_graph,
         validate_png,
     )
-    from services.spi.backend.s3_evidence import MAX_BYTES, ImmutableStore, StoragePermanent
+    from services.spi.backend.s3_evidence import (
+        MAX_BYTES,
+        ImmutableStore,
+        StoragePermanent,
+        StorageTransient,
+    )
 else:
     from graph_contract import MAX_GRAPHS, canonical, validate_graph, validate_png
-    from s3_evidence import MAX_BYTES, ImmutableStore, StoragePermanent
+    from s3_evidence import MAX_BYTES, ImmutableStore, StoragePermanent, StorageTransient
 
 _HEX = re.compile(r"[0-9a-f]{64}")
 _CAPTURE_LIMIT = 65536
@@ -78,7 +83,22 @@ class GraphCheckpoints(ImmutableStore):
 
     _limit = MAX_BYTES + _HEADER_LIMIT
 
-    def save(self, event: str, render: str | None, data: bytes, collected: str | None) -> None:
+    def _deadline(self, deadline: float | None) -> float:
+        """Never extend the caller's collection budget for a checkpoint RPC."""
+        now = time.monotonic()
+        if deadline is not None and deadline <= now:
+            raise StorageTransient(reason="OPERATION_DEADLINE")
+        return min(now + self._seconds, deadline) if deadline is not None else now + self._seconds
+
+    def save(
+        self,
+        event: str,
+        render: str | None,
+        data: bytes,
+        collected: str | None,
+        *,
+        deadline: float | None = None,
+    ) -> None:
         """Verify existing bytes on retry, including the original collection timestamp."""
         key = _key(event, render)
         if (render is None) != (collected is None) or type(data) is not bytes:
@@ -86,12 +106,14 @@ class GraphCheckpoints(ImmutableStore):
         validate_checkpoint(data, collected)
         payload = (collected or "").encode("ascii") + b"\n" + data
         digest = hashlib.sha256(key.encode("ascii") + payload).digest()
-        self._ensure(key, digest + payload, time.monotonic() + self._seconds)
+        self._ensure(key, digest + payload, self._deadline(deadline))
 
-    def load(self, event: str, render: str | None) -> tuple[bytes, str | None] | None:
+    def load(
+        self, event: str, render: str | None, *, deadline: float | None = None
+    ) -> tuple[bytes, str | None] | None:
         """Only a real missing object permits fresh capture."""
         key = _key(event, render)
-        status, body = self._request("GET", key, b"", time.monotonic() + self._seconds)
+        status, body = self._request("GET", key, b"", self._deadline(deadline))
         if status == HTTPStatus.NOT_FOUND:
             return None
         payload = body[_DIGEST_BYTES:]
@@ -104,5 +126,8 @@ class GraphCheckpoints(ImmutableStore):
         if not separator or not header.isascii() or bool(header) != (render is not None):
             raise StoragePermanent
         collected = header.decode("ascii") or None
-        validate_checkpoint(data, collected)
+        try:
+            validate_checkpoint(data, collected)
+        except ValueError:
+            raise StoragePermanent from None
         return data, collected
