@@ -1,9 +1,14 @@
+{{- if not (kindIs "bool" .Values.rabbitDispatchEnabled) }}{{ fail "rabbitDispatchEnabled must be boolean" }}{{ end }}
+{{- if and .Values.rabbitDispatchEnabled (or (ne .Release.Namespace "identity") (ne (int .Values.replicas) 1) (not (regexMatch "@sha256:[a-f0-9]{64}$" .Values.image))) }}{{ fail "RabbitMQ requires one identity replica and a pinned compatible image" }}{{ end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: authwall
 spec:
   replicas: {{ .Values.replicas }}
+{{- if .Values.rabbitDispatchEnabled }}
+  strategy: {type: Recreate}
+{{- end }}
   selector:
     matchLabels: {app: authwall}
   template:
@@ -20,12 +25,26 @@ spec:
       tolerations:
         - {key: homelab.io/bootstrap, operator: Equal, value: "true", effect: NoSchedule}
       automountServiceAccountToken: false
+{{- if .Values.rabbitDispatchEnabled }}
+      volumes:
+        - name: rabbitmq
+          secret:
+            secretName: socrat-rabbitmq-authwall
+            items:
+              - {key: ca.crt, path: ca.crt}
+              - {key: RABBITMQ_USERNAME, path: RABBITMQ_USERNAME}
+              - {key: RABBITMQ_PASSWORD, path: RABBITMQ_PASSWORD}
+{{- end }}
       containers:
         - name: app
           image: {{ .Values.image }}
           ports: [{name: http, containerPort: 8080}]
           envFrom:
             - secretRef: {name: authwall}
+{{- if .Values.rabbitDispatchEnabled }}
+          env: [{name: AUTHWALL_RABBITMQ, value: "true"}]
+          volumeMounts: [{name: rabbitmq, mountPath: /rabbitmq, readOnly: true}]
+{{- end }}
           readinessProbe:
             httpGet: {path: /healthz, port: http}
           resources:

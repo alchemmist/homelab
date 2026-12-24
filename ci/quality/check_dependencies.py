@@ -860,6 +860,7 @@ def _unimplemented_lock_finding(rule: str, name: str) -> Finding:
 
 _AUTHWALL_LOCK = "services/authwall/uv.lock"
 _AUTHWALL_PUBLIC_DISTRIBUTIONS = {
+    "pika",
     "pillow",
     "psycopg",
     "psycopg-binary",
