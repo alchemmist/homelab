@@ -1,0 +1,65 @@
+# GitHub stage handoff candidate (#1085)
+
+This is an offline candidate, not an installed controller. Run one sidecar per
+worker, never inside n8n. The two workers have different application identities,
+Common vhosts, PostgreSQL databases, credentials and receipts. No changes to
+GitHub registration, n8n Redis, trigger authentication or the fast alert path.
+
+## Contract
+
+The existing Service port and stage paths do not change. The gateway checks
+`X-Worker-Token`, strips the push down to the repository, main ref and commit
+pair, and retains only stage inputs in the private database. Model decisions,
+rendered markdown and worker results are private: use restricted roles, backups
+and approved retention. Do not log request/response data or SQL parameters.
+The row is both outbox and receipt. Only its random UUID goes to `events`.
+Confirmed persistent mandatory delivery, explicit ACK after PostgreSQL claim,
+malformed ticket rejection to `dead`, and re-offer of live queued rows after
+broker loss are independent of workflow completion.
+
+A stage is unique per tenant, stage and head revision. Identical retries return
+the stored JSON array. Conflicting inputs return 409, including a different
+base for the same head. Non-main pushes return an empty array without a ticket.
+Do not change write mode, prompt, code or policy under existing receipts.
+Admission is per stage, not atomic across the workflow. A disconnect does not
+cancel an accepted stage. Only unclaimed requests younger than 20 seconds may
+start; expired requests are held, never silently reported successful. This is
+intentional backpressure, not an unlimited backlog for slow model calls.
+
+A timeout, invalid response or non-200 after claim is a hold. A crash may leave
+`claimed` even before the local POST. Neither state can automatically run again.
+Reconcile the execution, model and GitHub effects privately before deciding what
+happened. Partial PR closure is possible. Never clear receipts to force replay.
+Worker error bodies are not forwarded. A 503 or lost client response is not
+proof that the stage was not executed.
+
+## Cutover gates
+
+1. Resolve #1088 and reconcile worker ConfigMap drift. Verify loopback binding,
+   stage projections, maximum sizes and timeouts against approved live versions
+   with synthetic fixtures, including Wiki no-change and Blog dry-run paths.
+   No production requests or workflow replay. Run `python -m unittest
+   services.push_dispatch.tests.test_gateway` from the repository root with the
+   pinned image dependencies and run `tests/medium/test_push_sidecar.py`.
+2. Provision #1086 and verify per-worker policies, AMQPS trust, delivery,
+   admission and headroom. Separately approve one private database per tenant,
+   apply `schema.sql` once under its owner and grant the runtime only SELECT,
+   INSERT and UPDATE on its own table. Require verified TLS, a dedicated
+   `<tenant>-ledger` Secret with `DATABASE_URL` and `ca.crt`, and tested restore.
+   No privilege on n8n tables. Restrict ingress to the n8n runtime and egress to
+   the reviewed dependencies. No broker or database credentials in worker mounts.
+3. Build the image from this directory. Review its provenance and digest. Run
+   `python -m services.push_dispatch.sidecar TENANT IMAGE` from the repository
+   root to **print** two strategic merge patches. These are not standalone
+   manifests or commands to apply to the cluster. Integrate with the verified
+   owner source in a separate reviewed change. Never apply the historical
+   deployment scripts. Confirm one Recreate replica, original write settings,
+   worker listening only on loopback and Service targeting `handoff`. The new
+   readiness probe checks the thread and original HTTP listener, not deliveries.
+4. Fence admissions and drain old requests before changing either endpoint.
+   No overlap of direct and queued delivery. Start with Blog (writes disabled).
+   Verify natural receipts, ACKs, row states and absence of unexpected effects
+   before a separate Wiki window. Check queued age, stale claims, holds and DLQ;
+   empty queues alone are not acceptance. For rollback fence first, reconcile
+   outstanding effects, restore both Service target and worker binding together,
+   then resume. Preserve database, Secrets and queues.
