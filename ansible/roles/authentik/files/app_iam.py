@@ -15,6 +15,7 @@ LEGACY_GROUPS = [
     "homelab-observer",
     "homelab-machine-owner",
     "homelab-chat-user",
+    "argocd-kosm-operator",
     "lms-students",
     "lms-teachers",
 ]
