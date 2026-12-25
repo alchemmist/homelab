@@ -1,12 +1,19 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
+  - rollout.yaml
   - platform.yaml
   - reconciler.yaml
   - admission.yaml
   - postgres-network.yaml
   - system-controller.yaml
+generatorOptions:
+  annotations:
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
 configMapGenerator:
   - name: beta-reconciler
     namespace: wishlist-beta
     files: [config/reconcile.py]
+  - name: wishlist-rollout-status
+    namespace: wishlist-beta
+    files: [config/rollout.py]
