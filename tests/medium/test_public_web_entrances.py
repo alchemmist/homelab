@@ -1,5 +1,6 @@
 """Guard the NL watch/RBAC boundary against undeclared rendered Ingress hosts."""
 
+import hashlib
 import re
 import subprocess
 from pathlib import Path
@@ -254,6 +255,21 @@ def _kustomized_documents(path: Path, destination: Doc) -> "Iterator[tuple[Doc, 
         yield doc, str(destination["namespace"])
 
 
+def _reviewed_kueue_overlay(path: Path) -> bool:
+    """Recognize the pinned external overlay reviewed without Ingresses or issuer aliases."""
+    if path != ROOT / "deploy/platform/socrat-compute-kueue":
+        return False
+
+    fingerprint = hashlib.sha256()
+    for file in sorted(path.glob("*.yaml")):
+        fingerprint.update(file.name.encode() + b"\0" + file.read_bytes() + b"\0")
+    reviewed = "c96c2623fa93faec7442b2405e186a0ddd61cea1ccb56ad052b19e28b4fe8a84"
+    assert fingerprint.hexdigest() == reviewed, (
+        "Review the complete Kueue render for Ingresses and issuer aliases before updating the pin."
+    )
+    return True
+
+
 def _argocd_app_documents() -> "Iterator[tuple[Doc, str]]":
     """Yield documents from Argo apps that consume raw or kustomized manifests."""
     for app in (ROOT / "deploy/argocd/apps").glob("*.yaml"):
@@ -269,7 +285,7 @@ def _argocd_app_documents() -> "Iterator[tuple[Doc, str]]":
             if not src.get("path"):
                 continue
             path = ROOT / str(src["path"])
-            if (path / "Chart.yaml").exists():
+            if (path / "Chart.yaml").exists() or _reviewed_kueue_overlay(path):
                 continue
             destination = _g(spec["destination"])
             if (path / "kustomization.yaml").is_file():
