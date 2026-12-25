@@ -4,6 +4,9 @@ Manual sync only. This is the fixed report probe, not a general runner. Keep hos
 The API has no Service or Ingress. Use an authorized loopback-only port-forward.
 The dispatcher can create Jobs in the canary, so its credentials are privileged
 within that sandbox. Never give these credentials to a workload or PR.
+The dispatcher can delete any Job and read any Pod log in `socrat-compute-canary`.
+Labels are not an authorization boundary. Keep unrelated workloads and sensitive
+output out of this dedicated namespace.
 
 ## Before first sync
 
