@@ -1,0 +1,19 @@
+{
+  "tcp": {
+    "routers": {
+      "compute": {
+        "entryPoints": ["websecure"],
+        "rule": "HostSNI(`compute.socrat.alchemmist.xyz`)",
+        "service": "compute",
+        "tls": {"passthrough": true}
+      }
+    },
+    "services": {
+      "compute": {
+        "loadBalancer": {
+          "servers": [{"address": "compute-gateway.socrat-compute-api.svc.cluster.local:443"}]
+        }
+      }
+    }
+  }
+}
