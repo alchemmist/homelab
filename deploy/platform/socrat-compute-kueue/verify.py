@@ -1,3 +1,5 @@
+"""Check Kueue manager permissions and webhook scope."""
+
 import sys
 
 import yaml
@@ -14,24 +16,32 @@ for obj in yaml.safe_load_all(sys.stdin):
         k.startswith("rbac.authorization.k8s.io/aggregate-to-")
         for k in obj["metadata"].get("labels", {})
     ):
-        raise ValueError("Aggregated role")
+        message = "Aggregated role"
+        raise ValueError(message)
     kind, name = obj["kind"], obj["metadata"]["name"]
     if kind == "ClusterRole" and name == "kueue-manager-role":
         roles.add(kind)
         for rule in obj["rules"]:
-            if set(rule["verbs"]) - {"get", "list", "watch"} and rule[
-                "apiGroups"
-            ] not in (["kueue.x-k8s.io"], ["events.k8s.io"]):
-                if not rule.get("resourceNames") or not set(rule["resources"]) <= {
-                    "customresourcedefinitions",
-                    "apiservices",
-                    "mutatingwebhookconfigurations",
-                    "validatingwebhookconfigurations",
-                }:
-                    raise ValueError("Unrestricted manager write")
+            if (
+                set(rule["verbs"]) - {"get", "list", "watch"}
+                and rule["apiGroups"] not in (["kueue.x-k8s.io"], ["events.k8s.io"])
+                and (
+                    not rule.get("resourceNames")
+                    or not set(rule["resources"])
+                    <= {
+                        "customresourcedefinitions",
+                        "apiservices",
+                        "mutatingwebhookconfigurations",
+                        "validatingwebhookconfigurations",
+                    }
+                )
+            ):
+                message = "Unrestricted manager write"
+                raise ValueError(message)
     if name == "kueue-job-writer":
         if obj["metadata"]["namespace"] != ns:
-            raise ValueError("Writer outside canary")
+            message = "Writer outside canary"
+            raise ValueError(message)
         roles.add(kind)
         for rule in obj.get("rules", []):
             if rule["apiGroups"] != ["batch"] or not set(rule["resources"]) <= {
@@ -39,7 +49,8 @@ for obj in yaml.safe_load_all(sys.stdin):
                 "jobs/status",
                 "jobs/finalizers",
             }:
-                raise ValueError("Unexpected resource")
+                message = "Unexpected resource"
+                raise ValueError(message)
     if obj["kind"] == "ConfigMap" and "controller_manager_config.yaml" in obj["data"]:
         config = yaml.safe_load(obj["data"]["controller_manager_config.yaml"])
         if (
@@ -47,7 +58,8 @@ for obj in yaml.safe_load_all(sys.stdin):
             or config["manageJobsWithoutQueueName"] is not False
             or config["managedJobsNamespaceSelector"] != selector
         ):
-            raise ValueError("Unsafe manager settings")
+            message = "Unsafe manager settings"
+            raise ValueError(message)
         configs.append(config)
     if "webhooks" in obj:
         scoped = 0

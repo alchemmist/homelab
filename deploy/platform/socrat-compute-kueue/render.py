@@ -1,7 +1,11 @@
+"""Restrict Kueue job writes to the canary namespace."""
+
 import sys
 
 import yaml
 
+EXPECTED_LABELS = 72
+EXPECTED_BATCH_RULES = 2
 removed = 0
 jobs = []
 read = {"get", "list", "watch"}
@@ -14,7 +18,8 @@ for obj in yaml.safe_load_all(sys.stdin):
     if obj["kind"] == "ClusterRole":
         if obj["metadata"]["name"] == "kueue-manager-role":
             rules = []
-            for rule in obj["rules"]:
+            for original in obj["rules"]:
+                rule = original
                 (group,) = rule["apiGroups"]
                 if group == "batch":
                     jobs.append(rule)
@@ -31,25 +36,27 @@ for obj in yaml.safe_load_all(sys.stdin):
                 del labels[name]
                 removed += 1
     yaml.safe_dump(obj, sys.stdout, explicit_start=True, sort_keys=False)
-if removed != 72:
-    raise ValueError("Unexpected role aggregation footprint")
+if removed != EXPECTED_LABELS:
+    message = "Unexpected role aggregation footprint"
+    raise ValueError(message)
 
-if len(jobs) != 2:
-    raise ValueError("Unexpected batch rules")
+if len(jobs) != EXPECTED_BATCH_RULES:
+    message = "Unexpected batch rules"
+    raise ValueError(message)
 for obj in [
-    dict(apiVersion=rbac + "/v1", kind="Role", metadata=meta, rules=jobs),
-    dict(
-        apiVersion=rbac + "/v1",
-        kind="RoleBinding",
-        metadata=meta,
-        subjects=[
-            dict(
-                kind="ServiceAccount",
-                name="kueue-controller-manager",
-                namespace="kueue-system",
-            )
+    {"apiVersion": rbac + "/v1", "kind": "Role", "metadata": meta, "rules": jobs},
+    {
+        "apiVersion": rbac + "/v1",
+        "kind": "RoleBinding",
+        "metadata": meta,
+        "subjects": [
+            {
+                "kind": "ServiceAccount",
+                "name": "kueue-controller-manager",
+                "namespace": "kueue-system",
+            }
         ],
-        roleRef=dict(apiGroup=rbac, kind="Role", name=meta["name"]),
-    ),
+        "roleRef": {"apiGroup": rbac, "kind": "Role", "name": meta["name"]},
+    },
 ]:
     yaml.safe_dump(obj, sys.stdout, explicit_start=True, sort_keys=False)
