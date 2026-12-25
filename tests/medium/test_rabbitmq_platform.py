@@ -437,6 +437,9 @@ def test_authentik_mounts_only_staged_common_blueprint() -> None:
         "rabbitmq-common-monitors",
         "rabbitmq-common-developers-spi-triage",
         "rabbitmq-common-developers-wishlist",
+        "rabbitmq-common-developers-authwall",
+        "rabbitmq-common-developers-blog-updates-worker",
+        "rabbitmq-common-developers-wiki-openapi-worker",
     }
     assert all(g["attrs"] == {"is_superuser": False} for g in groups)
     assert not any(e["model"] == "authentik_core.user" for e in blueprint["entries"])
@@ -469,6 +472,9 @@ def test_owner_admission_and_administrator_scopes(tier: str) -> None:
     if tier == "common":
         expected.add("rabbitmq-common-developers-spi-triage")
         expected.add("rabbitmq-common-developers-wishlist")
+        expected.add("rabbitmq-common-developers-authwall")
+        expected.add("rabbitmq-common-developers-blog-updates-worker")
+        expected.add("rabbitmq-common-developers-wiki-openapi-worker")
     assert {
         e["identifiers"]["name"] for e in items if e["model"] == "authentik_core.group"
     } == expected
@@ -483,10 +489,17 @@ def test_owner_admission_and_administrator_scopes(tier: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "namespace"), [("spi-triage", "automation"), ("wishlist", "wishlist")]
+    ("name", "namespace"),
+    [
+        ("spi-triage", "automation"),
+        ("wishlist", "wishlist"),
+        ("authwall", "identity"),
+        ("blog-updates-worker", "automation"),
+        ("wiki-openapi-worker", "automation"),
+    ],
 )
 def test_application_tenant_is_scoped_to_worker(name: str, namespace: str) -> None:
-    """Keep the SPI alert transport separate from n8n and the queue UI."""
+    """Scope each tenant to its own application, never to the shared n8n runtime."""
     resources = render()
     assert (
         field(resources["Vhost", name], "spec", "rabbitmqClusterReference", "name")
@@ -502,6 +515,10 @@ def test_application_tenant_is_scoped_to_worker(name: str, namespace: str) -> No
         assert field(queue, "spec", "type") == "classic"
         assert field(queue, "spec", "durable") is True
         assert field(queue, "spec", "deletionPolicy") == "retain"
+    work = resources["Binding", name + "-work"]
+    assert field(work, "spec", "vhost") == name
+    assert field(work, "spec", "source") == "events"
+    assert field(work, "spec", "routingKey") == field(work, "spec", "destination") == "work"
     policy = resources["Policy", name]
     assert field(policy, "spec", "vhost") == name
     assert field(policy, "spec", "pattern") == "^work$"
