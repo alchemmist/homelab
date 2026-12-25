@@ -36,4 +36,22 @@ tenants:
     app: wishlist
     connections: 4
     queues: 2
+  - name: blog-updates-worker
+    namespace: automation
+    tier: common
+    app: blog-updates-worker
+    connections: 4
+    queues: 2
+  - name: wiki-openapi-worker
+    namespace: automation
+    tier: common
+    app: wiki-openapi-worker
+    connections: 4
+    queues: 2
+  - name: authwall
+    namespace: identity
+    tier: common
+    app: authwall
+    connections: 4
+    queues: 2
 ...
