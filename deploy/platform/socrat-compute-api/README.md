@@ -23,6 +23,9 @@ output out of this dedicated namespace.
    kubeconfig `tokenFile` path. Never print the token or copy it into the ConfigMap.
    The local-path claim binds at first scheduling. Verify node placement, bound claim,
    one ready replica, cross-namespace RBAC and absence of external endpoints.
+   Confirm the kubelet readiness probe succeeds with ingress denied. Separately
+   forward port 8080 to `127.0.0.1` only and check `/healthz` through the tunnel.
+   Stop if either check fails; do not relax the ingress policy.
 5. Verify unauthorized requests fail and an authenticated duplicate submission reuses
    the same ID across a controller replacement. Check Kueue admission, final report
    and eventual zero Job count after TTL. Health alone does not test the dispatcher.
