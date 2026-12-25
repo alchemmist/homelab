@@ -1,0 +1,27 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kueue-job-writer
+  namespace: socrat-compute-canary
+rules:
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [delete, get, list, patch, update, watch]
+  - apiGroups: [batch]
+    resources: [jobs/finalizers, jobs/status]
+    verbs: [get, patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kueue-job-writer
+  namespace: socrat-compute-canary
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kueue-job-writer
+subjects:
+  - kind: ServiceAccount
+    name: kueue-controller-manager
+    namespace: kueue-system
