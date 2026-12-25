@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import cast
+from zlib import adler32
 
 import yaml
 
@@ -418,9 +419,10 @@ def test_compute_http01_is_opt_in_and_solver_only() -> None:
     expected = yaml.safe_load(str(_child(original, "data")["monori.yaml"]))
     for section in ("routers", "services"):
         assert "compute-http01" not in expected["http"][section]
+    host = "compute.socrat.alchemmist.xyz"
     expected["http"]["routers"]["compute-http01"] = {
         "rule": (
-            "Host(`compute.socrat.alchemmist.xyz`) && Method(`GET`) && "
+            f"Host(`{host}`) && Method(`GET`) && "
             "PathRegexp(`^/[.]well-known/acme-challenge/[A-Za-z0-9_-]{22,128}$`)"
         ),
         "entryPoints": ["web"],
@@ -430,6 +432,8 @@ def test_compute_http01_is_opt_in_and_solver_only() -> None:
     edge = Path("deploy/platform/socrat-compute-api/edge")
     service = yaml.safe_load((edge / "solver-service.yaml").read_text())
     policy = yaml.safe_load((edge / "solver-policy.yaml").read_text())
+    domain = service["spec"]["selector"]["acme.cert-manager.io/http-domain"]
+    assert domain == str(adler32(host.encode()))
     assert service["spec"]["selector"] == policy["spec"]["podSelector"]["matchLabels"]
     assert service["spec"]["type"] == "ClusterIP"
     assert service["spec"]["ports"] == [
