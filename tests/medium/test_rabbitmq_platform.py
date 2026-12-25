@@ -604,7 +604,7 @@ def test_wishlist_notifications_are_opt_in(app: str) -> None:
     assert "links.json" not in rendered
     if app == "wishlist":
         assert template["metadata"]["labels"]["app"] == "wishlist"
-        assert "socrat-rabbitmq-wishlist" in rendered and "links.json" not in rendered
+        assert "socrat-rabbitmq-wishlist" in rendered
         assert mounts["wishlist-notifications"] == {"pg-ca", "rabbitmq", "notify"}
         assert not mounts["wishlist"].intersection({"rabbitmq", "notify"})
         assert "pairing" in mounts[app]
