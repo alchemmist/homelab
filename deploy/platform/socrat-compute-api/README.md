@@ -11,6 +11,9 @@ output out of this dedicated namespace.
 ## Before first sync
 
 1. Verify Kueue, `sc-canary`, `compute` and the existing canary isolation and quotas.
+   Require `WaitForFirstConsumer` on `local-path` and confirm the provisioner
+   supports `socrat-0`. After binding, compare the PV node affinity with the Pod
+   selector before submitting probes. Stop on mismatch; never recreate the claim.
 2. From the merged revision apply only `bootstrap.yaml` with server-side apply.
    Verify the restricted namespace and ingress deny policy before adding credentials.
 3. Provision `registry` (dedicated pull-only Harbor identity) and `compute-tokens`
