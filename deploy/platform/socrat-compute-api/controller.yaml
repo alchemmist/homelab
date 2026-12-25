@@ -53,7 +53,7 @@ spec:
     spec:
       nodeSelector: {kubernetes.io/hostname: socrat-0}
       serviceAccountName: controller
-      automountServiceAccountToken: true
+      automountServiceAccountToken: false
       imagePullSecrets: [{name: registry}]
       securityContext:
         runAsNonRoot: true
@@ -81,11 +81,51 @@ spec:
             requests: {cpu: 50m, memory: 96Mi}
             limits: {cpu: 300m, memory: 256Mi}
           volumeMounts:
+            - name: api-identity
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
             - {name: state, mountPath: /state}
             - {name: tmp, mountPath: /tmp}
             - {name: auth, mountPath: /auth, readOnly: true}
             - {name: client, mountPath: /client, readOnly: true}
+        - name: gateway
+          image: "docker.io/library/nginx:1.31.2-alpine@sha256:\
+            54f2a904c251d5a34adf545a72d32515a15e08418dae0266e23be2e18c66fefa"
+          command: [nginx, -c, /config/nginx.conf, -g, daemon off;]
+          readinessProbe:
+            tcpSocket: {port: 8443}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 50m, memory: 48Mi}
+          volumeMounts:
+            - {name: gateway-config, mountPath: /config, readOnly: true}
+            - {name: gateway-tls, mountPath: /tls, readOnly: true}
+            - {name: gateway-tmp, mountPath: /tmp}
       volumes:
+        - name: api-identity
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - {key: ca.crt, path: ca.crt}
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef: {fieldPath: metadata.namespace}
+        - name: gateway-config
+          configMap: {name: compute-tls-proxy}
+        - name: gateway-tls
+          secret: {secretName: compute-private-tls, defaultMode: 288}
+        - name: gateway-tmp
+          emptyDir: {sizeLimit: 16Mi}
         - name: state
           persistentVolumeClaim: {claimName: ledger}
         - name: tmp
