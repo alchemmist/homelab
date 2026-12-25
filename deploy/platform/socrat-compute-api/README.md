@@ -32,6 +32,12 @@ local-path quota. Stop submissions at 800 MiB, on disk pressure or if usage is
 unknown. Job TTL does not prune SQLite history. Drain and arrange a verified
 backup and capacity review before resuming; do not truncate the ledger.
 
+## Maintenance and rollback
+
+Before cordoning or draining `socrat-0`, stop submissions and drain active Jobs.
+Expect API downtime during node maintenance. After uncordoning, verify the same
+volume, readiness and duplicate ID reuse before reopening submissions.
+
 Stop submissions and drain before rollback. Suspend the controller and revoke the
 binding via Git. Do not delete the namespace, claim or ledger. The local SQLite
 ledger is not replicated; never scale above one replica or move to another node.
