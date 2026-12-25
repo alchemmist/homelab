@@ -87,3 +87,37 @@ Check the authenticated `GET /v1/stats` on the same loopback tunnel for per-stat
 counts and observed mean wait, run and total seconds. Short Jobs may have no
 observed running state; missing timings are not zero. Confirm quota release after
 TTL. To revert this upgrade, drain and revert the digest in Git before syncing.
+
+## Scoped credentials (private rollout)
+
+Controller revision `6f29ee2e09375868834ee7d52d99455a71e716ce` adds the
+`api_tokens` table to the existing SQLite ledger on startup. It does not expose
+a management API. The namespace remains ingress-denied with no Service. Keep the
+bootstrap bearer private. No CI secret, public route or Authentik change is part
+of this rollout.
+
+Drain before the targeted manual sync. Verify ledger continuity, existing report
+lookup and the admission limits. Run credential management only as a trusted
+operator inside the controller, never inside a workload or a CI job. The module
+`python -m compute.tokens probe` accepts these subcommands:
+
+- `issue NAME --template mutation --days 30` creates one 256-bit bearer. Only a
+  digest is retained. The output must go directly into private storage using a
+  non-interactive pipe, without shell tracing, terminal output or command-line
+  secret values. Never run this through a logging wrapper.
+- `list` shows metadata including expiry and approximate last use, not secrets.
+- `revoke NAME` disables subsequent requests, not running work. Rotate by issuing
+  a different name, switching clients, verifying and revoking the old name.
+  Names cannot be reused. Maximum lifetime is 90 days.
+
+Test with a disposable token over a loopback-only forward: mutation allowed,
+report rejected, other templates hidden from logs, cancellation and statistics.
+Revoke and verify 401. Tokens cover all jobs of their authorized templates in
+a project, not just jobs submitted by one token. Do not share projects across
+trust boundaries. Restoring an old ledger can undo revocations: keep ingress
+closed and revalidate grants before service recovery.
+
+For rollback drain and revert the image digest in Git. The previous controller
+ignores the additive table and accepts the original bootstrap key. Preserve the
+ledger. A future HTTPS gateway must reject bootstrap credentials and enforce
+request limits before opening any ingress.
