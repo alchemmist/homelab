@@ -415,8 +415,10 @@ def test_compute_http01_is_opt_in_and_solver_only() -> None:
     (modified,) = [d for d in candidate if _child(d, "metadata")["name"] == "moscow-local-sni"]
     data = _child(modified, "data")
     graph = yaml.safe_load(str(data["monori.yaml"]))
-    router = graph["http"]["routers"].pop("compute-http01")
-    assert router == {
+    expected = yaml.safe_load(str(_child(original, "data")["monori.yaml"]))
+    for section in ("routers", "services"):
+        assert "compute-http01" not in expected["http"][section]
+    expected["http"]["routers"]["compute-http01"] = {
         "rule": (
             "Host(`compute.socrat.alchemmist.xyz`) && Method(`GET`) && "
             "PathRegexp(`^/[.]well-known/acme-challenge/[A-Za-z0-9_-]{22,128}$`)"
@@ -435,9 +437,9 @@ def test_compute_http01_is_opt_in_and_solver_only() -> None:
     ]
     meta = service["metadata"]
     url = f"http://{meta['name']}.{meta['namespace']}.svc.cluster.local:8089"
-    assert graph["http"]["services"].pop("compute-http01") == {
+    expected["http"]["services"]["compute-http01"] = {
         "loadBalancer": {"passHostHeader": True, "servers": [{"url": url}]}
     }
     data["monori.yaml"] = _child(original, "data")["monori.yaml"]
-    assert graph == yaml.safe_load(str(data["monori.yaml"]))
+    assert graph == expected
     assert candidate == baseline
