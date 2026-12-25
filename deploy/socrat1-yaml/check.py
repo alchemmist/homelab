@@ -9,7 +9,7 @@ from pathlib import Path
 from yamllint import linter
 from yamllint.config import YamlLintConfig
 
-MAX_REPORTS = 3
+MAX_REPORTED_PER_FILE = 3
 RULES = YamlLintConfig(file=str(Path(__file__).with_name("yamllint.yaml")))
 
 
@@ -19,7 +19,7 @@ def check(entry: tuple[str, str]) -> int:
     data = subprocess.check_output(["git", "cat-file", "blob", oid])
     errors = 0
     for issue in linter.run(data.decode(), RULES, filepath=path):
-        if errors < MAX_REPORTS:
+        if errors < MAX_REPORTED_PER_FILE:
             print(f"{path!r}:{issue.line}:{issue.column}: {issue.rule or 'syntax'}")
         errors += 1
     return errors

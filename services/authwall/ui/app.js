@@ -13,7 +13,7 @@ function openQueue() {
 function renderQueue() {
   const items = [...jobs.values()];
   $("#queue").innerHTML = items.map((job) => `<li><span>${job.name}</span><span>${job.url ? `<a href="${job.url}" target="_blank" rel="noopener">n8n</a>` : job.state}</span></li>`).join("");
-  const pending = items.some((job) => job.state === "sending" || job.state === "processing" || job.state === "uploaded");
+  const pending = items.some((job) => job.state === "sending" || job.state === "processing" || job.state === "queued" || job.state === "uploaded");
   const failed = items.some((job) => job.state === "failed");
   const done = items.length > 0 && items.every((job) => job.state === "ready");
   $("#save-status").textContent = failed ? "Needs attention" : done ? "Ready" : `Processing ${items.filter((job) => job.state !== "ready").length}`;
