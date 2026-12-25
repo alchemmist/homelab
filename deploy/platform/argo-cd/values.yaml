@@ -38,7 +38,6 @@ configs:
     policy.default: role:unassigned
     scopes: "[groups]"
 controller:
-  # Controller-only move; server/repo/Redis and identity stay on0.
   nodeSelector:
     kubernetes.io/hostname: socrat-5
     kubernetes.io/os: linux
@@ -112,6 +111,12 @@ redis:
 redis-ha:
   enabled: false
 repoServer:
+  nodeSelector:
+    kubernetes.io/hostname: socrat-1
+    kubernetes.io/os: linux
+  env:
+    - name: GOGC
+      value: "70"
   replicas: 1
   resources:
     limits:
