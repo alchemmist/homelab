@@ -131,6 +131,9 @@ spec:
           resources:
 {{ toYaml .Values.resources | indent 12 }}
           volumeMounts:
+          {{- if .Values.wishlistNotifications }}
+            - {name: pairing, mountPath: /run/notify, readOnly: true}
+          {{- end }}
           {{- if .Values.postgresEnabled }}
             - {name: pg-ca, mountPath: /pg-ca, readOnly: true}
           {{- end }}
@@ -162,6 +165,10 @@ spec:
       {{- end }}
       volumes:
       {{- if .Values.wishlistNotifications }}
+        - name: pairing
+          secret:
+            secretName: wishlist-notifications
+            items: [{key: pairing, path: pairing}]
         - name: rabbitmq
           secret: {secretName: socrat-rabbitmq-wishlist}
         - name: notify
