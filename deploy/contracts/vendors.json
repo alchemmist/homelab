@@ -195,7 +195,7 @@
         "templates/NOTES.txt": "f2b961d0c0b4acf5578b3cd5cf476e0657de62ff0dd79124d17d4dee882e3f01",
         "templates/_helpers.tpl": "8d85e29e7587d40d6a3326800d8e785d8b7a5a54341d3e7d6c5e0c6d41b4568d",
         "templates/configmap-litellm.yaml": "2fc13f61cc4af76e6c0991c5f96db1fccae4cdd4f348d8459a6b6918ca870096",
-        "templates/deployment.yaml": "1dc85e3f395ad596391e76a226d9f393571b7fe05da6b7d423a3855c06ac87dc",
+        "templates/deployment.yaml": "0414215e68453337f319c33dc94e90331a71c8f5786ed0b84be15acbf3ce37fa",
         "templates/extra-resources.yaml": "a9237cea5cf9e0f6aa508aef6ce22ab92c56cf3dae0b113e8372f09a4cae8002",
         "templates/hpa.yaml": "511be49b8a219e1c25a404a4afc8e28a4d3c5c9d8d81dbc9d892af14aff74246",
         "templates/ingress.yaml": "dc0dbd273f8a9677b95ba6b377635d87bfea1c22cfe9028bbf8821d67072cee0",
