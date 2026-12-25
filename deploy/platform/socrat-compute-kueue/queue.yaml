@@ -1,0 +1,36 @@
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: sc-canary
+spec:
+  nodeLabels:
+    kubernetes.io/hostname: socrat-0
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: sc-canary
+spec:
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: socrat-compute-canary
+  queueingStrategy: StrictFIFO
+  resourceGroups:
+    - coveredResources: [cpu, memory, ephemeral-storage]
+      flavors:
+        - name: sc-canary
+          resources:
+            - name: cpu
+              nominalQuota: 100m
+            - name: memory
+              nominalQuota: 64Mi
+            - name: ephemeral-storage
+              nominalQuota: 32Mi
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  name: compute
+  namespace: socrat-compute-canary
+spec:
+  clusterQueue: sc-canary
