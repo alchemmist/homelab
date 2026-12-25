@@ -10,14 +10,14 @@ metadata:
   name: wishlist-rollout-status
   namespace: argocd
 rules:
-- apiGroups:
-  - argoproj.io
-  resources:
-  - applications
-  verbs:
-  - get
-  resourceNames:
-  - wishlist-beta
+  - apiGroups:
+      - argoproj.io
+    resources:
+      - applications
+    verbs:
+      - get
+    resourceNames:
+      - wishlist-beta
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -25,9 +25,9 @@ metadata:
   name: wishlist-rollout-status
   namespace: argocd
 subjects:
-- kind: ServiceAccount
-  name: wishlist-rollout-status
-  namespace: wishlist-beta
+  - kind: ServiceAccount
+    name: wishlist-rollout-status
+    namespace: wishlist-beta
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -39,12 +39,12 @@ metadata:
   name: wishlist-rollout-status
   namespace: wishlist-beta
 rules:
-- apiGroups:
-  - platform.kosm.io
-  resources:
-  - kosmservices
-  verbs:
-  - list
+  - apiGroups:
+      - platform.kosm.io
+    resources:
+      - kosmservices
+    verbs:
+      - list
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -52,9 +52,9 @@ metadata:
   name: wishlist-rollout-status
   namespace: wishlist-beta
 subjects:
-- kind: ServiceAccount
-  name: wishlist-rollout-status
-  namespace: wishlist-beta
+  - kind: ServiceAccount
+    name: wishlist-rollout-status
+    namespace: wishlist-beta
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -82,32 +82,33 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       containers:
-      - name: status
-        image: python:3.13-alpine@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8
-        command:
-        - python
-        - -B
-        - /script/rollout.py
-        resources:
-          requests:
-            cpu: 10m
-            memory: 24Mi
-          limits:
-            memory: 64Mi
-        securityContext:
-          allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: true
-          capabilities:
-            drop:
-            - ALL
-        volumeMounts:
-        - name: script
-          mountPath: /script
-          readOnly: true
+        - name: status
+          image:
+            python:3.13-alpine@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8
+          command:
+            - python
+            - -B
+            - /script/rollout.py
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: script
+              mountPath: /script
+              readOnly: true
       volumes:
-      - name: script
-        configMap:
-          name: wishlist-rollout-status
+        - name: script
+          configMap:
+            name: wishlist-rollout-status
 ---
 apiVersion: v1
 kind: Service
@@ -118,8 +119,8 @@ spec:
   selector:
     app: wishlist-rollout-status
   ports:
-  - port: 80
-    targetPort: 8080
+    - port: 80
+      targetPort: 8080
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -131,17 +132,17 @@ metadata:
 spec:
   ingressClassName: traefik
   tls:
-  - hosts:
-    - wishlist-rollout-status.kosm.socrat.alchemmist.xyz
-    secretName: wishlist-rollout-status-tls
+    - hosts:
+        - wishlist-rollout-status.kosm.socrat.alchemmist.xyz
+      secretName: wishlist-rollout-status-tls
   rules:
-  - host: wishlist-rollout-status.kosm.socrat.alchemmist.xyz
-    http:
-      paths:
-      - path: /status/
-        pathType: Prefix
-        backend:
-          service:
-            name: wishlist-rollout-status
-            port:
-              number: 80
+    - host: wishlist-rollout-status.kosm.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /status/
+            pathType: Prefix
+            backend:
+              service:
+                name: wishlist-rollout-status
+                port:
+                  number: 80
