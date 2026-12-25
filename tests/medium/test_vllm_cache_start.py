@@ -21,7 +21,11 @@ def render(*options: str) -> tuple[list[str], list[str]]:
     output = subprocess.check_output(
         ["helm", "template", "vllm", str(CHART), "-n", "llm", *options], text=True
     )
-    (deploy,) = (doc for doc in yaml.safe_load_all(output) if doc["kind"] == "Deployment")
+    (deploy,) = (
+        doc
+        for doc in yaml.safe_load_all(output)
+        if doc["kind"] == "Deployment" and doc["metadata"]["name"] == "vllm"
+    )
     (container,) = deploy["spec"]["template"]["spec"]["containers"]
     return container.get("command", []), container["args"]
 
@@ -34,7 +38,9 @@ def test_image_change_retains_native_entrypoint() -> None:
 @pytest.mark.parametrize("sdk", [False, True])
 def test_rendered_cache_selection(tmp_path: Path, *, sdk: bool) -> None:
     """Only a complete matching snapshot can replace the hub model argument."""
-    options = ["-f", str(ROOT / "deploy/monitoring/otel-vllm-sdk-values.yaml")] if sdk else []
+    options = (
+        ["-f", str(ROOT / "deploy/monitoring/otel-vllm-sdk-values.yaml")] if sdk else []
+    )
     command, args = render(*options)
     assert command[:2] == ["/bin/sh", "-ec"]
     assert command[2].count(CLI) == 1
@@ -52,7 +58,10 @@ def test_rendered_cache_selection(tmp_path: Path, *, sdk: bool) -> None:
     def check(argv: list[str], *, warm: bool = False) -> None:
         output = subprocess.check_output(
             [*command, *argv],
-            env={"HF_HOME": str(tmp_path), "PATH": f"{Path(sys.executable).parent}:{os.defpath}"},
+            env={
+                "HF_HOME": str(tmp_path),
+                "PATH": f"{Path(sys.executable).parent}:{os.defpath}",
+            },
             text=True,
         )
         offline, actual = json.loads(output.splitlines()[-1])
@@ -110,3 +119,18 @@ def test_shared_tokenizer_blob(tmp_path: Path) -> None:
     outside.write_bytes(payload)
     shared.symlink_to(outside)
     assert not matches(tokenizer, repo, digest)
+
+
+@pytest.mark.parametrize("rollback", [False, True])
+def test_gpu_backend_selection(rollback: bool) -> None:
+    """The active and rollback profiles must assign the single GPU exactly once."""
+    args = ["helm", "template", "vllm", str(CHART), "-n", "llm"]
+    if rollback:
+        args.extend(["-f", str(ROOT / "deploy/vllm/profiles/qwen3.8-27b.yaml")])
+    resources = yaml.safe_load_all(subprocess.check_output(args, text=True))
+    replicas = {
+        doc["metadata"]["name"]: doc["spec"]["replicas"]
+        for doc in resources
+        if doc["kind"] == "Deployment"
+    }
+    assert replicas == {"vllm": int(rollback), "muse": int(not rollback)}

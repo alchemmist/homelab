@@ -18,7 +18,7 @@ parser.add_argument(
     help="Check only DNS and anonymous rejection; do not read credentials or change state",
 )
 args = parser.parse_args()
-desired_models = args.model or ["qwen3.8-27b"]
+desired_models = args.model or ["muse-glimmer-1.5-30b"]
 
 
 def kubectl(*argv: str, data: str | None = None) -> str:
