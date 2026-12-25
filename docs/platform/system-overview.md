@@ -8,11 +8,13 @@ This guide reflects the migrations accepted on 16 November 2026. Git describes i
 
 Use lowercase inventory node names. A change made only in Rancher is not a durable configuration change; follow the owning Application or Ansible role in Git.
 
-- Applications: `deploy/argocd/apps/`. Follow each Application to its values file.
+- Cluster stack: `kosm.toml` declares Argo CD, the homepage and the Application catalog.
+  Follow the catalog Applications in `deploy/argocd/apps/` to their values files.
 - Ansible inventory: `ansible/inventory/hosts.yml`. Mesh registry: `wg_socrat_nodes` in `ansible/inventory/group_vars/Socrat/cluster.yml`.
 - Shared issuer transport and its consumers: `deploy/contracts/infrastructure.json`. `ci/check_infrastructure_contracts.py` checks it offline by default; `--write` updates repository files only.
-- Argo CD: `deploy/platform/argo-cd/values.yaml` is canonical; `deploy/argocd/values.yaml` is a compatibility symlink. Use `ansible/playbooks/argocd.yml` only for an explicitly authorized installation in an empty environment. The Git Application manages the existing release.
-- See the [topic index](../README.md) for runbooks. The [archived chronology](../records/handoffs/cluster-chronology-20261116.md) is not a reference for current placement.
+- Argo CD: `deploy/platform/argo-cd/values.yaml` is canonical, and `deploy/argocd/values.yaml` is a compatibility symlink.
+  The [Kosm handoff](../plans/kosm-socrat-home.md) records the ownership change and rollback.
+
 
 ## Choose the next question
 

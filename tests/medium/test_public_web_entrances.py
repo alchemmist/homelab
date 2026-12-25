@@ -2,6 +2,7 @@
 
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -38,7 +39,9 @@ def _load_ordered(text: str) -> object:
 
 REGISTRY: Doc = _g(_load_ordered(CATALOG.read_text()))
 CAT: Doc = _g(REGISTRY["hosts"])
-WATCH = set(cast("list[str]", _g(yaml.safe_load(VALUES.read_text()))["watchNamespaces"]))
+WATCH = set(
+    cast("list[str]", _g(yaml.safe_load(VALUES.read_text()))["watchNamespaces"])
+)
 
 TLS_SOURCE_MAX_CHARS = 253
 DNS_LABEL_RE = r"[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?"
@@ -159,7 +162,9 @@ def test_catalog_scope() -> None:
                 assert record.get("route", "web") == "web"
                 source = cast("str", record["tlsSourceName"])
                 assert len(source) <= TLS_SOURCE_MAX_CHARS
-                assert all(re.fullmatch(DNS_LABEL_RE, label) for label in source.split("."))
+                assert all(
+                    re.fullmatch(DNS_LABEL_RE, label) for label in source.split(".")
+                )
             assert record.get("route", "web") in {
                 "web",
                 "reserved",
@@ -169,13 +174,17 @@ def test_catalog_scope() -> None:
             assert record["dns"] in {"static", "managed", "external"}
     assert _g(_g(CAT["traefik-edge"])["vpn.alchemmist.xyz"])["route"] == "vpn-transit"
     assert _g(_g(CAT["schoolbot"])["bot.sch1357.ru"])["dns"] == "external"
-    assert not WATCH.intersection({"postgres", "redis", "schoolbot", "rustfs", "netbird-pilot"})
+    assert not WATCH.intersection(
+        {"postgres", "redis", "schoolbot", "rustfs", "netbird-pilot"}
+    )
 
 
 def test_effective_nl_discovery_scope() -> None:
     """Check production Helm overrides cannot widen the watch or namespace RBAC."""
     targets, _ = argocd_targets()
-    nl_targets = [target for target in targets if target["chart"] == ROOT / "charts/traefik-edge"]
+    nl_targets = [
+        target for target in targets if target["chart"] == ROOT / "charts/traefik-edge"
+    ]
     assert nl_targets
     for target in nl_targets:
         rendered = render(target)
@@ -187,14 +196,18 @@ def test_effective_nl_discovery_scope() -> None:
             assert {
                 _g(_g(doc)["metadata"])["namespace"]
                 for doc in docs
-                if _g(doc)["kind"] == kind and _g(_g(doc)["metadata"])["name"] == release
+                if _g(doc)["kind"] == kind
+                and _g(_g(doc)["metadata"])["name"] == release
             } == approved
         (deployment,) = [
             doc
             for doc in docs
-            if _g(doc)["kind"] == "Deployment" and _g(_g(doc)["metadata"])["name"] == release
+            if _g(doc)["kind"] == "Deployment"
+            and _g(_g(doc)["metadata"])["name"] == release
         ]
-        containers = _l(_g(_g(_g(_g(deployment)["spec"])["template"])["spec"])["containers"])
+        containers = _l(
+            _g(_g(_g(_g(deployment)["spec"])["template"])["spec"])["containers"]
+        )
         (controller,) = [
             container for container in containers if _g(container)["name"] == "traefik"
         ]
@@ -210,7 +223,9 @@ def test_effective_nl_discovery_scope() -> None:
 def _manifest_files(path: Path, *, recurse: bool) -> "list[Path]":
     """List YAML/JSON manifest files directly in or below one directory."""
     files = path.rglob("*") if recurse else path.iterdir()
-    return sorted(f for f in files if f.is_file() and f.suffix in {".yaml", ".yml", ".json"})
+    return sorted(
+        f for f in files if f.is_file() and f.suffix in {".yaml", ".yml", ".json"}
+    )
 
 
 def test_recursive_ingress_scope(tmp_path: Path) -> None:
@@ -348,7 +363,11 @@ def test_rendered_issuer_dns() -> None:
 @pytest.mark.parametrize("kind", POD_SPEC_PATH)
 def test_issuer_alias_rejected_in_pod_templates(kind: str) -> None:
     """Reject the pinned issuer alias inside every Pod-bearing template kind."""
-    spec: Doc = {"hostAliases": [{"ip": "192.0.2.1", "hostnames": ["AUTH.socrat.alchemmist.xyz."]}]}
+    spec: Doc = {
+        "hostAliases": [
+            {"ip": "192.0.2.1", "hostnames": ["AUTH.socrat.alchemmist.xyz."]}
+        ]
+    }
     for key in reversed(POD_SPEC_PATH[kind]):
         spec = {key: spec}
     doc: Doc = {"kind": kind, "metadata": {"name": "fixture"}, "spec": spec}
@@ -401,7 +420,9 @@ def test_public_https() -> None:
         if bridge in challenges:
             owner, challenge_host = challenges[bridge]
             assert metadata["namespace"] == owner
-            assert annotations == {"traefik.ingress.kubernetes.io/router.entrypoints": "web"}
+            assert annotations == {
+                "traefik.ingress.kubernetes.io/router.entrypoints": "web"
+            }
             assert spec == {
                 "ingressClassName": "traefik",
                 "rules": [
@@ -434,7 +455,8 @@ def test_public_https() -> None:
         certificates.update(secured)
         shared_tls = (
             annotations.get("traefik.ingress.kubernetes.io/router.tls") == "true"
-            and annotations.get("traefik.ingress.kubernetes.io/router.entrypoints") == "websecure"
+            and annotations.get("traefik.ingress.kubernetes.io/router.entrypoints")
+            == "websecure"
         )
         for rule in _l(spec.get("rules", [])):
             host = _g(rule).get("host")
@@ -444,12 +466,8 @@ def test_public_https() -> None:
                     errors.append(
                         f"{namespace}/{metadata['name']}: {host} lacks explicit HTTPS routing"
                     )
-    app = _g(yaml.safe_load((ROOT / "deploy/argocd/apps/argo-cd.yaml").read_text()))
-    source = next(
-        _g(src) for src in _l(_g(app["spec"])["sources"]) if _g(src).get("chart") == "argo-cd"
-    )
-    (path,) = _l(_g(source["helm"])["valueFiles"])
-    argo_values = _g(yaml.safe_load((ROOT / str(path).removeprefix("$values/")).read_text()))
+    module = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]
+    argo_values = _g(yaml.safe_load((ROOT / module["values"]).read_text()))
     ingress = _g(_g(argo_values["server"])["ingress"])
     if ingress["enabled"] and ingress.get("tls") is True:
         routes.add(str(ingress["hostname"]))

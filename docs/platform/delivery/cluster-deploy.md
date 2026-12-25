@@ -228,22 +228,17 @@ The base scheme and NetBird:
 
 | Name | From | What it does |
 | --- | --- | --- |
-| `root` | `deploy/argocd/root.yaml`, applied once | Watches the `deploy/argocd/apps` catalog and maintains the Applications there. `prune: true`, `selfHeal: true`. Itself is not in the catalog. |
-| `netbird` | `deploy/argocd/apps/netbird.yaml` | Chart `charts/netbird`, values `deploy/netbird/values.yaml`. The whole NetBird Kubernetes stack, including management/dashboard, edge, relays, STUN and machine agents; `prune: false`, `selfHeal: true`. PVCs/own namespaces are protected with `Prune=false,Delete=false`; secrets remain private bootstrap dependencies. |
-| `blog` | `deploy/argocd/apps/blog.yaml` | Chart `charts/blog`, values `deploy/blog/values.yaml`, namespace `blog`. `prune: false`, `selfHeal: true`, `CreateNamespace=true`. |
+| Kosm | `kosm.toml`, table `applications` | Reconciles the `deploy/argocd/apps` catalog. Argo executes the declared Applications. |
+| `netbird` | `deploy/argocd/apps/netbird.yaml` | Chart `charts/netbird`, values `deploy/netbird/values.yaml`; owns the NetBird Kubernetes stack. |
+| `blog` | `deploy/argocd/apps/blog.yaml` | Chart `charts/blog`, values `deploy/blog/values.yaml`, namespace `blog`. |
 
-`root` is the ordinary app-of-apps scheme without an ApplicationSet. Delete
-the `blog` Application — `root` will create it again from Git. Delete the file
-from `deploy/argocd/apps` — `root` will delete the Application too. The blog
-has the finalizer `resources-finalizer.argocd.argoproj.io`, so deleting the
-Application also removes its resources. `root` has no finalizer: deleting
-`root` itself does not erase the child Applications. `root` can be restored
-only by re-running `kubectl apply -f deploy/argocd/root.yaml`.
+Kosm recreates missing Applications from Git. Removing a catalog entry
+requires an explicit retirement. The previous app-of-apps definition
+`deploy/argocd/root.yaml` provides the rollback entry point described in the
+[Socrat cutover](../../plans/kosm-socrat-home.md).
 
-Pods are restored by the Deployment's ReplicaSet, not `root`. `root` restores
-Applications. Old zero-pod ReplicaSets are the Deployment's history
-(`revisionHistoryLimit` defaults to 10). Live replicas exist only for the
-current one.
+The Deployment's ReplicaSet restores pods. Old zero-pod ReplicaSets hold
+the Deployment's history.
 
 Harbor is a single instance, on socrat-0. A socrat-0 outage breaks push and
 uncached pulls. Already running containers are not stopped by that. On a cold

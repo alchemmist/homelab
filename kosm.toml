@@ -1,0 +1,16 @@
+[argo-cd]
+chart = "charts/_vendor/argo-cd-10.11.6.tgz"
+namespace = "argocd"
+values = "deploy/platform/argo-cd/values.yaml"
+skip_hooks = true
+force_conflicts = true
+
+[socrat-home]
+chart = "charts/socrat-home"
+namespace = "socrat-home"
+values = "deploy/socrat-home/values.yaml"
+force_conflicts = true
+
+[applications]
+manifests = "deploy/argocd/apps"
+force_conflicts = true

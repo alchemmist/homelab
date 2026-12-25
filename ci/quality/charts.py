@@ -8,6 +8,7 @@ import json
 import re
 import shutil
 import sys
+import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, NotRequired, TypedDict, cast, override
 
@@ -15,7 +16,6 @@ if TYPE_CHECKING:
     from collections.abc import Hashable, Iterable, Mapping
 
 import yaml
-
 from ci.quality.closed_root_backend import Obj, entries, plain, view
 from ci.quality.common import (
     MANIFEST_BINARIES,
@@ -210,6 +210,30 @@ def argocd_targets() -> tuple[list[RenderTarget], set[str]]:
                     "inline_values": helm.get("valuesObject", {}),
                     "values": resolve_values(helm, chart, refs),
                     "parameters": helm.get("parameters", []),
+                }
+            )
+    stack = ROOT / "kosm.toml"
+    if stack.is_file():
+        for name, module in tomllib.loads(stack.read_text()).items():
+            if not isinstance(module, dict) or not module.get("enabled", True):
+                continue
+            chart_path = module.get("chart")
+            if not isinstance(chart_path, str):
+                continue
+            chart = local_path(chart_path)
+            if not (chart / "Chart.yaml").is_file():
+                continue
+            consumed.add(chart_path)
+            values = module.get("values")
+            result.append(
+                {
+                    "id": name + "-0",
+                    "source": "kosm.toml",
+                    "chart": chart,
+                    "namespace": str(module["namespace"]),
+                    "release": name,
+                    "values": [local_path(values)] if isinstance(values, str) else [],
+                    "parameters": [],
                 }
             )
     return result, consumed
