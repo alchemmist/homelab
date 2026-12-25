@@ -25,8 +25,8 @@ spec:
       args:
         - --listen-port=8089
         - --domain=compute.socrat.alchemmist.xyz
-        - --token=socrat-compute-rehearsal-20261225
-        - --key=socrat-compute-rehearsal-20261225.not-an-acme-account
+        - --token=socrat-compute-rehearsal
+        - --key=socrat-compute-rehearsal.not-an-acme-account
       readinessProbe: {tcpSocket: {port: 8089}, periodSeconds: 2}
       resources: {requests: {cpu: 5m, memory: 8Mi}, limits: {cpu: 25m, memory: 32Mi}}
       securityContext:
