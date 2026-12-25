@@ -43,9 +43,9 @@ if TYPE_CHECKING:
 else:
     from managed_catalog import ManagedCatalog
 if TYPE_CHECKING:
-    from services.spi.backend.service import Engine, serve
+    from services.spi.backend.service import Engine, log_event, serve
 else:
-    from service import Engine, serve
+    from service import Engine, log_event, serve
 Doc = dict[str, object]
 
 ANALYZED_STAGE = 3
@@ -442,6 +442,60 @@ class ManagedFlowTests(IntegrationTests):
         assert self.data["status"] == "complete"
         self.model.analyze.assert_called_once()
 
+    def test_topic_observation_rejects_untrusted_labels(self) -> None:
+        """Unknown labels are not forwarded to production logs."""
+        with patch("builtins.print") as output:
+            log_event("primary_post_returned", topic="private")
+        assert "topic" not in json.loads(output.call_args.args[0])
+
+    def check_primary_failure(
+        self, code: str, label: str, *, clear: bool, unmapped: bool = False
+    ) -> None:
+        """Rehearse write outcomes without exposing a marker or changing intent handling."""
+        self.managed()
+        for stage in ("match", "collect", "analyze"):
+            self.data = self.engine.run_v1(stage, self.data)
+        original = self.github.request.side_effect
+
+        def fail(method: str, path: str, body: object = None) -> Doc:
+            if method == "POST":
+                if unmapped:
+                    cast("ManagedEngine", self.engine).catalog.by_issue.clear()
+                raise Failure(code)
+            return cast("Doc", original(method, path, body))
+
+        self.github.request.side_effect = fail
+        with patch("builtins.print") as output, pytest.raises(Failure):
+            self.engine.run_v1("publish", self.data)
+        records = [json.loads(call.args[0]) for call in output.call_args_list]
+        (row,) = [r for r in records if r["event"] == "primary_post_failed"]
+        assert row.get("topic") == (None if unmapped else "review")
+        assert row["code"] == label
+        fields = {"event", "code", "level", "service", "component", "msg", "ts"}
+        assert set(row) == (fields if unmapped else fields | {"topic"})
+        assert (self.store.get(self.key)["intent"] is None) is clear
+        self.model.analyze.assert_called_once()
+
+    def test_unmapped_comment_failure(self) -> None:
+        """Keep the outcome without attributing it to a replacement anchor."""
+        self.check_primary_failure("HTTP_503", "HTTP_503", clear=False, unmapped=True)
+
+    def test_comment_rejection(self) -> None:
+        """A 403 is attributable to a topic, not automatically a full anchor."""
+        self.check_primary_failure("HTTP_403", "HTTP_403", clear=True)
+
+    def test_comment_timeout(self) -> None:
+        """Timeout does not erase the original intent."""
+        self.check_primary_failure("HTTP_408", "HTTP_408", clear=False)
+
+    def test_comment_server_error(self) -> None:
+        """A server error may hide a successful write."""
+        self.check_primary_failure("HTTP_503", "HTTP_503", clear=False)
+
+    def test_comment_non_http_error(self) -> None:
+        """Only bounded HTTP codes survive the additional projection."""
+        self.check_primary_failure("UPSTREAM_NETWORK_ERROR", "OTHER_FAILURE", clear=False)
+
     def test_ambiguous_comment_keeps_original_intent_without_new_issue(self) -> None:
         """An upstream comment failure keeps the original intent instead of a new issue."""
         self.managed()
@@ -472,8 +526,12 @@ class ManagedFlowTests(IntegrationTests):
         report = f.report()
         report["severity"] = "high"
         self.model.analyze.return_value = report
-        for stage in ("match", "collect", "analyze", "publish"):
-            self.data = self.engine.run_v1(stage, self.data)
+        with patch("builtins.print") as output:
+            for stage in ("match", "collect", "analyze", "publish"):
+                self.data = self.engine.run_v1(stage, self.data)
+        records = [json.loads(call.args[0]) for call in output.call_args_list]
+        (observed,) = [r for r in records if r["event"] == "primary_post_returned"]
+        assert observed["topic"] == "review"
         row = self.store.get(self.key)
         original_route = cast("Doc", cast("Doc", row["result"])["catalog_original_route"])
         assert original_route["issue"] == HIGH_IMPACT_PROMOTED_FROM
