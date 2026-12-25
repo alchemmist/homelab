@@ -1,0 +1,40 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: socrat-compute-canary
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.36
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: default
+  namespace: socrat-compute-canary
+automountServiceAccountToken: false
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all
+  namespace: socrat-compute-canary
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: execution-ceiling
+  namespace: socrat-compute-canary
+spec:
+  hard:
+    requests.cpu: 100m
+    limits.cpu: 100m
+    requests.memory: 64Mi
+    limits.memory: 64Mi
+    requests.ephemeral-storage: 32Mi
+    limits.ephemeral-storage: 32Mi
+    count/jobs.batch: "1"
+    persistentvolumeclaims: "0"
+    services: "0"

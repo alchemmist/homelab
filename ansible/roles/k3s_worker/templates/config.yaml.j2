@@ -15,6 +15,11 @@ node-taint:
   - {{ taint }}
 {% endfor %}
 kubelet-arg:
+{% if k3s_worker_compute_reserved_cpus is defined %}
+  - cpu-manager-policy=static
+  - cpu-manager-policy-options=full-pcpus-only=true
+  - reserved-cpus={{ k3s_worker_compute_reserved_cpus }}
+{% endif %}
 {% if k3s_worker_user_namespace | default(false) | bool %}
   - feature-gates=KubeletInUserNamespace=true
 {% endif %}
