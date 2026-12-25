@@ -222,10 +222,44 @@ staging and production orders. Require exactly one ready endpoint during a
 challenge and none at rest. Never label the controller as a solver.
 
 For rehearsal, first test the rendered rule offline. Before live admission,
-review the temporary synthetic responder and exact-path HOME Ingress, check
+review the temporary synthetic responder and HOME/NL challenge bridge, check
 regional source paths, and verify default-deny coverage. Require exact bytes
 on the chosen path and denial for adjacent tokens, other hosts, POST, nested
 paths and `/v1/jobs` at all three addresses. Remove the rehearsal Ingress and
 responder, verify no remaining endpoints or challenge response, and keep the
-Moscow opt-in disabled on failure. The generated cert-manager Ingress is the
-normal HOME path; a local file-provider test cannot prove its reachability.
+Moscow opt-in disabled on failure. Do not activate the API during this rehearsal.
+
+### Bounded public HTTP-01 witness
+
+The NL listener watches `traefik-edge`, not the API namespace. HOME and NL
+use a dedicated web-only challenge prefix there. The bridge drops request
+headers and bodies, pins Host, permits GET only and forwards to the stable
+solver Service. The pinned solver also answers POST when reached directly.
+Keep the generated solver Ingress on the intentionally unclaimed class
+`compute-solver-internal` so it cannot take precedence over the filter. Stop
+if any provider starts watching this class. The solver policy also excludes
+direct HOME/NL access. Moscow uses the separately gated GET-only rule.
+
+After explicit review, perform only this staged rehearsal from `edge/`:
+
+1. Verify the three IPs against `deploy/public-web/entrances.yaml`, no DNS
+   publication, no existing Compute Challenge or matching solver Pod, and no
+   object name collisions. Run `bash check-witness.sh absent`. Redirects are
+   recorded without following them; a timeout or 5xx is not absence evidence.
+2. Create `solver-policy.yaml`, then `solver-service.yaml`. Verify no endpoints.
+   Create the policy from `challenge-bridge.yaml` before its ConfigMap, Deployment
+   and Service. Verify readiness, then create its Ingress last. No recursive
+   apply. No Issuer, Certificate, TLS, transport policy or gateway change.
+3. Require a separate reviewed Moscow opt-in before claiming three-site success.
+   Create `witness.yaml` only for the test. This is the pinned solver binary
+   with a public dummy response, no API identity and a 240-second deadline.
+   Confirm the sole ready endpoint is the witness Pod UID, then run
+   `bash check-witness.sh present` from independent vantage points. Require
+   exact bytes without redirects on the positive case. Record regional errors
+   separately. Do not retry by expanding provider scopes or network access.
+4. Even on failure delete only the temporary witness by verified identity,
+   check zero ready solver endpoints and rerun `bash check-witness.sh absent`.
+   Disable any Moscow opt-in before withdrawing its Service. For teardown
+   remove the specific bridge Ingress first, then its Deployment, Service,
+   ConfigMap and policy, and finally the solver Service and policy. Do not
+   delete pre-existing resources. Do not prune either namespace.
