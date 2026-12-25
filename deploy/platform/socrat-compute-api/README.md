@@ -1,7 +1,7 @@
 # Private Socrat Compute canary API
 
 Manual sync only. Only the fixed report and mutation probes are enabled. Keep hosted CI.
-The API has no Service or Ingress. Use an authorized loopback-only port-forward.
+Only the TLS gateway has a ClusterIP. No Ingress or ingress allow rule. Use an authorized loopback-only port-forward.
 The dispatcher can create Jobs in the canary, so its credentials are privileged
 within that sandbox. Never give these credentials to a workload or PR.
 The dispatcher can delete any Job and read any Pod log in `socrat-compute-canary`.
@@ -93,7 +93,7 @@ TTL. To revert this upgrade, drain and revert the digest in Git before syncing.
 
 Controller revision `6f29ee2e09375868834ee7d52d99455a71e716ce` adds the
 `api_tokens` table to the existing SQLite ledger on startup. It does not expose
-a management API. The namespace remains ingress-denied with no Service. Keep the
+a management API. The namespace remains ingress-denied. Keep the
 bootstrap bearer private. No CI secret, public route or Authentik change is part
 of this rollout.
 
@@ -138,7 +138,7 @@ configuration mounts and separate scratch, no access to the ledger, API identity
 bootstrap credential or controller scratch. Containers share the Pod network and
 are not separate trust domains. Check both containers ready and verify an API
 submission still works after projected token renewal. Keep the existing deny-all
-ingress. There is deliberately no DNS, Service, Ingress or public route change.
+ingress. There is deliberately no DNS, Ingress or public route change. The ClusterIP maps only TCP 443 to 8443.
 
 Forward 8443 to loopback only. Verify the hostname and pinned certificate using
 an explicit client address override, never insecure TLS. Test POST `/v1/jobs`
@@ -148,8 +148,38 @@ be inaccessible on this listener. Verify bootstrap-shaped credentials fail with
 mutation grant and revoke it even if a test fails. The controller still checks
 scope, expiry and revocation. Limits are global per Pod, not per caller.
 
-This listener is for operator rehearsal only. Nginx reads the certificate at
-startup. Rotate it before expiry with a drained, reviewed Pod replacement and
-verify the served fingerprint. For rollback, revert the gateway change in Git,
+This listener is for operator rehearsal only. Nginx selects a fixed file pair for the exact SNI and caches it for up to five seconds.
+Rotate the private Secret before expiry, wait for kubelet volume projection and
+verify the new fingerprint on a fresh handshake. TCP readiness does not prove TLS. For rollback, revert the gateway change in Git,
 drain, sync only the controller application without prune and verify the original
 private endpoint. Preserve the ledger. Do not publish this rehearsal certificate.
+
+## Edge candidate (not rendered or authorized for rollout)
+
+`edge/` is deliberately absent from Kustomize. Do not apply it directly. The
+private Service must have one ready EndpointSlice address on port 8443 and no
+other ports. Verify kube-proxy and NetworkPolicy behavior before admitting traffic.
+The gateway requires SNI and HTTP Host `compute.socrat.alchemmist.xyz`.
+
+1. Review the dedicated machine hostname in the entrance inventory, authoritative
+   DNS and all regional SNI owners. Do not reuse the MCP or Authentik exceptions.
+   Verify exact HTTP-01 solver reachability on all public addresses before an
+   order. The restricted API namespace and default deny require a separate
+   admission check for solver Pods and a solver-only ingress policy. Never open
+   port 8080. Keep client traffic disabled until issuance succeeds.
+2. `edge/certificate.yaml` requests a separate cert-manager leaf and rotates its
+   key at renewal. Do not overwrite `compute-private-tls`. Require Ready, verify
+   SAN, chain, remaining lifetime and renewal timestamp before a reviewed volume
+   switch to `compute-public-tls`. Mount the entire Secret, not a subPath. Verify
+   the served leaf over loopback and monitor renewal and served expiry separately.
+3. Review both halves of `edge/transport.yaml` together. Only selected entrance
+   Pods may reach gateway TCP 8443. Verify other sources and port 8080 are denied.
+   The proposed `edge/passthrough.json` is a standalone file-provider fragment,
+   not a replacement for the shared HTTP graph. Test it with the pinned entrance
+   runtime and exact SNI, connection limits and adjacent-host parity before routing.
+   No edge TLS termination or bearer logging. Verify unauthenticated denial on
+   each address, then use a disposable grant before enabling any CI secret.
+4. Disable routing first on failure, withdraw the specific ingress allowance and
+   verify isolation. Keep HTTP-01 renewal reachable while the name is delegated.
+   Restore private TLS only after public routing is disabled. Preserve all other
+   hosts, the ledger and the deny policy. Never use blanket pruning.
