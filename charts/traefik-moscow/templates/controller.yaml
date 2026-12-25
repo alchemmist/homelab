@@ -107,6 +107,11 @@ data:
     http:
       routers:
 {{- if $front }}
+        vpn-http01:
+          rule: Host(`vpn.alchemmist.xyz`) && PathRegexp(`^/[.]well-known/acme-challenge/[A-Za-z0-9_-]{43}$`) && Method(`GET`)
+          priority: 100
+          entryPoints: [web]
+          service: vpn-http01
         managed-http01:
           {{- /* ACME bootstrap only; do not enable browser SNI or redirects before issuance. */}}
           rule: ({{ keys (merge (dict "Host(`sync.socrat.alchemmist.xyz`)" true) $http) | sortAlpha | join " || " }}) && PathPrefix(`/.well-known/acme-challenge/`) && Method(`GET`)
@@ -139,6 +144,10 @@ data:
 {{- end }}
       services:
 {{- if $front }}
+        vpn-http01:
+          loadBalancer:
+            passHostHeader: true
+            servers: [{url: 'http://10.250.0.2:80'}]
         managed-http01:
           loadBalancer:
             servers: [{url: 'http://entrance-fleet-challenge.traefik-edge.svc.cluster.local:8080'}]
