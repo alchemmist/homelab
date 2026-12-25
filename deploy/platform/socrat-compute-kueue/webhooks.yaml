@@ -1,0 +1,107 @@
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: kueue-mutating-webhook-configuration
+webhooks:
+  - name: mappwrapper.kb.io
+    namespaceSelector: &canary
+      $patch: replace
+      matchLabels:
+        kubernetes.io/metadata.name: socrat-compute-canary
+  - name: mclusterqueue.kb.io
+  - name: mdeployment.kb.io
+    failurePolicy: Ignore
+    namespaceSelector: *canary
+  - name: mdisaggregatedset.kb.io
+    namespaceSelector: *canary
+  - name: mjaxjob.kb.io
+    namespaceSelector: *canary
+  - name: mjob.kb.io
+    namespaceSelector: *canary
+  - name: mjobset.kb.io
+    namespaceSelector: *canary
+  - name: mleaderworkerset.kb.io
+    namespaceSelector: *canary
+  - name: mmpijob.kb.io
+    namespaceSelector: *canary
+  - name: mpaddlejob.kb.io
+    namespaceSelector: *canary
+  - name: mpod.kb.io
+    failurePolicy: Ignore
+    namespaceSelector: *canary
+  - name: mpytorchjob.kb.io
+    namespaceSelector: *canary
+  - name: mraycluster.kb.io
+    namespaceSelector: *canary
+  - name: mrayjob.kb.io
+    namespaceSelector: *canary
+  - name: mrayservice.kb.io
+    namespaceSelector: *canary
+  - name: mresourceflavor.kb.io
+  - name: msparkapplication.kb.io
+    namespaceSelector: *canary
+  - name: mstatefulset.kb.io
+    failurePolicy: Ignore
+    namespaceSelector: *canary
+  - name: mtfjob.kb.io
+    namespaceSelector: *canary
+  - name: mtrainjob.kb.io
+    namespaceSelector: *canary
+  - name: mworkload.kb.io
+  - name: mxgboostjob.kb.io
+    namespaceSelector: *canary
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: kueue-validating-webhook-configuration
+webhooks:
+  - name: vappwrapper.kb.io
+    namespaceSelector: &canary
+      $patch: replace
+      matchLabels:
+        kubernetes.io/metadata.name: socrat-compute-canary
+  - name: vclusterqueue.kb.io
+  - name: vcohort.kb.io
+  - name: vdeployment.kb.io
+    failurePolicy: Ignore
+    namespaceSelector: *canary
+  - name: vdisaggregatedset.kb.io
+    namespaceSelector: *canary
+  - name: vjaxjob.kb.io
+    namespaceSelector: *canary
+  - name: vjob.kb.io
+    namespaceSelector: *canary
+  - name: vjobset.kb.io
+    namespaceSelector: *canary
+  - name: vleaderworkerset.kb.io
+    namespaceSelector: *canary
+  - name: vmpijob.kb.io
+    namespaceSelector: *canary
+  - name: vpaddlejob.kb.io
+    namespaceSelector: *canary
+  - name: vpod.kb.io
+    failurePolicy: Ignore
+    namespaceSelector: *canary
+  - name: vpytorchjob.kb.io
+    namespaceSelector: *canary
+  - name: vraycluster.kb.io
+    namespaceSelector: *canary
+  - name: vrayjob.kb.io
+    namespaceSelector: *canary
+  - name: vrayservice.kb.io
+    namespaceSelector: *canary
+  - name: vresourceflavor.kb.io
+  - name: vsparkapplication.kb.io
+    namespaceSelector: *canary
+  - name: vstatefulset.kb.io
+    failurePolicy: Ignore
+    namespaceSelector: *canary
+  - name: vtfjob.kb.io
+    namespaceSelector: *canary
+  - name: vtrainjob.kb.io
+    namespaceSelector: *canary
+  - name: vworkload.kb.io
+  - name: vxgboostjob.kb.io
+    namespaceSelector: *canary

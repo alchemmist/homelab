@@ -2,4 +2,45 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - release.manifest
+  - github.com/kubernetes-sigs/kueue//config/default?ref=5e537d62592922a20ca487605f271a0020957c5f
+  - job-writer.yaml
+patches:
+  - patch: |-
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: kueue-system
+      $patch: delete
+  - target:
+      kind: ClusterRole
+      labelSelector: rbac.authorization.k8s.io/aggregate-to-admin
+    patch: |-
+      - op: remove
+        path: /metadata/labels/rbac.authorization.k8s.io~1aggregate-to-admin
+  - target:
+      kind: ClusterRole
+      labelSelector: rbac.authorization.k8s.io/aggregate-to-edit
+    patch: |-
+      - op: remove
+        path: /metadata/labels/rbac.authorization.k8s.io~1aggregate-to-edit
+  - target:
+      kind: ClusterRole
+      labelSelector: rbac.authorization.k8s.io/aggregate-to-view
+    patch: |-
+      - op: remove
+        path: /metadata/labels/rbac.authorization.k8s.io~1aggregate-to-view
+  - path: manager-role.yaml
+  - path: manager-config.yaml
+  - path: manager.yaml
+  - path: webhooks.yaml
+  - target:
+      kind: Service
+    patch: |-
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: unused
+      spec:
+        selector:
+          app.kubernetes.io/instance: kueue
+          app.kubernetes.io/name: kueue
