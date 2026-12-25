@@ -15,9 +15,7 @@ CATALOG = ROOT / "deploy/platform/rabbitmq-platform/messaging-access.yaml"
 
 def without_reference_tags(data: str) -> str:
     """Remove only Authentik reference tokens, preserving quoted and block scalars."""
-    tags = [
-        token for token in yaml.scan(data) if isinstance(token, yaml.tokens.TagToken)
-    ]
+    tags = [token for token in yaml.scan(data) if isinstance(token, yaml.tokens.TagToken)]
     for tag in reversed(tags):
         if tag.value in (("!", "Find"), ("!", "KeyOf")):
             data = data[: tag.start_mark.index] + data[tag.end_mark.index :]
@@ -43,9 +41,7 @@ def field(item: object, *path: str | int) -> object:
 
 def render(*args: str, reject: str = "") -> dict[tuple[str, str], dict[str, object]]:
     """Use the production catalog and optionally override the next rollout gate."""
-    app = yaml.safe_load(
-        (ROOT / "deploy/argocd/apps/rabbitmq-platform.yaml").read_text()
-    )
+    app = yaml.safe_load((ROOT / "deploy/argocd/apps/rabbitmq-platform.yaml").read_text())
     source = app["spec"]["source"]
     chart = ROOT / source["path"]
     values = [(chart / value).resolve() for value in source["helm"]["valueFiles"]]
@@ -83,9 +79,7 @@ def render(*args: str, reject: str = "") -> dict[tuple[str, str], dict[str, obje
 def test_trust_bootstrap_needs_no_topology_webhook() -> None:
     """Avoid a TLS readiness dependency cycle with the topology controller."""
     initial = render("--set", "stage=trust")
-    assert not any(
-        plain(x["apiVersion"]).startswith("rabbitmq.com/") for x in initial.values()
-    )
+    assert not any(plain(x["apiVersion"]).startswith("rabbitmq.com/") for x in initial.values())
     ca = initial["Certificate", "rabbitmq-ca"]
     assert field(ca, "spec", "privateKey", "rotationPolicy") == "Never"
     assert field(initial["ConfigMap", "rabbitmq-scripts"], "data", "overlap.pem") == ""
@@ -100,9 +94,7 @@ def test_trust_bootstrap_needs_no_topology_webhook() -> None:
             }
         }
     ]
-    common = render(
-        "--set", "stage=common,tiers.common.ui=false,tiers.common.publicUI=false"
-    )
+    common = render("--set", "stage=common,tiers.common.ui=false,tiers.common.publicUI=false")
     assert ("RabbitmqCluster", "rabbitmq-common") in common
     assert ("RabbitmqCluster", "rabbitmq-critical") not in common
     assert not any(kind == "IngressRoute" for kind, _ in common)
@@ -110,12 +102,8 @@ def test_trust_bootstrap_needs_no_topology_webhook() -> None:
 
 def test_tiers_and_runtime_rights() -> None:
     """Only platform-owned topology may be configured; writes use verified AMQP."""
-    resources = render(
-        "--set", "stage=both,tiers.common.ui=false,tiers.common.publicUI=false"
-    )
-    assert (
-        resources["StorageClass", "rabbitmq-local-retain"]["reclaimPolicy"] == "Retain"
-    )
+    resources = render("--set", "stage=both,tiers.common.ui=false,tiers.common.publicUI=false")
+    assert resources["StorageClass", "rabbitmq-local-retain"]["reclaimPolicy"] == "Retain"
     for tier, replicas, queue in [("common", 1, "classic"), ("critical", 3, "quorum")]:
         cluster = "rabbitmq-" + tier
         user = "probe-" + tier
@@ -132,17 +120,11 @@ def test_tiers_and_runtime_rights() -> None:
         assert view(resources["Vhost", user]["spec"])["defaultQueueType"] == queue
         for suffix in ("-work", "-dead"):
             q = view(resources["Queue", user + suffix]["spec"])
-            assert (
-                q["type"] == queue and q["durable"] and q["deletionPolicy"] == "retain"
-            )
+            assert q["type"] == queue and q["durable"] and q["deletionPolicy"] == "retain"
         assert field(resources["Binding", user + "-work"], "spec", "source") == "events"
+        assert field(resources["Binding", user + "-dead"], "spec", "source") == "failures"
         assert (
-            field(resources["Binding", user + "-dead"], "spec", "source") == "failures"
-        )
-        assert (
-            field(
-                resources["Policy", user], "spec", "definition", "dead-letter-exchange"
-            )
+            field(resources["Policy", user], "spec", "definition", "dead-letter-exchange")
             == "failures"
         )
         assert view(resources["Permission", user]["spec"])["permissions"] == {
@@ -151,42 +133,25 @@ def test_tiers_and_runtime_rights() -> None:
             "write": "^events$",
         }
         assert (
-            view(view(resources["Policy", user]["spec"])["definition"])[
-                "dead-letter-routing-key"
-            ]
+            view(view(resources["Policy", user]["spec"])["definition"])["dead-letter-routing-key"]
             == "dead"
         )
         assert (
-            view(view(resources["OperatorPolicy", user]["spec"])["definition"])[
-                "overflow"
-            ]
+            view(view(resources["OperatorPolicy", user]["spec"])["definition"])["overflow"]
             == "reject-publish"
         )
         assert (
-            field(resources["Policy", user], "spec", "definition", "overflow")
-            == "reject-publish"
+            field(resources["Policy", user], "spec", "definition", "overflow") == "reject-publish"
         )
         policy = view(resources["NetworkPolicy", "amqp-" + user]["spec"])
         assert view(entries(policy["ingress"])[0])["ports"] == [{"port": 5671}]
-        assert (
-            view(view(policy["podSelector"])["matchLabels"])["app.kubernetes.io/name"]
-            == cluster
-        )
+        assert view(view(policy["podSelector"])["matchLabels"])["app.kubernetes.io/name"] == cluster
+    assert view(resources["PodDisruptionBudget", "rabbitmq-critical"]["spec"])["minAvailable"] == 2
     assert (
-        view(resources["PodDisruptionBudget", "rabbitmq-critical"]["spec"])[
-            "minAvailable"
-        ]
-        == 2
-    )
-    assert (
-        view(view(resources["Policy", "probe-critical"]["spec"])["definition"])[
-            "delivery-limit"
-        ]
+        view(view(resources["Policy", "probe-critical"]["spec"])["definition"])["delivery-limit"]
         == 5
     )
-    rules = field(
-        resources["PrometheusRule", "socrat-rabbitmq"], "spec", "groups", 0, "rules"
-    )
+    rules = field(resources["PrometheusRule", "socrat-rabbitmq"], "spec", "groups", 0, "rules")
     assert len(entries(rules)) == 29
     for rule in entries(rules):
         tier_label = plain(field(rule, "labels", "rabbitmq_tier"))
@@ -217,9 +182,7 @@ def test_consumer_and_opt_in_ui() -> None:
     owner = resources["ConfigMap", "rabbitmq-owner-demo"]
     assert owner["immutable"] is True
     assert owner["data"] == {"namespace": "example", "tier": "common"}
-    assert (
-        field(owner, "metadata", "annotations", "argocd.argoproj.io/sync-wave") == "-2"
-    )
+    assert field(owner, "metadata", "annotations", "argocd.argoproj.io/sync-wave") == "-2"
     role = resources["Role", "deliver-socrat-rabbitmq-demo"]
     assert view(role["metadata"])["namespace"] == "example"
     assert role["rules"] == [
@@ -234,29 +197,21 @@ def test_consumer_and_opt_in_ui() -> None:
     route = field(resources["IngressRoute", "rabbitmq-common"], "spec", "routes", 0)
     assert field(route, "middlewares") == [{"name": "rabbitmq-common-private"}]
     middleware = plain(field(route, "middlewares", 0, "name"))
-    sources = field(
-        resources["Middleware", middleware], "spec", "ipAllowList", "sourceRange"
-    )
+    sources = field(resources["Middleware", middleware], "spec", "ipAllowList", "sourceRange")
     assert sources == ["10.10.0.0/24"]
     assert field(route, "services", 0, "scheme") == "https"
     transport = plain(field(route, "services", 0, "serversTransport"))
     sni = field(resources["ServersTransport", transport], "spec", "serverName")
     assert sni == "rabbitmq-common.rabbitmq.svc.cluster.local"
-    assert sni in entries(
-        field(resources["Certificate", "rabbitmq-common"], "spec", "dnsNames")
-    )
+    assert sni in entries(field(resources["Certificate", "rabbitmq-common"], "spec", "dnsNames"))
     assert ("IngressRoute", "rabbitmq-critical") not in resources
     data = plain(
-        view(resources["ConfigMap", "authentik-rabbitmq-common"]["data"])[
-            "rabbitmq-common.yaml"
-        ]
+        view(resources["ConfigMap", "authentik-rabbitmq-common"]["data"])["rabbitmq-common.yaml"]
     )
     blueprint = yaml.safe_load(without_reference_tags(data))
     assert any(e.get("id") == "developers-demo" for e in blueprint["entries"])
     assert "read:demo/diagnostic-*" in data
-    rules = field(
-        resources["PrometheusRule", "socrat-rabbitmq"], "spec", "groups", 0, "rules"
-    )
+    rules = field(resources["PrometheusRule", "socrat-rabbitmq"], "spec", "groups", 0, "rules")
     missing = [
         plain(field(r, "expr"))
         for r in entries(rules)
@@ -305,15 +260,11 @@ def test_reject_unsafe_catalog(bad: str, diagnostic: str) -> None:
 
 def test_critical_placement_matches_storage() -> None:
     """Require one critical pod per eligible hostname, not a zone assumption."""
-    resources = render(
-        "--set", "stage=both,tiers.common.ui=false,tiers.common.publicUI=false"
-    )
+    resources = render("--set", "stage=both,tiers.common.ui=false,tiers.common.publicUI=false")
     storage = resources["StorageClass", "rabbitmq-local-retain"]
     nodes = field(storage, "allowedTopologies", 0, "matchLabelExpressions", 0, "values")
     assert nodes == ["socrat-0", "socrat-1", "socrat-5"]
-    affinity = field(
-        resources["RabbitmqCluster", "rabbitmq-critical"], "spec", "affinity"
-    )
+    affinity = field(resources["RabbitmqCluster", "rabbitmq-critical"], "spec", "affinity")
     required = "requiredDuringSchedulingIgnoredDuringExecution"
     placement = field(
         affinity,
@@ -345,11 +296,7 @@ def test_delivery_namespace_is_a_string() -> None:
         "tenants[2].namespace=true",
     )
     for kind in ("Secret", "Role", "RoleBinding"):
-        name = (
-            "socrat-rabbitmq-demo"
-            if kind == "Secret"
-            else "deliver-socrat-rabbitmq-demo"
-        )
+        name = "socrat-rabbitmq-demo" if kind == "Secret" else "deliver-socrat-rabbitmq-demo"
         assert field(resources[kind, name], "metadata", "namespace") == "true"
 
 
@@ -374,9 +321,7 @@ def test_stage_common_identity_without_opening_management() -> None:
     assert staged == render("--set", disabled + ",tiers.common.stageIdentity=false")
     assert ("IngressRoute", "rabbitmq-common") not in staged
     assert ("ConfigMap", "authentik-rabbitmq-critical") not in staged
-    assert ("ConfigMap", "authentik-rabbitmq-common") not in render(
-        "--set", "stage=trust"
-    )
+    assert ("ConfigMap", "authentik-rabbitmq-common") not in render("--set", "stage=trust")
 
 
 def test_catalog_opens_only_common_after_certificate() -> None:
@@ -399,16 +344,12 @@ def test_catalog_opens_only_common_after_certificate() -> None:
         assert view(metadata.get("annotations", {})).get(wave, "0") == "0"
     assert field(route, "metadata", "annotations", wave) == "2"
     assert field(cert, "spec", "issuerRef", "name") == "letsencrypt-http01"
-    assert field(route, "spec", "tls", "secretName") == field(
-        cert, "spec", "secretName"
-    )
+    assert field(route, "spec", "tls", "secretName") == field(cert, "spec", "secretName")
     shell, api = entries(field(route, "spec", "routes"))
     assert field(shell, "middlewares") == [{"name": name + "-bootstrap"}]
     assert "HeaderRegexp(`Authorization`, `^Bearer " in plain(field(api, "match"))
     settings = plain(
-        field(
-            resources["RabbitmqCluster", name], "spec", "rabbitmq", "additionalConfig"
-        )
+        field(resources["RabbitmqCluster", name], "spec", "rabbitmq", "additionalConfig")
     )
     issuer = f"https://auth.socrat.alchemmist.xyz/application/o/{name}/"
     assert "management.oauth_enabled = true\n" in settings
@@ -416,10 +357,7 @@ def test_catalog_opens_only_common_after_certificate() -> None:
     assert "!Path(`/api/login`)" in plain(field(api, "match"))
     assert f"auth_oauth2.issuer = {issuer}\n" in settings
     assert f"auth_oauth2.jwks_uri = {issuer}jwks/" in settings
-    assert (
-        f"management.oauth_metadata_url = {issuer}.well-known/openid-configuration"
-        in settings
-    )
+    assert f"management.oauth_metadata_url = {issuer}.well-known/openid-configuration" in settings
 
 
 def test_official_ui_hosts_match_exact_authentik_callbacks() -> None:
@@ -433,16 +371,12 @@ def test_official_ui_hosts_match_exact_authentik_callbacks() -> None:
         host = f"rabbitmq.{tier}.socrat.alchemmist.xyz"
         route = resources["IngressRoute", name]
         assert field(route, "spec", "routes", 0, "match") == f"Host(`{host}`)"
-        assert field(resources["Certificate", name + "-ui"], "spec", "dnsNames") == [
-            host
-        ]
+        assert field(resources["Certificate", name + "-ui"], "spec", "dnsNames") == [host]
         config = resources["ConfigMap", "authentik-" + name]
         data = plain(field(config, "data", name + ".yaml"))
         assert f"meta_launch_url: https://{host}/" in data
         blueprint = yaml.safe_load(without_reference_tags(data))
-        (provider,) = [
-            entry for entry in blueprint["entries"] if entry.get("id") == "provider"
-        ]
+        (provider,) = [entry for entry in blueprint["entries"] if entry.get("id") == "provider"]
         redirects = provider["attrs"]["redirect_uris"]
         assert sorted(redirects, key=lambda item: item["redirect_uri_type"]) == [
             {
@@ -488,9 +422,7 @@ def test_public_management_requires_bearer_api(tier: str) -> None:
     assert "PathPrefix(`/api/`)" not in bootstrap
     assert field(shell, "middlewares") == [{"name": name + "-bootstrap"}]
     strip = resources["Middleware", name + "-bootstrap"]
-    assert (
-        field(strip, "spec", "headers", "customRequestHeaders", "Authorization") == ""
-    )
+    assert field(strip, "spec", "headers", "customRequestHeaders", "Authorization") == ""
     match = plain(field(api, "match"))
     assert "PathPrefix(`/api/`) && !Path(`/api/login`)" in match
     assert "HeaderRegexp(`Authorization`, `^Bearer " in match
@@ -498,12 +430,9 @@ def test_public_management_requires_bearer_api(tier: str) -> None:
 
 def test_authentik_mounts_only_staged_common_blueprint() -> None:
     """Keep the worker dependency satisfiable without activating Critical or managing users."""
-    identity = yaml.safe_load(
-        (ROOT / "deploy/platform/authentik/values.yaml").read_text()
-    )
+    identity = yaml.safe_load((ROOT / "deploy/platform/authentik/values.yaml").read_text())
     assert not any(
-        m.startswith("authentik-rabbitmq-")
-        for m in identity["blueprints"]["configMaps"]
+        m.startswith("authentik-rabbitmq-") for m in identity["blueprints"]["configMaps"]
     )
     worker = identity["worker"]
     name = "authentik-rabbitmq-common"
@@ -569,10 +498,7 @@ def test_owner_admission_and_administrator_scopes(tier: str) -> None:
         e["identifiers"]["name"] for e in items if e["model"] == "authentik_core.group"
     } == expected
     expression = entries_by_id["profile"]["attrs"]["expression"]
-    assert (
-        f'if "homelab-owner" in groups or "{name}-administrators" in groups:'
-        in expression
-    )
+    assert f'if "homelab-owner" in groups or "{name}-administrators" in groups:' in expression
     assert (
         'roles.extend(["tag:administrator", "configure:*/*", "read:*/*", "write:*/*"])'
         in expression
@@ -666,16 +592,11 @@ def test_wishlist_notifications_are_opt_in(app: str) -> None:
     ]
     default = subprocess.check_output(args, text=True)
     assert "wishlist-notifications" not in default
-    rendered = subprocess.check_output(
-        [*args, "--set", "wishlistNotifications=true"], text=True
-    )
+    rendered = subprocess.check_output([*args, "--set", "wishlistNotifications=true"], text=True)
     doc = yaml.safe_load(rendered)
     template = doc["spec"]["template"]
     pod = template["spec"]
-    mounts = {
-        c["name"]: {v["name"] for v in c.get("volumeMounts", [])}
-        for c in pod["containers"]
-    }
+    mounts = {c["name"]: {v["name"] for v in c.get("volumeMounts", [])} for c in pod["containers"]}
     projections = {
         v["name"]: {entry["key"] for entry in v.get("secret", {}).get("items", [])}
         for v in pod["volumes"]
@@ -687,9 +608,7 @@ def test_wishlist_notifications_are_opt_in(app: str) -> None:
         assert mounts["wishlist-notifications"] == {"pg-ca", "rabbitmq", "notify"}
         assert not mounts["wishlist"].intersection({"rabbitmq", "notify"})
         assert "pairing" in mounts[app]
-        assert projections["pairing"] == {"pairing"} and projections["notify"] == {
-            "key"
-        }
+        assert projections["pairing"] == {"pairing"} and projections["notify"] == {"key"}
     else:
         assert projections["notify"] == {"key", "pairing"} and "notify" in mounts[app]
         assert "socrat-rabbitmq-wishlist" not in rendered

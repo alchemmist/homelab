@@ -9,6 +9,7 @@ from pathlib import Path
 from yamllint import linter
 from yamllint.config import YamlLintConfig
 
+MAX_REPORTS = 3
 RULES = YamlLintConfig(file=str(Path(__file__).with_name("yamllint.yaml")))
 
 
@@ -18,7 +19,7 @@ def check(entry: tuple[str, str]) -> int:
     data = subprocess.check_output(["git", "cat-file", "blob", oid])
     errors = 0
     for issue in linter.run(data.decode(), RULES, filepath=path):
-        if errors < 3:
+        if errors < MAX_REPORTS:
             print(f"{path!r}:{issue.line}:{issue.column}: {issue.rule or 'syntax'}")
         errors += 1
     return errors
@@ -49,7 +50,8 @@ def main() -> int:
         ):
             entries.append((oid.decode(), path))
     if not entries:
-        raise RuntimeError("No YAML files found")
+        msg = "No YAML files found"
+        raise RuntimeError(msg)
     with ProcessPoolExecutor(max_workers=12) as pool:
         errors = sum(pool.map(check, entries))
     print(f"files={len(entries)} findings={errors}")
