@@ -1179,6 +1179,37 @@
   },
   {
     "owner": "monitoring-k3s",
+    "resource": "socrat-control-plane-safety",
+    "group": "socrat.control-plane.safety",
+    "alert": "SocratEtcdVoterStartsClustered",
+    "expr": "count(\n  max by (node) (\n    (process_start_time_seconds{job=\"kube-etcd\",node=~\"socrat-[024]\"} > time() - 300)\n    and (process_start_time_seconds{job=\"kube-etcd\",node=~\"socrat-[024]\"} <= time())\n    and (timestamp(process_start_time_seconds{job=\"kube-etcd\",node=~\"socrat-[024]\"}) > time() - 90)\n  )\n) >= 2",
+    "uid": null,
+    "graphs": {
+      "version": 1,
+      "graphs": [
+        {
+          "id": "primary",
+          "title": "SocratEtcdVoterStartsClustered",
+          "dashboard_uid": "alerts-ba089cb9438969be",
+          "panel_id": 9,
+          "variables": {},
+          "before_seconds": 1800,
+          "after_seconds": 300
+        },
+        {
+          "id": "condition",
+          "title": "SocratEtcdVoterStartsClustered / rule evaluations",
+          "dashboard_uid": "alerts-ba089cb9438969be",
+          "panel_id": 10,
+          "variables": {},
+          "before_seconds": 7200,
+          "after_seconds": 300
+        }
+      ]
+    }
+  },
+  {
+    "owner": "monitoring-k3s",
     "resource": "monitoring-k3s-shared-registry",
     "group": "socrat.nodes.hardware",
     "alert": "SocratNodeCPUStealHigh",

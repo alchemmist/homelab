@@ -41,7 +41,7 @@ def test_power_and_quorum_with_native_promtool(tmp_path: Path) -> None:
     )
     group = resource["spec"]["groups"][0]
     rules = {r["alert"]: r for r in group["rules"]}
-    control_plane_rule_count = 4
+    control_plane_rule_count = 5
     assert len(rules) == control_plane_rule_count
     assert rules["SocratControlPlaneOnBattery"]["for"] == "2m"
     assert rules["SocratControlPlaneBatteryLow"]["for"] == "2m"
@@ -135,6 +135,48 @@ def test_power_and_quorum_with_native_promtool(tmp_path: Path) -> None:
             fire=(warning,),
         ),
     ]
+    clustered = "SocratEtcdVoterStartsClustered"
+    for name, peer, values, fires in (
+        ("two starts despite recovered leader evidence", 4, "481x4", True),
+        ("distinct starts on voters zero and two", 2, "481x4", True),
+        ("two targets on one voter", 0, "481x4", False),
+        ("API only node", 1, "481x4", False),
+        ("API only node 5", 5, "481x4", False),
+        ("future clock", 4, "601x4", False),
+        ("outside window", 4, "300x4", False),
+        ("stale start sample", 4, "481 _ _ _ _", False),
+    ):
+        starts = [
+            {
+                "series": (
+                    'process_start_time_seconds{job="kube-etcd",'
+                    f'node="socrat-{node}",instance="{instance}"}}'
+                ),
+                "values": "_x15 " + samples,
+            }
+            for node, instance, samples in ((0, "first", "480x4"), (peer, "second", values))
+        ]
+        tests.append(
+            {
+                "name": name,
+                "interval": "30s",
+                "input_series": starts
+                + [
+                    {
+                        "series": f'etcd_server_has_leader{{job="kube-etcd",node="socrat-{node}"}}',
+                        "values": "1x30",
+                    }
+                    for node in (0, 2, 4)
+                ],
+                "promql_expr_test": [
+                    {
+                        "expr": f'count(ALERTS{{alertname="{clustered}",alertstate="firing"}})',
+                        "eval_time": "10m",
+                        "exp_samples": [{"labels": "{}", "value": 1}] if fires else [],
+                    }
+                ],
+            }
+        )
     (tmp_path / "tests.yaml").write_text(
         yaml.safe_dump({"rule_files": ["rules.yaml"], "evaluation_interval": "30s", "tests": tests})
     )

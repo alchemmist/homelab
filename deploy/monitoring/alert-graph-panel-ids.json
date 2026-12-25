@@ -222,7 +222,8 @@
       "SocratControlPlaneBatteryLow": 1,
       "SocratControlPlaneOnBattery": 3,
       "SocratEtcdQuorumHealthUnproven": 5,
-      "SocratEtcdVoterHealthUnavailable": 7
+      "SocratEtcdVoterHealthUnavailable": 7,
+      "SocratEtcdVoterStartsClustered": 9
     },
     "alerts-becd675a011e555f": {
       "SocratAuthentikRedundancyLost": 1

@@ -69,3 +69,21 @@ spec:
             summary: Fewer than two voters have fresh leader-health evidence.
             description: The three-voter write quorum cannot be confirmed from monitoring. Distinguish actual etcd unavailability from telemetry/proxy failure with native read-only checks. Preserve data and fencing; never automatically reset, restore or change membership.
             runbook_url: https://github.com/alchemmist/homelab/blob/main/docs/cluster-recovery-20261109.md
+        - alert: SocratEtcdVoterStartsClustered
+          expr: |-
+            count(
+              max by (node) (
+                (process_start_time_seconds{job="kube-etcd",node=~"socrat-[024]"} > time() - 300)
+                and (process_start_time_seconds{job="kube-etcd",node=~"socrat-[024]"} <= time())
+                and (timestamp(process_start_time_seconds{job="kube-etcd",node=~"socrat-[024]"}) > time() - 90)
+              )
+            ) >= 2
+          labels:
+            severity: warning
+          annotations:
+            {{- with index (.Values.alertGraphAnnotations | default dict) "SocratEtcdVoterStartsClustered" }}
+            spi_graphs: {{ . | quote }}
+            {{- end }}
+            summary: Multiple etcd voters report recent process starts.
+            description: Two or more distinct voters report starts in the last five minutes. Pause maintenance. Inspect service exits, leader progress and client errors. This is not proof of quorum loss; do not restart another voter.
+            runbook_url: https://github.com/alchemmist/homelab/blob/main/docs/platform/kubernetes/k3s-ha.md#clustered-voter-starts
