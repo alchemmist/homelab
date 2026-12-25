@@ -14,7 +14,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts" / "pr-agent"
 EXPECTED_FALLBACK_MODEL_COUNT = 2
-EXPECTED_FALLBACK_MODEL = "openai/qwen3.8-27b"
+EXPECTED_FALLBACK_MODEL = "openai/muse-glimmer-1.5-30b"
 EXPECTED_REVIEW_MODEL = "openai/v-deepseek-uc"
 
 
@@ -130,7 +130,7 @@ def _review_model_contract(rendered: str) -> None:
     [
         ("GITHUB_APP__HANDLE_PUSH_TRIGGER", "false"),
         ("GITHUB_APP__PUSH_COMMANDS", "[]"),
-        ("CONFIG__MODEL", "openai/qwen3.8-27b"),
+        ("CONFIG__MODEL", "openai/muse-glimmer-1.5-30b"),
         ("CONFIG__CUSTOM_MODEL_MAX_TOKENS", "131072"),
         ("CONFIG__MAX_MODEL_TOKENS", "131072"),
         ("OPENAI__API_BASE", "https://public.example/v1"),

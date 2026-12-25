@@ -101,7 +101,7 @@ def create_model_secret() -> None:
             data=json.dumps(
                 {
                     "key_alias": "openhands-monori",
-                    "models": ["v-deepseek-uc", "qwen3.8-27b"],
+                    "models": ["v-deepseek-uc", "muse-glimmer-1.5-30b"],
                     "max_parallel_requests": 3,
                     "metadata": {"purpose": "owner-approved OpenHands; no paid fallback"},
                 }
@@ -202,7 +202,7 @@ def main() -> None:
         )
         live_parallel = int(info.get("max_parallel_requests") or 0)
         parallel = max(live_parallel, 3)
-        models = ["v-deepseek-uc", "qwen3.8-27b"]
+        models = ["v-deepseek-uc", "muse-glimmer-1.5-30b"]
         if dry:
             print(
                 "dry-run openhands-monori models",

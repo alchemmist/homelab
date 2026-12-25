@@ -18,7 +18,7 @@ p.add_argument("before")
 p.add_argument("after")
 p.add_argument("--litellm-url", help="OpenAI-compatible base URL, ending in /v1")
 p.add_argument("--key-file", type=Path)
-p.add_argument("--model", default="qwen3.8-27b")
+p.add_argument("--model", default="muse-glimmer-1.5-30b")
 a = p.parse_args()
 
 

@@ -1,6 +1,42 @@
 # Model switching
 
-Retired. One GPU runs one model, `qwen3.8-27b`, and LiteLLM calls `http://vllm.llm.svc.cluster.local:8000/v1` directly. The old `llm-switcher` proxy is not deployed.
+## Muse Glimmer and the legacy Qwen client name
+
+The single GPU on socrat-0 is assigned to `muse-glimmer-1.5-30b`. Keep
+`replicas: 0` for vLLM and `museReplicas: 1` for llama.cpp. Do not start
+both. The original Qwen PVC remains intact. No timed switch is required.
+
+LiteLLM stores the canonical Muse deployment in its model database (deployment
+`b91a2d94-f743-4fb9-8816-28060c6817cf`, group `socrat-group-muse`). Its
+OpenAI upstream is `http://muse.llm.svc.cluster.local:8000/v1` with the
+`muse-api` Secret's `api-key`. Do not register a duplicate static deployment.
+The static `qwen3.8-27b` name is for compatibility only and uses the same
+Muse upstream. Previously Qwen-scoped keys retain their original grants,
+add Muse and map the legacy name to Muse. Check both spellings through the
+proxy. Never copy virtual keys or backend tokens into Git.
+
+The host directory `/home/alchemmist/muse-stage/models` must contain the
+three GGUF files named in the Deployment. Use `ggml-org/Muse-Glimmer-1.5-30B-GGUF`
+revision `4d7120d7c9272fb8b6a99856c30d1a551dcbc2aa` for target and projector,
+and `unsloth/Muse-Glimmer-1.5-30B-GGUF` revision
+`3fd47b689ebdc2e160b537717cae869a85e1811a` for the drafter. Verify SHA-256
+against the pinned LFS metadata before mounting files. Check `n_ctx_slot` on
+each restart: auto-fit measured 398848 tokens, including 16384 reserved for
+output. Lower client and proxy limits if the available GPU memory changes.
+
+The LMS gate requires both queue gauges and fresh timestamps. The Muse
+PodMonitor maps llama.cpp processing/deferred gauges to the existing
+running/waiting names. Verify both series before enabling a new workflow
+version. Do not replay workflows for validation. SPI retains its legacy name
+and Qwen-specific admission accounting pending tokenizer revalidation; routing
+compatibility does not establish token-count equivalence.
+
+## Qwen rollback only
+
+Drain active and queued requests. Scale Muse to zero before restoring the
+Qwen profile. Restore the original static vLLM upstream and credentials,
+remove only the Muse alias on migrated keys, and verify Qwen readiness before
+switching clients. Avoid broad Argo CD syncs or deleting either model cache.
 
 ## Restart the pinned model during a Hub outage
 

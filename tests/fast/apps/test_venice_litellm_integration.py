@@ -71,12 +71,12 @@ class VeniceLiteLLMIntegrationTests(unittest.TestCase):
         assert self.values["numWorkers"] == 1
         assert self.values["replicaCount"] == 1
 
-    def test_qwen_route_and_existing_credential_are_preserved(self) -> None:
-        """Preserve the existing Qwen route and its credential reference."""
+    def test_legacy_qwen_route_targets_muse(self) -> None:
+        """Keep the old client name while using the Muse upstream and credential."""
         assert self.models["qwen3.8-27b"]["litellm_params"] == {
-            "model": "openai/qwen3.8-27b",
-            "api_base": "http://vllm.llm.svc.cluster.local:8000/v1",
-            "api_key": "os.environ/VLLM_API_KEY",
+            "model": "openai/muse-glimmer-1.5-30b",
+            "api_base": "http://muse.llm.svc.cluster.local:8000/v1",
+            "api_key": "os.environ/MUSE_API_KEY",
             "timeout": 7200,
             "stream_timeout": 7200,
         }
