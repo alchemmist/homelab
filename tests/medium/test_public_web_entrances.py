@@ -53,6 +53,14 @@ KOSM_PUBLIC_HOSTS = {
 }
 
 HOME_ONLY = {
+    (
+        "monori-beta",
+        "monori-rollout-status",
+    ): "monori-rollout-status.kosm.socrat.alchemmist.xyz",
+    (
+        "wishlist-beta",
+        "wishlist-rollout-status",
+    ): "wishlist-rollout-status.kosm.socrat.alchemmist.xyz",
     ("mariadb", "phpmyadmin"): "mariadb.socrat.alchemmist.xyz",
     ("postgres", "pgadmin"): "pg.socrat.alchemmist.xyz",
     ("redis", "redisinsight"): "redis.socrat.alchemmist.xyz",
