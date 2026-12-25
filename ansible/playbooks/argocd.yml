@@ -7,7 +7,7 @@
   vars:
     # Explicit empty-cluster bootstrap only; existing releases belong to Argo.
     argocd_allow_empty_bootstrap: false
-    argocd_chart_version: 10.11.6
+    argocd_chart_version: 10.20.14
     argocd_chart_repo_name: argo
     argocd_chart_repo_url: https://argoproj.github.io/argo-helm
     argocd_namespace: argocd

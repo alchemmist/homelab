@@ -85,7 +85,7 @@ private rehearsal: the test certificate and these staged routes are **not**
 an upgrade of that controller. Remaining multi-owner/middleware paths and the
 issuance-bound private runtime require separate implementation and wire tests.
 
-Follow-up: `--argo-archive /path/to/argo-cd-10.11.6.tgz --harbor-prefix-mode
+Follow-up: `--argo-archive /path/to/argo-cd-10.20.14.tgz --harbor-prefix-mode
 literal` adds the pinned archive-checked Argo HTTPS backend (verified upstream
 SNI) and Harbor's five reviewed file routes. The flags belong to
 `python -m services.public_entry.native_bundle`; no chart downloads or live

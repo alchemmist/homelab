@@ -9,8 +9,8 @@ import yaml
 from ci.quality.common import command
 from ci.quality.public_web import CATALOG, ROOT
 
-ARCHIVE_SHA256 = "d8f096d87513b41ff754053a7f9604c943bf29c15436a79226fd51595ea67d05"
-VERSION = "10.11.6"
+ARCHIVE_SHA256 = "7968492da54e6185dfcdb87d51b15cea29b8a07025e263111d20bc77a2e5fb43"
+VERSION = "10.20.14"
 MSG_NEW_RENDER_REVIEW = "Argo CD release requires a new upstream render review"
 MSG_UNEXPECTED_INGRESS = "unexpected Argo CD ingress settings"
 MSG_UNREVIEWED_ARCHIVE = "unreviewed Argo CD chart archive"
