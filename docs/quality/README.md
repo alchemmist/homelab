@@ -80,7 +80,7 @@ The five transitional production witnesses (route matrix, client isolation,
 issued leaves, renewal and Syncthing browser) are inventoried by `graph`.
 They are **not PR checks**. Keep the 105-route and three 35-route receipts
 separate from candidate parity. A main push is not Argo rollout completion.
-The pinned provider (0.2.12) has no general post-deployment or cron check
+The pinned provider (0.2.13) has no general post-deployment or cron check
 projection. Its scheduled publisher processes publication commands, not
 production tests. Migrate those triggers before removing the witnesses;
 never dispatch them with production authority from untrusted PR code.
@@ -114,14 +114,14 @@ five trigger adapters and their inventory exceptions. Do not overload the
 release flow, weaken the renewal gate or label a push as a deployment receipt.
 
 
-### QG 0.2.12 recovery shell and reviewed bot render
+### QG 0.2.13 recovery shell and reviewed bot render
 
 The repository renderer binds the recovery job's required GitHub environment
 with explicit parameter guards and braces its local shell variables before
 formatting. The generated job keeps the upstream permissions, trigger,
 conditional recovery and API calls. The shell gate also executes renderer
 regressions; generated workflows must still be produced with `make graph-generate`.
-This compatibility transformation is limited to the upstream 0.2.12 recovery block
+This compatibility transformation is limited to the upstream 0.2.13 recovery block
 and becomes unnecessary when upstream emits a policy-compliant script.
 
 The native bot fixture's complete-render pin includes the reviewed main change
