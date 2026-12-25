@@ -18,6 +18,9 @@ output out of this dedicated namespace.
    Keep both outside Git and shell arguments. Rotate by replacing secrets and restarting
    the controller after draining. Never use a push identity.
 4. Review the rendered resources, then sync only `socrat-compute-api` without prune.
+   Keep token automount disabled on the ServiceAccount and explicitly enabled on
+   the controller Pod. Check the admitted Pod for the projected token at the
+   kubeconfig `tokenFile` path. Never print the token or copy it into the ConfigMap.
    The local-path claim binds at first scheduling. Verify node placement, bound claim,
    one ready replica, cross-namespace RBAC and absence of external endpoints.
 5. Verify unauthorized requests fail and an authenticated duplicate submission reuses
