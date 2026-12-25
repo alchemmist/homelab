@@ -334,7 +334,7 @@ def test_dependency_fixture_keeps_http_module_identity() -> None:
     assert sys.modules["http.client"] is http.client
 
 
-@pytest.mark.parametrize("omit", [None, "tzdata", "typing-extensions"])
+@pytest.mark.parametrize("omit", [None, "tzdata", "typing-extensions", "pika"])
 def test_authwall_audits_every_platform_distribution(omit: str | None) -> None:
     """Even a valid success report cannot omit packages gated on another OS or Python."""
     import tomllib
