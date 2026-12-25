@@ -62,3 +62,38 @@ The owner grid selects for the **tile**, not the viewport. A new item starts wit
 
 - **Rebuild/restore:** preserve DB IDs, flags and originals together. Render from `sources/`, verify staged type/dimensions and bytes before replacement, record execution links, then remove staging objects. Never publish the bucket or grant console access to fix a media error. Keep credentials out of Git; verify bucket-scoped credentials rather than assuming historical bootstrap credentials were scoped.
 - **Redeployment caveat:** the initial deployment and Brand cutover included live changes. The checked-in chart is not sufficient evidence of production parity. Compare live image, ingress, secrets by reference, policies, workflow and Brand before reinstalling. Do not reapply the retired workflow or legacy Nature import as a routine recovery step.
+
+## Optional derivative dispatch via RabbitMQ Common (#1085)
+
+Disabled by default. This changes **new upload admission**, not n8n's execution
+broker, gallery authorization, object layout or the workflow. The original is
+stored first; a single PostgreSQL insert with status `queued` is the durable
+outbox before returning the ID. An interrupted insert can leave an orphan
+object; reconcile privately, never auto-delete originals. The guarantee is
+per accepted ID, not per multipart request or repeated browser submission.
+
+One serial dispatcher drains `authwall/work` first, then offers the oldest
+queued ID through `events` with mandatory delivery, persistence and confirms.
+The row remains eligible if a ticket is lost. No filename, image, workflow
+body or signed URL goes to the broker. Malformed deliveries are rejected to
+`dead`. Claim is an atomic `queued` → `processing` update committed before
+ACK. Duplicate deliveries cannot win that update. Only the winner creates
+fresh signed URLs and invokes the existing remote processor. A lost ACK does
+not cancel that owner. Idle scans recover missed wakeups within a minute;
+transport retries back off to a minute. There is no local fallback on failure.
+
+A crash after claim can leave `processing` even before the webhook. A timeout
+can mean n8n already accepted the request. Do not automatically retry claimed
+or failed rows. Compare private execution receipts, source and both output
+objects before any manual decision. `ready` still depends on both derivatives.
+Health checks of the HTTP listener do not establish worker progress.
+
+Before enabling: resolve #1088, verify a compatible reviewed image digest,
+PostgreSQL status support, RustFS, webhook and token, #1086 tenant delivery,
+AMQPS from the owner, capacity and isolation. Drain old threads and stop new
+uploads in an approved window. Render `rabbitDispatchEnabled=true` only for
+one `identity` replica; Recreate interrupts the gallery. Verify a natural new
+upload through queued, claim, execution and object readback. Watch queued age,
+processing age, broker depths and dispatcher errors. For rollback fence uploads,
+drain and reconcile both queues and all nonterminal rows before disabling.
+The old code cannot resume queued rows. Preserve the tenant, data and receipts.

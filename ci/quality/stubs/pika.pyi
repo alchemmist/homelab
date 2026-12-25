@@ -76,3 +76,8 @@ class ConnectionParameters:
         blocked_connection_timeout: float,
         heartbeat: int,
     ) -> None: ...
+
+class _Exceptions:
+    class AMQPError(Exception): ...
+
+exceptions: _Exceptions

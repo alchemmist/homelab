@@ -18,18 +18,16 @@ from email import policy
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import TYPE_CHECKING, cast, override
+from typing import cast, override
 from urllib.parse import parse_qs, quote, urlparse
 
 from PIL import Image
 
 from authwall import responsive
-from authwall.db import new_id, open_db
+from authwall.db import PostgresDB, new_id, open_db
+from authwall.dispatch import Dispatcher
 from authwall.optimize import derivatives, full_webp
-from authwall.store import notify_n8n, open_store
-
-if TYPE_CHECKING:
-    from authwall.store import S3Store
+from authwall.store import S3Store, notify_n8n, open_store
 
 
 def _validated_size(raw: bytes) -> tuple[int, int]:
@@ -94,6 +92,19 @@ class App:
         """Open the configured row and object backends."""
         self.db = open_db()
         self.store = open_store()
+        self.dispatcher: Dispatcher | None = None
+        mode = os.environ.get("AUTHWALL_RABBITMQ", "false")
+        if mode != "false":
+            if (
+                mode != "true"
+                or not isinstance(self.db, PostgresDB)
+                or not isinstance(self.store, S3Store)
+                or not os.environ.get("N8N_WEBHOOK_URL")
+                or not os.environ.get("WALLPAPER_JOB_TOKEN")
+            ):
+                msg = "Invalid Authwall dispatch configuration"
+                raise ValueError(msg)
+            self.dispatcher = Dispatcher(self.db, self.optimize_remote)
 
     def optimize(self, wallpaper_id: str) -> None:
         """Rebuild every derivative locally, recording the outcome on the row."""
@@ -116,6 +127,10 @@ class App:
         """Store one upload and start its optimization off the request thread."""
         wallpaper_id = new_id()
         self.store.put(source_key(wallpaper_id), raw, "application/octet-stream")
+        if self.dispatcher is not None:
+            self.dispatcher.db.enqueue(wallpaper_id, filename or "wallpaper")
+            self.dispatcher.wake.set()
+            return wallpaper_id
         self.db.insert(wallpaper_id, filename or "wallpaper")
         self.db.set_status(wallpaper_id, "processing", None, None, None)
         target = self.optimize_remote if os.environ.get("N8N_WEBHOOK_URL") else self.optimize
@@ -410,8 +425,12 @@ def make_handler(app: App) -> "type[BaseHTTPRequestHandler]":
                 return
             if path == PREFIX + "/internal/optimize":
                 wallpaper_id = json.loads(body.decode() or "{}").get("id", "")
-                if app.db.get(wallpaper_id) is None:
+                row = app.db.get(wallpaper_id)
+                if row is None:
                     self._json(404, {"error": "missing"})
+                    return
+                if row["status"] == "queued" or (app.dispatcher and row["status"] == "processing"):
+                    self._json(409, {"error": "busy"})
                     return
                 app.optimize(wallpaper_id)
                 self._json(200, app.db.get(wallpaper_id))
@@ -427,8 +446,12 @@ def make_handler(app: App) -> "type[BaseHTTPRequestHandler]":
             marker = PREFIX + "/api/items/"
             if path.startswith(marker) and path.endswith("/delete"):
                 wallpaper_id = path[len(marker) : -len("/delete")]
-                if app.db.get(wallpaper_id) is None:
+                row = app.db.get(wallpaper_id)
+                if row is None:
                     self._json(404, {"error": "missing"})
+                    return
+                if row["status"] == "queued" or (app.dispatcher and row["status"] == "processing"):
+                    self._json(409, {"error": "busy"})
                     return
                 app.remove(wallpaper_id)
                 self._json(200, {"ok": True})
@@ -451,7 +474,11 @@ def serve(app: App | None = None) -> None:
     """Serve the wallpaper app until the process is stopped."""
     host = os.environ.get("WALLPAPER_HOST", "0.0.0.0")
     port = int(os.environ.get("WALLPAPER_PORT", "8080"))
-    ThreadingHTTPServer((host, port), make_handler(app or App())).serve_forever()
+    app = app or App()
+    with ThreadingHTTPServer((host, port), make_handler(app)) as server:
+        if app.dispatcher is not None:
+            threading.Thread(target=app.dispatcher.run, daemon=True).start()
+        server.serve_forever()
 
 
 if __name__ == "__main__":
