@@ -7,6 +7,9 @@ within that sandbox. Never give these credentials to a workload or PR.
 The dispatcher can delete any Job and read any Pod log in `socrat-compute-canary`.
 Labels are not an authorization boundary. Keep unrelated workloads and sensitive
 output out of this dedicated namespace.
+The dispatcher polls labeled Jobs, creates Jobs and deletes individual Jobs
+without waiting. `kubectl logs job/...` resolves the Job and its Pods. Job watch
+and collection deletion are unnecessary; the cluster TTL controller handles expiry.
 
 ## Before first sync
 
