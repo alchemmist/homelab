@@ -1,6 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
+  - rollout.yaml
   - platform.yaml
   - reconciler.yaml
   - admission.yaml
@@ -11,3 +12,6 @@ configMapGenerator:
   - name: beta-reconciler
     namespace: monori-beta
     files: [config/reconcile.py]
+  - name: monori-rollout-status
+    namespace: monori-beta
+    files: [config/rollout.py]
