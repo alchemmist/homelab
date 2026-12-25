@@ -68,9 +68,7 @@ for obj in yaml.safe_load_all(sys.stdin):
                 scoped += 1
                 continue
             for rule in hook["rules"]:
-                if rule["apiGroups"] != ["kueue.x-k8s.io"] or not set(
-                    rule["resources"]
-                ) <= {
+                if rule["apiGroups"] != ["kueue.x-k8s.io"] or not set(rule["resources"]) <= {
                     "clusterqueues",
                     "cohorts",
                     "resourceflavors",
