@@ -1,0 +1,96 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: controller, namespace: socrat-compute-api}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: queued-controller, namespace: socrat-compute-canary}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: compute-dispatcher}
+subjects:
+  - {kind: ServiceAccount, name: controller, namespace: socrat-compute-api}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: ledger, namespace: socrat-compute-api}
+spec:
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: client, namespace: socrat-compute-api}
+data:
+  config: |
+    apiVersion: v1
+    kind: Config
+    clusters:
+      - name: local
+        cluster:
+          server: https://kubernetes.default.svc
+          certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    contexts:
+      - name: probe
+        context: {cluster: local, user: controller}
+    users:
+      - name: controller
+        user:
+          tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: controller, namespace: socrat-compute-api}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: socrat-compute-api}
+  template:
+    metadata:
+      labels: {app: socrat-compute-api}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: socrat-0}
+      serviceAccountName: controller
+      automountServiceAccountToken: true
+      imagePullSecrets: [{name: registry}]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: api
+          image: "harbor.socrat.alchemmist.xyz/homelab/socrat-compute@sha256:\
+            a56a15873f2c0393475d90e390cdb219723ae20ab8210b49a65c579d9b11ad1c"
+          args: [deploy.canary:start]
+          env:
+            - {name: COMPUTE_DB, value: /state/queue.db}
+            - {name: COMPUTE_TOKENS, value: /auth/token.json}
+            - {name: COMPUTE_KUBECONFIG, value: /client/config}
+            - {name: PROBE_REVISION, value: 1d57e85e70df0524ed4373e03523ada7c0dab1ee}
+          readinessProbe:
+            httpGet: {port: 8080, path: /healthz}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: 300m, memory: 256Mi}
+          volumeMounts:
+            - {name: state, mountPath: /state}
+            - {name: tmp, mountPath: /tmp}
+            - {name: auth, mountPath: /auth, readOnly: true}
+            - {name: client, mountPath: /client, readOnly: true}
+      volumes:
+        - name: state
+          persistentVolumeClaim: {claimName: ledger}
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+        - name: auth
+          secret: {secretName: compute-tokens}
+        - name: client
+          configMap: {name: client}
