@@ -24,6 +24,14 @@ output out of this dedicated namespace.
    the same ID across a controller replacement. Check Kueue admission, final report
    and eventual zero Job count after TTL. Health alone does not test the dispatcher.
 
+## Ledger capacity
+
+Before each small probe batch, check the ledger directory size (including SQLite
+side files) and node disk headroom on `socrat-0`. The 1 Gi request is not a
+local-path quota. Stop submissions at 800 MiB, on disk pressure or if usage is
+unknown. Job TTL does not prune SQLite history. Drain and arrange a verified
+backup and capacity review before resuming; do not truncate the ledger.
+
 Stop submissions and drain before rollback. Suspend the controller and revoke the
 binding via Git. Do not delete the namespace, claim or ledger. The local SQLite
 ledger is not replicated; never scale above one replica or move to another node.
