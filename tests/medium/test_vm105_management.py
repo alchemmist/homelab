@@ -32,7 +32,7 @@ class ManagementMove(unittest.TestCase):
         assert v["controller"]["replicas"] == 1
         assert v["controller"]["resources"]["limits"]["memory"] == "2Gi"
         app = yaml.safe_load((ROOT / "deploy/argocd/apps/argo-cd.yaml").read_text())
-        assert app["spec"]["sources"][0]["targetRevision"] == "10.11.6"
+        assert app["spec"]["sources"][0]["targetRevision"] == "10.20.14"
 
     def test_exact_rancher_source_native_route_and_security(self) -> None:
         """Require the pinned Rancher chart, native route, and verified TLS bundle."""
