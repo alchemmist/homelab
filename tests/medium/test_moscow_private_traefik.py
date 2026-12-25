@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import cast
+from zlib import adler32
 
 import yaml
 
@@ -402,3 +403,47 @@ def test_public_ingress_only_allows_bound_data_ports() -> None:
         (p["protocol"], p["containerPort"]) for p in ports if "hostPort" in p
     }
     assert after == before
+
+
+def test_compute_http01_is_opt_in_and_solver_only() -> None:
+    """The optional Moscow challenge must not alter any existing HTTP or TLS route."""
+    targets, _ = argocd_targets()
+    target = next(t for t in targets if t["release"] == "traefik-moscow")
+    enabled = merge(target, inline_values={**_inline(target), "computeHttp01": True})
+    baseline = rendered(target)
+    candidate = rendered(enabled)
+    (original,) = [d for d in baseline if _child(d, "metadata")["name"] == "moscow-local-sni"]
+    (modified,) = [d for d in candidate if _child(d, "metadata")["name"] == "moscow-local-sni"]
+    data = _child(modified, "data")
+    graph = yaml.safe_load(str(data["monori.yaml"]))
+    expected = yaml.safe_load(str(_child(original, "data")["monori.yaml"]))
+    for section in ("routers", "services"):
+        assert "compute-http01" not in expected["http"][section]
+    host = "compute.socrat.alchemmist.xyz"
+    expected["http"]["routers"]["compute-http01"] = {
+        "rule": (
+            f"Host(`{host}`) && Method(`GET`) && "
+            "PathRegexp(`^/[.]well-known/acme-challenge/[A-Za-z0-9_-]{22,128}$`)"
+        ),
+        "entryPoints": ["web"],
+        "priority": 100,
+        "service": "compute-http01",
+    }
+    edge = Path("deploy/platform/socrat-compute-api/edge")
+    service = yaml.safe_load((edge / "solver-service.yaml").read_text())
+    policy = yaml.safe_load((edge / "solver-policy.yaml").read_text())
+    domain = service["spec"]["selector"]["acme.cert-manager.io/http-domain"]
+    assert domain == str(adler32(host.encode()))
+    assert service["spec"]["selector"] == policy["spec"]["podSelector"]["matchLabels"]
+    assert service["spec"]["type"] == "ClusterIP"
+    assert service["spec"]["ports"] == [
+        {"name": "http01", "protocol": "TCP", "port": 8089, "targetPort": 8089}
+    ]
+    meta = service["metadata"]
+    url = f"http://{meta['name']}.{meta['namespace']}.svc.cluster.local:8089"
+    expected["http"]["services"]["compute-http01"] = {
+        "loadBalancer": {"passHostHeader": True, "servers": [{"url": url}]}
+    }
+    data["monori.yaml"] = _child(original, "data")["monori.yaml"]
+    assert graph == expected
+    assert candidate == baseline

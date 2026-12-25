@@ -208,3 +208,24 @@ host and token, before enabling an ACME order. Do not widen a shared provider
 watch or publish a catch-all. Verify staging issuance and cleanup with separate
 account and leaf Secrets before requesting production issuance. Never mount a
 staging key on the public gateway.
+
+### Moscow file-provider candidate
+
+`computeHttp01` defaults to false. Do not enable it in the automated Moscow
+Application until the separate rehearsal is reviewed. With the opt-in, the
+existing file provider forwards GET requests for the exact Compute host and
+one 22–128 character base64url challenge segment directly to the inactive
+`edge/solver-service.yaml` ClusterIP. No controller port, redirect or SNI rule
+is added. The solver must still validate the exact token and original Host.
+This stable Service selects all labeled solver Pods for this name: serialize
+staging and production orders. Require exactly one ready endpoint during a
+challenge and none at rest. Never label the controller as a solver.
+
+For rehearsal, first test the rendered rule offline. Before live admission,
+review the temporary synthetic responder and exact-path HOME Ingress, check
+regional source paths, and verify default-deny coverage. Require exact bytes
+on the chosen path and denial for adjacent tokens, other hosts, POST, nested
+paths and `/v1/jobs` at all three addresses. Remove the rehearsal Ingress and
+responder, verify no remaining endpoints or challenge response, and keep the
+Moscow opt-in disabled on failure. The generated cert-manager Ingress is the
+normal HOME path; a local file-provider test cannot prove its reachability.
