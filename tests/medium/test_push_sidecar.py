@@ -30,6 +30,9 @@ def test_isolation(app: str, secret: str) -> None:
     assert {"secretRef": {"name": secret}} in original["containers"][0]["envFrom"]
     assert docs["Service"]["spec"]["ports"] == [{"port": 8080, "targetPort": 8080}]
     assert service["spec"]["ports"] == [{"port": 8080, "targetPort": "handoff"}]
+    assert deployment["spec"]["template"]["metadata"] == {
+        "labels": {"socrat.io/push-ledger": tenant}
+    }
     pod = deployment["spec"]["template"]["spec"]
     worker, gateway = pod["containers"]
     assert worker == {
