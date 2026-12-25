@@ -1,0 +1,56 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: socrat-compute-jobs
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.36
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: default
+  namespace: socrat-compute-jobs
+automountServiceAccountToken: false
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all
+  namespace: socrat-compute-jobs
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: execution-ceiling
+  namespace: socrat-compute-jobs
+spec:
+  hard:
+    requests.cpu: "12"
+    limits.cpu: "12"
+    requests.memory: 20Gi
+    limits.memory: 20Gi
+    requests.ephemeral-storage: 24Gi
+    limits.ephemeral-storage: 24Gi
+    count/jobs.batch: "128"
+    persistentvolumeclaims: "0"
+    services: "0"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: compute-dispatcher
+  namespace: socrat-compute-jobs
+rules:
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [create, get, list, delete]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]

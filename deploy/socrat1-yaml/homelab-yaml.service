@@ -1,0 +1,17 @@
+[Unit]
+Description=Lint public main YAML blobs on socrat-1
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.cache/homelab-yaml
+ExecStart=/usr/bin/bash %h/.local/lib/homelab-yaml/check.sh
+UMask=0077
+NoNewPrivileges=yes
+CPUQuota=1200%
+CPUWeight=10
+Nice=15
+MemoryHigh=768M
+MemoryMax=1G
+MemorySwapMax=0
+TasksMax=96
+TimeoutStartSec=180
