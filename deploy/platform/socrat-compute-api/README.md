@@ -50,6 +50,18 @@ Before cordoning or draining `socrat-0`, stop submissions and drain active Jobs.
 Expect API downtime during node maintenance. After uncordoning, verify the same
 volume, readiness and duplicate ID reuse before reopening submissions.
 
-Stop submissions and drain before rollback. Suspend the controller and revoke the
-binding via Git. Do not delete the namespace, claim or ledger. The local SQLite
+Stop submissions and drain before rollback. In `controller.yaml`, set the
+Deployment to `replicas: 0` and replace the `queued-controller` RoleBinding's
+subject list with `subjects: []`. Merge and manually sync `socrat-compute-api`.
+Keep the binding manifest: without prune, removing it leaves live access intact.
+Verify zero controller Pods and an empty live subject list. As an authorized
+operator, confirm both checks return `no`:
+
+```sh
+sa=system:serviceaccount:socrat-compute-api:controller
+kubectl auth can-i create jobs.batch -n socrat-compute-canary --as="$sa"
+kubectl auth can-i get pods --subresource=log -n socrat-compute-canary --as="$sa"
+```
+
+Do not delete the namespace, claim or ledger. The local SQLite
 ledger is not replicated; never scale above one replica or move to another node.
