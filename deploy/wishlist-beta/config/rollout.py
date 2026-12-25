@@ -1,5 +1,7 @@
 """Publish only cached, public preview readiness; HTTP requests never query Kubernetes."""
 
+from __future__ import annotations
+
 import json
 import re
 import ssl
@@ -7,7 +9,7 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
-from typing import Any
+from typing import TypedDict, cast
 from urllib.request import Request, urlopen
 
 SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
@@ -21,14 +23,39 @@ class Cache:
     snapshot: tuple[float, dict[str, dict[str, object]]] = (0.0, {})
 
 
-def read(path: str) -> dict[str, Any]:
+class Preview(TypedDict):
+    """Fields consumed from each KosmService."""
+
+    metadata: Metadata
+    spec: dict[str, str]
+    status: Status
+
+
+class Metadata(TypedDict):
+    """Preview identity and revision."""
+
+    name: str
+    generation: int
+    annotations: dict[str, str]
+
+
+class Status(TypedDict, total=False):
+    """Observed readiness fields."""
+
+    phase: str
+    postgresReady: bool
+    observedGeneration: int
+    current: dict[str, str]
+
+
+def read(path: str) -> dict[str, object]:
     """Fetch one Kubernetes API object."""
     req = Request(
         "https://kubernetes.default.svc/apis/" + path,
         headers={"Authorization": "Bearer " + (SA / "token").read_text()},
     )
     with urlopen(req, context=TLS, timeout=5) as response:
-        result: dict[str, Any] = json.load(response)
+        result: dict[str, object] = json.load(response)
         return result
 
 
@@ -40,13 +67,14 @@ def refresh() -> None:
                 "status"
             ]
             resources = read("platform.kosm.io/v1alpha1/namespaces/wishlist-beta/kosmservices")
-            values = {}
-            for item in resources["items"]:
-                meta, status = item["metadata"], item.get("status", {})
+            app_status = cast("dict[str, dict[str, str]]", app)
+            values: dict[str, dict[str, object]] = {}
+            for item in cast("list[Preview]", resources["items"]):
+                meta, status = item["metadata"], item.get("status", Status())
                 values[meta["name"]] = {
                     "sha": meta.get("annotations", {}).get("wishlist.alchemmist.xyz/head-sha"),
-                    "argoSync": app["sync"]["status"],
-                    "argoHealth": app["health"]["status"],
+                    "argoSync": app_status["sync"]["status"],
+                    "argoHealth": app_status["health"]["status"],
                     "ready": status.get("phase") == "Ready"
                     and status.get("postgresReady") is True
                     and status.get("observedGeneration") == meta["generation"]
