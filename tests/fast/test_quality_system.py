@@ -1416,9 +1416,19 @@ def test_publisher_trigger_review_expires_on_change(
     target.write_bytes((ROOT / path).read_bytes())
     monkeypatch.setattr(common, "ROOT", tmp_path)
     item = common.finding("zizmor/dangerous-triggers", path, 4, "trigger")
-    assert not common.classify("workflow", [item])[0]
+    queue = common.finding(
+        "syntax-check",
+        path,
+        43,
+        'unexpected key "queue" for "concurrency" section. '
+        'expected one of "cancel-in-progress", "group"',
+    )
+    assert not common.classify("workflow", [item, queue])[0]
+    different = queue.copy()
+    different["message"] = "unexpected syntax"
+    assert common.classify("workflow", [different])[0]
     target.write_bytes(target.read_bytes() + b"\n")
-    assert common.classify("workflow", [item])[0]
+    assert len(common.classify("workflow", [item, queue])[0]) == 2
 
 
 @pytest.mark.parametrize(
