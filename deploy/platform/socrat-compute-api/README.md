@@ -183,3 +183,28 @@ The gateway requires SNI and HTTP Host `compute.socrat.alchemmist.xyz`.
    verify isolation. Keep HTTP-01 renewal reachable while the name is delegated.
    Restore private TLS only after public routing is disabled. Preserve all other
    hosts, the ledger and the deny policy. Never use blanket pruning.
+
+### HTTP-01 admission rehearsal
+
+Keep `edge/issuer.yaml`, `edge/solver-policy.yaml` and `edge/certificate.yaml`
+out of the rendered application. The existing cluster issuer does not specify
+`serviceType`; cert-manager otherwise defaults to NodePort. The proposed local
+Issuer requests ClusterIP only, with an independent account Secret and an exact
+DNS selector. The selector is not an authorization boundary. Restrict changes to
+Issuer, Certificate and CertificateRequest resources to trusted operators.
+
+The policy targets only the labeled solver on TCP 8089; `2918976422` is the
+unsigned decimal Adler-32 of the lowercase hostname, matching cert-manager
+v1.21.3. The two /32 sources are regional node paths from the existing fleet
+challenge policy, not authenticated Pod identities. Recheck them before rollout.
+The solver needs no egress. The controller does not match the solver selector.
+
+Server dry-run of the resources and a representative restricted solver Pod does
+not test the generated Ingress or regional reachability. In particular the
+Moscow Kubernetes Ingress provider watches only `blog`; do not assume it will
+see the generated Ingress. Trace the HTTP path and prove a disposable exact
+challenge response from HOME, Moscow and NL, including rejection of a wrong
+host and token, before enabling an ACME order. Do not widen a shared provider
+watch or publish a catch-all. Verify staging issuance and cleanup with separate
+account and leaf Secrets before requesting production issuance. Never mount a
+staging key on the public gateway.

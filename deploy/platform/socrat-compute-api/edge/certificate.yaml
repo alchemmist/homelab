@@ -5,7 +5,7 @@ metadata: {name: compute-public, namespace: socrat-compute-api}
 spec:
   secretName: compute-public-tls
   dnsNames: [compute.socrat.alchemmist.xyz]
-  issuerRef: {group: cert-manager.io, kind: ClusterIssuer, name: letsencrypt-http01}
+  issuerRef: {group: cert-manager.io, kind: Issuer, name: compute-http01}
   renewBefore: 720h
   privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
   usages: [digital signature, server auth]
