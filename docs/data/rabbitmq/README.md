@@ -85,3 +85,38 @@ Rollback by stopping new producers, draining with owner approval, reverting the 
 4. Provision `wishlist-notifications` in both namespaces through approved secret management. Share only `key` (at least 32 random bytes, identical bytes). Only the bot receives `links.json` following `socrat-bot/docs/user-interests.md`. Mount directories without subPath. Verify projection on rotation. Never put credentials or the directory in Git or execution logs.
 5. In separate reviewed changes set `wishlistNotifications: true` first for the bot, then Wishlist. Both default off. Require a pinned image and PostgreSQL. Verify the app label, worker connectivity, actual AMQPS confirms, routing failure handling, idempotent redelivery, opt-out and no historical sends in isolation. Watch the Common tenant queue, rejects, oldest outbox age, worker reconnects and delivery outcomes. Backfill runs on startup and every five minutes.
 6. To pause, disable Wishlist first. Do not purge broker data or reset preferences. Events older than 24 hours expire; a shorter pause permits retry of still-eligible events. For a no-backlog restart wait out this window. Inspect uncertain Telegram outcomes before any operator-authorized replay. Disable the bot mount last. Keep the retained tenant; registration rollback is not revocation.
+
+## n8n application handoffs (#1085)
+
+The execution broker stays on Redis. Do not mount application AMQP credentials
+in either n8n Deployment. The following is an ownership inventory, not evidence
+that a catalog entry has a running consumer.
+
+| Published process | Handoff and owner | Common tenant |
+| --- | --- | --- |
+| Alert intake | Native trigger commits the group via SPI; keep Telegram independent | `spi-triage` |
+| Incident analysis | SPI publishes a slot ticket; durable claim precedes ACK | same `spi-triage`, not a second queue |
+| Blog Updates | Serialized HTTP stages, currently dry run | `blog-updates-worker` (staged) |
+| Wiki OpenAPI | Serialized HTTP stages including PR creation and closure | `wiki-openapi-worker` (staged) |
+| Wallpaper derivatives | Authwall starts an in-process thread after upload | `authwall` (staged) |
+| Yandex session maintenance | Scheduled session operation, no independent work backlog identified | none |
+| Calendar reminders | Scheduled, time-sensitive announcements with workflow state | none; never replay late announcements |
+
+The three staged vhosts require reviewed platform sync. Before syncing, check
+Common disk and memory margins, controller health, application labels, tenant
+ownership and delivery RBAC. Each application gets its own generated Secret,
+work/dead pair and AMQPS ingress. Verify policy, both bindings, zero initial
+depths and credential delivery without reading or printing credentials. No
+application switch is implied. Do not share a vhost or give n8n topology rights.
+
+Cut over one application at a time. Compare live worker revisions first: both
+GitHub worker ConfigMaps differed from the repository at the December 24 audit.
+Do not redeploy the source ConfigMaps wholesale. Preserve each HTTP stage's
+result and error contract: returning a ticket where n8n expects a stage result
+would break the next stage. Require a durable job and outbox before admission,
+confirmed mandatory publication of opaque IDs only, and a committed exclusive
+claim before ACK. Reconcile uncertain external effects instead of re-running
+models, PR writes or webhook calls. Create signed object URLs only at dispatch.
+Prove natural completion against application state, not broker depth. On rollback
+stop admission first, reconcile outstanding claims and preserve receipts, queues,
+Secrets and owner records. Never purge or run old and new consumers in parallel.
