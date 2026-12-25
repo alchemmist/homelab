@@ -16,6 +16,17 @@
         (wg_socrat_nodes.values() | map(attribute='address') | list
         | length) == (wg_socrat_nodes.values() | map(attribute='address') | unique | list | length)
 
+- name: Guard exclusive CPU policy on dedicated compute workers
+  ansible.builtin.assert:
+    that:
+      - k3s_worker_profile | default('') == 'compute'
+      - not (k3s_worker_swap_enabled | default(false) | bool)
+      - not (k3s_worker_user_namespace | default(false) | bool)
+      - k3s_worker_compute_reserved_cpus is match('^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$')
+      - "'socrat.lab/dedicated=compute:NoSchedule' in (k3s_worker_taints | default([]))"
+      - "'socrat.lab/pool=lab-01' in (k3s_worker_extra_node_labels | default([]))"
+  when: k3s_worker_compute_reserved_cpus is defined
+
 - name: Inspect existing server datastore
   ansible.builtin.stat:
     path: /var/lib/rancher/k3s/server

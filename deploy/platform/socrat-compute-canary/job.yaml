@@ -1,0 +1,42 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: report-v2
+  namespace: socrat-compute-canary
+spec:
+  activeDeadlineSeconds: 45
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: socrat-0
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: task
+          image: "docker.io/library/busybox@sha256:\
+            aa0fa572d0630601cc88d8f42cd617c4703cef2448bef4a1dbfdcd7c64c39e8a"
+          imagePullPolicy: IfNotPresent
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              test ! -e /var/run/secrets/kubernetes.io/serviceaccount/token
+              printf '%s\n' 'SOCRAT_RESULT {"summary":"No mounted token","findings":[]}'
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: &budget
+              cpu: 100m
+              memory: 64Mi
+              ephemeral-storage: 32Mi
+            limits: *budget
