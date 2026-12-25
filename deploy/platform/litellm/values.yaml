@@ -238,6 +238,8 @@ strategy:
     maxSurge: 1
     maxUnavailable: 0
   type: RollingUpdate
+livenessProbe:
+  terminationGracePeriodSeconds: 60
 terminationGracePeriodSeconds: 7260
 
 ...

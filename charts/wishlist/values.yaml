@@ -6,8 +6,8 @@ replicaCount: 1
 
 image:
   repository: harbor.socrat.alchemmist.xyz/wishlist/wishlist
-  tag: 11f756ebd7df56113414d83a709e5c5b0c782acc
-  digest: sha256:fea8790dc314bc237b95b80457e0829b4fb285bd9c029fd60a6662ee53870645
+  tag: b6a7a312be528c9cf9ca77100d2b71e9f5326237
+  digest: sha256:932c48b7b0bdc84d60e998661404be11c24396c35814b0ed5e6cd0d3b90a3742
   pullPolicy: IfNotPresent
 
 imagePullSecrets:
