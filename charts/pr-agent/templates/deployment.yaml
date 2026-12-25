@@ -60,7 +60,7 @@ spec:
             - name: CONFIG__FALLBACK_MODELS
               {{- $extra := list }}
               {{- range until (int (sub .Values.invalidOutputAttempts 1)) }}
-              {{- $extra = append $extra $.Values.model }}
+              {{- $extra = append $extra $.Values.fallbackModel }}
               {{- end }}
               value: {{ $extra | toJson | quote }}
             - name: CONFIG__CUSTOM_MODEL_MAX_TOKENS

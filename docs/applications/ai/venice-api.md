@@ -57,7 +57,8 @@ needs sign-in, serialized with request navigation. Password/MFA/identity selecti
 or consent is not bypassed; operator verification may still be required if Google
 revokes its session. Persistent Google login is not an infinite-session guarantee.
 
-Exact model DeepSeek V4.1 Flash Uncensored is verified before sending. Missing
+The bridge requires the exact DeepSeek V4.1 Flash label with either the old
+Uncensored suffix or the new Unrestricted suffix before sending. Missing
 selector or unsupported requested model fails closed. Assistant text is read from
 .assistant .assistant-content .prose, never by cutting whole-chat text or deleting
 legitimate answer lines. Generation deadline errors are not reported as normal stop.

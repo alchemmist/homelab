@@ -214,8 +214,10 @@ preserved. The accepted Argo acceptance after the move is described in the
 
 ## How Argo CD is arranged
 
-Argo CD is placed separately: application-controller on `socrat-5`, the other
-components on `socrat-0`. UI: `https://argocd.socrat.alchemmist.xyz`, native
+Argo CD is placed separately: application-controller on `socrat-5`,
+repo-server on `socrat-1` and the remaining components on `socrat-0`.
+The stateless repo-server trades CPU for a smaller Go heap with `GOGC=70`.
+Check repository refresh and manifest generation after a placement change. UI: `https://argocd.socrat.alchemmist.xyz`, native
 Authentik OIDC. Canonical values: `deploy/platform/argo-cd/values.yaml`; the
 old path is a compatibility symlink. `ansible/playbooks/argocd.yml` permits
 only an explicit empty-cluster bootstrap and refuses when workloads already
