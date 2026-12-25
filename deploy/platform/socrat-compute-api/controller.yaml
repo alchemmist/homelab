@@ -64,7 +64,7 @@ spec:
       containers:
         - name: api
           image: "harbor.socrat.alchemmist.xyz/homelab/socrat-compute@sha256:\
-            a56a15873f2c0393475d90e390cdb219723ae20ab8210b49a65c579d9b11ad1c"
+            6afe0e0c78575eebf77b8698b9a836bef05570fd3d37737859d81f3f5b4e3162"
           args: [deploy.canary:start]
           env:
             - {name: COMPUTE_DB, value: /state/queue.db}

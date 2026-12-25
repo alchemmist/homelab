@@ -1,6 +1,6 @@
 # Private Socrat Compute canary API
 
-Manual sync only. This is the fixed report probe, not a general runner. Keep hosted CI.
+Manual sync only. Only the fixed report and mutation probes are enabled. Keep hosted CI.
 The API has no Service or Ingress. Use an authorized loopback-only port-forward.
 The dispatcher can create Jobs in the canary, so its credentials are privileged
 within that sandbox. Never give these credentials to a workload or PR.
@@ -65,3 +65,25 @@ kubectl auth can-i get pods --subresource=log -n socrat-compute-canary --as="$sa
 
 Do not delete the namespace, claim or ledger. The local SQLite
 ledger is not replicated; never scale above one replica or move to another node.
+
+## Bounded mutation pilot
+
+Controller source revision `68abce85e57b22e6c37cf89e264d99172a115320` preserves the
+original `report` revision and adds `mutation` at Monori commit
+`7b0a95949711c14afd8353eaa9f769d6f34408ad`. No source, scripts, images or new
+credentials are supplied by the caller. The task runs the fixed `card_from_metadata`
+function from `server/app/value_types.py` in an isolated Python interpreter.
+The public Python base must be available to the node by digest:
+`docker.io/library/python@sha256:e7eb637a371cde6969075753238611dfda78dc9eeea4b5790708ebf4f1addee7`.
+No Harbor credential is mounted into the Job. The existing ceiling of one Job,
+100m CPU, 64 MiB memory and 32 MiB ephemeral storage still applies.
+
+Drain before the targeted manual sync. Verify the same ledger and both templates.
+Submit `mutation` once with a fresh idempotency key and the exact Monori revision.
+Expect eight targeted mutations killed (ambiguity, prefix, spacing, length,
+boundary, mask, bullet and duplicate). Baseline errors are infrastructure failures;
+survivors are quality failures. This is not a mutmut or full-project score.
+Check the authenticated `GET /v1/stats` on the same loopback tunnel for per-state
+counts and observed mean wait, run and total seconds. Short Jobs may have no
+observed running state; missing timings are not zero. Confirm quota release after
+TTL. To revert this upgrade, drain and revert the digest in Git before syncing.
