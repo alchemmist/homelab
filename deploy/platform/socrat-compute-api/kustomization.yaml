@@ -4,3 +4,7 @@ resources:
   - bootstrap.yaml
   - dispatcher.yaml
   - controller.yaml
+configMapGenerator:
+  - name: compute-tls-proxy
+    namespace: socrat-compute-api
+    files: [nginx.conf]

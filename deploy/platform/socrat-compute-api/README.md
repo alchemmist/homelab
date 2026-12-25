@@ -23,9 +23,10 @@ and collection deletion are unnecessary; the cluster TTL controller handles expi
    (`token.json` with one random 256-bit `probe` bearer) in `socrat-compute-api`.
    Keep both outside Git and shell arguments. Rotate by replacing secrets and restarting
    the controller after draining. Never use a push identity.
+   Provision the private TLS Secret below before creating the controller.
 4. Review the rendered resources, then sync only `socrat-compute-api` without prune.
-   Keep token automount disabled on the ServiceAccount and explicitly enabled on
-   the controller Pod. Check the admitted Pod for the projected token at the
+   Keep token automount disabled on both the ServiceAccount and Pod.
+   Only the API container receives the explicit service account projection. Check the admitted Pod for the projected token at the
    kubeconfig `tokenFile` path. Never print the token or copy it into the ConfigMap.
    The local-path claim binds at first scheduling. Verify node placement, bound claim,
    one ready replica, cross-namespace RBAC and absence of external endpoints.
@@ -121,3 +122,34 @@ For rollback drain and revert the image digest in Git. The previous controller
 ignores the additive table and accepts the original bootstrap key. Preserve the
 ledger. A future HTTPS gateway must reject bootstrap credentials and enforce
 request limits before opening any ingress.
+
+## Private HTTPS rehearsal
+
+Before syncing this revision, provision `compute-private-tls` in the API namespace
+as a `kubernetes.io/tls` Secret with `tls.crt` and `tls.key`. Use a separate
+short-lived private test certificate for `compute.socrat.alchemmist.xyz` only.
+Generate the key in private temporary storage, submit by stdin without logging
+and retain only the public certificate locally for pinning. Never reuse an edge
+key. A missing Secret blocks the Recreate rollout. Verify the certificate SAN,
+matching key and expiry before draining and manually syncing without prune.
+
+The gateway terminates TLS on 8443 in the same Pod. It has read-only TLS and
+configuration mounts and separate scratch, no access to the ledger, API identity,
+bootstrap credential or controller scratch. Containers share the Pod network and
+are not separate trust domains. Check both containers ready and verify an API
+submission still works after projected token renewal. Keep the existing deny-all
+ingress. There is deliberately no DNS, Service, Ingress or public route change.
+
+Forward 8443 to loopback only. Verify the hostname and pinned certificate using
+an explicit client address override, never insecure TLS. Test POST `/v1/jobs`
+and GET/DELETE for an exact job ID. Stats, logs, health and query strings must
+be inaccessible on this listener. Verify bootstrap-shaped credentials fail with
+401, template violations with 403 and oversized bodies with 413. Use a disposable
+mutation grant and revoke it even if a test fails. The controller still checks
+scope, expiry and revocation. Limits are global per Pod, not per caller.
+
+This listener is for operator rehearsal only. Nginx reads the certificate at
+startup. Rotate it before expiry with a drained, reviewed Pod replacement and
+verify the served fingerprint. For rollback, revert the gateway change in Git,
+drain, sync only the controller application without prune and verify the original
+private endpoint. Preserve the ledger. Do not publish this rehearsal certificate.
