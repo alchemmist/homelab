@@ -14,7 +14,7 @@ class ArgoRefreshTests(unittest.TestCase):
 
     def test_short_tokens_with_refresh_and_native_tls(self) -> None:
         """Require offline access, a short refresh threshold, and native TLS."""
-        v = yaml.safe_load((ROOT / "deploy/argocd/values.yaml").read_text())
+        v = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]["values"]
         oidc = yaml.safe_load(v["configs"]["cm"]["oidc.config"])
         assert "offline_access" in oidc["requestedScopes"]
         assert oidc["refreshTokenThreshold"] == "60s"
@@ -35,17 +35,11 @@ class ArgoRefreshTests(unittest.TestCase):
 
     def test_live_gitops_and_bootstrap_values_cannot_drift(self) -> None:
         """Require live GitOps values to match the bootstrap chart and transport."""
-        bootstrap = yaml.safe_load((ROOT / "deploy/argocd/values.yaml").read_text())
-        live = yaml.safe_load(
-            (ROOT / "deploy/platform/argo-cd/values.yaml").read_text()
-        )
-        assert live == bootstrap
+        values = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]["values"]
         transport = yaml.safe_load(
             (ROOT / "deploy/argocd/server-transport.yaml").read_text()
         )
-        assert live["extraObjects"] == [transport]
-        module = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]
-        assert module["values"] == "deploy/platform/argo-cd/values.yaml"
+        assert values["extraObjects"] == [transport]
 
     def test_backend_certificate_verification_is_enabled(self) -> None:
         """Require the named backend certificate and refuse skipped verification."""

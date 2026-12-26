@@ -2,10 +2,12 @@
 
 import argparse
 import hashlib
+import json
 import tomllib
 from pathlib import Path
 
 import yaml
+from ci.quality.closed_root_backend import view
 from ci.quality.common import command
 from ci.quality.public_web import CATALOG, ROOT
 
@@ -17,31 +19,23 @@ MSG_UNREVIEWED_ARCHIVE = "unreviewed Argo CD chart archive"
 MSG_PIN_DIFFERS = "Argo CD TLS pin and upstream render differ"
 
 
+def values() -> dict[str, object]:
+    """Read the chart values used by the Kosm platform and offline checks."""
+    result: dict[str, object] = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]["values"]
+    return result
+
+
 def owner() -> tuple[str, str, str]:
     """Bind the captured render to the declared chart version and input values."""
-    module = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]
-    ns = module["namespace"]
-    chart = ROOT / module["chart"]
-    if (
-        chart.name != f"argo-cd-{VERSION}.tgz"
-        or module["values"] != "deploy/platform/argo-cd/values.yaml"
-        or ns != "argocd"
-    ):
-        reason = MSG_NEW_RENDER_REVIEW
-        raise ValueError(reason)
-    with chart.open("rb") as source:
-        if hashlib.file_digest(source, "sha256").hexdigest() != ARCHIVE_SHA256:
-            reason = MSG_UNREVIEWED_ARCHIVE
-            raise ValueError(reason)
-    ingress = yaml.safe_load((ROOT / "deploy/platform/argo-cd/values.yaml").read_text())["server"][
-        "ingress"
-    ]
+    ingress = view(view(values()["server"])["ingress"])
+    ns = "argocd"
     host = ingress["hostname"]
     if (
         ingress["enabled"] is not True
         or ingress["tls"] is not True
         or ingress["ingressClassName"] != "traefik"
-        or ingress["annotations"].get("cert-manager.io/cluster-issuer") != "letsencrypt-http01"
+        or view(ingress["annotations"]).get("cert-manager.io/cluster-issuer")
+        != "letsencrypt-http01"
     ):
         reason = MSG_UNEXPECTED_INGRESS
         raise ValueError(reason)
@@ -64,10 +58,11 @@ def verify(path: Path) -> None:
             "-n",
             ns,
             "-f",
-            str(ROOT / "deploy/platform/argo-cd/values.yaml"),
+            "-",
             "--show-only",
             "templates/argocd-server/ingress.yaml",
-        ]
+        ],
+        stdin=json.dumps(values()),
     ).stdout
     (ing,) = yaml.safe_load_all(rendered)
     spec = ing["spec"]

@@ -49,8 +49,10 @@
     },
     {
       "application": "argo-cd",
-      "source": "deploy/platform/argo-cd/values.yaml",
+      "source": "kosm.toml",
       "path": [
+        "argo-cd",
+        "values",
         "configs",
         "rbac",
         "policy.default"

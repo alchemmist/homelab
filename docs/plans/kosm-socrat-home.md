@@ -2,13 +2,15 @@
 
 The [root Kosm stack](../../kosm.toml) manages the production Argo CD
 release, the `socrat-home` release and each remaining Application in its
-own table. Kosm applies both Helm releases directly. Each delegated table
+own table under `[argo-cd]`. Kosm applies both Helm releases directly. Each delegated table
 points to its Application YAML in `deploy/argocd/apps`, including those
 for the shared ingress, certificate and registry providers. Argo CD executes those
 Applications and the native operators continue reconciling their resources.
 The host Ansible and DNS workflows continue operating their existing targets.
 
-The Argo release uses the reviewed chart archive and existing values. The
+Kosm selects the latest stable Argo CD chart from the upstream Helm
+repository. Production values are in `[argo-cd.values]`. The legacy
+empty-cluster Ansible bootstrap reads the same TOML settings. The
 handoff skips Helm hooks because the deployed Argo instance already has
 its Redis credentials. Keep existing TLS Secrets, Redis credentials, OIDC
 configuration, service state and DNS. The bootstrap identity and its one
@@ -25,7 +27,8 @@ platform-level grant are outside the stack.
 2. Run a server-side dry run from the PR branch using the same Pod template
    and identity. Check the logged commit and compare the Argo controller,
    server, Application catalog and public Ingress against live state.
-   Resolve unexpected differences before the handoff.
+   Resolve unexpected differences before the handoff. A newly published
+   upstream chart can change the render without a Socrat commit.
 
    ```sh
    kubectl -n kosm-platform create job kosm-cutover-check \

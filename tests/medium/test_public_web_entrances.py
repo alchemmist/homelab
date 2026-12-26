@@ -491,7 +491,7 @@ def test_public_https() -> None:
                         f"{namespace}/{metadata['name']}: {host} lacks explicit HTTPS routing"
                     )
     module = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]
-    argo_values = _g(yaml.safe_load((ROOT / module["values"]).read_text()))
+    argo_values = _g(module["values"])
     ingress = _g(_g(argo_values["server"])["ingress"])
     if ingress["enabled"] and ingress.get("tls") is True:
         routes.add(str(ingress["hostname"]))
