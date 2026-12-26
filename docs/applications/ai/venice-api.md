@@ -141,8 +141,8 @@ one worker/replica; no PostgreSQL upgrade or schema migration was enabled.
 - API key injected from llm/venice-bridge-upstream Secret, api-key field, into
   VENICE_BRIDGE_API_KEY. Value is the existing bridge credential, whitespace
   normalized; not the LiteLLM master key. No credential value in Git.
-- Current admission max_parallel_requests4 per deployment, timeout/stream_timeout900s,
-  num_retries0. The bridge executes one generation and queues up to three other
+- Current admission `max_parallel_requests: 5` per deployment, timeout/stream_timeout900s,
+  num_retries0. The bridge executes one generation and queues up to four other
   requests, with a180s wait timeout. Single worker/replica is material: the
   LiteLLM admission limiter is process-local.
   Do not scale LiteLLM without reconsidering model concurrency. Browser's own
@@ -192,12 +192,12 @@ explicitly raises429 and does not queue. The exact type of the first UI task
 was not established; do not present background-title generation as proven.
 
 Current design replaces that initial policy:
-- LiteLLM admits up to4 in-flight calls for venice-deepseek only.
-- Bridge MAX_PENDING_REQUESTS4 includes one active generation and three waiters.
+- LiteLLM admits up to five in-flight calls for `v-deepseek-uc` only.
+- Bridge `MAX_PENDING_REQUESTS=5` includes one active generation and four waiters.
   Actual browser access remains serialized by the original single-page lock.
 - QUEUE_TIMEOUT180s bounds waiting; full/expired queue returns retryable busy
   errors (HTTP429 + Retry-After5 for non-stream, typed SSE error after streaming
-  headers). It is not unbounded buffering or four browser generations.
+  headers). It is not unbounded buffering or five browser generations.
 - Cancelled waiters/active jobs release their slots. On active cancellation,
   the bridge attempts the visible Stop control before releasing its page lock.
 - Streaming worker is also cancelled if the initial stream is disconnected.
