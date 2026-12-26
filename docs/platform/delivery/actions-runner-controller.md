@@ -24,3 +24,22 @@ Expect `Synced` and `Healthy`, a successful rollout and four CRDs. An empty scal
 3. Set `githubConfigUrl` to the repository URL and choose a unique scale set name for `runs-on`. Start at zero idle runners. Review aggregate capacity before adopting the proposed maximum of five runners per repository at 2 CPU and 4 GiB each.
 4. For image builds, evaluate an isolated BuildKit builder. Do not mount the node Docker socket or enable privileged Docker-in-Docker under the baseline policy. No builder is deployed yet.
 5. Before migrating workflows, verify registration and run an explicitly approved, trusted smoke job. Check that the ephemeral runner exits and a test image builds without publishing it. Controller health alone does not verify GitHub authentication or image builds.
+
+## Monori pilot (inactive)
+
+[The application](../../../deploy/argocd/apps/arc-monori.yaml) requires manual sync.
+It allows one ephemeral job at a time, not one reserved worker. Use the existing Monori repository.
+Require approval for all external contributors and review workflow and executable changes before approval.
+Neither this policy nor the `socrat-main` environment prevents other jobs from requesting the runner.
+Treat any runner as potentially executing untrusted code.
+
+Before registering, sync the controller application's [policy](../../../deploy/platform/arc/monori-network-policy.yaml)
+and verify enforcement with a disposable pod labeled `socrat.io/runner: monori-main`. Test DNS and GitHub
+HTTPS, blocked private endpoints and the Kubernetes API. Check node-local access separately: Kubernetes
+NetworkPolicy does not guarantee isolation from the local node. Do not register until these checks pass.
+
+Verify `monori-arc-github-app` exists as described above, then manually sync
+only `arc-monori`. Set the Monori repository variable `SOCRAT_RUNNER_SMOKE` to `enabled`, dispatch
+`Socrat runner smoke` on `main`, then remove the variable. Confirm the pod disappears. Disabling the
+variable does not deregister the pool. Keep production jobs hosted until isolated builds, required tools,
+registry connectivity and cluster capacity are verified.
