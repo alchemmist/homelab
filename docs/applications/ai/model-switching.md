@@ -29,6 +29,13 @@ against the pinned LFS metadata before mounting files. Check `n_ctx_slot` on
 each restart: auto-fit measured 398848 tokens, including 16384 reserved for
 output. Lower client and proxy limits if the available GPU memory changes.
 
+PR Agent keeps one conservative budget for the primary Venice route and the
+Muse fallback. The primary is the smaller context (32768 tokens); its 24576
+per-call cap is below the measured llama.cpp input budget of 382464. Do not
+raise the shared cap to the larger fallback window. Recheck both budgets if
+the upstreams change; choosing the Qwen rollback profile alone does not
+remap the Muse fallback.
+
 The LMS gate requires both queue gauges and fresh timestamps. The Muse
 PodMonitor maps llama.cpp processing/deferred gauges to the existing
 running/waiting names. Verify both series before enabling a new workflow
