@@ -41,7 +41,7 @@ configs:
     scopes: "[groups]"
 controller:
   nodeSelector:
-    kubernetes.io/hostname: socrat-5
+    kubernetes.io/hostname: socrat-0
     kubernetes.io/os: linux
   replicas: 1
   resources:

@@ -232,8 +232,12 @@ check for an active release before approval.
 
 ## How Argo CD is arranged
 
-Argo CD is placed separately: application-controller on `socrat-5`,
-repo-server on `socrat-1` and the remaining components on `socrat-0`.
+Argo CD runs the application-controller on `socrat-0`, repo-server on `socrat-1`
+and the remaining components on `socrat-0`. The controller is a single replica.
+On `socrat-5` initial API lists repeatedly ended with HTTP/2 stream errors. This
+placement avoids that observed failure path; it does not establish a root cause.
+After a rollout, verify a fresh root comparison at the expected Git revision and
+check for cluster cache errors. Pod readiness alone is insufficient.
 The stateless repo-server trades CPU for a smaller Go heap with `GOGC=70`.
 Check repository refresh and manifest generation after a placement change. UI: `https://argocd.socrat.alchemmist.xyz`, native
 Authentik OIDC. Canonical values: `deploy/platform/argo-cd/values.yaml`; the
