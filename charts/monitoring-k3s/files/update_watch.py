@@ -374,6 +374,36 @@ def load_images(targets: Iterable[Target], timeout: int) -> dict[str, str | None
     return images
 
 
+def refresh_once(state: State, targets: list[Target], timeout: int, interval: int) -> None:
+    """Publish failures promptly and retry quota-blocked repositories once after reset."""
+    blocked: set[str] = set()
+    reset = 0
+
+    def fetch(repo: str, seconds: int) -> list[Release]:
+        nonlocal reset
+        if blocked:
+            blocked.add(repo)
+            raise OSError
+        try:
+            return fetch_releases(repo, seconds)
+        except urllib.error.HTTPError as error:
+            if error.code in (403, 429) and error.headers.get("X-RateLimit-Remaining") == "0":
+                blocked.add(repo)
+                reset = int(error.headers.get("X-RateLimit-Reset", "0"))
+            raise
+
+    images = load_images(targets, timeout)
+    samples = evaluate(targets, fetch, timeout, images)
+    state.update(samples)
+    delay = reset - time.time() + 10
+    if blocked and 0 < delay < min(interval, 3700):
+        time.sleep(delay)
+        pending = [target for target in targets if target.get("github", "") in blocked]
+        blocked.clear()
+        retried = {row["app"]: row for row in evaluate(pending, fetch, timeout, images)}
+        state.update(retried.get(row["app"], row) for row in samples)
+
+
 def main() -> None:
     """Load the catalog and serve update-watch metrics forever."""
     catalog = os.environ.get("UPDATE_WATCH_CATALOG", "/etc/update-watch/targets.json")
@@ -386,7 +416,7 @@ def main() -> None:
 
     def refresh() -> None:
         while True:
-            state.update(evaluate(targets, fetch_releases, timeout, load_images(targets, timeout)))
+            refresh_once(state, targets, timeout, interval)
             time.sleep(interval)
 
     threading.Thread(target=refresh, daemon=True).start()
