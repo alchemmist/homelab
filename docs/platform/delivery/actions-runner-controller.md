@@ -28,13 +28,13 @@ Expect `Synced` and `Healthy`, a successful rollout and four CRDs. Expect `monor
 ## Monori runner pool
 
 [The application](../../../deploy/argocd/apps/arc-monori.yaml) requires manual sync.
-It allows up to six concurrent ephemeral jobs on socrat-0 and socrat-5, with no idle minimum.
-Each runner requests 1 CPU, 3328 MiB RAM and 2 GiB ephemeral storage. Six request
-6 CPUs, 19.5 GiB RAM and 12 GiB storage; their combined limits are 12 CPUs,
-24 GiB RAM and 48 GiB storage. The 8 GiB per-job storage limit covers workspace
+It allows up to seven concurrent ephemeral jobs on socrat-0 and socrat-5, with no idle minimum.
+Each runner requests 750m CPU, 3328 MiB RAM and 2 GiB ephemeral storage. Seven request
+5.25 CPUs, 22.75 GiB RAM and 14 GiB storage; their combined limits are 14 CPUs,
+28 GiB RAM and 56 GiB storage. The 8 GiB per-job storage limit covers workspace
 and cache staging beyond the cluster default of 4 GiB. Watch available memory,
 disk pressure, evictions and pending pods on both nodes during full runs.
-Reduce `maxRunners` to three and sync only `arc-monori` if capacity is tight.
+If contention increases, restore six runners with a 1 CPU request and sync only `arc-monori`.
 Require approval for all external contributors and review workflow and executable changes before approval.
 Neither this policy nor the `socrat-main` environment prevents other jobs from requesting the runner.
 Treat any runner as potentially executing untrusted code.
