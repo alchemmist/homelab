@@ -44,11 +44,54 @@ spec:
                   value: "4"
                 - name: timeout
                   value: "2"
+            securityContext:
+              fsGroup: 1001
+            volumes:
+              - name: tool-cache
+                emptyDir: {}
+            initContainers:
+              - name: seed-node
+                image: "docker.io/library/node@sha256:\
+                  3f85f6ebae3420802287ac84c5d8f12390b5b594d1348c23940151ea59a2e3e6"
+                imagePullPolicy: IfNotPresent
+                securityContext:
+                  runAsUser: 1001
+                  runAsNonRoot: true
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop: [ALL]
+                command: [/bin/sh, -ec]
+                args:
+                  - |
+                    dest=/tools/node/22.24.0/x64
+                    mkdir -p "$dest/bin"
+                    cd /usr/local
+                    cp -R lib include "$dest/"
+                    cp -P bin/node bin/npm bin/npx bin/corepack "$dest/bin/"
+                    test "$("$dest/bin/node" --version)" = v22.24.0
+                    touch "$dest.complete"
+                volumeMounts:
+                  - name: tool-cache
+                    mountPath: /tools
+                resources:
+                  requests:
+                    cpu: 100m
+                    memory: 64Mi
+                  limits:
+                    cpu: "1"
+                    memory: 256Mi
             containers:
               - name: runner
                 image: "ghcr.io/alchemmist/monori@sha256:\
                   f592c4a820186f21eab30705dbf9a5d6aa1dedd9964bb26a5f252f712fa11db7"
                 command: [/home/runner/run.sh]
+                env:
+                  - name: RUNNER_TOOL_CACHE
+                    value: /tools
+                volumeMounts:
+                  - name: tool-cache
+                    mountPath: /tools
                 securityContext:
                   allowPrivilegeEscalation: false
                   capabilities:

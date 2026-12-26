@@ -76,3 +76,20 @@ After a targeted sync, verify the option on new pods. Compare checkout and
 `uv lock` durations on comparable successful push jobs by node and cache state.
 Remove the option if resolution fails or job latency regresses. The small DNS
 sample does not establish a workflow speedup.
+
+### Node.js tool cache
+
+`seed-node` copies Node.js 22.24.0 from the pinned amd64 `node:22.24.0-bookworm-slim`
+image into the pod's own `emptyDir`. The runner reads `RUNNER_TOOL_CACHE=/tools`.
+`actions/setup-node` can use `node/22.24.0/x64` and its sibling `x64.complete`
+for matching requests. Other versions can still download normally. The directory
+is not added to PATH before setup. No writable cache survives the job.
+
+Refresh the image digest, directory version and version assertion together for
+Node security patches. Before syncing `arc-monori`, run the template on both
+nodes in disposable pods without runner credentials. Replace the runner command
+with checks for the completion marker, `node -v`, `npm -v` and `npx -v` with the
+cached `bin` first on PATH. This also warms the image on each node. A missing
+image or failed init blocks all new jobs, not just JavaScript jobs. Check init
+duration and `Found in cache` in subsequent setup-node logs. Revert the cache
+change and sync only `arc-monori` if initialization fails or costs outweigh hits.
