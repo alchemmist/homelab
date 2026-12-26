@@ -137,12 +137,11 @@ class DeploymentOwnership(unittest.TestCase):
             0
         ]
         module = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]
-        assert module["chart"] == (
-            f"charts/_vendor/argo-cd-{bootstrap['vars']['argocd_chart_version']}.tgz"
+        assert (
+            bootstrap["vars"]["argocd_stack_local"]
+            == "{{ playbook_dir }}/../../kosm.toml"
         )
-        assert bootstrap["vars"]["argocd_values_local"] == (
-            "{{ playbook_dir }}/../../" + module["values"]
-        )
+        assert module["values"]["server"]["ingress"]["enabled"]
 
 
 if __name__ == "__main__":

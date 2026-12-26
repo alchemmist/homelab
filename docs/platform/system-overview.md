@@ -12,7 +12,7 @@ Use lowercase inventory node names. A change made only in Rancher is not a durab
   Follow the catalog Applications in `deploy/argocd/apps/` to their values files.
 - Ansible inventory: `ansible/inventory/hosts.yml`. Mesh registry: `wg_socrat_nodes` in `ansible/inventory/group_vars/Socrat/cluster.yml`.
 - Shared issuer transport and its consumers: `deploy/contracts/infrastructure.json`. `ci/check_infrastructure_contracts.py` checks it offline by default; `--write` updates repository files only.
-- Argo CD: `deploy/platform/argo-cd/values.yaml` is canonical, and `deploy/argocd/values.yaml` is a compatibility symlink.
+- Argo CD: `[argo-cd.values]` in `kosm.toml` is canonical.
   The [Kosm handoff](../plans/kosm-socrat-home.md) records the ownership change and rollback.
 
 
