@@ -123,7 +123,7 @@ spec:
         - name: gateway-config
           configMap: {name: compute-tls-proxy}
         - name: gateway-tls
-          secret: {secretName: compute-private-tls, defaultMode: 288}
+          secret: {secretName: compute-public-tls, defaultMode: 288}
         - name: gateway-tmp
           emptyDir: {sizeLimit: 16Mi}
         - name: state
