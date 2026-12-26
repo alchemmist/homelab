@@ -5,6 +5,8 @@ resources:
   - dispatcher.yaml
   - controller.yaml
   - gateway.yaml
+  - edge/issuer.yaml
+  - edge/certificate.yaml
 configMapGenerator:
   - name: compute-tls-proxy
     namespace: socrat-compute-api
