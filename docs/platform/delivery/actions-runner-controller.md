@@ -28,17 +28,21 @@ Expect `Synced` and `Healthy`, a successful rollout and four CRDs. Expect `monor
 ## Monori runner pool
 
 [The application](../../../deploy/argocd/apps/arc-monori.yaml) requires manual sync.
-It allows up to seven concurrent ephemeral jobs on socrat-0 and socrat-5, with no idle minimum.
+It allows up to six concurrent ephemeral jobs on socrat-0 and socrat-5, with no idle minimum.
 The scheduler prefers socrat-0 when both nodes fit. This targets serial jobs and
 small bursts, not saturated queues. Both hosts remain eligible. The preference
 neither evicts running pods nor overrides resource requests. Compare checkout,
 setup and result collection durations by node before changing this preference.
-Each runner requests 750m CPU, 3328 MiB RAM and 2 GiB ephemeral storage. Seven request
-5.25 CPUs, 22.75 GiB RAM and 14 GiB storage; their combined limits are 14 CPUs,
-28 GiB RAM and 56 GiB storage. The 8 GiB per-job storage limit covers workspace
+Each runner requests 750m CPU, 3328 MiB RAM and 2 GiB ephemeral storage. Six request
+4.5 CPUs, 19.5 GiB RAM and 12 GiB storage; their combined limits are 12 CPUs,
+24 GiB RAM and 48 GiB storage. The 8 GiB per-job storage limit covers workspace
 and cache staging beyond the cluster default of 4 GiB. Watch available memory,
 disk pressure, evictions and pending pods on both nodes during full runs.
-If contention increases, restore six runners with a 1 CPU request and sync only `arc-monori`.
+The six-runner cap tests contention without changing per-job resources. Compare
+full runs with similar job sets and cache state. Track time to release, queue
+wait, checkout and dependency resolution separately, including failed attempts.
+Do not treat a run spanning a cap change as a six-runner baseline. Restore seven
+and sync only `arc-monori` if queue growth outweighs any execution time savings.
 Require approval for all external contributors and review workflow and executable changes before approval.
 Neither this policy nor the `socrat-main` environment prevents other jobs from requesting the runner.
 Treat any runner as potentially executing untrusted code.
