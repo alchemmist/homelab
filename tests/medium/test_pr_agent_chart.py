@@ -335,9 +335,7 @@ def test_redelivery_consumes_github_array_and_skips_successful_guids() -> None:
 
 def test_routed_webhooks_keep_model_order_across_commands() -> None:
     """Exercise the mounted entrypoint without GitHub or inference traffic."""
-    rendered = subprocess.check_output(
-        ["helm", "template", "pr-agent", str(CHART)], text=True
-    )
+    rendered = subprocess.check_output(["helm", "template", "pr-agent", str(CHART)], text=True)
     assert "routed_app:app" in rendered
     assert "CONFIG__OUTPUT_RUN_DETAILS" in rendered
     github = Mock(handle_request=AsyncMock(), context={})
