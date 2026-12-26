@@ -7,6 +7,9 @@ spec:
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
+        - ipBlock: {cidr: 10.42.7.0/32}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik-moscow}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik-moscow}}
         - ipBlock: {cidr: 10.42.0.0/32}
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
           podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}

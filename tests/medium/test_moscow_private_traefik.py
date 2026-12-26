@@ -439,7 +439,9 @@ def test_compute_http01_is_opt_in_and_solver_only() -> None:
     assert service["spec"]["ports"] == [
         {"name": "http01", "protocol": "TCP", "port": 8089, "targetPort": 8089}
     ]
-    meta = service["metadata"]
+    bridge = list(yaml.safe_load_all((edge / "challenge-bridge.yaml").read_text()))
+    meta = next(doc["metadata"] for doc in bridge if doc["kind"] == "Service")
+    assert meta == {"name": "compute-challenge", "namespace": "traefik-edge"}
     url = f"http://{meta['name']}.{meta['namespace']}.svc.cluster.local:8089"
     expected["http"]["services"]["compute-http01"] = {
         "loadBalancer": {"passHostHeader": True, "servers": [{"url": url}]}

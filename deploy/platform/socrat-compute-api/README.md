@@ -214,8 +214,8 @@ staging key on the public gateway.
 `computeHttp01` defaults to false. Do not enable it in the automated Moscow
 Application until the separate rehearsal is reviewed. With the opt-in, the
 existing file provider forwards GET requests for the exact Compute host and
-one 22–128 character base64url challenge segment directly to the inactive
-`edge/solver-service.yaml` ClusterIP. No controller port, redirect or SNI rule
+one 22–128 character base64url challenge segment to the same filtered
+`compute-challenge.traefik-edge` Service as HOME and NL. No controller port, redirect or SNI rule
 is added. The solver must still validate the exact token and original Host.
 This stable Service selects all labeled solver Pods for this name: serialize
 staging and production orders. Require exactly one ready endpoint during a
@@ -238,7 +238,9 @@ solver Service. The pinned solver also answers POST when reached directly.
 Keep the generated solver Ingress on the intentionally unclaimed class
 `compute-solver-internal` so it cannot take precedence over the filter. Stop
 if any provider starts watching this class. The solver policy also excludes
-direct HOME/NL access. Moscow uses the separately gated GET-only rule.
+direct HOME/NL access. Moscow uses the separately gated GET-only rule to reach the same filter.
+Only the filter may reach the stable solver Service. A direct Moscow route
+returned 502 or timed out without endpoints during the first rehearsal.
 
 After explicit review, perform only this staged rehearsal from `edge/`:
 
