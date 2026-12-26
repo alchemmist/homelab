@@ -6,6 +6,7 @@ import runpy
 import subprocess
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -47,7 +48,9 @@ class PrAgentChartTest(unittest.TestCase):
         assert '"0"' in rendered
         assert "CONFIG__FALLBACK_MODELS" in rendered
         fallback_at = next(
-            i for i, line in enumerate(rendered.splitlines()) if "CONFIG__FALLBACK_MODELS" in line
+            i
+            for i, line in enumerate(rendered.splitlines())
+            if "name: CONFIG__FALLBACK_MODELS" in line
         )
         fallback_value = rendered.splitlines()[fallback_at + 1]
         assert fallback_value.count(EXPECTED_FALLBACK_MODEL) == EXPECTED_FALLBACK_MODEL_COUNT
@@ -333,41 +336,120 @@ def test_redelivery_consumes_github_array_and_skips_successful_guids() -> None:
         assert calls[1].args[1] == "/app/hook/deliveries/3/attempts"
 
 
-def test_routed_webhooks_keep_model_order_across_commands() -> None:
-    """Exercise the mounted entrypoint without GitHub or inference traffic."""
+def test_review_slot_routing(tmp_path: Path) -> None:
+    """Compete across independent workers sharing only the mounted state directory."""
     rendered = subprocess.check_output(["helm", "template", "pr-agent", str(CHART)], text=True)
     assert "routed_app:app" in rendered
     assert "CONFIG__OUTPUT_RUN_DETAILS" in rendered
-    github = Mock(handle_request=AsyncMock(), context={})
-    original = github.handle_request
-    with patch.dict("sys.modules", {"pr_agent.servers": Mock(github_app=github)}):
-        runpy.run_path(str(CHART / "files" / "routed_app.py"))
+    assert "claimName: pr-agent-routes" in rendered
+    settings = Mock()
+    settings.config.model = EXPECTED_REVIEW_MODEL
+    settings.config.fallback_models = [EXPECTED_FALLBACK_MODEL] * 2
+    github = Mock(context={"settings": settings})
+    original = AsyncMock()
 
-    def route(number: int, manual: bool) -> list[object]:
-        settings = Mock()
-        settings.config.model = EXPECTED_REVIEW_MODEL
-        settings.config.fallback_models = [EXPECTED_FALLBACK_MODEL] * 2
-        github.context["settings"] = settings
-        body: dict[str, object] = {
-            "repository": {"full_name": "Org/Repo"},
-            "pull_request": {"number": number},
+    class Handler:
+        async def chat_completion(self, *_args: object, **_kwargs: object) -> None:
+            return None
+
+    def worker() -> SimpleNamespace:
+        class Client(Handler):
+            pass
+
+        reviewer = Mock(run=original)
+        modules = {
+            "pr_agent.algo.ai_handlers.litellm_ai_handler": Mock(LiteLLMAIHandler=Client),
+            "pr_agent.servers.github_app": github,
+            "pr_agent.tools.pr_reviewer": Mock(PRReviewer=reviewer),
         }
-        event = "pull_request"
-        if manual:
-            body = {
-                "repository": {"full_name": "org/repo"},
-                "issue": {"number": number, "pull_request": {"url": "pr"}},
-            }
-            event = "issue_comment"
-        asyncio.run(github.handle_request(body, event, "delivery"))
-        original.assert_awaited_with(body, event, "delivery")
-        return [c.args for c in settings.set.call_args_list]
+        with patch.dict("sys.modules", modules):
+            namespace = runpy.run_path(str(CHART / "files" / "routed_app.py"))
+        reviewer.run.__globals__["_state"] = tmp_path
+        return SimpleNamespace(**namespace)
 
-    orders = [route(n, False) for n in range(1, 21)]
-    assert orders == [route(n, True) for n in range(1, 21)]
-    swapped = [
+    a, b = worker(), worker()
+    key = a.review_key
+    urls = [f"https://api.github.com/repos/Org/Repo/pulls/{i}" for i in range(1, 50)]
+    first, extra, second, third, fourth, fifth = [
+        url for url in urls if int(key(url)[:8], 16) % 5 < 2
+    ][:6]
+    with a.try_slot(key(first)) as primary, b.try_slot(key(extra)) as queued:
+        assert queued[0] == 0
+        assert primary[0] == 0
+        with b.try_slot(key(first)) as duplicate:
+            assert duplicate is None
+        with b.try_slot(key(second)) as alternate:
+            assert alternate[0] == 1
+            with (
+                a.try_slot(key(third)),
+                b.try_slot(key(fourth)),
+                a.try_slot(key(fifth)) as busy,
+            ):
+                assert busy is None
+        with a.try_slot(key(third)) as reused:
+            assert reused[0] == 1
+
+    restarted = worker()
+    manual = second.replace("api.github.com/repos/Org/Repo/pulls", "github.com/org/repo/pull")
+    original.side_effect = RuntimeError("failed review")
+    with pytest.raises(RuntimeError, match="failed review"):
+        asyncio.run(restarted.routed_review(Mock(pr_url=manual)))
+    assert [c.args for c in settings.set.call_args_list] == [
         ("CONFIG.MODEL", EXPECTED_FALLBACK_MODEL),
         ("CONFIG.FALLBACK_MODELS", [EXPECTED_REVIEW_MODEL] * 2),
+        ("CONFIG.MODEL", EXPECTED_REVIEW_MODEL),
+        ("CONFIG.FALLBACK_MODELS", [EXPECTED_FALLBACK_MODEL] * 2),
     ]
-    assert [] in orders and swapped in orders
-    assert all(order in ([], swapped) for order in orders)
+    with a.try_slot(key(second)) as released:
+        assert released[0] == 1
+
+    async def verify_backlog() -> None:
+        async def hold(_review: object) -> None:
+            await release.wait()
+
+        release = asyncio.Event()
+        original.reset_mock()
+        original.side_effect = hold
+        jobs = [
+            asyncio.create_task(a.routed_review(Mock(pr_url=url)))
+            for url in (first, extra, second, third, fourth, fifth)
+        ]
+        await asyncio.sleep(0)
+        assert original.await_count == 5
+        release.set()
+        await asyncio.wait_for(asyncio.gather(*jobs), timeout=4)
+        assert original.await_count == 6
+
+    asyncio.run(verify_backlog())
+
+    async def verify_chunks() -> None:
+        active = 0
+
+        async def predict(**_kwargs: object) -> None:
+            nonlocal active
+            active += 1
+            assert active == 1
+            await asyncio.sleep(0)
+            active -= 1
+
+        with a.try_slot(key(first)) as (slot, stack):
+            models = (EXPECTED_REVIEW_MODEL, EXPECTED_FALLBACK_MODEL)
+            complete = a.bounded_completion(predict, slot, stack, models)
+            await asyncio.gather(*(complete(model=models[0]) for _ in range(10)))
+            failed = AsyncMock(side_effect=RuntimeError("502 BadGatewayError"))
+            complete = a.bounded_completion(failed, slot, stack, models)
+            with pytest.raises(RuntimeError, match="502"):
+                await complete(model=models[0])
+            with pytest.raises(asyncio.TimeoutError):
+                await complete(model=models[0])
+            failed.side_effect = None
+            await complete(model=models[1])
+            assert failed.await_count == 2
+            with (
+                b.try_slot(key(second)),
+                b.try_slot(key(third)),
+                b.try_slot(key(fourth)) as busy,
+            ):
+                assert busy is None
+
+    asyncio.run(verify_chunks())
