@@ -335,7 +335,9 @@ def test_redelivery_consumes_github_array_and_skips_successful_guids() -> None:
 
 def test_review_slot_routing(tmp_path: Path) -> None:
     """Compete across independent workers sharing only the mounted state directory."""
-    rendered = subprocess.check_output(["helm", "template", "pr-agent", str(CHART)], text=True)
+    rendered = subprocess.check_output(
+        ["helm", "template", "pr-agent", str(CHART)], text=True
+    )
     assert "routed_app:app" in rendered
     assert "CONFIG__OUTPUT_RUN_DETAILS" in rendered
     assert "claimName: pr-agent-routes" in rendered
@@ -345,9 +347,17 @@ def test_review_slot_routing(tmp_path: Path) -> None:
     github = Mock(context={"settings": settings})
     original = AsyncMock()
 
+    class Handler:
+        async def chat_completion(self, *args, **kwargs):
+            return None
+
     def worker():
+        class Client(Handler):
+            pass
+
         reviewer = Mock(run=original)
         modules = {
+            "pr_agent.algo.ai_handlers.litellm_ai_handler": Mock(LiteLLMAIHandler=Client),
             "pr_agent.servers": Mock(github_app=github),
             "pr_agent.tools.pr_reviewer": Mock(PRReviewer=reviewer),
         }
@@ -359,20 +369,28 @@ def test_review_slot_routing(tmp_path: Path) -> None:
     a, b = worker(), worker()
     key = a["review_key"]
     urls = [f"https://api.github.com/repos/Org/Repo/pulls/{i}" for i in range(1, 50)]
-    first, second, third = [url for url in urls if int(key(url)[:2], 16) % 2 == 0][:3]
+    first, second, third, fourth, fifth = [
+        url for url in urls if int(key(url)[:2], 16) % 4 == 0
+    ][:5]
     with a["try_slot"](key(first)) as primary:
-        assert primary == 0
+        assert primary[0] == 0
         with b["try_slot"](key(first)) as duplicate:
             assert duplicate is None
         with b["try_slot"](key(second)) as alternate:
-            assert alternate == 1
-            with a["try_slot"](key(third)) as busy:
+            assert alternate[0] == 1
+            with (
+                a["try_slot"](key(third)),
+                b["try_slot"](key(fourth)),
+                a["try_slot"](key(fifth)) as busy,
+            ):
                 assert busy is None
         with a["try_slot"](key(third)) as reused:
-            assert reused == 1
+            assert reused[0] == 1
 
     restarted = worker()
-    manual = second.replace("api.github.com/repos/Org/Repo/pulls", "github.com/org/repo/pull")
+    manual = second.replace(
+        "api.github.com/repos/Org/Repo/pulls", "github.com/org/repo/pull"
+    )
     original.side_effect = RuntimeError("failed review")
     with pytest.raises(RuntimeError, match="failed review"):
         asyncio.run(restarted["routed_review"](Mock(pr_url=manual)))
@@ -383,7 +401,7 @@ def test_review_slot_routing(tmp_path: Path) -> None:
         ("CONFIG.FALLBACK_MODELS", [EXPECTED_FALLBACK_MODEL] * 2),
     ]
     with a["try_slot"](key(second)) as released:
-        assert released == 1
+        assert released[0] == 1
 
     async def verify_backlog() -> None:
         async def hold(review):
@@ -392,11 +410,46 @@ def test_review_slot_routing(tmp_path: Path) -> None:
         release = asyncio.Event()
         original.reset_mock()
         original.side_effect = hold
-        jobs = [asyncio.create_task(a["routed_review"](Mock(pr_url=url))) for url in (first, second, third)]
+        jobs = [
+            asyncio.create_task(a["routed_review"](Mock(pr_url=url)))
+            for url in (first, second, third, fourth, fifth)
+        ]
         await asyncio.sleep(0)
-        assert original.await_count == 2
+        assert original.await_count == 4
         release.set()
         await asyncio.wait_for(asyncio.gather(*jobs), timeout=4)
-        assert original.await_count == 3
+        assert original.await_count == 5
 
     asyncio.run(verify_backlog())
+
+    async def verify_chunks():
+        active = 0
+
+        async def predict(**kwargs):
+            nonlocal active
+            active += 1
+            assert active == 1
+            await asyncio.sleep(0)
+            active -= 1
+
+        with a["try_slot"](key(first)) as (slot, stack):
+            models = (EXPECTED_REVIEW_MODEL, EXPECTED_FALLBACK_MODEL)
+            complete = a["bounded_completion"](predict, slot, stack, models)
+            await asyncio.gather(*(complete(model=models[0]) for _ in range(10)))
+            failed = AsyncMock(side_effect=RuntimeError("502 BadGatewayError"))
+            complete = a["bounded_completion"](failed, slot, stack, models)
+            with pytest.raises(RuntimeError, match="502"):
+                await complete(model=models[0])
+            with pytest.raises(asyncio.TimeoutError):
+                await complete(model=models[0])
+            failed.side_effect = None
+            await complete(model=models[1])
+            assert failed.await_count == 2
+            with (
+                b["try_slot"](key(second)),
+                b["try_slot"](key(third)),
+                b["try_slot"](key(fourth)) as busy,
+            ):
+                assert busy is None
+
+    asyncio.run(verify_chunks())

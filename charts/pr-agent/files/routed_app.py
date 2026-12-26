@@ -1,67 +1,148 @@
-"""Share two review slots and persistent PR assignments across Gunicorn workers."""
+"""Share model capacity and PR affinity across the GitHub App workers."""
 
 import asyncio
 import fcntl
+import json
+import os
 import sqlite3
 import time
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from pr_agent.algo.ai_handlers.litellm_ai_handler import LiteLLMAIHandler
 from pr_agent.servers import github_app
 from pr_agent.tools.pr_reviewer import PRReviewer
 
 app = github_app.app
 _original = PRReviewer.run
+_chat = LiteLLMAIHandler.chat_completion
 _state = Path("/var/lib/pr-routing")
+_capacity = (1, 3)
 
 
 def review_key(url: str) -> str:
-    """Normalize GitHub API and browser URLs without storing repository names."""
+    """Normalize API and browser URLs without storing repository names."""
     owner, repo, _, number = urlsplit(url).path.rstrip("/").lower().split("/")[-4:]
     return sha256(f"{owner}/{repo}#{number}".encode()).hexdigest()
 
 
+def lock(stack, name):
+    """Keep the advisory lock until the owning stack or worker exits."""
+    handle = (_state / name).open("a")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        return False
+    stack.enter_context(handle)
+    return True
+
+
+def reserve(stack, model):
+    """Bound primary and fallback attempts against the same physical capacity."""
+    return any(lock(stack, f"model-{model}-{n}") for n in range(_capacity[model]))
+
+
+def cooling():
+    """Temporarily prefer Muse after a Venice transport or admission failure."""
+    try:
+        return time.time() - (_state / "venice-failure").stat().st_mtime < 60
+    except FileNotFoundError:
+        return False
+
+
 @contextmanager
-def try_slot(key: str):
-    """Serialize assignment only; the OS releases model locks on worker exit."""
-    with (_state / "assign.lock").open("a") as gate:
-        try:
-            fcntl.flock(gate, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+def try_slot(key):
+    """Keep the PR locked across retries, even while switching models."""
+    with ExitStack() as review, ExitStack() as capacity:
+        if not lock(review, f"pr-{key}"):
             yield None
             return
-        slot = None
-        try:
-            with closing(sqlite3.connect(_state / "routes.db")) as db, db:
-                db.execute(
-                    "CREATE TABLE IF NOT EXISTS routes (id TEXT PRIMARY KEY, model INTEGER NOT NULL)"
+        chosen = None
+        with ExitStack() as gate:
+            if lock(gate, "assign.lock"):
+                with closing(sqlite3.connect(_state / "routes.db")) as db, db:
+                    db.execute(
+                        "CREATE TABLE IF NOT EXISTS routes (id TEXT PRIMARY KEY, model INTEGER NOT NULL)"
+                    )
+                    row = db.execute(
+                        "SELECT model FROM routes WHERE id=?", (key,)
+                    ).fetchone()
+                    first = int(int(key[:2], 16) % 4 != 0)
+                    for model in row or (first, 1 - first):
+                        if not model and cooling():
+                            continue
+                        if reserve(capacity, model):
+                            chosen = model
+                            if not row:
+                                db.execute(
+                                    "INSERT INTO routes VALUES (?, ?)", (key, model)
+                                )
+                            break
+        yield (chosen, capacity) if chosen is not None else None
+
+
+async def guarded_call(complete, target, *args, **kwargs):
+    """Stop sending pending chunks to a failing Venice bridge."""
+    if not target and cooling():
+        raise asyncio.TimeoutError("Venice admission paused after a transport error")
+    try:
+        return await complete(*args, **kwargs)
+    except Exception as exc:
+        if not target and (
+            getattr(exc, "status_code", None) in (429, 502)
+            or any(
+                code in str(exc)
+                for code in (
+                    "RateLimitError",
+                    "BadGatewayError",
+                    "429 Too Many Requests",
+                    "502 Bad Gateway",
                 )
-                row = db.execute(
-                    "SELECT model FROM routes WHERE id=?", (key,)
-                ).fetchone()
-                first = int(key[:2], 16) % 2
-                for index in row or (first, 1 - first):
-                    candidate = (_state / f"{index}.lock").open("a")
-                    try:
-                        fcntl.flock(candidate, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    except BlockingIOError:
-                        candidate.close()
-                        continue
-                    slot = candidate
-                    if not row:
-                        db.execute("INSERT INTO routes VALUES (?, ?)", (key, index))
-                    break
-            fcntl.flock(gate, fcntl.LOCK_UN)
-            yield index if slot else None
-        finally:
-            if slot:
-                slot.close()
+            )
+        ):
+            (_state / "venice-failure").touch()
+        raise
+
+
+async def other_command(self, model, *args, **kwargs):
+    """Share slots with description and suggestion calls, including parallel batches."""
+    if model == os.environ.get("CONFIG__MODEL"):
+        target = 0
+    elif model in json.loads(os.environ.get("CONFIG__FALLBACK_MODELS", "[]")):
+        target = 1
+    else:
+        return await _chat(self, model, *args, **kwargs)
+    with ExitStack() as stack:
+        while not reserve(stack, target):
+            await asyncio.sleep(1)
+        return await guarded_call(_chat, target, self, model, *args, **kwargs)
+
+
+def bounded_completion(complete, slot, stack, models):
+    """Serialize concurrent diff chunks and transfer capacity before fallback."""
+    serial = asyncio.Lock()
+
+    async def predict(*, model, **kwargs):
+        nonlocal slot
+        async with serial:
+            target = models.index(model)
+            if target != slot:
+                stack.close()
+                slot = None
+                while not reserve(stack, target):
+                    await asyncio.sleep(1)
+                slot = target
+            return await guarded_call(complete, target, model=model, **kwargs)
+
+    return predict
 
 
 async def routed_review(self):
-    """Wait asynchronously for an eligible primary; retain upstream fallback behavior."""
+    """Wait asynchronously for a primary and restore the request settings afterwards."""
     key = review_key(self.pr_url)
     settings = github_app.context["settings"]
     primary = settings.config.model
@@ -71,8 +152,13 @@ async def routed_review(self):
     retries = configured.split(",") if isinstance(configured, str) else list(configured)
     started = time.monotonic()
     while True:
-        with try_slot(key) as index:
-            if index is not None:
+        with try_slot(key) as route:
+            if route is not None:
+                index, stack = route
+                complete = self.ai_handler.chat_completion
+                self.ai_handler.chat_completion = bounded_completion(
+                    partial(_chat, self.ai_handler), index, stack, (primary, retries[0])
+                )
                 acquired = time.monotonic()
                 try:
                     if index:
@@ -80,6 +166,7 @@ async def routed_review(self):
                         settings.set("CONFIG.FALLBACK_MODELS", [primary] * len(retries))
                     return await _original(self)
                 finally:
+                    self.ai_handler.chat_completion = complete
                     if index:
                         settings.set("CONFIG.MODEL", primary)
                         settings.set("CONFIG.FALLBACK_MODELS", configured)
@@ -90,4 +177,5 @@ async def routed_review(self):
         await asyncio.sleep(1)
 
 
+LiteLLMAIHandler.chat_completion = other_command
 PRReviewer.run = routed_review
