@@ -300,3 +300,20 @@ def test_pgadmin_uses_ordinary_issuer_dns() -> None:
     assert "hostAliases" not in pod
     assert "dnsConfig" not in pod
     assert pod.get("dnsPolicy", "ClusterFirst") == "ClusterFirst"
+
+
+def test_ledger_rules_without_wishlist() -> None:
+    """Keep the paired TLS-only rules on Common even without the Wishlist reader."""
+    clusters = {
+        view(row["metadata"])["name"]: view(row["spec"])
+        for row in _render()
+        if row.get("kind") == "Cluster"
+    }
+    assert view(clusters["pg-common"]["postgresql"])["pg_hba"] == [
+        "hostssl blog_updates_ledger blog_updates_ledger_app all scram-sha-256",
+        "host all blog_updates_ledger_app all reject",
+        "hostssl wiki_openapi_ledger wiki_openapi_ledger_app all scram-sha-256",
+        "host all wiki_openapi_ledger_app all reject",
+    ]
+    for name in ("pg-critical", "pg-internal"):
+        assert "_ledger_app" not in str(clusters[name])
