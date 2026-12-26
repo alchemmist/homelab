@@ -1,4 +1,23 @@
-# Private Socrat Compute canary API
+# Socrat Compute canary API
+
+## Current certificate boundary
+
+The gateway mounts `compute-public-tls` as a directory. Only the API has the
+ledger, Kubernetes identity and bootstrap bearer. The production Issuer and
+Certificate are managed by the manual Compute Application. Preserve the HTTP-01
+filter, solver Service and policies during renewal. The DNS record is HOME-only.
+The private rehearsal instructions below are historical, not a publication path.
+
+On 2026-12-26 all four DNS writers agreed. All three authorities returned one
+HOME A record over UDP and TCP. Cloudflare and Quad9 agreed. Staging issuance
+succeeded; its Certificate was removed before production issuance to prevent
+competing renewals. The production chain and SAN verified against system trust.
+First expiry: 2027-03-26 00:28:38 UTC. First scheduled renewal: 2027-02-24
+00:28:38 UTC. Check Certificate readiness and the live served fingerprint after
+projection; a TCP readiness check does not verify TLS or a future renewal.
+Never roll back to the private leaf while a public SNI route exists.
+
+## Historical private pilot
 
 Manual sync only. Only the fixed report and mutation probes are enabled. Keep hosted CI.
 Only the TLS gateway has a ClusterIP. No Ingress or ingress allow rule. Use an authorized loopback-only port-forward.
@@ -23,7 +42,7 @@ and collection deletion are unnecessary; the cluster TTL controller handles expi
    (`token.json` with one random 256-bit `probe` bearer) in `socrat-compute-api`.
    Keep both outside Git and shell arguments. Rotate by replacing secrets and restarting
    the controller after draining. Never use a push identity.
-   Provision the private TLS Secret below before creating the controller.
+   Require a Ready public Certificate before starting the gateway. The private Secret is only for isolated rollback.
 4. Review the rendered resources, then sync only `socrat-compute-api` without prune.
    Keep token automount disabled on both the ServiceAccount and Pod.
    Only the API container receives the explicit service account projection. Check the admitted Pod for the projected token at the
@@ -154,9 +173,9 @@ verify the new fingerprint on a fresh handshake. TCP readiness does not prove TL
 drain, sync only the controller application without prune and verify the original
 private endpoint. Preserve the ledger. Do not publish this rehearsal certificate.
 
-## Edge candidate (not rendered or authorized for rollout)
+## Edge rollout history
 
-`edge/` is deliberately absent from Kustomize. Do not apply it directly. The
+Only the production Issuer and Certificate under `edge/` are rendered at the certificate switch. Never apply the directory recursively. The
 private Service must have one ready EndpointSlice address on port 8443 and no
 other ports. Verify kube-proxy and NetworkPolicy behavior before admitting traffic.
 The gateway requires SNI and HTTP Host `compute.socrat.alchemmist.xyz`.
@@ -186,8 +205,7 @@ The gateway requires SNI and HTTP Host `compute.socrat.alchemmist.xyz`.
 
 ### HTTP-01 admission rehearsal
 
-Keep `edge/issuer.yaml`, `edge/solver-policy.yaml` and `edge/certificate.yaml`
-out of the rendered application. The existing cluster issuer does not specify
+Keep the solver policy and staging resources outside the rendered application. The existing cluster issuer does not specify
 `serviceType`; cert-manager otherwise defaults to NodePort. The proposed local
 Issuer requests ClusterIP only, with an independent account Secret and an exact
 DNS selector. The selector is not an authorization boundary. Restrict changes to
