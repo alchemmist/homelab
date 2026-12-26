@@ -597,7 +597,11 @@ def test_wishlist_notifications_are_opt_in(app: str) -> None:
     disabled = subprocess.check_output([*args, "--set", "wishlistNotifications=false"], text=True)
     assert "wishlist-notifications" not in disabled
     rendered = subprocess.check_output([*args, "--set", "wishlistNotifications=true"], text=True)
-    doc = yaml.safe_load(rendered)
+    (doc,) = (
+        resource
+        for resource in yaml.safe_load_all(rendered)
+        if resource and resource["kind"] == "Deployment" and resource["metadata"]["name"] == app
+    )
     template = doc["spec"]["template"]
     pod = template["spec"]
     mounts = {c["name"]: {v["name"] for v in c.get("volumeMounts", [])} for c in pod["containers"]}
