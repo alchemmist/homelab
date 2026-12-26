@@ -16,7 +16,7 @@ spec:
         githubConfigSecret: monori-arc-github-app
         runnerScaleSetName: monori-main
         minRunners: 0
-        maxRunners: 3
+        maxRunners: 6
         controllerServiceAccount:
           namespace: arc-systems
           name: arc-controller-gha-rs-controller
@@ -133,11 +133,13 @@ spec:
                     drop: [ALL]
                 resources:
                   requests:
-                    cpu: "2"
-                    memory: 4Gi
+                    cpu: "1"
+                    memory: 3328Mi
+                    ephemeral-storage: 2Gi
                   limits:
                     cpu: "2"
                     memory: 4Gi
+                    ephemeral-storage: 8Gi
   destination:
     namespace: arc-runners
     server: https://kubernetes.default.svc
