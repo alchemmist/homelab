@@ -64,6 +64,11 @@ spec:
                   reference: "ghcr.io/astral-sh/uv@sha256:\
                     5e83ebcb04b0fe28e3107164df56ad3aac19530f4bc9cb95a60ab5ccf82a929e"
                   pullPolicy: IfNotPresent
+              - name: shfmt
+                image:
+                  reference: "docker.io/mvdan/shfmt@sha256:\
+                    fd73fd9f9c43c234bc7607a8cb6ddebbc5d28763bf033492a5be112a5fff3f3f"
+                  pullPolicy: IfNotPresent
             initContainers:
               - name: seed-tools
                 image: "docker.io/library/node@sha256:\
@@ -79,6 +84,8 @@ spec:
                 command: [/bin/sh, -ec]
                 args:
                   - |
+                    cp /seed/shfmt/bin/shfmt /tools/shfmt
+                    test "$(/tools/shfmt --version)" = v3.10.0
                     dest=/tools/node/22.24.0/x64
                     mkdir -p "$dest/bin" "$dest/lib/node_modules"
                     cd /usr/local
@@ -100,6 +107,9 @@ spec:
                 volumeMounts:
                   - name: tool-cache
                     mountPath: /tools
+                  - name: shfmt
+                    mountPath: /seed/shfmt
+                    readOnly: true
                   - name: npm-11-6-2
                     mountPath: /seed/npm
                     readOnly: true
@@ -129,6 +139,10 @@ spec:
                 volumeMounts:
                   - name: tool-cache
                     mountPath: /tools
+                  - name: tool-cache
+                    mountPath: /usr/local/bin/shfmt
+                    subPath: shfmt
+                    readOnly: true
                 securityContext:
                   allowPrivilegeEscalation: false
                   capabilities:

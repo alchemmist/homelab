@@ -128,3 +128,13 @@ hit can still fail during transfer. Optional restores then fall back to fetching
 dependencies. Compare restore warnings and end-to-end install times, especially
 for large npm archives. Remove the override if cold installs cost more than the
 saved wait, or before requiring successful cache restores.
+
+### Shell formatter
+
+The `shfmt` image volume pins the Linux amd64 manifest of `mvdan/shfmt:v3.10.0`.
+The init container copies and verifies the binary before the runner mounts it at
+`/usr/local/bin/shfmt`. This avoids a release download in every job that calls
+`install-tools.sh`, including Gitleaks. The installer skips commands on PATH,
+so keep the digest and version check aligned with the project's pin. Prewarm
+both nodes using disposable pods and check `shfmt --version` and `shfmt -d`
+on formatted input before syncing. Do not mount over the entire bin directory.
