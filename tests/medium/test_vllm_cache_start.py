@@ -24,7 +24,9 @@ def render(*options: str) -> tuple[list[str], list[str]]:
     (deploy,) = (
         doc
         for doc in yaml.safe_load_all(output)
-        if doc["kind"] == "Deployment" and doc["metadata"]["name"] == "vllm"
+        if isinstance(doc, dict)
+        and doc.get("kind") == "Deployment"
+        and doc["metadata"]["name"] == "vllm"
     )
     (container,) = deploy["spec"]["template"]["spec"]["containers"]
     return container.get("command", []), container["args"]
@@ -126,12 +128,12 @@ def test_gpu_backend_selection(rollback: bool) -> None:
     if rollback:
         args.extend(["-f", str(ROOT / "deploy/vllm/profiles/qwen3.8-27b.yaml")])
     resources = yaml.safe_load_all(subprocess.check_output(args, text=True))
-    replicas = {
-        doc["metadata"]["name"]: doc["spec"]["replicas"]
+    replicas = sorted(
+        (doc["metadata"]["name"], doc["spec"]["replicas"])
         for doc in resources
-        if doc["kind"] == "Deployment"
-    }
-    assert replicas == {"vllm": int(rollback), "muse": int(not rollback)}
+        if isinstance(doc, dict) and doc.get("kind") == "Deployment"
+    )
+    assert replicas == [("muse", int(not rollback)), ("vllm", int(rollback))]
 
 
 @pytest.mark.parametrize("counts", ["0,0", "1,1", "0,2", "2,0", "-1,2"])
