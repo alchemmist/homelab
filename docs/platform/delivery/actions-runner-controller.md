@@ -118,3 +118,13 @@ virtual environment with each cached `uv` using `/usr/bin/python3`. Confirm
 `Found uv in tool-cache` in actual setup logs. Check for image volume support
 before adding nodes. Missing images block pod startup; revert this change and
 sync only `arc-monori` to retain the Node cache without the uv volumes.
+
+### Cache download budget
+
+`SEGMENT_DOWNLOAD_TIMEOUT_MINS=1` limits each segment in compatible Actions
+cache clients, including the storage SDK path in the pinned setup-uv action.
+This is elapsed time, not an idle timer or a limit on the whole job. A cache
+hit can still fail during transfer. Optional restores then fall back to fetching
+dependencies. Compare restore warnings and end-to-end install times, especially
+for large npm archives. Remove the override if cold installs cost more than the
+saved wait, or before requiring successful cache restores.

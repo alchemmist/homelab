@@ -124,6 +124,8 @@ spec:
                 env:
                   - name: RUNNER_TOOL_CACHE
                     value: /tools
+                  - name: SEGMENT_DOWNLOAD_TIMEOUT_MINS
+                    value: "1"
                 volumeMounts:
                   - name: tool-cache
                     mountPath: /tools
