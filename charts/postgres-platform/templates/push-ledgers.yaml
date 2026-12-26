@@ -10,7 +10,7 @@ spec:
     - from:
         {{- range $tenant := list "blog-updates-worker" "wiki-openapi-worker" }}
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: automation}}
-          podSelector: {matchLabels: {app: {{ $tenant }}, socrat.io/push-ledger: {{ $tenant }}}}
+          podSelector: {matchLabels: {app: {{ $tenant | quote }}, socrat.io/push-ledger: {{ $tenant | quote }}}}
         {{- end }}
       ports: [{port: 5432, protocol: TCP}]
 {{- end }}
