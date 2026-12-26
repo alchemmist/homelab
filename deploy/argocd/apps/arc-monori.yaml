@@ -37,7 +37,7 @@ spec:
             enableServiceLinks: false
             containers:
               - name: runner
-                image: ghcr.io/actions/actions-runner:2.339.1@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f
+                image: ghcr.io/alchemmist/monori@sha256:f592c4a820186f21eab30705dbf9a5d6aa1dedd9964bb26a5f252f712fa11db7
                 command: [/home/runner/run.sh]
                 securityContext:
                   allowPrivilegeEscalation: false
