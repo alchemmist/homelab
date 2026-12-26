@@ -132,3 +132,17 @@ def test_gpu_backend_selection(rollback: bool) -> None:
         if doc["kind"] == "Deployment"
     }
     assert replicas == {"vllm": int(rollback), "muse": int(not rollback)}
+
+
+@pytest.mark.parametrize("counts", ["0,0", "1,1", "0,2", "2,0", "-1,2"])
+def test_reject_invalid_gpu_assignments(counts: str) -> None:
+    """Reject absent, competing and oversized GPU allocations."""
+    vllm, muse = counts.split(",")
+    result = subprocess.run(
+        ["helm", "template", "vllm", str(CHART), "--set", f"replicas={vllm},museReplicas={muse}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "Exactly one GPU backend" in result.stderr

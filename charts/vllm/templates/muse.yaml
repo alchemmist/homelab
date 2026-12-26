@@ -1,5 +1,5 @@
-{{- if and (gt (int .Values.replicas) 0) (gt (int .Values.museReplicas) 0) }}
-{{- fail "Choose one GPU backend: set either replicas or museReplicas to zero" }}
+{{- if not (has (toJson (list .Values.replicas .Values.museReplicas)) (list "[1,0]" "[0,1]")) }}
+{{- fail "Exactly one GPU backend must have one replica; the other must have zero" }}
 {{- end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
