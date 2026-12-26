@@ -29,8 +29,10 @@ against the pinned LFS metadata before mounting files. Check `n_ctx_slot` on
 each restart: the 393216-token context is divided into three independent slots
 of 131072 tokens each, including 16384 reserved for output. Lower client and proxy limits if the available GPU memory changes.
 
-PR Agent assigns new reviews to a free primary slot (one Venice, three Muse),
-using a stable hash to break ties. Gunicorn workers coordinate through local
+PR Agent assigns new reviews to a free primary slot (two Venice, three Muse),
+using a capacity-weighted stable hash to break ties. Venice still generates
+one answer at a time; the second request can wait in the bridge queue.
+Apply the five-request LiteLLM and bridge limits before enabling this split. Gunicorn workers coordinate through local
 file locks on the `pr-agent-routes` local-path PVC on socrat-5. SQLite stores
 only the hashed repository/PR key and model index (0 Venice, 1 Muse).
 Repeat reviews wait for their assigned slot. Waiting tasks live in the worker,

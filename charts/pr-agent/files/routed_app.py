@@ -20,7 +20,7 @@ app = github_app.app
 _original = PRReviewer.run
 _chat = LiteLLMAIHandler.chat_completion
 _state = Path("/var/lib/pr-routing")
-_capacity = (1, 3)
+_capacity = (2, 3)
 
 
 def review_key(url: str) -> str:
@@ -71,7 +71,7 @@ def try_slot(key):
                     row = db.execute(
                         "SELECT model FROM routes WHERE id=?", (key,)
                     ).fetchone()
-                    first = int(int(key[:2], 16) % 4 != 0)
+                    first = int(int(key[:8], 16) % sum(_capacity) >= _capacity[0])
                     for model in row or (first, 1 - first):
                         if not model and cooling():
                             continue
