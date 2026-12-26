@@ -410,7 +410,7 @@ def test_compute_http01_is_opt_in_and_solver_only() -> None:
     targets, _ = argocd_targets()
     target = next(t for t in targets if t["release"] == "traefik-moscow")
     enabled = merge(target, inline_values={**_inline(target), "computeHttp01": True})
-    baseline = rendered(target)
+    baseline = rendered(merge(target, inline_values={**_inline(target), "computeHttp01": False}))
     candidate = rendered(enabled)
     (original,) = [d for d in baseline if _child(d, "metadata")["name"] == "moscow-local-sni"]
     (modified,) = [d for d in candidate if _child(d, "metadata")["name"] == "moscow-local-sni"]
