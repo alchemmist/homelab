@@ -1,0 +1,66 @@
+---
+- name: Publish only the Compute HOME record on one commissioned writer
+  hosts: public_zone_writers
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    renderer: /usr/local/libexec/public_dns_zone.py
+    original_digest: 99a78dc26ed24e7c205877d2016037f95d3ebfa17eec2ca936ee6fa328f855f0
+    reviewed_digest: 5860a3e822aac8b07a6640cbd4f7479b8311aeb20d16031ae4dd67a53c325cb6
+  tasks:
+    - name: Require an explicit single commissioned target
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+          - inventory_hostname in ['socrat-0', 'socrat-1', 'socrat-2', 'socrat-4']
+          - ansible_limit | default('') == inventory_hostname
+    - name: Verify the remote node identity
+      ansible.builtin.command: hostname -s
+      changed_when: false
+      check_mode: false
+      register: remote_node
+    - name: Inspect the source without privilege escalation
+      ansible.builtin.stat:
+        path: "{{ playbook_dir }}/../scripts/public_dns_zone.py"
+        checksum_algorithm: sha256
+      delegate_to: localhost
+      become: false
+      register: source
+    - name: Inspect the current renderer
+      ansible.builtin.stat:
+        path: "{{ renderer }}"
+        checksum_algorithm: sha256
+      register: installed
+    - name: Verify the refresh timer is active
+      ansible.builtin.command: systemctl is-active public-dns-refresh.timer
+      changed_when: false
+      check_mode: false
+    - name: Refuse renderer drift or a missing writer
+      ansible.builtin.assert:
+        that:
+          - remote_node.stdout == inventory_hostname
+          - source.stat.checksum == reviewed_digest
+          - installed.stat.isreg
+          - installed.stat.uid == 0
+          - installed.stat.checksum in [original_digest, reviewed_digest]
+    - name: Install only the reviewed renderer for the next ordinary refresh
+      become: "{{ not ansible_check_mode }}"
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../scripts/public_dns_zone.py"
+        dest: "{{ renderer }}"
+        owner: root
+        group: root
+        mode: "0755"
+    - name: Require the exact HOME answer after an ordinary timer refresh
+      ansible.builtin.command:
+        argv:
+          - grep
+          - -Fxc
+          - compute.socrat IN A 109.173.40.247
+          - /var/lib/public-authoritative-dns/alchemmist.xyz.zone
+      register: compute_answer
+      changed_when: false
+      until: compute_answer.stdout == '1'
+      retries: 20
+      delay: 5
+      when: not ansible_check_mode
