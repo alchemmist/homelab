@@ -47,7 +47,7 @@ class PrAgentChartTest(unittest.TestCase):
         assert '"0"' in rendered
         assert "CONFIG__FALLBACK_MODELS" in rendered
         fallback_at = next(
-            i for i, line in enumerate(rendered.splitlines()) if "CONFIG__FALLBACK_MODELS" in line
+            i for i, line in enumerate(rendered.splitlines()) if "name: CONFIG__FALLBACK_MODELS" in line
         )
         fallback_value = rendered.splitlines()[fallback_at + 1]
         assert fallback_value.count(EXPECTED_FALLBACK_MODEL) == EXPECTED_FALLBACK_MODEL_COUNT
