@@ -121,7 +121,14 @@ def patches(tenant: str, image: str) -> list[dict[str, object]]:
             "apiVersion": "apps/v1",
             "kind": "Deployment",
             "metadata": meta,
-            "spec": {"replicas": 1, "strategy": {"type": "Recreate"}, "template": {"spec": pod}},
+            "spec": {
+                "replicas": 1,
+                "strategy": {"type": "Recreate"},
+                "template": {
+                    "metadata": {"labels": {"socrat.io/push-ledger": tenant}},
+                    "spec": pod,
+                },
+            },
         },
         {
             "apiVersion": "v1",
