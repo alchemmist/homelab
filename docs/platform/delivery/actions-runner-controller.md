@@ -28,14 +28,14 @@ Expect `Synced` and `Healthy`, a successful rollout and four CRDs. Expect `monor
 ## Monori runner pool
 
 [The application](../../../deploy/argocd/apps/arc-monori.yaml) requires manual sync.
-It allows up to ten concurrent ephemeral jobs on socrat-0 and socrat-5, with no idle minimum.
+It allows up to fourteen concurrent ephemeral jobs on socrat-0 and socrat-5, with no idle minimum.
 The scheduler prefers socrat-0 when both nodes fit. This targets serial jobs and
 small bursts, not saturated queues. Both hosts remain eligible. The preference
 neither evicts running pods nor overrides resource requests. Compare checkout,
 setup and result collection durations by node before changing this preference.
-Each runner requests 500m CPU, 2304 MiB RAM and 2 GiB ephemeral storage. Ten
-request 5 CPUs, 22.5 GiB RAM and 20 GiB storage; combined limits are 20 CPUs,
-40 GiB RAM and 80 GiB storage. Requests do not guarantee simultaneous peak use.
+Each runner requests 350m CPU, 1792 MiB RAM and 2 GiB ephemeral storage. Fourteen
+request 4.9 CPUs, 24.5 GiB RAM and 28 GiB storage; combined limits are 28 CPUs,
+56 GiB RAM and 112 GiB storage. Requests do not guarantee simultaneous peak use.
 
 Sync the `socrat-monori-ci` PriorityClass via `arc-controller` before switching
 the runner template. It is not the cluster default. CI cannot preempt other
@@ -43,8 +43,8 @@ pods, but ordinary workloads may preempt CI. Verify placement and check both
 nodes for memory pressure, eviction, OOM kills and sustained pending runners.
 Compare full runs with similar job sets and cache state. Track time to release,
 queue wait, checkout and dependency resolution, including failures. Do not count
-a mixed rollout as a baseline. If contention increases, restore six runners at
-750m CPU and 3328 MiB each and sync only `arc-monori`. Keep the priority class
+a mixed rollout as a baseline. If contention increases, restore ten runners at
+500m CPU and 2304 MiB each and sync only `arc-monori`. Keep the priority class
 until no templates or pods reference it.
 
 Require approval for all external contributors and review workflow and executable changes before approval.

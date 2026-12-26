@@ -16,7 +16,7 @@ spec:
         githubConfigSecret: monori-arc-github-app
         runnerScaleSetName: monori-main
         minRunners: 0
-        maxRunners: 10
+        maxRunners: 14
         controllerServiceAccount:
           namespace: arc-systems
           name: arc-controller-gha-rs-controller
@@ -204,8 +204,8 @@ spec:
                     drop: [ALL]
                 resources:
                   requests:
-                    cpu: 500m
-                    memory: 2304Mi
+                    cpu: 350m
+                    memory: 1792Mi
                     ephemeral-storage: 2Gi
                   limits:
                     cpu: "2"
