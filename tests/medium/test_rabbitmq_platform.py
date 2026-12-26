@@ -590,8 +590,12 @@ def test_wishlist_notifications_are_opt_in(app: str) -> None:
         "--show-only",
         "templates/deployment.yaml",
     ]
-    default = subprocess.check_output(args, text=True)
-    assert "wishlist-notifications" not in default
+    chart = yaml.safe_load((ROOT / "charts" / app / "values.yaml").read_text())
+    assert chart["wishlistNotifications"] is False
+    production = subprocess.check_output(args, text=True)
+    assert ("wishlist-notifications" in production) == (app == "socrat-bot")
+    disabled = subprocess.check_output([*args, "--set", "wishlistNotifications=false"], text=True)
+    assert "wishlist-notifications" not in disabled
     rendered = subprocess.check_output([*args, "--set", "wishlistNotifications=true"], text=True)
     doc = yaml.safe_load(rendered)
     template = doc["spec"]["template"]
