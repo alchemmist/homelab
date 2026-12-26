@@ -8,3 +8,9 @@ from authentik._managers import _Manager
 class Flow:
     objects: ClassVar[_Manager[Flow]]
     slug: object
+
+class FlowStageBinding:
+    objects: ClassVar[_Manager[FlowStageBinding]]
+    target: Flow
+    invalid_response_action: str
+    def delete(self) -> None: ...
