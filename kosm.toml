@@ -22,6 +22,302 @@ extensions.pgadmin_databases = "deploy/platform/postgres-platform/database-acces
 extensions.web_settings = "deploy/platform/authentik/ui_language.py.txt"
 extensions.disable_web_jit = true
 
+[harbor]
+enabled = true
+
+[harbor.settings]
+externallyManagedRuntimeSecrets = true
+existingSecretAdminPassword = "harbor-bootstrap"
+existingSecretSecretKey = "harbor-bootstrap"
+externalURL = "https://harbor.socrat.alchemmist.xyz"
+
+[harbor.settings.core.image]
+tag = "v2.15.4@sha256:7d2ba5304a729887cdec7cb222a82b500278423de230ae5150c386a6c332b112"
+
+[[harbor.settings.core.extraEnvVars]]
+name = "CONFIG_OVERWRITE_JSON"
+
+[harbor.settings.core.extraEnvVars.valueFrom.secretKeyRef]
+name = "socrat-authentik-harbor"
+key = "config-json"
+
+[harbor.settings.core.nodeSelector]
+"kubernetes.io/hostname" = "socrat-0"
+
+[harbor.settings.core.resources.limits]
+ephemeral-storage = "1Gi"
+memory = "1Gi"
+
+[harbor.settings.core.resources.requests]
+cpu = "100m"
+ephemeral-storage = "64Mi"
+memory = "256Mi"
+
+[harbor.settings.database]
+type = "external"
+maxOpenConns = 12
+maxIdleConns = 3
+
+[harbor.settings.database.internal.initContainer.migrator.resources.limits]
+ephemeral-storage = "1Gi"
+memory = "256Mi"
+
+[harbor.settings.database.internal.initContainer.migrator.resources.requests]
+cpu = "50m"
+ephemeral-storage = "64Mi"
+memory = "128Mi"
+
+[harbor.settings.database.internal.initContainer.permissions.resources.limits]
+ephemeral-storage = "1Gi"
+memory = "256Mi"
+
+[harbor.settings.database.internal.initContainer.permissions.resources.requests]
+cpu = "50m"
+ephemeral-storage = "64Mi"
+memory = "128Mi"
+
+[harbor.settings.database.internal.nodeSelector]
+"kubernetes.io/hostname" = "socrat-0"
+
+[harbor.settings.database.internal.resources.limits]
+ephemeral-storage = "1Gi"
+memory = "1Gi"
+
+[harbor.settings.database.internal.resources.requests]
+cpu = "100m"
+ephemeral-storage = "64Mi"
+memory = "512Mi"
+
+[harbor.settings.database.external]
+host = "pg-common-rw.postgres.svc.cluster.local"
+port = "5432"
+username = "harbor"
+coreDatabase = "registry"
+existingSecret = "harbor-pg-common"
+sslmode = "verify-full"
+caConfigMap = "pg-common-ca"
+
+[harbor.settings.expose]
+type = "ingress"
+
+[harbor.settings.expose.ingress]
+className = "traefik"
+
+[harbor.settings.expose.ingress.labels]
+"homelab.alchemmist.xyz/public-web" = "true"
+
+[harbor.settings.expose.ingress.annotations]
+"cert-manager.io/cluster-issuer" = "letsencrypt-http01"
+"traefik.ingress.kubernetes.io/router.entrypoints" = "websecure"
+"traefik.ingress.kubernetes.io/router.tls" = "true"
+
+[harbor.settings.expose.ingress.hosts]
+core = "harbor.socrat.alchemmist.xyz"
+
+[harbor.settings.expose.tls]
+certSource = "secret"
+enabled = true
+
+[harbor.settings.expose.tls.secret]
+secretName = "harbor-tls"
+
+[harbor.settings.jobservice]
+jobLoggers = [
+    "stdout",
+]
+maxJobWorkers = 2
+
+[harbor.settings.jobservice.image]
+tag = "v2.15.4@sha256:f143578ef30e2be5c48873298257ed0fca31545025958c534e536a06765d2b82"
+
+[harbor.settings.jobservice.nodeSelector]
+"kubernetes.io/hostname" = "socrat-0"
+
+[harbor.settings.jobservice.resources.limits]
+ephemeral-storage = "1Gi"
+memory = "1Gi"
+
+[harbor.settings.jobservice.resources.requests]
+cpu = "100m"
+ephemeral-storage = "64Mi"
+memory = "256Mi"
+
+[harbor.settings.metrics]
+enabled = false
+
+[harbor.settings.persistence]
+enabled = true
+resourcePolicy = "keep"
+
+[harbor.settings.persistence.persistentVolumeClaim.database]
+size = "5Gi"
+storageClass = "local-path"
+
+[harbor.settings.persistence.persistentVolumeClaim.redis]
+size = "1Gi"
+storageClass = "local-path"
+
+[harbor.settings.persistence.persistentVolumeClaim.registry]
+size = "100Gi"
+storageClass = "local-path"
+
+[harbor.settings.portal.image]
+tag = "v2.15.4@sha256:01edf478505b21dba23a83c095f6ecac0c1e705690093edbab41e9a4d6754a75"
+
+[harbor.settings.portal.nodeSelector]
+"kubernetes.io/hostname" = "socrat-0"
+
+[harbor.settings.portal.resources.limits]
+ephemeral-storage = "1Gi"
+memory = "256Mi"
+
+[harbor.settings.portal.resources.requests]
+cpu = "50m"
+ephemeral-storage = "64Mi"
+memory = "64Mi"
+
+[harbor.settings.redis.internal.image]
+tag = "v2.15.4@sha256:bb022e8f236f56f53cee7bb1f609595e497da67d829048e0af2284f97e6eb54f"
+
+[harbor.settings.redis.internal.nodeSelector]
+"kubernetes.io/hostname" = "socrat-0"
+
+[harbor.settings.redis.internal.resources.limits]
+ephemeral-storage = "1Gi"
+memory = "512Mi"
+
+[harbor.settings.redis.internal.resources.requests]
+cpu = "50m"
+ephemeral-storage = "64Mi"
+memory = "128Mi"
+
+[harbor.settings.registry.controller.image]
+tag = "v2.15.4@sha256:30bd1ace4e3bb390d75b84673f98ddb4a69fcc6d116932ea764391df01943fb7"
+
+[harbor.settings.registry.controller.resources.limits]
+ephemeral-storage = "1Gi"
+memory = "512Mi"
+
+[harbor.settings.registry.controller.resources.requests]
+cpu = "50m"
+ephemeral-storage = "64Mi"
+memory = "128Mi"
+
+[harbor.settings.registry.nodeSelector]
+"kubernetes.io/hostname" = "socrat-0"
+
+[harbor.settings.registry.registry.image]
+tag = "v2.15.4@sha256:dc0cb388a6445c69c8a0c406679290d2991c9698833d9e6e86a23bdfaf2f83c3"
+
+[harbor.settings.registry.registry.resources.limits]
+ephemeral-storage = "1Gi"
+memory = "1Gi"
+
+[harbor.settings.registry.registry.resources.requests]
+cpu = "100m"
+ephemeral-storage = "64Mi"
+memory = "256Mi"
+
+[harbor.settings.trivy]
+enabled = true
+
+[harbor.settings.trivy.nodeSelector]
+"kubernetes.io/hostname" = "socrat-1"
+
+[harbor.settings.trivy.image]
+tag = "v2.15.4@sha256:813ca81b4a4ea0f44f5fa81cca2645eeb58d4b1f6c66b428df9d506174bb71d9"
+
+[harbor.settings.trivy.resources.requests]
+cpu = "100m"
+memory = "256Mi"
+
+[harbor.settings.trivy.resources.limits]
+cpu = "1"
+memory = "1Gi"
+
+[harbor.settings.updateStrategy]
+type = "Recreate"
+
+[rancher]
+enabled = true
+
+[rancher.settings]
+features = "continuous-delivery=false"
+antiAffinity = "preferred"
+hostname = "rancher.socrat.alchemmist.xyz"
+replicas = 1
+extraEnv = [
+    { name = "SSL_CERT_FILE", value = "/var/lib/ca-certificates/ca-bundle.pem" },
+]
+
+[rancher.settings.image]
+tag = "v2.15.3@sha256:3f3a50c6e49c1cf5b4673bef236e0f260f36055de4d073438e38c441dc97aa9b"
+
+[rancher.settings.preUpgrade.image]
+tag = "v0.8.3@sha256:abb0804d239cae9c137347b0c1175e745ab791d60023ae619f6aa6465fb2da7c"
+
+[rancher.settings.postDelete.image]
+tag = "v0.8.3@sha256:abb0804d239cae9c137347b0c1175e745ab791d60023ae619f6aa6465fb2da7c"
+
+[[rancher.settings.extraNodeSelectorTerms]]
+key = "kubernetes.io/hostname"
+operator = "In"
+values = [
+    "socrat-5",
+]
+
+[rancher.settings.ingress]
+enabled = false
+
+[rancher.settings.ingress.tls]
+source = "letsEncrypt"
+
+[rancher.settings.letsEncrypt]
+email = "antropophag@gmail.com"
+
+[rancher.settings.letsEncrypt.ingress]
+class = "traefik"
+
+[rancher.settings.startupProbe]
+failureThreshold = 60
+periodSeconds = 10
+timeoutSeconds = 5
+
+[rancher.settings.resources.limits]
+memory = "3Gi"
+
+[rancher.settings.resources.requests]
+cpu = "250m"
+memory = "1Gi"
+
+[rancher.public_entry]
+issuer = "letsencrypt-http01"
+
+[[rancher.public_entry.routes]]
+name = "rancher"
+host = "rancher.socrat.alchemmist.xyz"
+namespace = "cattle-system"
+service = "public-web-rancher-proxy"
+port = 80
+authorization = "rancher-native"
+
+[rancher.public_entry.rancherPolicyProxy]
+enabled = true
+image = "docker.io/library/nginx:stable-alpine@sha256:583b7f2fce1cdb8da5ad5c39ebd3c33b98b87d493190e548bdee1fa8c619c311"
+
+[rancher.public_entry.observerAccess]
+enabled = true
+privateEntranceServiceIP = "10.43.25.232"
+group = "homelab-observer"
+cluster = "local"
+
+[rancher.public_entry.alertGraphAnnotations]
+HomelabObserverMembershipNotReconciled = "{\"version\":1,\"graphs\":[{\"id\":\"primary\",\"title\":\"HomelabObserverMembershipNotReconciled\",\"dashboard_uid\":\"alerts-d486b10853256e89\",\"panel_id\":1,\"variables\":{},\"before_seconds\":1800,\"after_seconds\":300},{\"id\":\"condition\",\"title\":\"HomelabObserverMembershipNotReconciled / rule evaluations\",\"dashboard_uid\":\"alerts-d486b10853256e89\",\"panel_id\":2,\"variables\":{},\"before_seconds\":7200,\"after_seconds\":300}]}"
+HomelabObserverMembershipWorkerMissing = "{\"version\":1,\"graphs\":[{\"id\":\"primary\",\"title\":\"HomelabObserverMembershipWorkerMissing\",\"dashboard_uid\":\"alerts-d486b10853256e89\",\"panel_id\":3,\"variables\":{},\"before_seconds\":1800,\"after_seconds\":300},{\"id\":\"condition\",\"title\":\"HomelabObserverMembershipWorkerMissing / rule evaluations\",\"dashboard_uid\":\"alerts-d486b10853256e89\",\"panel_id\":4,\"variables\":{},\"before_seconds\":7200,\"after_seconds\":300}]}"
+
+[kosm]
+path = "deploy/kosm-active"
+
 [argo-cd]
 enabled = true
 apps = "deploy/argocd/apps/*"

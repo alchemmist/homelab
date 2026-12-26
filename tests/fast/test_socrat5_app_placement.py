@@ -1,5 +1,6 @@
 """Source contracts for the owner-approved15Nov VM application handoff."""
 
+import tomllib
 import unittest
 from pathlib import Path
 from typing import cast
@@ -18,7 +19,9 @@ def document(path: str) -> dict[str, object]:
 class VMApplicationPlacementTests(unittest.TestCase):
     """Verify vm application placement keeps original claims."""
 
-    def test_n8n_uses_original_vm_claim_without_repointing_recovery_storage(self) -> None:
+    def test_n8n_uses_original_vm_claim_without_repointing_recovery_storage(
+        self,
+    ) -> None:
         values = document("charts/n8n/values.yaml")
         assert values["nodeName"] == "socrat-5"
         persistence = cast("dict[str, object]", values["persistence"])
@@ -30,7 +33,8 @@ class VMApplicationPlacementTests(unittest.TestCase):
         assert recovery["name"] == "n8n-recovery-20261114"
         assert recovery["nodeName"] == "socrat-1"
         assert (
-            recovery["path"] == "/home/alchemmist/.local/share/homelab/n8n-recovery-20261114/data"
+            recovery["path"]
+            == "/home/alchemmist/.local/share/homelab/n8n-recovery-20261114/data"
         )
 
     def test_pr_agent_uses_vm_and_preserves_secret_identity(self) -> None:
@@ -40,7 +44,7 @@ class VMApplicationPlacementTests(unittest.TestCase):
         assert values["replicaCount"] == 1
 
     def test_rancher_single_replica_recovery_preserves_native_oidc_trust(self) -> None:
-        values = document("deploy/platform/rancher/values.yaml")
+        values = tomllib.loads((ROOT / "kosm.toml").read_text())["rancher"]["settings"]
         role = document("ansible/roles/rancher_placement/defaults/main.yml")
         assert values["replicas"] == 1
         assert values["antiAffinity"] == "preferred"

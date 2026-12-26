@@ -11,8 +11,8 @@
       ansible.builtin.fail:
         msg: >-
           This Rancher installer is retired and performs no deployment or bootstrap.
-          Existing Rancher belongs to deploy/argocd/apps/rancher.yaml, the vendored
-          charts/rancher and deploy/platform/rancher/values.yaml. Commit reviewed
+          Existing Rancher belongs to the [rancher] section of kosm.toml and the vendored
+          charts/rancher renderer. Commit reviewed
           changes there; use rancher-placement.yml only for its documented targeted
           refresh/verification. Do not run upstream Helm upgrade, reset bootstrap
           credentials, or restore stale PVCs. For a new installation or recovery,

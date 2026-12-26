@@ -1,7 +1,8 @@
 # Hand Socrat's application management to Kosm
 
 The [root Kosm stack](../../kosm.toml) manages the production Argo CD,
-Authentik and `socrat-home` releases. The Argo CD `apps` glob selects the
+Authentik, Harbor, Rancher and `socrat-home` releases. The platform Job
+also applies the Kosm runtime overlay directly, independently of Argo CD. The Argo CD `apps` glob selects the
 delegated Application manifests. Argo CD executes those Applications.
 The host Ansible and DNS workflows continue operating their existing targets.
 
@@ -49,8 +50,8 @@ Authentik server pod.
    ```
 
 3. With the new scheduler still suspended, confirm the old root and the
-   three Applications have no sync in progress. Retire the root **first**,
-   so it cannot re-create the three Applications or prune their resources.
+   six Applications have no sync in progress. Retire the root **first**,
+   so it cannot re-create the six Applications or prune their resources.
    Use non-cascading deletion from the authorized Argo operator context.
 
    ```sh
@@ -58,9 +59,30 @@ Authentik server pod.
    argocd app delete argo-cd --cascade=false --yes
    argocd app delete socrat-home --cascade=false --yes
    argocd app delete authentik --cascade=false --yes
+   argocd app delete harbor --cascade=false --yes
+   argocd app delete kosm --cascade=false --yes
    ```
 
-   Verify those four Application objects are absent and that the other
+   Retire Rancher separately. Its stored post-delete finalizers can run
+   cleanup hooks even when cascading deletion is disabled. Stop its
+   reconciliation and verify the live finalizers match the old declaration.
+   The JSON Patch tests the exact list before clearing it. If the test fails,
+   inspect the live owner before continuing.
+
+   ```sh
+   kubectl -n argocd annotate application rancher argocd.argoproj.io/skip-reconcile=true --overwrite
+   kubectl -n argocd patch application rancher --type=json -p '[
+     {"op":"test","path":"/metadata/finalizers","value":[
+       "resources-finalizer.argocd.argoproj.io",
+       "post-delete-finalizer.argocd.argoproj.io",
+       "post-delete-finalizer.argocd.argoproj.io/cleanup"
+     ]},
+     {"op":"replace","path":"/metadata/finalizers","value":[]}
+   ]'
+   argocd app delete rancher --cascade=false --yes
+   ```
+
+   Verify those seven Application objects are absent and that the other
    Applications, Argo controller and public routes are still present. The
    retired root manifest remains available for rollback. Merging with the
    old root still active can cascade-delete the live Argo CD release, since
@@ -77,10 +99,11 @@ Authentik server pod.
 Check the scheduled job log for the merged Git SHA. Confirm the Argo server
 and controller rollouts, Argo sign-in, and reconciliation of an existing
 Application from the new catalog. Verify the production homepage and static
-assets over HTTPS. Check existing certificate and ingress state before
+assets over HTTPS. Verify Harbor registry health, Rancher login and
+Rancher observer resources, and the Kosm API, builder, and MCP endpoints. Check existing certificate and ingress state before
 considering the cutover complete.
 
 If the handoff needs to be reverted, suspend Kosm sync and wait for its
 active job to exit. Revert the handoff through Git, then restore the old
 root Application from the reverted revision. Let it re-create the original
-three Application declarations and verify both public routes.
+six Application declarations and verify both public routes.

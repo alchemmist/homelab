@@ -13,7 +13,12 @@ import pytest
 import yaml
 
 from ci.quality import closed_socrat_bot_paths as bot
-from ci.quality.closed_harbor_paths import HOST, compile_fixture, owner_command
+from ci.quality.closed_harbor_paths import (
+    HOST,
+    compile_fixture,
+    owner_command,
+    owner_settings,
+)
 from ci.quality.closed_socrat_bot_paths import NS as BOT_NS
 from ci.quality.public_web import CATALOG
 
@@ -36,7 +41,9 @@ def inputs() -> tuple[list[dict[str, object]], dict[str, object]]:
     """Read the owner-rendered Harbor release and the public catalog."""
     docs: list[dict[str, object]] = [
         cast("dict[str, object]", doc)
-        for doc in yaml.safe_load_all(subprocess.check_output(owner_command()))
+        for doc in yaml.safe_load_all(
+            subprocess.check_output(owner_command(), input=owner_settings(), text=True)
+        )
         if doc
     ]
     catalog = cast("dict[str, object]", yaml.safe_load(CATALOG.read_text()))
@@ -96,11 +103,15 @@ def test_no_partial_portal_fallback(inputs: INPUTS, drift: str) -> None:
     elif drift == "lost-slash":
         paths[2]["path"] = "/v2"
     elif drift == "http":
-        _g(meta["annotations"])["traefik.ingress.kubernetes.io/router.entrypoints"] = "web"
+        _g(meta["annotations"])["traefik.ingress.kubernetes.io/router.entrypoints"] = (
+            "web"
+        )
     elif drift == "opt-out":
         _g(meta["labels"]).pop("homelab.alchemmist.xyz/public-web")
     elif drift == "middleware":
-        _g(meta["annotations"])["traefik.ingress.kubernetes.io/router.middlewares"] = "auth"
+        _g(meta["annotations"])["traefik.ingress.kubernetes.io/router.middlewares"] = (
+            "auth"
+        )
     elif drift == "service":
         _l(_g(svc["spec"])["ports"])[0]["targetPort"] = 5000
     elif drift == "namespace":
@@ -162,7 +173,9 @@ def test_socrat_bot_exact_set_or_no_fixture(fault: "str | None") -> None:
     catalog = _g(yaml.safe_load(CATALOG.read_text()))
     (ing,) = [doc for doc in docs if doc["kind"] == "Ingress"]
     (svc,) = [
-        doc for doc in docs if doc["kind"] == "Service" and _g(doc["metadata"])["name"] == BOT_NS
+        doc
+        for doc in docs
+        if doc["kind"] == "Service" and _g(doc["metadata"])["name"] == BOT_NS
     ]
     _mutate_ingress(fault or "", ing)
     _mutate_service(fault or "", svc)
@@ -176,7 +189,9 @@ def test_socrat_bot_exact_set_or_no_fixture(fault: "str | None") -> None:
     assert len(routers) == ROUTER_COUNT
     assert set(services) == {"bot"}
     assert cast("str", _g(routers["bot-root"])["rule"]).endswith(" && Path(`/`)")
-    assert cast("str", _g(routers["bot-telegram"])["rule"]).endswith(" && PathPrefix(`/telegram`)")
+    assert cast("str", _g(routers["bot-telegram"])["rule"]).endswith(
+        " && PathPrefix(`/telegram`)"
+    )
     assert cast("str", _g(routers["bot-oauth-callback"])["rule"]).endswith(
         " && Path(`/oauth/callback`)"
     )
