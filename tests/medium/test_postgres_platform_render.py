@@ -6,6 +6,7 @@ from pathlib import Path
 import yaml
 
 from ci.quality.closed_root_backend import entries, view
+from services.push_dispatch.sidecar import OWNERS
 
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts/postgres-platform"
@@ -132,7 +133,7 @@ def test_rendered_cnpg_services_and_policies_follow_operator_role_labels() -> No
                             "matchLabels": {"app": tenant, "socrat.io/push-ledger": tenant}
                         },
                     }
-                    for tenant in ("blog-updates-worker", "wiki-openapi-worker")
+                    for tenant in OWNERS
                 ],
                 "ports": [{"port": 5432, "protocol": "TCP"}],
             }
