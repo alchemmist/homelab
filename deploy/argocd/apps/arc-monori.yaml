@@ -178,8 +178,6 @@ spec:
                     value: http.https://github.com/alchemmist/monori.lowSpeedTime
                   - name: GIT_CONFIG_VALUE_1
                     value: "60"
-                  - name: SEGMENT_DOWNLOAD_TIMEOUT_MINS
-                    value: "1"
                 volumeMounts:
                   - name: tool-cache
                     mountPath: /tools

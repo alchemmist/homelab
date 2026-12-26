@@ -133,13 +133,12 @@ sync only `arc-monori` to retain the Node cache without the uv volumes.
 
 ### Cache download budget
 
-`SEGMENT_DOWNLOAD_TIMEOUT_MINS=1` limits each segment in compatible Actions
-cache clients, including the storage SDK path in the pinned setup-uv action.
-This is elapsed time, not an idle timer or a limit on the whole job. A cache
-hit can still fail during transfer. Optional restores then fall back to fetching
-dependencies. Compare restore warnings and end-to-end install times, especially
-for large npm archives. Remove the override if cold installs cost more than the
-saved wait, or before requiring successful cache restores.
+Leave `SEGMENT_DOWNLOAD_TIMEOUT_MINS` unset. The one-minute trial capped total
+segment duration, not idle time. In run `51976782945`, at least five restores
+aborted. The subsequent CI tests lock took 524 seconds and the rounded left
+accent gate installed 798 npm packages in seven minutes. The clients now choose
+their default budgets. Before tightening them, compare the restore plus install
+and lock time, including cache misses and failures, not just setup duration.
 
 ### Shell formatter
 
