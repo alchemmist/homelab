@@ -403,7 +403,7 @@ def _named_runtime(
             and hashlib.sha256(
                 json.dumps(workloads[0], sort_keys=True, separators=(",", ":")).encode()
             ).hexdigest()
-            == "a7665c14789b88f6f7acb6b2e3258a7e83e93a24f3b534a3473cc1805c98b048"
+            == "4c6179b588f75111d0baf76a4b4981280daf326eb347a262f905887b09f70467"
         )
     if ns == "umami":
         return (
