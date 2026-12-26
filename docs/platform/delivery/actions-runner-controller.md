@@ -53,3 +53,15 @@ Test the resulting manifest digest in a disposable non-root Job under the runner
 compile a Rust program, check the installed wasm target, and run a query against a local PostgreSQL
 cluster on a Unix socket. Pin that digest in `arc-monori` and manually sync just this application.
 The existing listener secret must never be mounted in the runner container.
+
+### Runner DNS trial
+
+`single-request-reopen` lets glibc reopen the socket between IPv4 and IPv6 lookups
+when paired queries lose a reply. This does not change CoreDNS or clients with
+independent resolvers. It cannot fix slow transfers or guarantee faster resolution.
+
+After a targeted sync, verify the option on newly created runner pods. Compare
+checkout and `uv lock` step durations and DNS errors in subsequent trusted push
+runs, separating cold and restored caches. Do not count queue time or cancelled
+steps. Remove the option and sync only `arc-monori` if tail latency regresses
+or there is no measurable benefit.
