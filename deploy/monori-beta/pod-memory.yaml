@@ -26,6 +26,20 @@ spec:
           value: '192Mi'},
           JSONPatch{op: 'replace', path: '/spec/containers/0/resources/limits/memory',
           value: '512Mi'}]
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: >-
+          has(object.spec.affinity) || has(object.spec.nodeSelector) ? [] :
+          [JSONPatch{op: 'add', path: '/spec/affinity', value: {
+            'nodeAffinity': {
+              'preferredDuringSchedulingIgnoredDuringExecution': [{
+                'weight': dyn(100),
+                'preference': dyn({'matchExpressions': [{
+                  'key': dyn('kubernetes.io/hostname'), 'operator': dyn('In'), 'values': dyn(['socrat-5'])
+                }]})
+              }]
+            }
+          }}]
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingAdmissionPolicyBinding
