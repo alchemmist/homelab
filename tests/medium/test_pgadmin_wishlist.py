@@ -59,6 +59,10 @@ def test_wishlist_stages() -> None:
     ) == [
         "hostssl wishlist pgadmin_wishlist_reader all scram-sha-256",
         "host all pgadmin_wishlist_reader all reject",
+        "hostssl blog_updates_ledger blog_updates_ledger_app all scram-sha-256",
+        "host all blog_updates_ledger_app all reject",
+        "hostssl wiki_openapi_ledger wiki_openapi_ledger_app all scram-sha-256",
+        "host all wiki_openapi_ledger_app all reject",
     ]
     assert [
         name for kind, name in active if kind == "Deployment" and name.startswith("pgadmin")
