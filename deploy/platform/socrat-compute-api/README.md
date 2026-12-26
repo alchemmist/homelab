@@ -1,5 +1,25 @@
 # Socrat Compute canary API
 
+## HOME machine endpoint
+
+`https://compute.socrat.alchemmist.xyz` is a static HOME-only machine host,
+not a member of the managed browser cohort. The dedicated `sharedweb` TCP
+route matches only this exact SNI. It limits connections to 16 per listener,
+uses the local namespace Service and passes TLS through unchanged. No shared
+HTTP graph, Authentik exception, cross-namespace backend or new listener.
+Only the two matching kube-system Traefik Pods may connect to gateway TCP
+8443. The application still enforces the scoped bearer and path allowlist.
+No caller IP headers are trusted. Never send the bootstrap credential here.
+Only submit, status and cancellation are exposed. Keep administration, logs,
+statistics and port 8080 private. No CI credential or untrusted PR execution.
+
+For rollback remove only `compute-home` IngressRouteTCP after reverting its
+Git declaration, then withdraw its ingress allowance and middleware. Verify
+external denial before changing TLS. Argo sync without prune will not delete
+these objects. Keep the private deny policy, ledger and HTTP-01 renewal path.
+`edge/transport.yaml` and `edge/passthrough.json` are unused multi-site design
+artifacts. Do not apply them with the HOME-only route.
+
 ## Current certificate boundary
 
 The gateway mounts `compute-public-tls` as a directory. Only the API has the
@@ -175,7 +195,7 @@ private endpoint. Preserve the ledger. Do not publish this rehearsal certificate
 
 ## Edge rollout history
 
-Only the production Issuer and Certificate under `edge/` are rendered at the certificate switch. Never apply the directory recursively. The
+The production Issuer, Certificate and HOME TCP route group are rendered. Never apply the directory recursively. The
 private Service must have one ready EndpointSlice address on port 8443 and no
 other ports. Verify kube-proxy and NetworkPolicy behavior before admitting traffic.
 The gateway requires SNI and HTTP Host `compute.socrat.alchemmist.xyz`.
