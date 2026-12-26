@@ -6,4 +6,4 @@ metadata:
 value: -5
 globalDefault: false
 preemptionPolicy: Never
-description: "Ephemeral Monori CI jobs yield to ordinary workloads and never preempt other pods."
+description: Ephemeral Monori CI jobs yield to ordinary workloads and never preempt other pods.
