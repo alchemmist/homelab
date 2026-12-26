@@ -16,7 +16,7 @@ spec:
         githubConfigSecret: monori-arc-github-app
         runnerScaleSetName: monori-main
         minRunners: 0
-        maxRunners: 6
+        maxRunners: 10
         controllerServiceAccount:
           namespace: arc-systems
           name: arc-controller-gha-rs-controller
@@ -25,6 +25,7 @@ spec:
             labels:
               socrat.io/runner: monori-main
           spec:
+            priorityClassName: socrat-monori-ci
             affinity:
               nodeAffinity:
                 preferredDuringSchedulingIgnoredDuringExecution:
@@ -203,8 +204,8 @@ spec:
                     drop: [ALL]
                 resources:
                   requests:
-                    cpu: 750m
-                    memory: 3328Mi
+                    cpu: 500m
+                    memory: 2304Mi
                     ephemeral-storage: 2Gi
                   limits:
                     cpu: "2"

@@ -28,21 +28,25 @@ Expect `Synced` and `Healthy`, a successful rollout and four CRDs. Expect `monor
 ## Monori runner pool
 
 [The application](../../../deploy/argocd/apps/arc-monori.yaml) requires manual sync.
-It allows up to six concurrent ephemeral jobs on socrat-0 and socrat-5, with no idle minimum.
+It allows up to ten concurrent ephemeral jobs on socrat-0 and socrat-5, with no idle minimum.
 The scheduler prefers socrat-0 when both nodes fit. This targets serial jobs and
 small bursts, not saturated queues. Both hosts remain eligible. The preference
 neither evicts running pods nor overrides resource requests. Compare checkout,
 setup and result collection durations by node before changing this preference.
-Each runner requests 750m CPU, 3328 MiB RAM and 2 GiB ephemeral storage. Six request
-4.5 CPUs, 19.5 GiB RAM and 12 GiB storage; their combined limits are 12 CPUs,
-24 GiB RAM and 48 GiB storage. The 8 GiB per-job storage limit covers workspace
-and cache staging beyond the cluster default of 4 GiB. Watch available memory,
-disk pressure, evictions and pending pods on both nodes during full runs.
-The six-runner cap tests contention without changing per-job resources. Compare
-full runs with similar job sets and cache state. Track time to release, queue
-wait, checkout and dependency resolution separately, including failed attempts.
-Do not treat a run spanning a cap change as a six-runner baseline. Restore seven
-and sync only `arc-monori` if queue growth outweighs any execution time savings.
+Each runner requests 500m CPU, 2304 MiB RAM and 2 GiB ephemeral storage. Ten
+request 5 CPUs, 22.5 GiB RAM and 20 GiB storage; combined limits are 20 CPUs,
+40 GiB RAM and 80 GiB storage. Requests do not guarantee simultaneous peak use.
+
+Sync the `socrat-monori-ci` PriorityClass via `arc-controller` before switching
+the runner template. It is not the cluster default. CI cannot preempt other
+pods, but ordinary workloads may preempt CI. Verify placement and check both
+nodes for memory pressure, eviction, OOM kills and sustained pending runners.
+Compare full runs with similar job sets and cache state. Track time to release,
+queue wait, checkout and dependency resolution, including failures. Do not count
+a mixed rollout as a baseline. If contention increases, restore six runners at
+750m CPU and 3328 MiB each and sync only `arc-monori`. Keep the priority class
+until no templates or pods reference it.
+
 Require approval for all external contributors and review workflow and executable changes before approval.
 Neither this policy nor the `socrat-main` environment prevents other jobs from requesting the runner.
 Treat any runner as potentially executing untrusted code.
