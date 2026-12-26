@@ -369,10 +369,11 @@ def test_review_slot_routing(tmp_path: Path) -> None:
     a, b = worker(), worker()
     key = a["review_key"]
     urls = [f"https://api.github.com/repos/Org/Repo/pulls/{i}" for i in range(1, 50)]
-    first, second, third, fourth, fifth = [
-        url for url in urls if int(key(url)[:2], 16) % 4 == 0
-    ][:5]
-    with a["try_slot"](key(first)) as primary:
+    first, extra, second, third, fourth, fifth = [
+        url for url in urls if int(key(url)[:8], 16) % 5 < 2
+    ][:6]
+    with a["try_slot"](key(first)) as primary, b["try_slot"](key(extra)) as queued:
+        assert queued[0] == 0
         assert primary[0] == 0
         with b["try_slot"](key(first)) as duplicate:
             assert duplicate is None
@@ -412,13 +413,13 @@ def test_review_slot_routing(tmp_path: Path) -> None:
         original.side_effect = hold
         jobs = [
             asyncio.create_task(a["routed_review"](Mock(pr_url=url)))
-            for url in (first, second, third, fourth, fifth)
+            for url in (first, extra, second, third, fourth, fifth)
         ]
         await asyncio.sleep(0)
-        assert original.await_count == 4
+        assert original.await_count == 5
         release.set()
         await asyncio.wait_for(asyncio.gather(*jobs), timeout=4)
-        assert original.await_count == 5
+        assert original.await_count == 6
 
     asyncio.run(verify_backlog())
 
