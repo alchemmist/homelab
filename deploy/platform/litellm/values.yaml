@@ -171,7 +171,7 @@ proxy_config:
       model_info:
         access_groups: [socrat-group-local]
         input_cost_per_token: 0
-        max_input_tokens: 382464
+        max_input_tokens: 114688
         max_output_tokens: 16384
         output_cost_per_token: 0
       model_name: qwen3.8-27b

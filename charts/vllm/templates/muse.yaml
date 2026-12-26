@@ -65,7 +65,10 @@ spec:
             - /models/mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf
             - --no-mmproj-offload
             - --parallel
-            - '1'
+            - '3'
+            - --ctx-size
+            - '393216'
+            - --no-kv-unified
             - --jinja
             - --metrics
             - -ngl
