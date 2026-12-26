@@ -58,11 +58,17 @@ spec:
                 values: {{ ternary (list "socrat-0" "socrat-1" "socrat-5") (list "socrat-0" "socrat-5") (eq $tier "critical") | toJson }}
   resources:
     requests: {cpu: 100m, memory: 256Mi}
-  {{- if and (eq $tier "common") $.Values.wishlistReader }}
+  {{- if eq $tier "common" }}
   postgresql:
     pg_hba:
+      {{- if $.Values.wishlistReader }}
       - hostssl wishlist pgadmin_wishlist_reader all scram-sha-256
       - host all pgadmin_wishlist_reader all reject
+      {{- end }}
+      {{- range $db := list "blog_updates_ledger" "wiki_openapi_ledger" }}
+      - hostssl {{ $db }} {{ $db }}_app all scram-sha-256
+      - host all {{ $db }}_app all reject
+      {{- end }}
   {{- else if eq $tier "critical" }}
   postgresql:
     parameters:
