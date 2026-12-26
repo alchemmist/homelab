@@ -127,3 +127,24 @@ into a fresh isolated database and compare complete rows and column grants.
 Revoke PUBLIC database access on the restore target separately before exposure;
 a table-only restore is not a database ACL restore. This rehearsal does not
 establish continuous production backups, AMQPS delivery or workflow completion.
+
+## Worker network boundary
+
+From the repository root, `python -m services.push_dispatch.network TENANT`
+prints a standalone NetworkPolicy, not a patch. Review and provision it before
+adding the `socrat.io/push-ledger` Pod label. Verify no current direct worker
+matches both labels. Keep the policy in place through a fenced rollback until
+all patched Pods have stopped. NetworkPolicy allows are additive; audit all
+other matching policies and verify actual enforcement and Service translation.
+
+Only automation n8n main and worker Pods should reach TCP 8081. The Pod needs
+CoreDNS, Common AMQPS, the Common PostgreSQL primary, LiteLLM and GitHub API
+HTTPS. Wiki also installs pinned PyYAML at startup. The IPv4 snapshot is from
+GitHub `/meta` (`api`) and the four A records shared by `pypi.org` and
+`files.pythonhosted.org` from the Wiki worker on 2026-12-26. Recheck both the
+published ranges and owner DNS before rollout and after endpoint changes.
+Stop on drift rather than widening to arbitrary Internet access. Shared IPs
+are not host authentication; keep certificate and hostname checks. The rules
+apply to the whole Pod, not individual containers. Do not mount gateway
+credentials in the worker. A successful API dry run does not prove traffic
+will pass: repeat non-serving transport checks under these policies first.
