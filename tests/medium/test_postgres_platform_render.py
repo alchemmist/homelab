@@ -6,6 +6,7 @@ from pathlib import Path
 import yaml
 
 from ci.quality.closed_root_backend import entries, view
+from services.push_dispatch.sidecar import OWNERS
 
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts/postgres-platform"
@@ -106,6 +107,7 @@ def test_rendered_cnpg_services_and_policies_follow_operator_role_labels() -> No
     assert set(services) == {"pg-common-primary-metrics", "pg-critical-primary-metrics", "pgadmin"}
     assert set(policies) == {
         "pg-common-ingress",
+        "pg-common-push-ledgers",
         "pg-critical-ingress",
         "pg-internal-ingress",
         "pg-common-writer-service-probes",
@@ -115,6 +117,28 @@ def test_rendered_cnpg_services_and_policies_follow_operator_role_labels() -> No
         "pgadmin-web",
     }
 
+    assert policies["pg-common-push-ledgers"]["spec"] == {
+        "podSelector": {
+            "matchLabels": {"cnpg.io/cluster": "pg-common", "cnpg.io/instanceRole": "primary"}
+        },
+        "policyTypes": ["Ingress"],
+        "ingress": [
+            {
+                "from": [
+                    {
+                        "namespaceSelector": {
+                            "matchLabels": {"kubernetes.io/metadata.name": "automation"}
+                        },
+                        "podSelector": {
+                            "matchLabels": {"app": tenant, "socrat.io/push-ledger": tenant}
+                        },
+                    }
+                    for tenant in OWNERS
+                ],
+                "ports": [{"port": 5432, "protocol": "TCP"}],
+            }
+        ],
+    }
     activity = view(policies["pg-common-n8n-activity-metrics"]["spec"])
     assert activity["podSelector"] == {
         "matchLabels": {
