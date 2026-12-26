@@ -248,6 +248,7 @@ def eligible(
                 ("Deployment", name),
                 ("CronJob", redelivery),
                 ("ConfigMap", redelivery),
+                ("ConfigMap", name + "-routing"),
             ]
         ):
             return False
@@ -401,7 +402,7 @@ def _named_runtime(
             and hashlib.sha256(
                 json.dumps(workloads[0], sort_keys=True, separators=(",", ":")).encode()
             ).hexdigest()
-            == "c9106c534fc9c0a1754be978fd8da300cecf05d11f526f5ec302a6058e3a9fc7"
+            == "4c236fbee7bc723138b2b5bb2217ecbc71962991d405e0a640cbad8b64cc7d8f"
         )
     if ns == "umami":
         return (
