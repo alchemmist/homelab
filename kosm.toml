@@ -20,12 +20,9 @@ session_duration = "8h"
 mcp = true
 redis_image = "docker.io/library/redis:8.2-alpine"
 
-[argo-cd.oidc]
-client_id = "socrat-argocd"
-
-[argo-cd.access]
-default_role = "role:unassigned"
-groups = [
+oidc = { client_id = "socrat-argocd" }
+access.default_role = "role:unassigned"
+access.groups = [
   ["homelab-owner", "role:admin"],
   ["homelab-platform-operator", "role:admin"],
   ["homelab-project-maintainer", "role:readonly"],
@@ -33,52 +30,21 @@ groups = [
   ["argocd-kosm-operator", "role:kosm-operator"],
   ["mcp", "role:readonly"],
 ]
-permissions = [
+access.permissions = [
   ["role:kosm-operator", "applications", "get", "default/kosm", "allow"],
   ["role:kosm-operator", "applications", "sync", "default/kosm", "allow"],
   ["mcp", "applications", "sync", "*/*", "allow"],
 ]
 
-[argo-cd.workloads.application-set]
-replicas = 1
-cpu = "25m"
-memory = "64Mi"
-memory_max = "256Mi"
+workloads.application-set = { replicas = 1, cpu = "25m", memory = "64Mi", memory_max = "256Mi" }
+workloads.controller = { node = "socrat-5", replicas = 1, cpu = "250m", memory = "1Gi", memory_max = "2Gi" }
+workloads.notifications = { cpu = "20m", memory = "64Mi", memory_max = "128Mi" }
+workloads.redis = { cpu = "50m", memory = "128Mi", memory_max = "512Mi" }
+workloads.repository = { node = "socrat-1", replicas = 1, cpu = "100m", memory = "256Mi", memory_max = "768Mi", env = { GOGC = "70" } }
+workloads.server = { replicas = 1, cpu = "50m", memory = "128Mi", memory_max = "512Mi" }
 
-[argo-cd.workloads.controller]
-node = "socrat-5"
-replicas = 1
-cpu = "250m"
-memory = "1Gi"
-memory_max = "2Gi"
-
-[argo-cd.workloads.notifications]
-cpu = "20m"
-memory = "64Mi"
-memory_max = "128Mi"
-
-[argo-cd.workloads.redis]
-cpu = "50m"
-memory = "128Mi"
-memory_max = "512Mi"
-
-[argo-cd.workloads.repository]
-node = "socrat-1"
-replicas = 1
-cpu = "100m"
-memory = "256Mi"
-memory_max = "768Mi"
-env = { GOGC = "70" }
-
-[argo-cd.workloads.server]
-replicas = 1
-cpu = "50m"
-memory = "128Mi"
-memory_max = "512Mi"
-
-[argo-cd.grafana_notifications]
-annotation_url = "http://kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local/api/annotations"
-secret = "argocd-notifications-secret"
+grafana_notifications.annotation_url = "http://kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local/api/annotations"
+grafana_notifications.secret = "argocd-notifications-secret"
 
 [argo-cd.alertmanager]
 manifest = "deploy/argocd/apps/alertmanager.yaml"
