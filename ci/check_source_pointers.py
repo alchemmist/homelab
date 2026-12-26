@@ -212,10 +212,12 @@ def _stack_application_paths(root: Path, directory: str, files: list[Path]) -> d
         if not isinstance(table, dict):
             continue
         path = table.get("manifests")
+        if path == directory:
+            raise ValueError("Declare each Kosm Application separately: " + name)
         if not isinstance(path, str) or not path.startswith(prefix):
             continue
-        if path in declared or table.get("enabled") is False:
-            raise ValueError("Duplicate or disabled Kosm Application: " + name)
+        if path in declared:
+            raise ValueError("Duplicate Kosm Application: " + name)
         declared[path] = name
 
     expected = {file.relative_to(root).as_posix() for file in files}
@@ -223,6 +225,20 @@ def _stack_application_paths(root: Path, directory: str, files: list[Path]) -> d
         difference = ", ".join(sorted(expected.symmetric_difference(declared)))
         raise ValueError("Kosm Application catalog differs from Git: " + difference)
     return declared
+
+
+def _stack_values(root: Path, active_values: dict[tuple[str, str], set[Path]]) -> None:
+    """Register values consumed directly by Kosm Helm components."""
+    stack = root / "kosm.toml"
+    if not stack.is_file():
+        return
+
+    for name, table in tomllib.loads(stack.read_text()).items():
+        if not isinstance(table, dict) or table.get("enabled") is False:
+            continue
+        chart, namespace, values = (table.get(key) for key in ("chart", "namespace", "values"))
+        if isinstance(chart, str) and isinstance(namespace, str) and isinstance(values, str):
+            active_values.setdefault((namespace, name), set()).add(inside(root, root / values))
 
 
 class _CurrentValuesBinding(TypedDict):
@@ -281,6 +297,7 @@ def check(root: Path = ROOT) -> tuple[int, int]:
         msg = "Root Application no longer owns the checked source directory"
         raise ValueError(msg)
     count, pointers, active_values = applications(root, c["applicationDirectory"], c["repoURL"])
+    _stack_values(root, active_values)
     for name in c["documents"]:
         _document_links(root, name)
     for binding in c["currentValues"]:
