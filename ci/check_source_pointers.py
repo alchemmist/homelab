@@ -8,6 +8,7 @@ External chart contents, web routes and Markdown fragments are not verified.
 import hashlib
 import json
 import re
+import tomllib
 import urllib.parse
 from pathlib import Path
 from typing import NamedTuple, TypedDict, cast
@@ -169,6 +170,7 @@ def applications(
     if not files:
         msg = "Empty Application inventory"
         raise ValueError(msg)
+    stack_paths = _stack_application_paths(root, directory, files)
     names: set[tuple[str, str]] = set()
     values_by_owner: dict[tuple[str, str], set[Path]] = {}
     pointers = 0
@@ -180,6 +182,8 @@ def applications(
         if identity in names:
             raise ValueError("Duplicate Application identity: " + file.name)
         names.add(identity)
+        if stack_paths and stack_paths[file.relative_to(root).as_posix()] != identity[1]:
+            raise ValueError("Kosm table name differs from Application: " + file.name)
         active_values = values_by_owner.setdefault(identity, set())
         spec = app["spec"]
         if ("source" in spec) == ("sources" in spec):
@@ -194,6 +198,31 @@ def applications(
             pointers += _local_source_targets(context, source, path)
             pointers += _value_targets(context, source, local=source["repoURL"] == repo, path=path)
     return len(names), pointers, values_by_owner
+
+
+def _stack_application_paths(root: Path, directory: str, files: list[Path]) -> dict[str, str]:
+    """Require the Application catalog to match the explicit Kosm declarations."""
+    stack = root / "kosm.toml"
+    if not stack.is_file():
+        return {}
+
+    declared: dict[str, str] = {}
+    prefix = directory + "/"
+    for name, table in tomllib.loads(stack.read_text()).items():
+        if not isinstance(table, dict):
+            continue
+        path = table.get("manifests")
+        if not isinstance(path, str) or not path.startswith(prefix):
+            continue
+        if path in declared or table.get("enabled") is False:
+            raise ValueError("Duplicate or disabled Kosm Application: " + name)
+        declared[path] = name
+
+    expected = {file.relative_to(root).as_posix() for file in files}
+    if expected != declared.keys():
+        difference = ", ".join(sorted(expected.symmetric_difference(declared)))
+        raise ValueError("Kosm Application catalog differs from Git: " + difference)
+    return declared
 
 
 class _CurrentValuesBinding(TypedDict):

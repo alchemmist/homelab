@@ -2,6 +2,7 @@
 rehearsal: false
 localMonoriPassthrough: false
 managedWebFront: false
+computeHttp01: false
 kosmWildcardSNI: false
 # Offline handoff candidate. Never enable while the legacy relay owns these ports.
 publicHostPorts: false

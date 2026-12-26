@@ -12,6 +12,8 @@ spec:
       app: pr-agent
   template:
     metadata:
+      annotations:
+        checksum/routing: {{ .Files.Get "files/routed_app.py" | sha256sum }}
       labels:
         app: pr-agent
     spec:
@@ -24,6 +26,7 @@ spec:
       securityContext:
         runAsUser: 10001
         runAsGroup: 10001
+        fsGroup: 10001
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
@@ -42,7 +45,9 @@ spec:
             - {{ .Values.gunicornTimeout | quote }}
             - --forwarded-allow-ips
             - "*"
-            - pr_agent.servers.github_app:app
+            - --pythonpath
+            - /opt/routing
+            - routed_app:app
           ports:
             - name: http
               containerPort: {{ .Values.port }}
@@ -55,12 +60,14 @@ spec:
               value: {{ .Values.logLevel | quote }}
             - name: CONFIG__AI_TIMEOUT
               value: {{ .Values.aiTimeout | quote }}
+            - name: CONFIG__OUTPUT_RUN_DETAILS
+              value: "true"
             - name: CONFIG__MODEL
               value: {{ .Values.model | quote }}
             - name: CONFIG__FALLBACK_MODELS
               {{- $extra := list }}
               {{- range until (int (sub .Values.invalidOutputAttempts 1)) }}
-              {{- $extra = append $extra $.Values.model }}
+              {{- $extra = append $extra $.Values.fallbackModel }}
               {{- end }}
               value: {{ $extra | toJson | quote }}
             - name: CONFIG__CUSTOM_MODEL_MAX_TOKENS
@@ -155,6 +162,11 @@ spec:
             initialDelaySeconds: 30
             periodSeconds: 20
           volumeMounts:
+            - name: routes
+              mountPath: /var/lib/pr-routing
+            - name: routing
+              mountPath: /opt/routing
+              readOnly: true
             - name: tmp
               mountPath: /tmp
             - name: outputs
@@ -162,6 +174,12 @@ spec:
             - name: lancedb
               mountPath: /app/lancedb
       volumes:
+        - name: routes
+          persistentVolumeClaim:
+            claimName: pr-agent-routes
+        - name: routing
+          configMap:
+            name: pr-agent-routing
         - name: tmp
           emptyDir: {}
         - name: outputs

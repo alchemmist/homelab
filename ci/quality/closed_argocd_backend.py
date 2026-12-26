@@ -29,7 +29,7 @@ SERVER = "argo-cd-argocd-server"
 TRANSPORT = "argocd-verified-tls"
 SELECTOR = {"app.kubernetes.io/name": "argocd-server", "app.kubernetes.io/instance": "argo-cd"}
 VALUES = ROOT / "deploy/platform/argo-cd/values.yaml"
-VALUES_SHA256 = "69b6ddf77b6a7c52e8d6133679dd02ea509032642e006709d112154171702ddc"
+VALUES_SHA256 = "be34ceaff3568332c89d17e56961d732c37e4188c52ca850eb8c05a3e25774f7"
 TRANSPORT_SPEC = {"serverName": HOST, "insecureSkipVerify": False}
 
 

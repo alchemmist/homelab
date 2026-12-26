@@ -1,5 +1,5 @@
 [argo-cd]
-chart = "charts/_vendor/argo-cd-10.11.6.tgz"
+chart = "charts/_vendor/argo-cd-10.20.14.tgz"
 namespace = "argocd"
 values = "deploy/platform/argo-cd/values.yaml"
 skip_hooks = true
@@ -11,6 +11,306 @@ namespace = "socrat-home"
 values = "deploy/socrat-home/values.yaml"
 force_conflicts = true
 
-[applications]
-manifests = "deploy/argocd/apps"
+[alertmanager]
+manifests = "deploy/argocd/apps/alertmanager.yaml"
+force_conflicts = true
+
+[arc-controller]
+manifests = "deploy/argocd/apps/arc-controller.yaml"
+force_conflicts = true
+
+[arc-monori]
+manifests = "deploy/argocd/apps/arc-monori.yaml"
+force_conflicts = true
+
+[authentik]
+manifests = "deploy/argocd/apps/authentik.yaml"
+force_conflicts = true
+
+[blog]
+manifests = "deploy/argocd/apps/blog.yaml"
+force_conflicts = true
+
+[cats]
+manifests = "deploy/argocd/apps/cats.yaml"
+force_conflicts = true
+
+[cert-manager]
+manifests = "deploy/argocd/apps/cert-manager.yaml"
+force_conflicts = true
+
+[closed-health]
+manifests = "deploy/argocd/apps/closed-health.yaml"
+force_conflicts = true
+
+[cnpg-operator]
+manifests = "deploy/argocd/apps/cnpg-operator.yaml"
+force_conflicts = true
+
+[deeperseeker]
+manifests = "deploy/argocd/apps/deeperseeker.yaml"
+force_conflicts = true
+
+[descheduler]
+manifests = "deploy/argocd/apps/descheduler.yaml"
+force_conflicts = true
+
+[format-quorum]
+manifests = "deploy/argocd/apps/format-quorum.yaml"
+force_conflicts = true
+
+[grafana-mcp]
+manifests = "deploy/argocd/apps/grafana-mcp.yaml"
+force_conflicts = true
+
+[grafana]
+manifests = "deploy/argocd/apps/grafana.yaml"
+force_conflicts = true
+
+[harbor]
+manifests = "deploy/argocd/apps/harbor.yaml"
+force_conflicts = true
+
+[img-proxy]
+manifests = "deploy/argocd/apps/img-proxy.yaml"
+force_conflicts = true
+
+[kosm]
+manifests = "deploy/argocd/apps/kosm.yaml"
+force_conflicts = true
+
+[kube-state-metrics]
+manifests = "deploy/argocd/apps/kube-state-metrics.yaml"
+force_conflicts = true
+
+[litellm-infra]
+manifests = "deploy/argocd/apps/litellm-infra.yaml"
+force_conflicts = true
+
+[litellm]
+manifests = "deploy/argocd/apps/litellm.yaml"
+force_conflicts = true
+
+[lms]
+manifests = "deploy/argocd/apps/lms.yaml"
+force_conflicts = true
+
+[loki]
+manifests = "deploy/argocd/apps/loki.yaml"
+force_conflicts = true
+
+[mariadb-operator]
+manifests = "deploy/argocd/apps/mariadb-operator.yaml"
+force_conflicts = true
+
+[mariadb-platform]
+manifests = "deploy/argocd/apps/mariadb-platform.yaml"
+force_conflicts = true
+
+[moex]
+manifests = "deploy/argocd/apps/moex.yaml"
+force_conflicts = true
+
+[monitoring-k3s]
+manifests = "deploy/argocd/apps/monitoring-k3s.yaml"
+force_conflicts = true
+
+[monitoring-llm]
+manifests = "deploy/argocd/apps/monitoring-llm.yaml"
+force_conflicts = true
+
+[monori-beta]
+manifests = "deploy/argocd/apps/monori-beta.yaml"
+force_conflicts = true
+
+[monori]
+manifests = "deploy/argocd/apps/monori.yaml"
+force_conflicts = true
+
+[moscow-ingress-canary]
+manifests = "deploy/argocd/apps/moscow-ingress-canary.yaml"
+force_conflicts = true
+
+[n8n]
+manifests = "deploy/argocd/apps/n8n.yaml"
+force_conflicts = true
+
+[netbird]
+manifests = "deploy/argocd/apps/netbird.yaml"
+force_conflicts = true
+
+[node-exporter]
+manifests = "deploy/argocd/apps/node-exporter.yaml"
+force_conflicts = true
+
+[nvidia-device-plugin]
+manifests = "deploy/argocd/apps/nvidia-device-plugin.yaml"
+force_conflicts = true
+
+[open-terminal]
+manifests = "deploy/argocd/apps/open-terminal.yaml"
+force_conflicts = true
+
+[open-webui]
+manifests = "deploy/argocd/apps/open-webui.yaml"
+force_conflicts = true
+
+[openhands]
+manifests = "deploy/argocd/apps/openhands.yaml"
+force_conflicts = true
+
+[password-self-service]
+manifests = "deploy/argocd/apps/password-self-service.yaml"
+force_conflicts = true
+
+[postgres-platform]
+manifests = "deploy/argocd/apps/postgres-platform.yaml"
+force_conflicts = true
+
+[pr-agent]
+manifests = "deploy/argocd/apps/pr-agent.yaml"
+force_conflicts = true
+
+[private-dns-fleet]
+manifests = "deploy/argocd/apps/private-dns-fleet.yaml"
+force_conflicts = true
+
+[private-gateway]
+manifests = "deploy/argocd/apps/private-gateway.yaml"
+force_conflicts = true
+
+[prometheus-operator]
+manifests = "deploy/argocd/apps/prometheus-operator.yaml"
+force_conflicts = true
+
+[prometheus]
+manifests = "deploy/argocd/apps/prometheus.yaml"
+force_conflicts = true
+
+[pyroscope]
+manifests = "deploy/argocd/apps/pyroscope.yaml"
+force_conflicts = true
+
+[rabbitmq-cluster-operator]
+manifests = "deploy/argocd/apps/rabbitmq-cluster-operator.yaml"
+force_conflicts = true
+
+[rabbitmq-platform]
+manifests = "deploy/argocd/apps/rabbitmq-platform.yaml"
+force_conflicts = true
+
+[rabbitmq-topology-operator]
+manifests = "deploy/argocd/apps/rabbitmq-topology-operator.yaml"
+force_conflicts = true
+
+[rancher]
+manifests = "deploy/argocd/apps/rancher.yaml"
+force_conflicts = true
+
+[redis-common]
+manifests = "deploy/argocd/apps/redis-common.yaml"
+force_conflicts = true
+
+[redisinsight]
+manifests = "deploy/argocd/apps/redisinsight.yaml"
+force_conflicts = true
+
+[remark42]
+manifests = "deploy/argocd/apps/remark42.yaml"
+force_conflicts = true
+
+[rustfs]
+manifests = "deploy/argocd/apps/rustfs.yaml"
+force_conflicts = true
+
+[schoolbot]
+manifests = "deploy/argocd/apps/schoolbot.yaml"
+force_conflicts = true
+
+[searxng]
+manifests = "deploy/argocd/apps/searxng.yaml"
+force_conflicts = true
+
+[shared-entry-private]
+manifests = "deploy/argocd/apps/shared-entry-private.yaml"
+force_conflicts = true
+
+[socrat-bot]
+manifests = "deploy/argocd/apps/socrat-bot.yaml"
+force_conflicts = true
+
+[socrat-compute-api]
+manifests = "deploy/argocd/apps/socrat-compute-api.yaml"
+force_conflicts = true
+
+[socrat-compute-kueue]
+manifests = "deploy/argocd/apps/socrat-compute-kueue.yaml"
+force_conflicts = true
+
+[spi-triage]
+manifests = "deploy/argocd/apps/spi-triage.yaml"
+force_conflicts = true
+
+[storage-tiers]
+manifests = "deploy/argocd/apps/storage-tiers.yaml"
+force_conflicts = true
+
+[syncthing]
+manifests = "deploy/argocd/apps/syncthing.yaml"
+force_conflicts = true
+
+[tavrik]
+manifests = "deploy/argocd/apps/tavrik.yaml"
+force_conflicts = true
+
+[tempo]
+manifests = "deploy/argocd/apps/tempo.yaml"
+force_conflicts = true
+
+[thanos]
+manifests = "deploy/argocd/apps/thanos.yaml"
+force_conflicts = true
+
+[traefik-edge]
+manifests = "deploy/argocd/apps/traefik-edge.yaml"
+force_conflicts = true
+
+[traefik-moscow]
+manifests = "deploy/argocd/apps/traefik-moscow.yaml"
+force_conflicts = true
+
+[umami]
+manifests = "deploy/argocd/apps/umami.yaml"
+force_conflicts = true
+
+[uptime-kuma]
+manifests = "deploy/argocd/apps/uptime-kuma.yaml"
+force_conflicts = true
+
+[venice-api]
+manifests = "deploy/argocd/apps/venice-api.yaml"
+force_conflicts = true
+
+[vllm]
+manifests = "deploy/argocd/apps/vllm.yaml"
+force_conflicts = true
+
+[vpn-transit]
+manifests = "deploy/argocd/apps/vpn-transit.yaml"
+force_conflicts = true
+
+[wiki-runtime]
+manifests = "deploy/argocd/apps/wiki-runtime.yaml"
+force_conflicts = true
+
+[wishlist-beta]
+manifests = "deploy/argocd/apps/wishlist-beta.yaml"
+force_conflicts = true
+
+[wishlist]
+manifests = "deploy/argocd/apps/wishlist.yaml"
+force_conflicts = true
+
+[x-ui]
+manifests = "deploy/argocd/apps/x-ui.yaml"
 force_conflicts = true

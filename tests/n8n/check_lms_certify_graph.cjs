@@ -10,8 +10,8 @@ for (const [name, {main}] of Object.entries(graph.connections)) {
 for (const n of graph.nodes.filter(n => n.type === 'n8n-nodes-base.code')) new Function(n.parameters.jsCode);
 const now = Date.now()/1000;
 const prom = result => ({statusCode:200,body:{status:'success',data:{resultType:'vector',result}}});
-const values = ['running','waiting'].map(m => ({metric:{__name__:`vllm:num_requests_${m}`, instance:'a',model_name:'qwen3.8-27b'},value:[now,'0']}));
-const timestamps = ['running','waiting'].map(m => ({metric:{queue_metric:m,instance:'a',model_name:'qwen3.8-27b'},value:[now,String(now)]}));
+const values = ['running','waiting'].map(m => ({metric:{__name__:`vllm:num_requests_${m}`, instance:'a',model_name:'muse-glimmer-1.5-30b'},value:[now,'0']}));
+const timestamps = ['running','waiting'].map(m => ({metric:{queue_metric:m,instance:'a',model_name:'muse-glimmer-1.5-30b'},value:[now,String(now)]}));
 const idle = (v,t) => run('Admission: verify both metrics',prom(t),prom(v)).idle;
 assert.equal(idle(values,timestamps),true);
 assert.equal(idle(values.slice(0,1),timestamps),false);

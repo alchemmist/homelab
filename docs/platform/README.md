@@ -12,3 +12,4 @@ Start with the [system overview](system-overview.md) for topology and sources of
 | Choose a storage tier or locate object storage | [Storage tiers](storage/storage-tiers.md), [RustFS](storage/rustfs-foundation.md) |
 | Reach Rancher or diagnose a stale node list | [Private access](rancher/rancher-private-access.md), [cache recovery](rancher/rancher-cache-recovery.md) |
 | Connect an agent to a platform service | [Official MCP connections](agent-access/official-mcp.md) |
+| Verify ARC or onboard a GitHub Actions repository | [Actions Runner Controller](delivery/actions-runner-controller.md) |

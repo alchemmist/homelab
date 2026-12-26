@@ -1,5 +1,6 @@
 {{- $components := (include "socrat-bot.components" . | fromYaml).items }}
 {{- range $i, $component := $components }}
+{{- $notify := and $.Values.wishlistNotifications (eq $component.component "bot") }}
 {{- if $i }}
 ---
 {{- end }}
@@ -73,13 +74,13 @@ spec:
       securityContext:
         fsGroup: 65532
       {{- end }}
-      {{- if or $.Values.wishlistNotifications $.Values.databaseSecret $.Values.telegramPathProbes.enabled (and $.Values.graphs.enabled (eq $component.component "bot")) }}
+      {{- if or $notify $.Values.databaseSecret $.Values.telegramPathProbes.enabled (and $.Values.graphs.enabled (eq $component.component "bot")) }}
       volumes:
-        {{- if $.Values.wishlistNotifications }}
+        {{- if $notify }}
         - name: notify
           secret:
             secretName: wishlist-notifications
-            items: [{key: key, path: key}, {key: links.json, path: links.json}]
+            items: [{key: key, path: key}, {key: pairing, path: pairing}]
         {{- end }}
         {{- if $.Values.telegramPathProbes.enabled }}
         {{- include "socrat-bot.pathProbeVolumes" $ | nindent 8 }}
@@ -104,9 +105,9 @@ spec:
           ports:
             - name: http
               containerPort: {{ $component.port }}
-          {{- if or $.Values.wishlistNotifications $.Values.databaseSecret (and $.Values.graphs.enabled (eq $component.component "bot")) }}
+          {{- if or $notify $.Values.databaseSecret (and $.Values.graphs.enabled (eq $component.component "bot")) }}
           volumeMounts:
-            {{- if $.Values.wishlistNotifications }}
+            {{- if $notify }}
             - {name: notify, mountPath: /run/notify, readOnly: true}
             {{- end }}
             {{- if $.Values.databaseSecret }}

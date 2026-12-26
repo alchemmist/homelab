@@ -1,4 +1,14 @@
-# Qwen image analysis
+# Local image analysis
+
+Muse uses the local Q8_0 projector with `--no-mmproj-offload`. Send images
+through the [LiteLLM](litellm.md) chat endpoint using `muse-glimmer-1.5-30b`.
+Image tokens share the [per-request input budget](local-llm.md) with text
+and tool results. The legacy Qwen name uses Muse too. The Qwen limits below
+are not Muse guarantees. After a rollout, verify projector loading in the
+Muse startup log and test with a small non-sensitive image before relying
+on vision. A successful text completion alone does not test the projector.
+
+## Qwen image analysis (rollback only)
 
 The previous `--language-model-only` setting deliberately skipped Qwen's vision
 encoder. Open Terminal `read_file` can return an image, which Open WebUI forwards
@@ -6,7 +16,7 @@ to the model after the tool result. vLLM consequently rejected those requests
 with `At most 0 image(s) may be provided in one prompt`.
 
 The pinned RedHatAI/Qwen3.8-27B-INT4 checkpoint supports vision. Its encoder uses
-BF16 weights even though the language weights are INT4. The current profile on
+BF16 weights even though the language weights are INT4. The rollback profile on
 the RTX 3090 enables it with these bounds:
 
 - 114688 tokens of total context (112K), including image tokens and output.

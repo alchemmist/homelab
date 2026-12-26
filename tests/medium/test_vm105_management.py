@@ -33,7 +33,7 @@ class ManagementMove(unittest.TestCase):
         assert v["controller"]["replicas"] == 1
         assert v["controller"]["resources"]["limits"]["memory"] == "2Gi"
         module = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]
-        assert module["chart"] == "charts/_vendor/argo-cd-10.11.6.tgz"
+        assert module["chart"] == "charts/_vendor/argo-cd-10.20.14.tgz"
 
     def test_exact_rancher_source_native_route_and_security(self) -> None:
         """Require the pinned Rancher chart, native route, and verified TLS bundle."""
