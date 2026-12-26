@@ -189,3 +189,47 @@ https://github.com/alchemmist/monori` and the corresponding `http.lowSpeedLimit`
 Expect 60 and 512 respectively, and no override for an unrelated repository.
 Monitor checkout retries and failures as well as duration. Remove the two entries
 and count together if retries amplify congestion or interrupt slow valid transfers.
+
+### Local dependency seeds on socrat-5
+
+`arc-controller` manages a private static service, a local-path volume and the
+`monori-cache-hook` ConfigMap. Sync those resources before the `arc-monori`
+runner template. The Service accepts only node-local traffic and the server has
+no egress. The runner policy allows TCP 8080 to that pod only. Runner pods never
+mount the archive volume. Only an operator-created builder writes to it. Do not
+let builds upload their own caches, pass credentials to the builder, or expose
+this service through ingress. The ConfigMap is executable code: protect write
+access like the runner template itself.
+
+The job-start hook selects at most one archive for matching Monori job IDs on
+socrat-5. It checks SHA-256 against a Git pin before extraction. No service
+response is trusted as a checksum. The archives contain public dependency data,
+not private project files. A missing, slow or mismatched archive leaves ordinary
+package resolution in place. A missing hook ConfigMap can prevent pod startup.
+The workflow's own GitHub restore and save steps still run. Watch `Socrat:` lines
+in runner job logs and compare complete job timings, not just extraction time.
+
+- npm: locked `tools/lint` dependencies only, not the unlocked web application.
+- uv: selected Python 3.12 wheels, not a complete environment or a PyPI mirror.
+- Cargo: sparse index and crate archives for `Cargo.lock`, no build output.
+
+To refresh, review the public Monori revision and manifest digests in
+`services/monori-runner/cache/build.sh`. Only use public registry dependencies.
+After review and commit, run each builder separately, replacing `npm` with `uv`
+or `cargo` as needed. Run from the repository root with PyYAML installed.
+
+```sh
+job=$(python3 services/monori-runner/cache/job.py npm | kubectl --context Socrat create -f - -o name)
+kubectl --context Socrat -n arc-runners wait --for=condition=complete "$job" --timeout=730s
+kubectl --context Socrat -n arc-runners logs "$job" -c runner --tail=1
+```
+
+The builder verifies manifests, uses disabled npm scripts, wheel hashes or a
+locked Cargo fetch, and tests offline reuse. Check a fresh credential-free pod
+on socrat-5 with the candidate digest before updating `monori-cache-hook` via
+Git. Check `npm ci --offline --ignore-scripts`, `uv pip install --offline`
+with the builder requirements, or `cargo fetch --frozen`. Check that socrat-0
+skips the hook. Archive digests may change on rebuild. Keep previous pins for
+rollback; monitor local disk and retire unused files separately. The 2 GiB PVC
+request is not an enforced filesystem quota. To disable, revert the runner
+hook and mount first. Never remove the claim while consumers are active.

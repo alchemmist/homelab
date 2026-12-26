@@ -57,6 +57,10 @@ spec:
             securityContext:
               fsGroup: 1001
             volumes:
+              - name: cache-hook
+                configMap:
+                  name: monori-cache-hook
+                  defaultMode: 365
               - name: tool-cache
                 emptyDir: {}
               - name: npm-11-6-2
@@ -169,6 +173,13 @@ spec:
                   54a2abfb44513287666eea84c71969343dee7e236b7dcc51157c6f8180a69060"
                 command: [/home/runner/run.sh]
                 env:
+                  - name: SOCRAT_NODE
+                    valueFrom:
+                      fieldRef:
+                        apiVersion: v1
+                        fieldPath: spec.nodeName
+                  - name: ACTIONS_RUNNER_HOOK_JOB_STARTED
+                    value: /etc/monori-cache/seed.sh
                   - name: RUNNER_TOOL_CACHE
                     value: /tools
                   - name: GIT_CONFIG_COUNT
@@ -186,6 +197,9 @@ spec:
                 volumeMounts:
                   - name: tool-cache
                     mountPath: /tools
+                  - name: cache-hook
+                    mountPath: /etc/monori-cache
+                    readOnly: true
                   - name: tool-cache
                     mountPath: /usr/local/bin/shfmt
                     subPath: shfmt
