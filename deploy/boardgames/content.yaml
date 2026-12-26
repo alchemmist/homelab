@@ -11,7 +11,7 @@ spec:
     - namespace: boardgames
       server: https://kubernetes.default.svc
   namespaceResourceWhitelist:
-    - group: ''
+    - group: ""
       kind: ConfigMap
 ---
 apiVersion: argoproj.io/v1alpha1
