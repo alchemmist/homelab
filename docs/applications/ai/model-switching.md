@@ -43,6 +43,26 @@ version. Do not replay workflows for validation. SPI retains its legacy name
 and Qwen-specific admission accounting pending tokenizer revalidation; routing
 compatibility does not establish token-count equivalence.
 
+## Verify a rollout
+
+The Argo CD application is still named `vllm`; it owns both Deployments.
+After [PR #1104](https://github.com/alchemmist/homelab/pull/1104) merged on
+2026-12-26, the three applications below reached `Synced` and `Healthy`.
+Both local model names returned successful completions through LiteLLM.
+The temporary `muse-restore.timer` on socrat-0 was disabled; do not rearm it.
+
+```sh
+kubectl -n argocd get applications vllm litellm monitoring-llm
+kubectl -n llm get deploy muse vllm litellm
+kubectl -n llm logs deploy/muse | grep 'n_ctx_slot ='
+```
+
+Expect Muse and LiteLLM at `1/1`, vLLM at `0/0`, and `n_slots = 3`,
+`n_ctx_slot = 131072`, `kv_unified = 'false'`. Startup lines can rotate out.
+Use a scoped key to test each name with a short chat completion. If only the
+canonical name fails, check the database route and key grants before changing
+the GPU deployment. If both fail, check Muse readiness and the gateway logs.
+
 ## Qwen rollback only
 
 Drain active and queued requests. Scale Muse to zero before restoring the
@@ -50,7 +70,7 @@ Qwen profile. Restore the original static vLLM upstream and credentials,
 remove only the Muse alias on migrated keys, and verify Qwen readiness before
 switching clients. Avoid broad Argo CD syncs or deleting either model cache.
 
-## Restart the pinned model during a Hub outage
+## Restart the pinned Qwen model during a Hub outage (rollback only)
 
 The December 14 restart failed before weight loading: vLLM queried the remote
 repository tree for pooling metadata and received HTTP 429 even though the
