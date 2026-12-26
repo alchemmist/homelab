@@ -205,6 +205,17 @@ Current design replaces that initial policy:
 - No retry of already submitted prompts, extra Google login, UI DB mutation,
   Open WebUI restart, Qwen limit change or existing key-permission change.
 
+For rollout and rollback, arrange a quiet window before reconciliation. Pause
+both direct and LiteLLM traffic and verify that no calls are active or queued.
+The single bridge pod uses `Recreate`; its 45-second termination grace does not
+cover the queue timeout. Replacement can interrupt calls. Do not replay them.
+
+The deployments reconcile independently. Before resuming traffic, verify both
+are ready on the intended revision and compare the running bridge's
+`MAX_PENDING_REQUESTS` with the serving LiteLLM route's `max_parallel_requests`.
+Both must be five for rollout or four for rollback. Until they match, either
+layer may reject a fifth call.
+
 Venice sourcea39f5c9, CI43881708255 SUCCESS; live bridge image
 sha256:b24dfc8d19643bed01aa56538333ce4c3fe9027fc56bc1c6ce21f876d57f9045.
 Seventeen bridge unit tests passed, including overlap serialization, saturation,
