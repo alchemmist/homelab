@@ -29,6 +29,10 @@ Expect `Synced` and `Healthy`, a successful rollout and four CRDs. Expect `monor
 
 [The application](../../../deploy/argocd/apps/arc-monori.yaml) requires manual sync.
 It allows up to seven concurrent ephemeral jobs on socrat-0 and socrat-5, with no idle minimum.
+The scheduler prefers socrat-0 when both nodes fit. This targets serial jobs and
+small bursts, not saturated queues. Both hosts remain eligible. The preference
+neither evicts running pods nor overrides resource requests. Compare checkout,
+setup and result collection durations by node before changing this preference.
 Each runner requests 750m CPU, 3328 MiB RAM and 2 GiB ephemeral storage. Seven request
 5.25 CPUs, 22.75 GiB RAM and 14 GiB storage; their combined limits are 14 CPUs,
 28 GiB RAM and 56 GiB storage. The 8 GiB per-job storage limit covers workspace
