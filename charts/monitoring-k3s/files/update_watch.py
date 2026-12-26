@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compare pinned application versions with the newest stable GitHub release."""
 
+import http.client
 import json
 import os
 import re
@@ -183,6 +184,7 @@ def evaluate(
         try:
             latest = probe_target(target, current, fetch, timeout)
         except (
+            http.client.HTTPException,
             OSError,
             urllib.error.URLError,
             ValueError,
@@ -391,7 +393,10 @@ def refresh_once(
             blocked.add(repo)
             raise OSError
         try:
-            return fetch_releases(repo, seconds)
+            try:
+                return fetch_releases(repo, seconds)
+            except http.client.IncompleteRead:
+                return fetch_releases(repo, seconds)
         except urllib.error.HTTPError as error:
             if (
                 error.code in (403, 429)
