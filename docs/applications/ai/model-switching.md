@@ -15,6 +15,11 @@ Muse upstream. Previously Qwen-scoped keys retain their original grants,
 add Muse and map the legacy name to Muse. Check both spellings through the
 proxy. Never copy virtual keys or backend tokens into Git.
 
+The server runs offline: the target, projector, drafter and API key are local
+mounts. Only LiteLLM and monitoring clients initiate connections. Replies to
+permitted ingress do not require new outbound connections or DNS resolution;
+the Muse NetworkPolicy intentionally denies all initiated egress.
+
 The host directory `/home/alchemmist/muse-stage/models` must contain the
 three GGUF files named in the Deployment. Use `ggml-org/Muse-Glimmer-1.5-30B-GGUF`
 revision `4d7120d7c9272fb8b6a99856c30d1a551dcbc2aa` for target and projector,
