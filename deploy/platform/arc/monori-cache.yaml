@@ -1,0 +1,142 @@
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: monori-cache
+  namespace: arc-runners
+spec:
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: monori-cache
+  namespace: arc-runners
+spec:
+  podSelector:
+    matchLabels:
+      app: monori-cache
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              socrat.io/runner: monori-main
+      ports:
+        - {protocol: TCP, port: 8080}
+  egress: []
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: monori-cache
+  namespace: arc-runners
+spec:
+  internalTrafficPolicy: Local
+  selector:
+    app: monori-cache
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monori-cache
+  namespace: arc-runners
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: monori-cache
+  template:
+    metadata:
+      labels:
+        app: monori-cache
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: socrat-5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: static
+          image: "docker.io/nginxinc/nginx-unprivileged@sha256:\
+            f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03"
+          command: [nginx, -c, /etc/cache/nginx.conf, -g, 'daemon off;']
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          volumeMounts:
+            - name: archives
+              mountPath: /archives
+              readOnly: true
+            - name: config
+              mountPath: /etc/cache
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: archives
+          persistentVolumeClaim:
+            claimName: monori-cache
+            readOnly: true
+        - name: config
+          configMap:
+            name: monori-cache
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: monori-cache
+  namespace: arc-runners
+data:
+  nginx.conf: |
+    pid /tmp/nginx.pid;
+    error_log /dev/stderr warn;
+    events { worker_connections 128; }
+    http {
+      access_log off;
+      client_body_temp_path /tmp/body;
+      proxy_temp_path /tmp/proxy;
+      fastcgi_temp_path /tmp/fastcgi;
+      uwsgi_temp_path /tmp/uwsgi;
+      scgi_temp_path /tmp/scgi;
+      sendfile on;
+      server {
+        listen 8080;
+        root /archives;
+        location ~ "^/[a-f0-9]{64}\.tar\.zst$" {
+          limit_except GET { deny all; }
+          try_files $uri =404;
+        }
+        location / { return 404; }
+      }
+    }

@@ -28,14 +28,16 @@ Expect `Synced` and `Healthy`, a successful rollout and four CRDs. Expect `monor
 ## Monori runner pool
 
 [The application](../../../deploy/argocd/apps/arc-monori.yaml) requires manual sync.
-It allows up to ten concurrent ephemeral jobs on socrat-0 and socrat-5, with no idle minimum.
-The scheduler prefers socrat-0 when both nodes fit. This targets serial jobs and
-small bursts, not saturated queues. Both hosts remain eligible. The preference
-neither evicts running pods nor overrides resource requests. Compare checkout,
-setup and result collection durations by node before changing this preference.
-Each runner requests 500m CPU, 2304 MiB RAM and 2 GiB ephemeral storage. Ten
-request 5 CPUs, 22.5 GiB RAM and 20 GiB storage; combined limits are 20 CPUs,
-40 GiB RAM and 80 GiB storage. Requests do not guarantee simultaneous peak use.
+It allows up to fourteen concurrent ephemeral jobs on socrat-0 and socrat-5, with no idle minimum.
+A soft hostname spread counts only `socrat.io/runner: monori-main` pods across
+eligible nodes. It favors a difference of at most one without making a busy
+or unavailable node block new jobs. This is not a quota or a strict 7/7 split.
+It does not move running pods. Compare placement during small bursts as well as
+checkout and result collection durations by node. Roll back the spread if the
+slower node increases release latency more than the load reduction warrants.
+Each runner requests 350m CPU, 1792 MiB RAM and 2 GiB ephemeral storage. Fourteen
+request 4.9 CPUs, 24.5 GiB RAM and 28 GiB storage; combined limits are 28 CPUs,
+56 GiB RAM and 112 GiB storage. Requests do not guarantee simultaneous peak use.
 
 Sync the `socrat-monori-ci` PriorityClass via `arc-controller` before switching
 the runner template. It is not the cluster default. CI cannot preempt other
@@ -43,8 +45,8 @@ pods, but ordinary workloads may preempt CI. Verify placement and check both
 nodes for memory pressure, eviction, OOM kills and sustained pending runners.
 Compare full runs with similar job sets and cache state. Track time to release,
 queue wait, checkout and dependency resolution, including failures. Do not count
-a mixed rollout as a baseline. If contention increases, restore six runners at
-750m CPU and 3328 MiB each and sync only `arc-monori`. Keep the priority class
+a mixed rollout as a baseline. If contention increases, restore ten runners at
+500m CPU and 2304 MiB each and sync only `arc-monori`. Keep the priority class
 until no templates or pods reference it.
 
 Require approval for all external contributors and review workflow and executable changes before approval.
@@ -137,12 +139,16 @@ sync only `arc-monori` to retain the Node cache without the uv volumes.
 
 ### Cache download budget
 
-Leave `SEGMENT_DOWNLOAD_TIMEOUT_MINS` unset. The one-minute trial capped total
-segment duration, not idle time. In run `51976782945`, at least five restores
-aborted. The subsequent CI tests lock took 524 seconds and the rounded left
-accent gate installed 798 npm packages in seven minutes. The clients now choose
-their default budgets. Before tightening them, compare the restore plus install
-and lock time, including cache misses and failures, not just setup duration.
+Trial `SEGMENT_DOWNLOAD_TIMEOUT_MINS=3` for compatible Actions clients. This is
+elapsed time per segment, not an idle timeout or a deadline for the whole step.
+One minute cut off at least five restores in run `51976782945`. With the default
+ten minutes in `51985839703`, Prettier reported a failed restore after 101 seconds
+but setup-node did not exit until 603 seconds. Its pinned cache helper clears the
+timer on fulfillment, not rejection. Three minutes leaves room for observed
+90–105 second setups while limiting this timer on failed downloads.
+
+Compare restore warnings, setup plus install and lock times, and release duration
+on subsequent full runs. Remove the override if cold installs outweigh savings.
 
 ### Shell formatter
 
@@ -183,3 +189,47 @@ https://github.com/alchemmist/monori` and the corresponding `http.lowSpeedLimit`
 Expect 60 and 512 respectively, and no override for an unrelated repository.
 Monitor checkout retries and failures as well as duration. Remove the two entries
 and count together if retries amplify congestion or interrupt slow valid transfers.
+
+### Local dependency seeds on socrat-5
+
+`arc-controller` manages a private static service, a local-path volume and the
+`monori-cache-hook` ConfigMap. Sync those resources before the `arc-monori`
+runner template. The Service accepts only node-local traffic and the server has
+no egress. The runner policy allows TCP 8080 to that pod only. Runner pods never
+mount the archive volume. Only an operator-created builder writes to it. Do not
+let builds upload their own caches, pass credentials to the builder, or expose
+this service through ingress. The ConfigMap is executable code: protect write
+access like the runner template itself.
+
+The job-start hook selects at most one archive for matching Monori job IDs on
+socrat-5. It checks SHA-256 against a Git pin before extraction. No service
+response is trusted as a checksum. The archives contain public dependency data,
+not private project files. A missing, slow or mismatched archive leaves ordinary
+package resolution in place. A missing hook ConfigMap can prevent pod startup.
+The workflow's own GitHub restore and save steps still run. Watch `Socrat:` lines
+in runner job logs and compare complete job timings, not just extraction time.
+
+- npm: locked `tools/lint` dependencies only, not the unlocked web application.
+- uv: selected Python 3.12 wheels, not a complete environment or a PyPI mirror.
+- Cargo: sparse index and crate archives for `Cargo.lock`, no build output.
+
+To refresh, review the public Monori revision and manifest digests in
+`services/monori-runner/cache/build.sh`. Only use public registry dependencies.
+After review and commit, run each builder separately, replacing `npm` with `uv`
+or `cargo` as needed. Run from the repository root with PyYAML installed.
+
+```sh
+job=$(python3 services/monori-runner/cache/job.py npm | kubectl --context Socrat create -f - -o name)
+kubectl --context Socrat -n arc-runners wait --for=condition=complete "$job" --timeout=730s
+kubectl --context Socrat -n arc-runners logs "$job" -c runner --tail=1
+```
+
+The builder verifies manifests, uses disabled npm scripts, wheel hashes or a
+locked Cargo fetch, and tests offline reuse. Check a fresh credential-free pod
+on socrat-5 with the candidate digest before updating `monori-cache-hook` via
+Git. Check `npm ci --offline --ignore-scripts`, `uv pip install --offline`
+with the builder requirements, or `cargo fetch --frozen`. Check that socrat-0
+skips the hook. Archive digests may change on rebuild. Keep previous pins for
+rollback; monitor local disk and retire unused files separately. The 2 GiB PVC
+request is not an enforced filesystem quota. To disable, revert the runner
+hook and mount first. Never remove the claim while consumers are active.

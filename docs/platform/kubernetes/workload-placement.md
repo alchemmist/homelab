@@ -1,6 +1,6 @@
 # Verified placement and data ownership
 
-- `socrat-5` hosts the Argo application-controller and Rancher. Both are single replicas, not HA. The [management handoff](https://github.com/alchemmist/homelab/blob/2fd1179442b3c7b05c9049dfa4bbaa47bfbc3790/docs/vm105-management-20261116.md) verifies native SSO, UIDs, specs, users and roles and records an intervening sign-in incident.
+- `socrat-0` hosts the Argo application-controller; `socrat-5` hosts Rancher. Both are single replicas, not HA. The [management handoff](https://github.com/alchemmist/homelab/blob/2fd1179442b3c7b05c9049dfa4bbaa47bfbc3790/docs/vm105-management-20261116.md) verifies native SSO, UIDs, specs, users and roles and records an intervening sign-in incident.
 - PostgreSQL: seven production databases in `pg-common` and `pg-critical`. Consult CNPG for current primary placement, not an old handoff. See the [runbook, CA and retained source volumes](../../data/postgresql/postgres-platform.md).
 - [Redis Insight](../../data/redis/redisinsight.md) is a shared dashboard. Sign in through `redisinsight-readers` or `homelab-owner`; membership does not grant direct Redis access.
 - LiteLLM uses [shared Redis over TLS](../../data/redis/redis-common.md) for coordination, not response caching. Its primary database remains in `pg-common`. Global limits are not guaranteed if Redis is lost.
