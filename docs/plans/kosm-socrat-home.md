@@ -12,9 +12,10 @@ Kosm selects the latest stable Argo CD chart from the upstream Helm
 repository. Production values are in `[argo-cd]`. The legacy
 empty-cluster Ansible bootstrap uses `kosm-platform argo-values` to
 render the same TOML settings. Kosm skips Argo initialization hooks when the Redis Secret exists. It
-derives the Argo OIDC issuer from the Authentik URL and continues to use
-the existing OAuth client and Kubernetes Secret. The Authentik OAuth
-client must already be registered. Keep existing TLS Secrets, Redis credentials, OIDC
+derives the Argo OIDC issuer from the Authentik URL. Kosm reads the current
+client ID from Argo, preserves its Secret and reconciles the corresponding
+Authentik application. It refuses to replace an existing client or credential.
+The bootstrap identity needs access to execute in the Authentik server pod. Keep existing TLS Secrets, Redis credentials, OIDC
 configuration, service state and DNS. The bootstrap identity and its one
 platform-level grant are outside the stack.
 

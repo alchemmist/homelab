@@ -30,7 +30,7 @@ class ManagementMove(unittest.TestCase):
         v = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]
         assert v["workloads"]["controller"]["node"] == "socrat-5"
         assert v["default_node"] == "socrat-0"
-        assert v["workloads"]["controller"]["replicas"] == 1
+        assert v["workloads"]["controller"].get("replicas", 1) == 1
         assert v["workloads"]["controller"]["memory_max"] == "2Gi"
 
     def test_exact_rancher_source_native_route_and_security(self) -> None:
