@@ -9,7 +9,7 @@ spec:
     matchExpressions:
       - key: app
         operator: In
-        values: [open-terminal, muse]
+        values: [open-terminal, vllm, muse]
   policyTypes: [Ingress]
   ingress:
     - from:
