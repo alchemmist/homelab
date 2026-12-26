@@ -4,10 +4,13 @@ import argparse
 import hashlib
 import json
 import os
-import re
 import sys
 from pathlib import Path
 
+IMAGE = (
+    "harbor.socrat.alchemmist.xyz/homelab/push-dispatch@"
+    "sha256:c9c121af15f89332c7fb32ac0c630dae8044773f3538acf361ba64435ceb5668"
+)
 OWNERS = {"blog-updates-worker": "blog-updates-worker", "wiki-openapi-worker": "wiki-openapi"}
 
 
@@ -53,9 +56,7 @@ def loopback_source(tenant: str, folder: Path) -> dict[str, object]:
 
 def patches(tenant: str, image: str) -> list[dict[str, object]]:
     """Keep the worker on loopback and expose only the authenticated queue gateway."""
-    if tenant not in OWNERS or not re.fullmatch(
-        r"harbor[.]socrat[.]alchemmist[.]xyz/homelab/push-dispatch@sha256:[a-f0-9]{64}", image
-    ):
+    if tenant not in OWNERS or image != IMAGE:
         raise ValueError
     meta = {"name": tenant, "namespace": "automation"}
     broker = "socrat-rabbitmq-" + tenant
@@ -115,7 +116,11 @@ def patches(tenant: str, image: str) -> list[dict[str, object]]:
             "secret": {"secretName": db, "items": [{"key": "ca.crt", "path": "ca.crt"}]},
         },
     ]
-    pod = {"containers": [worker, gateway], "volumes": volumes}
+    pod = {
+        "containers": [worker, gateway],
+        "volumes": volumes,
+        "imagePullSecrets": [{"name": "push-dispatch-harbor-pull"}],
+    }
     return [
         {
             "apiVersion": "apps/v1",

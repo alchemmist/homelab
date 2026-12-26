@@ -33,6 +33,22 @@ happened. Partial PR closure is possible. Never clear receipts to force replay.
 Worker error bodies are not forwarded. A 503 or lost client response is not
 proof that the stage was not executed.
 
+## Reviewed image candidate
+
+The offline generator accepts exactly
+`harbor.socrat.alchemmist.xyz/homelab/push-dispatch@sha256:c9c121af15f89332c7fb32ac0c630dae8044773f3538acf361ba64435ceb5668`.
+The linux/amd64 image was built from `Dockerfile`, `gateway.py` and `ledger.py`
+at `669af5019ac5f45b1ea3013341c1329597b06ba9`. The registry manifest digest was
+recomputed from the returned bytes and its config digest matched the tested
+local image. This is not a signature or evidence of live consumption. For a
+new release verify the source, run the offline suite against the built image,
+verify the published manifest and update the pin and test together.
+
+Provision `automation/push-dispatch-harbor-pull` via the approved pull-only
+Harbor path before any cutover. It is an image pull reference for the two
+patched Pods only, never a container mount, a push credential, or a change to
+the namespace default ServiceAccount. Verify the actual imageID after rollout.
+
 ## Cutover gates
 
 1. Resolve #1088 and reconcile worker ConfigMap drift. Verify loopback binding,

@@ -9,7 +9,10 @@ import yaml
 from services.push_dispatch.sidecar import loopback_source, patches
 
 ROOT = Path(__file__).resolve().parents[2]
-IMAGE = "harbor.socrat.alchemmist.xyz/homelab/push-dispatch@sha256:" + "a" * 64
+IMAGE = (
+    "harbor.socrat.alchemmist.xyz/homelab/push-dispatch@sha256:"
+    "c9c121af15f89332c7fb32ac0c630dae8044773f3538acf361ba64435ceb5668"
+)
 
 
 @pytest.mark.parametrize(
@@ -37,7 +40,10 @@ def test_isolation(app: str, secret: str) -> None:
         "labels": {"socrat.io/push-ledger": tenant}
     }
     pod = deployment["spec"]["template"]["spec"]
+    assert pod["imagePullSecrets"] == [{"name": "push-dispatch-harbor-pull"}]
     worker, gateway = pod["containers"]
+    assert gateway["image"] == IMAGE
+    assert "push-dispatch-harbor-pull" not in json.dumps([worker, gateway, pod["volumes"]])
     assert worker == {
         "name": "worker",
         "readinessProbe": None,
@@ -61,7 +67,13 @@ def test_isolation(app: str, secret: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("tenant", "image"), [("n8n", IMAGE), ("spi-triage", IMAGE), ("wiki-openapi-worker", "latest")]
+    ("tenant", "image"),
+    [
+        ("n8n", IMAGE),
+        ("spi-triage", IMAGE),
+        ("wiki-openapi-worker", "latest"),
+        ("blog-updates-worker", IMAGE[:-64] + "a" * 64),
+    ],
 )
 def test_invalid_target(tenant: str, image: str) -> None:
     with pytest.raises(ValueError):
