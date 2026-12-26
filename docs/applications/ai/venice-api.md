@@ -141,9 +141,10 @@ one worker/replica; no PostgreSQL upgrade or schema migration was enabled.
 - API key injected from llm/venice-bridge-upstream Secret, api-key field, into
   VENICE_BRIDGE_API_KEY. Value is the existing bridge credential, whitespace
   normalized; not the LiteLLM master key. No credential value in Git.
-- Current admission `max_parallel_requests: 5` per deployment, timeout/stream_timeout900s,
-  num_retries0. The bridge executes one generation and queues up to four other
-  requests, with a180s wait timeout. Single worker/replica is material: the
+- LiteLLM sets `max_parallel_requests: 5` per deployment, `timeout: 900` and
+  `stream_timeout: 900` (seconds), and `num_retries: 0`. Of those five calls,
+  the bridge runs one and queues up to four for at most 180 seconds.
+  Single worker/replica is material: the
   LiteLLM admission limiter is process-local.
   Do not scale LiteLLM without reconsidering model concurrency. Browser's own
   lock remains the final single-page guard.
