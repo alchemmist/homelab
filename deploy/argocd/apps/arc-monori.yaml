@@ -49,6 +49,11 @@ spec:
             volumes:
               - name: tool-cache
                 emptyDir: {}
+              - name: npm-11-6-2
+                image:
+                  reference: "docker.io/library/node@sha256:\
+                    46feb5752989c05b8606e6323fbbc3db667d14ade1c24f5d0d44d9ca9909d607"
+                  pullPolicy: IfNotPresent
               - name: uv-0-13-13
                 image:
                   reference: "ghcr.io/astral-sh/uv@sha256:\
@@ -75,11 +80,15 @@ spec:
                 args:
                   - |
                     dest=/tools/node/22.24.0/x64
-                    mkdir -p "$dest/bin"
+                    mkdir -p "$dest/bin" "$dest/lib/node_modules"
                     cd /usr/local
-                    cp -R lib include "$dest/"
+                    cp -R include "$dest/"
+                    cp -R lib/node_modules/corepack "$dest/lib/node_modules/"
+                    cp -R /seed/npm/usr/local/lib/node_modules/npm "$dest/lib/node_modules/"
                     cp -P bin/node bin/npm bin/npx bin/corepack "$dest/bin/"
                     test "$("$dest/bin/node" --version)" = v22.24.0
+                    npm_manifest=$dest/lib/node_modules/npm/package.json
+                    test "$("$dest/bin/node" -p "require('$npm_manifest').version")" = 11.6.2
                     touch "$dest.complete"
                     for version in 0.13.13 0.14.0; do
                       dest=/tools/uv/$version/x86_64
@@ -91,6 +100,9 @@ spec:
                 volumeMounts:
                   - name: tool-cache
                     mountPath: /tools
+                  - name: npm-11-6-2
+                    mountPath: /seed/npm
+                    readOnly: true
                   - name: uv-0-13-13
                     mountPath: /seed/0.13.13
                     readOnly: true

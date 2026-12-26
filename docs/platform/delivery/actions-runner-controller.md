@@ -80,13 +80,17 @@ sample does not establish a workflow speedup.
 ### Node.js tool cache
 
 `seed-tools` copies Node.js 22.24.0 from the pinned amd64 `node:22.24.0-bookworm-slim`
-image into the pod's own `emptyDir`. The runner reads `RUNNER_TOOL_CACHE=/tools`.
+image into the pod's own `emptyDir`. Only the npm package directory comes from
+`node:24.13.0-bookworm-slim`, mounted read-only by amd64 digest, to provide
+npm and npx 11.6.2 without a global install. The Node 24 executable is not
+copied. The runner reads `RUNNER_TOOL_CACHE=/tools`.
 `actions/setup-node` can use `node/22.24.0/x64` and its sibling `x64.complete`
 for matching requests. Other versions can still download normally. The directory
 is not added to PATH before setup. No writable cache survives the job.
 
 Refresh the image digest, directory version and version assertion together for
-Node security patches. Before syncing `arc-monori`, run the template on both
+Node security patches. Refresh the npm source digest and version assertion
+when the project changes its npm pin. Before syncing `arc-monori`, run the template on both
 nodes in disposable pods without runner credentials. Replace the runner command
 with checks for the completion marker, `node -v`, `npm -v` and `npx -v` with the
 cached `bin` first on PATH. This also warms the image on each node. A missing
