@@ -29,10 +29,12 @@ Expect `Synced` and `Healthy`, a successful rollout and four CRDs. Expect `monor
 
 [The application](../../../deploy/argocd/apps/arc-monori.yaml) requires manual sync.
 It allows up to fourteen concurrent ephemeral jobs on socrat-0 and socrat-5, with no idle minimum.
-The scheduler prefers socrat-0 when both nodes fit. This targets serial jobs and
-small bursts, not saturated queues. Both hosts remain eligible. The preference
-neither evicts running pods nor overrides resource requests. Compare checkout,
-setup and result collection durations by node before changing this preference.
+A soft hostname spread counts only `socrat.io/runner: monori-main` pods across
+eligible nodes. It favors a difference of at most one without making a busy
+or unavailable node block new jobs. This is not a quota or a strict 7/7 split.
+It does not move running pods. Compare placement during small bursts as well as
+checkout and result collection durations by node. Roll back the spread if the
+slower node increases release latency more than the load reduction warrants.
 Each runner requests 350m CPU, 1792 MiB RAM and 2 GiB ephemeral storage. Fourteen
 request 4.9 CPUs, 24.5 GiB RAM and 28 GiB storage; combined limits are 28 CPUs,
 56 GiB RAM and 112 GiB storage. Requests do not guarantee simultaneous peak use.
