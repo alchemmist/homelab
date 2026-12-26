@@ -36,6 +36,7 @@ metadata:
   name: monori-cache
   namespace: arc-runners
 spec:
+  internalTrafficPolicy: Local
   selector:
     app: monori-cache
   ports:
