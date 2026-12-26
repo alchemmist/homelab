@@ -265,3 +265,32 @@ After explicit review, perform only this staged rehearsal from `edge/`:
    remove the specific bridge Ingress first, then its Deployment, Service,
    ConfigMap and policy, and finally the solver Service and policy. Do not
    delete pre-existing resources. Do not prune either namespace.
+
+### HOME-only DNS publication gate
+
+`compute.socrat` is a static HOME A record, not a member of the managed
+failover cohort. Installing the renderer publishes the name even if HOME is
+down. This is not a DNS or HTTPS availability guarantee. Require the witness
+checks above and explicit authorization before publication. Keep the machine
+API closed during staging issuance. Never expose the private certificate.
+
+From `ansible/`, use `ansible-playbook playbooks/compute-dns-renderer.yml
+--limit socrat-N --check` with the commissioned SSH connection for that writer.
+Verify the name, pinned SSH host key, existing renderer digest and active timer.
+Only after review replace `--check` with `--ask-become-pass` locally. Never
+put a password in Git, command arguments, a ticket or a chat. Repeat one writer
+at a time (standby HOME, active HOME, Moscow, NL). No restart is required.
+Check the ordinary refresh, advancing SOA, absence of duplicate A or AAAA
+records and unchanged adjacent names before continuing. Verify all public
+authorities via UDP and TCP and independent recursive lookups. Stop on any
+mismatch; revert only the new static record in the current renderer with
+reviewed hashes, never restore an old serialized zone. Do not start a CA order
+until convergence. Retire this digest-specific playbook on renderer drift.
+
+On 2026-12-26 the filtered rehearsal used witness Pod UID
+`e95cb8fa-c506-4652-91e6-cab2b5a4ffcc`. From the operator workstation and
+`socrat-0`, all six fixed-address GETs returned exact fixture bytes. The 30
+negative controls and 36 post-deletion checks passed without following redirects.
+NL redirected unrelated requests from the workstation. The witness was removed,
+the stable Service had no endpoints, and the GET filter stayed in place for
+issuance. This was not a public DNS test or an ACME order.
