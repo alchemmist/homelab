@@ -16,12 +16,10 @@ class ArgoRefreshTests(unittest.TestCase):
         """Require offline access, a short refresh threshold, and native TLS."""
         stack = tomllib.loads((ROOT / "kosm.toml").read_text())
         argo = stack["argo-cd"]
-        assert argo["session_duration"] == "8h"
         assert argo["ingress_class"] == "traefik"
         assert argo["tls_issuer"] == "letsencrypt-http01"
         assert stack["authentik"]["enabled"]
         assert stack["authentik"]["url"] == "https://auth.socrat.alchemmist.xyz"
-        assert argo["oidc"]["client_id"] == "socrat-argocd"
         source = (ROOT / "ansible/roles/argocd_oidc/files/configure.py").read_text()
         assert 'required=["openid","profile","email","offline_access"]' in source
         assert (

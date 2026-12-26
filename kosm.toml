@@ -16,11 +16,8 @@ tls_issuer = "letsencrypt-http01"
 ingress_labels = { "homelab.alchemmist.xyz/public-web" = "true" }
 transport_labels = { "homelab.alchemmist.xyz/edge-transport" = "argocd" }
 default_node = "socrat-0"
-session_duration = "8h"
-mcp = true
 redis_image = "docker.io/library/redis:8.2-alpine"
 
-oidc = { client_id = "socrat-argocd" }
 access.default_role = "role:unassigned"
 access.groups = [
   ["homelab-owner", "role:admin"],
@@ -36,12 +33,12 @@ access.permissions = [
   ["mcp", "applications", "sync", "*/*", "allow"],
 ]
 
-workloads.application-set = { replicas = 1, cpu = "25m", memory = "64Mi", memory_max = "256Mi" }
-workloads.controller = { node = "socrat-5", replicas = 1, cpu = "250m", memory = "1Gi", memory_max = "2Gi" }
+workloads.application-set = { cpu = "25m", memory = "64Mi", memory_max = "256Mi" }
+workloads.controller = { node = "socrat-5", cpu = "250m", memory = "1Gi", memory_max = "2Gi" }
 workloads.notifications = { cpu = "20m", memory = "64Mi", memory_max = "128Mi" }
 workloads.redis = { cpu = "50m", memory = "128Mi", memory_max = "512Mi" }
-workloads.repository = { node = "socrat-1", replicas = 1, cpu = "100m", memory = "256Mi", memory_max = "768Mi", env = { GOGC = "70" } }
-workloads.server = { replicas = 1, cpu = "50m", memory = "128Mi", memory_max = "512Mi" }
+workloads.repository = { node = "socrat-1", cpu = "100m", memory = "256Mi", memory_max = "768Mi", env = { GOGC = "70" } }
+workloads.server = { cpu = "50m", memory = "128Mi", memory_max = "512Mi" }
 
 grafana_notifications.annotation_url = "http://kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local/api/annotations"
 grafana_notifications.secret = "argocd-notifications-secret"
