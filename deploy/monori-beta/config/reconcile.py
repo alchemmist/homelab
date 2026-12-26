@@ -48,6 +48,12 @@ class ClosedPull(TypedDict):
     base: Base
 
 
+class ListedClosedPull(ClosedPull):
+    """Closed pull summary used only to defer checks during retention."""
+
+    number: int
+
+
 class ServiceMetadata(TypedDict):
     """Identity for guarded deletion and optional reconciliation annotations."""
 
@@ -221,7 +227,20 @@ def reconcile() -> None:
         if len(prs) < GITHUB_PAGE_SIZE:
             break
         page += 1
-    for name in existing.keys() - opened:
+    candidates = existing.keys() - opened
+    if len(candidates) > 1:
+        recent = cast(
+            "list[ListedClosedPull]",
+            fetch(
+                f"https://api.github.com/repos/{REPO}/pulls"
+                f"?state=closed&sort=updated&direction=desc&per_page={GITHUB_PAGE_SIZE}"
+            ),
+        )
+        now = datetime.now(UTC)
+        for summary in recent:
+            if not cleanup_due(summary, now):
+                candidates.discard(f"monori-pr-{summary['number']}")
+    for name in candidates:
         record = cast(
             "ClosedPull",
             fetch(f"https://api.github.com/repos/{REPO}/pulls/{name.split('-')[-1]}"),

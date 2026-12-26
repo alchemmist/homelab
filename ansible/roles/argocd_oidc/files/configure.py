@@ -128,7 +128,8 @@ binding_path="policies/bindings/?target="+urllib.parse.quote(str(app["pk"]))
 bindings=api("GET",binding_path+"&page_size=100")["results"]
 existing={x.get("group") for x in bindings if x.get("group")}
 allowed_ids={known[x] for x in allowed}
-if existing-allowed_ids-{known.get("homelab-observer")}:raise RuntimeError("unexpected application group binding")
+if existing-allowed_ids-{known.get("homelab-observer")}:
+    raise RuntimeError("unexpected application group binding")
 for order,name in enumerate(allowed):
     if known[name] not in existing:
         api("POST","policies/bindings/",{"target":app["pk"],"group":known[name],

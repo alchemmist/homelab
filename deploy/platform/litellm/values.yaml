@@ -29,11 +29,11 @@ extraEnvVars:
       secretKeyRef:
         name: venice-bridge-upstream
         key: api-key
-  - name: VLLM_API_KEY
+  - name: MUSE_API_KEY
     valueFrom:
       secretKeyRef:
         key: api-key
-        name: vllm-api
+        name: muse-api
   - name: DEEPSEEK_PROXY_API_KEY
     valueFrom:
       secretKeyRef:
@@ -163,9 +163,9 @@ proxy_config:
     require_auth_for_metrics_endpoint: true
   model_list:
     - litellm_params:
-        api_base: http://vllm.llm.svc.cluster.local:8000/v1
-        api_key: os.environ/VLLM_API_KEY
-        model: openai/qwen3.8-27b
+        api_base: http://muse.llm.svc.cluster.local:8000/v1
+        api_key: os.environ/MUSE_API_KEY
+        model: openai/muse-glimmer-1.5-30b
         stream_timeout: 7200
         timeout: 7200
       model_info:
@@ -175,7 +175,7 @@ proxy_config:
         max_output_tokens: 16384
         output_cost_per_token: 0
       model_name: qwen3.8-27b
-    # Four admitted calls = one browser generation plus at most three waiters.
+    # Five admitted calls = one browser generation plus at most four waiters.
     # Browser adapter: one shared page, buffered SSE, approximate token usage.
     # Zero synthetic price is not a measurement of Venice subscription credits.
     - model_name: v-deepseek-uc
@@ -185,7 +185,7 @@ proxy_config:
         api_key: os.environ/VENICE_BRIDGE_API_KEY
         timeout: 900
         stream_timeout: 900
-        max_parallel_requests: 4
+        max_parallel_requests: 5
         num_retries: 0
       model_info:
         access_groups: [socrat-group-external]
@@ -238,6 +238,8 @@ strategy:
     maxSurge: 1
     maxUnavailable: 0
   type: RollingUpdate
+livenessProbe:
+  terminationGracePeriodSeconds: 60
 terminationGracePeriodSeconds: 7260
 
 ...

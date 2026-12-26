@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compare pinned application versions with the newest stable GitHub release."""
 
+import http.client
 import json
 import os
 import re
@@ -183,6 +184,7 @@ def evaluate(
         try:
             latest = probe_target(target, current, fetch, timeout)
         except (
+            http.client.HTTPException,
             OSError,
             urllib.error.URLError,
             ValueError,
@@ -217,7 +219,9 @@ def render_metrics(samples: Iterable[Sample]) -> str:
             f'current="{escape_label(sample["current"])}",'
             f'latest="{escape_label(sample["latest"])}"'
         )
-        lines.append(f"socrat_software_update_available{{{labels}}} {sample['available']}")
+        lines.append(
+            f"socrat_software_update_available{{{labels}}} {sample['available']}"
+        )
         lines.append(
             "socrat_software_update_check_success"
             f'{{app="{escape_label(sample["app"])}"}} {sample["success"]}'
@@ -335,7 +339,9 @@ def deployment_image(target: Target, timeout: int) -> str | None:
     port = os.environ.get("KUBERNETES_SERVICE_PORT", "443")
     if ":" in host and not host.startswith("["):
         host = f"[{host}]"
-    with Path("/var/run/secrets/kubernetes.io/serviceaccount/token").open(encoding="utf-8") as h:
+    with Path("/var/run/secrets/kubernetes.io/serviceaccount/token").open(
+        encoding="utf-8"
+    ) as h:
         token = h.read().strip()
     url = f"https://{host}:{port}/apis/apps/v1/namespaces/{namespace}/{resource}/{name}"
     request = urllib.request.Request(
@@ -374,6 +380,44 @@ def load_images(targets: Iterable[Target], timeout: int) -> dict[str, str | None
     return images
 
 
+def refresh_once(
+    state: State, targets: list[Target], timeout: int, interval: int
+) -> None:
+    """Publish failures promptly and retry quota-blocked repositories once after reset."""
+    blocked: set[str] = set()
+    reset = 0
+
+    def fetch(repo: str, seconds: int) -> list[Release]:
+        nonlocal reset
+        if blocked:
+            blocked.add(repo)
+            raise OSError
+        try:
+            try:
+                return fetch_releases(repo, seconds)
+            except http.client.IncompleteRead:
+                return fetch_releases(repo, seconds)
+        except urllib.error.HTTPError as error:
+            if (
+                error.code in (403, 429)
+                and error.headers.get("X-RateLimit-Remaining") == "0"
+            ):
+                blocked.add(repo)
+                reset = int(error.headers.get("X-RateLimit-Reset", "0"))
+            raise
+
+    images = load_images(targets, timeout)
+    samples = evaluate(targets, fetch, timeout, images)
+    state.update(samples)
+    delay = reset - time.time() + 10
+    if blocked and 0 < delay < min(interval, 3700):
+        time.sleep(delay)
+        pending = [target for target in targets if target.get("github", "") in blocked]
+        blocked.clear()
+        retried = {row["app"]: row for row in evaluate(pending, fetch, timeout, images)}
+        state.update(retried.get(row["app"], row) for row in samples)
+
+
 def main() -> None:
     """Load the catalog and serve update-watch metrics forever."""
     catalog = os.environ.get("UPDATE_WATCH_CATALOG", "/etc/update-watch/targets.json")
@@ -386,7 +430,7 @@ def main() -> None:
 
     def refresh() -> None:
         while True:
-            state.update(evaluate(targets, fetch_releases, timeout, load_images(targets, timeout)))
+            refresh_once(state, targets, timeout, interval)
             time.sleep(interval)
 
     threading.Thread(target=refresh, daemon=True).start()

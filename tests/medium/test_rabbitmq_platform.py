@@ -218,7 +218,12 @@ def test_consumer_and_opt_in_ui() -> None:
         if field(r, "alert") == "RabbitMQCertificateMetricsMissing"
     ]
     assert len(missing) == 4
-    for cert in ("rabbitmq-ca", "rabbitmq-common", "rabbitmq-common-ui", "rabbitmq-critical"):
+    for cert in (
+        "rabbitmq-ca",
+        "rabbitmq-common",
+        "rabbitmq-common-ui",
+        "rabbitmq-critical",
+    ):
         assert any(f'name="{cert}"' in expr for expr in missing)
     assert not any("rabbitmq-critical-ui" in expr for expr in missing)
 
@@ -262,9 +267,19 @@ def test_critical_placement_matches_storage() -> None:
     affinity = field(resources["RabbitmqCluster", "rabbitmq-critical"], "spec", "affinity")
     required = "requiredDuringSchedulingIgnoredDuringExecution"
     placement = field(
-        affinity, "nodeAffinity", required, "nodeSelectorTerms", 0, "matchExpressions", 0
+        affinity,
+        "nodeAffinity",
+        required,
+        "nodeSelectorTerms",
+        0,
+        "matchExpressions",
+        0,
     )
-    assert placement == {"key": "kubernetes.io/hostname", "operator": "In", "values": nodes}
+    assert placement == {
+        "key": "kubernetes.io/hostname",
+        "operator": "In",
+        "values": nodes,
+    }
     spread = field(affinity, "podAntiAffinity", required, 0)
     assert field(spread, "topologyKey") == "kubernetes.io/hostname"
     assert field(spread, "labelSelector", "matchLabels") == {
@@ -426,7 +441,11 @@ def test_authentik_mounts_only_staged_common_blueprint() -> None:
         {"name": volume, "configMap": {"name": name, "optional": True}}
     ]
     assert [v for v in worker["volumeMounts"] if "rabbitmq" in v["name"]] == [
-        {"name": volume, "mountPath": "/blueprints/mounted/cm-" + name, "readOnly": True}
+        {
+            "name": volume,
+            "mountPath": "/blueprints/mounted/cm-" + name,
+            "readOnly": True,
+        }
     ]
     config = render()["ConfigMap", "authentik-rabbitmq-common"]
     data = plain(field(config, "data", "rabbitmq-common.yaml"))
@@ -437,6 +456,9 @@ def test_authentik_mounts_only_staged_common_blueprint() -> None:
         "rabbitmq-common-monitors",
         "rabbitmq-common-developers-spi-triage",
         "rabbitmq-common-developers-wishlist",
+        "rabbitmq-common-developers-authwall",
+        "rabbitmq-common-developers-blog-updates-worker",
+        "rabbitmq-common-developers-wiki-openapi-worker",
     }
     assert all(g["attrs"] == {"is_superuser": False} for g in groups)
     assert not any(e["model"] == "authentik_core.user" for e in blueprint["entries"])
@@ -469,6 +491,9 @@ def test_owner_admission_and_administrator_scopes(tier: str) -> None:
     if tier == "common":
         expected.add("rabbitmq-common-developers-spi-triage")
         expected.add("rabbitmq-common-developers-wishlist")
+        expected.add("rabbitmq-common-developers-authwall")
+        expected.add("rabbitmq-common-developers-blog-updates-worker")
+        expected.add("rabbitmq-common-developers-wiki-openapi-worker")
     assert {
         e["identifiers"]["name"] for e in items if e["model"] == "authentik_core.group"
     } == expected
@@ -483,10 +508,17 @@ def test_owner_admission_and_administrator_scopes(tier: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "namespace"), [("spi-triage", "automation"), ("wishlist", "wishlist")]
+    ("name", "namespace"),
+    [
+        ("spi-triage", "automation"),
+        ("wishlist", "wishlist"),
+        ("authwall", "identity"),
+        ("blog-updates-worker", "automation"),
+        ("wiki-openapi-worker", "automation"),
+    ],
 )
 def test_application_tenant_is_scoped_to_worker(name: str, namespace: str) -> None:
-    """Keep the SPI alert transport separate from n8n and the queue UI."""
+    """Scope each tenant to its own application, never to the shared n8n runtime."""
     resources = render()
     assert (
         field(resources["Vhost", name], "spec", "rabbitmqClusterReference", "name")
@@ -502,6 +534,10 @@ def test_application_tenant_is_scoped_to_worker(name: str, namespace: str) -> No
         assert field(queue, "spec", "type") == "classic"
         assert field(queue, "spec", "durable") is True
         assert field(queue, "spec", "deletionPolicy") == "retain"
+    work = resources["Binding", name + "-work"]
+    assert field(work, "spec", "vhost") == name
+    assert field(work, "spec", "source") == "events"
+    assert field(work, "spec", "routingKey") == field(work, "spec", "destination") == "work"
     policy = resources["Policy", name]
     assert field(policy, "spec", "vhost") == name
     assert field(policy, "spec", "pattern") == "^work$"
@@ -561,11 +597,18 @@ def test_wishlist_notifications_are_opt_in(app: str) -> None:
     template = doc["spec"]["template"]
     pod = template["spec"]
     mounts = {c["name"]: {v["name"] for v in c.get("volumeMounts", [])} for c in pod["containers"]}
+    projections = {
+        v["name"]: {entry["key"] for entry in v.get("secret", {}).get("items", [])}
+        for v in pod["volumes"]
+    }
+    assert "links.json" not in rendered
     if app == "wishlist":
         assert template["metadata"]["labels"]["app"] == "wishlist"
-        assert "socrat-rabbitmq-wishlist" in rendered and "links.json" not in rendered
+        assert "socrat-rabbitmq-wishlist" in rendered
         assert mounts["wishlist-notifications"] == {"pg-ca", "rabbitmq", "notify"}
         assert not mounts["wishlist"].intersection({"rabbitmq", "notify"})
+        assert "pairing" in mounts[app]
+        assert projections["pairing"] == {"pairing"} and projections["notify"] == {"key"}
     else:
-        assert "links.json" in rendered and "notify" in mounts[app]
+        assert projections["notify"] == {"key", "pairing"} and "notify" in mounts[app]
         assert "socrat-rabbitmq-wishlist" not in rendered

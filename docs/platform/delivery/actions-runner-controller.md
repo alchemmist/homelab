@@ -1,0 +1,174 @@
+# GitHub Actions Runner Controller on Socrat
+
+The controller manages the repository-scoped `monori-main` scale set. No shared `socrat` runner exists.
+
+## Deployment and verification
+
+The [Argo CD application](../../../deploy/argocd/apps/arc-controller.yaml) pins the official `gha-runner-scale-set-controller` chart to `0.15.1`. The controller runs in `arc-systems` and watches only [arc-runners](../../../deploy/platform/arc/namespace.yaml). The runner namespace enforces the baseline Pod Security Standard. The four ARC CRDs are cluster-wide.
+
+Commit changes to `main`. The root application reconciles the child definition automatically; sync only `arc-controller` for controller changes. The child uses server-side apply and has no automated sync policy.
+
+```sh
+kubectl --context Socrat -n argocd get applications.argoproj.io arc-controller
+kubectl --context Socrat -n arc-systems rollout status deployment/arc-controller-gha-rs-controller --timeout=90s
+kubectl --context Socrat get crd -o name | grep 'actions.github.com$'
+kubectl --context Socrat -n arc-runners get autoscalingrunnersets.actions.github.com
+```
+
+Expect `Synced` and `Healthy`, a successful rollout and four CRDs. Expect `monori-main` in the scale set list. It can scale to zero idle pods.
+
+## Planned repository onboarding
+
+1. Select trusted repositories. `alchemmist` is a personal account, so configure one repository-scoped `gha-runner-scale-set` release per repository, not an account-wide pool. Do not run untrusted pull request code on Socrat. Review isolation before sharing a namespace across repositories.
+2. Install a GitHub App only on the selected repositories with repository Administration read/write and Metadata read access. Provision `github_app_id`, `github_app_installation_id` and `github_app_private_key` in a Kubernetes Secret in `arc-runners` outside Git. Reference its name via `githubConfigSecret`.
+3. Set `githubConfigUrl` to the repository URL and choose a unique scale set name for `runs-on`. Start at zero idle runners. Review aggregate capacity before adopting the proposed maximum of five runners per repository at 2 CPU and 4 GiB each.
+4. For image builds, evaluate an isolated BuildKit builder. Do not mount the node Docker socket or enable privileged Docker-in-Docker under the baseline policy. No builder is deployed yet.
+5. Before migrating workflows, verify registration and run an explicitly approved, trusted smoke job. Check that the ephemeral runner exits and a test image builds without publishing it. Controller health alone does not verify GitHub authentication or image builds.
+
+## Monori runner pool
+
+[The application](../../../deploy/argocd/apps/arc-monori.yaml) requires manual sync.
+It allows up to seven concurrent ephemeral jobs on socrat-0 and socrat-5, with no idle minimum.
+The scheduler prefers socrat-0 when both nodes fit. This targets serial jobs and
+small bursts, not saturated queues. Both hosts remain eligible. The preference
+neither evicts running pods nor overrides resource requests. Compare checkout,
+setup and result collection durations by node before changing this preference.
+Each runner requests 750m CPU, 3328 MiB RAM and 2 GiB ephemeral storage. Seven request
+5.25 CPUs, 22.75 GiB RAM and 14 GiB storage; their combined limits are 14 CPUs,
+28 GiB RAM and 56 GiB storage. The 8 GiB per-job storage limit covers workspace
+and cache staging beyond the cluster default of 4 GiB. Watch available memory,
+disk pressure, evictions and pending pods on both nodes during full runs.
+If contention increases, restore six runners with a 1 CPU request and sync only `arc-monori`.
+Require approval for all external contributors and review workflow and executable changes before approval.
+Neither this policy nor the `socrat-main` environment prevents other jobs from requesting the runner.
+Treat any runner as potentially executing untrusted code.
+
+Before registering, sync the controller application's [policy](../../../deploy/platform/arc/monori-network-policy.yaml)
+and verify enforcement with a disposable pod labeled `socrat.io/runner: monori-main`. Test DNS and GitHub
+HTTPS, blocked private endpoints and the Kubernetes API. Check node-local access separately: Kubernetes
+NetworkPolicy does not guarantee isolation from the local node. Do not register until these checks pass.
+
+Verify `monori-arc-github-app` exists as described above, then manually sync
+only `arc-monori`. Set the Monori repository variable `SOCRAT_RUNNER_SMOKE` to `enabled`, dispatch
+`Socrat runner smoke` on `main`, then remove the variable. Confirm the pod disappears. Disabling the
+variable does not deregister the pool. The runner does not have a Docker daemon. Keep Compose and Buildx jobs on isolated external runners.
+
+
+### Refresh the Monori image
+
+Build [the runner Dockerfile](../../../services/monori-runner/Dockerfile) with a Linux amd64 builder.
+Use only `services/monori-runner` as the build context. Push a unique `ci-runner-<image-id>` tag to
+`ghcr.io/alchemmist/monori`, never a release tag. The public image must contain no credentials.
+Test the resulting manifest digest in a disposable non-root Job under the runner policy on both nodes:
+compile a Rust program, check the installed wasm target, and run a query against a local PostgreSQL
+cluster on a Unix socket. Pin that digest in `arc-monori` and manually sync just this application.
+The existing listener secret must never be mounted in the runner container.
+
+### Runner DNS trial
+
+The runner egress policy permits external HTTPS only over IPv4. Use `no-aaaa`
+for glibc lookups in this pod template only. Remove it before enabling IPv6
+or requiring DNSSEC validation in the stub resolver. Clients with their own
+resolvers can still request AAAA records.
+
+A disposable pod on each node used the runner image and network policy without
+runner credentials. Six passes rotated `RES_OPTIONS` for fresh Python processes
+calling `socket.getaddrinfo` on github.com, api.github.com, pypi.org,
+files.pythonhosted.org, registry.npmjs.org and static.crates.io. Each cell shows
+median / nearest-rank p95 milliseconds across 36 calls, not job durations.
+
+| Node | ndots:1 | single-request-reopen | no-aaaa |
+| --- | ---: | ---: | ---: |
+| socrat-0 | 11.5 / 102 | 12.5 / 74 | 9 / 60 |
+| socrat-5 | 40 / 153 | 57.5 / 320 | 35 / 156 |
+
+After a targeted sync, verify the option on new pods. Compare checkout and
+`uv lock` durations on comparable successful push jobs by node and cache state.
+Remove the option if resolution fails or job latency regresses. The small DNS
+sample does not establish a workflow speedup.
+
+### Node.js tool cache
+
+`seed-tools` copies Node.js 22.24.0 from the pinned amd64 `node:22.24.0-bookworm-slim`
+image into the pod's own `emptyDir`. Only the npm package directory comes from
+`node:24.13.0-bookworm-slim`, mounted read-only by amd64 digest, to provide
+npm and npx 11.6.2 without a global install. The Node 24 executable is not
+copied. The runner reads `RUNNER_TOOL_CACHE=/tools`.
+`actions/setup-node` can use `node/22.24.0/x64` and its sibling `x64.complete`
+for matching requests. Other versions can still download normally. The directory
+is not added to PATH before setup. No writable cache survives the job.
+
+Refresh the image digest, directory version and version assertion together for
+Node security patches. Refresh the npm source digest and version assertion
+when the project changes its npm pin. Before syncing `arc-monori`, run the template on both
+nodes in disposable pods without runner credentials. Replace the runner command
+with checks for the completion marker, `node -v`, `npm -v` and `npx -v` with the
+cached `bin` first on PATH. This also warms the image on each node. A missing
+image or failed init blocks all new jobs, not just JavaScript jobs. Check init
+duration and `Found in cache` in subsequent setup-node logs. Revert the cache
+change and sync only `arc-monori` if initialization fails or costs outweigh hits.
+
+### uv tool cache
+
+The same init container mounts the pinned amd64 Astral images for uv 0.13.13
+and 0.14.0 as read-only Kubernetes image volumes. It copies the static musl
+`uv` and `uvx` binaries into `/tools/uv/<version>/x86_64`, checks the version
+and writes the sibling `x86_64.complete` marker expected by `setup-uv`.
+This caches executables only, not package metadata, wheels or lock results.
+
+When refreshing a version, update its image digest, mount and init loop together.
+Test both nodes as above, also checking `uvx --version` and creating an offline
+virtual environment with each cached `uv` using `/usr/bin/python3`. Confirm
+`Found uv in tool-cache` in actual setup logs. Check for image volume support
+before adding nodes. Missing images block pod startup; revert this change and
+sync only `arc-monori` to retain the Node cache without the uv volumes.
+
+### Cache download budget
+
+`SEGMENT_DOWNLOAD_TIMEOUT_MINS=1` limits each segment in compatible Actions
+cache clients, including the storage SDK path in the pinned setup-uv action.
+This is elapsed time, not an idle timer or a limit on the whole job. A cache
+hit can still fail during transfer. Optional restores then fall back to fetching
+dependencies. Compare restore warnings and end-to-end install times, especially
+for large npm archives. Remove the override if cold installs cost more than the
+saved wait, or before requiring successful cache restores.
+
+### Shell formatter
+
+The `shfmt` image volume pins the Linux amd64 manifest of `mvdan/shfmt:v3.10.0`.
+The init container copies and verifies the binary before the runner mounts it at
+`/usr/local/bin/shfmt`. This avoids a release download in every job that calls
+`install-tools.sh`, including Gitleaks. The installer skips commands on PATH,
+so keep the digest and version check aligned with the project's pin. Prewarm
+both nodes using disposable pods and check `shfmt --version` and `shfmt -d`
+on formatted input before syncing. Do not mount over the entire bin directory.
+
+### Lint tools
+
+The same init step installs Actionlint 1.7.7, ShellCheck 0.12.0 and Hadolint
+2.12.0 from pinned Linux amd64 images. Use the ShellCheck image, not the older
+ShellCheck bundled with Actionlint. Verify each executable in the runner, not
+just the source image, before changing a digest. The installer skips commands
+already on PATH. Do not remove the fallback installer for other tools.
+
+Test the full template without credentials on both nodes and require successful
+init and runner exit codes. Check `actionlint -version`, `shellcheck --version`
+and `hadolint --version`, then pipe `echo hello` to `shellcheck -s bash -` and
+`FROM alpine:3.22` to `hadolint -`. Compare cold pull and warm startup times:
+missing image volumes can delay every job, even those not using the linters.
+
+### Stalled Git transfers
+
+The runner supplies URL-specific Git configuration for the Monori HTTPS remote
+used by checkout. Git stops a transfer below 512 bytes/s for 60 seconds, not a
+healthy transfer that takes more than a minute. This allows the pinned checkout
+action to retry a stalled fetch (up to three attempts total). The Git settings
+also apply to other Git operations against that URL, which may not retry.
+They do not control cache or artifact uploads. The runner reserves the first
+two `GIT_CONFIG_*` entries; check for conflicts before adding more settings.
+
+In a credential-free test pod, check `git config --get-urlmatch http.lowSpeedTime
+https://github.com/alchemmist/monori` and the corresponding `http.lowSpeedLimit`.
+Expect 60 and 512 respectively, and no override for an unrelated repository.
+Monitor checkout retries and failures as well as duration. Remove the two entries
+and count together if retries amplify congestion or interrupt slow valid transfers.

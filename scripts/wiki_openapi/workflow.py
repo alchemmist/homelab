@@ -55,7 +55,7 @@ def model(system: str, data: object) -> object:
         "http://litellm.llm.svc.cluster.local:4000/v1/chat/completions",
         data=json.dumps(
             {
-                "model": "qwen3.8-27b",
+                "model": "muse-glimmer-1.5-30b",
                 "temperature": 0,
                 "max_tokens": 400,
                 "chat_template_kwargs": {"enable_thinking": False},

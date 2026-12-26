@@ -118,6 +118,9 @@ def test_rustfs_names_additive_without_changes_to_existing_records() -> None:
         mariadb_prefix = "mariadb.socrat IN A "
         assert [r for r in new if r.startswith(mariadb_prefix)] == [mariadb_prefix + zone.HOME]
         new = [r for r in new if not r.startswith(mariadb_prefix)]
+        compute_prefix = "compute.socrat IN A "
+        assert [r for r in new if r.startswith(compute_prefix)] == [compute_prefix + zone.HOME]
+        new = [r for r in new if not r.startswith(compute_prefix)]
         redis_prefix = "redis.socrat IN A "
         assert [r for r in new if r.startswith(redis_prefix)] == [redis_prefix + zone.HOME]
         new = [r for r in new if not r.startswith(redis_prefix)]

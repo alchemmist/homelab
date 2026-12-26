@@ -1,10 +1,10 @@
 # Hand Socrat's application management to Kosm
 
 The [root Kosm stack](../../kosm.toml) manages the production Argo CD
-release, the `socrat-home` release and the remaining Application catalog.
-Kosm applies both Helm releases directly. It also applies every Application
-declaration in `deploy/argocd/apps`, including declarations for the shared
-ingress, certificate and registry providers. Argo CD executes those
+release, the `socrat-home` release and each remaining Application in its
+own table. Kosm applies both Helm releases directly. Each delegated table
+points to its Application YAML in `deploy/argocd/apps`, including those
+for the shared ingress, certificate and registry providers. Argo CD executes those
 Applications and the native operators continue reconciling their resources.
 The host Ansible and DNS workflows continue operating their existing targets.
 

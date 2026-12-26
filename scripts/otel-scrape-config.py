@@ -211,6 +211,21 @@ def refresh_public_edge_probe(scrape: _JSON) -> _JSON:
             for rule in cast("list[_JSON]", job.get("relabel_configs", []))
             if rule.get("target_label") == "service_id"
         ]
+        if identity == ["vllm"]:
+            (target,) = (t for t in targets if t["id"] == "vllm")
+            desired = {"module": ["http_2xx"], "target": [target["url"]]}
+            legacy = {
+                "module": ["http_2xx"],
+                "target": ["http://vllm.llm.svc.cluster.local:8000/health"],
+            }
+            if target["module"] != "http_2xx" or job.get("params") not in (
+                legacy,
+                desired,
+            ):
+                msg = "Unrecognized Muse probe"
+                raise ValueError(msg)
+            job["params"] = desired
+            continue
         if identity == ["syncthing-0"]:
             (target,) = (t for t in targets if t["id"] == "syncthing-0")
             desired = {"module": ["http_2xx"], "target": [target["url"]]}

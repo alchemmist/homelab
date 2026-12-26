@@ -214,8 +214,10 @@ preserved. The accepted Argo acceptance after the move is described in the
 
 ## How Argo CD is arranged
 
-Argo CD is placed separately: application-controller on `socrat-5`, the other
-components on `socrat-0`. UI: `https://argocd.socrat.alchemmist.xyz`, native
+Argo CD is placed separately: application-controller on `socrat-5`,
+repo-server on `socrat-1` and the remaining components on `socrat-0`.
+The stateless repo-server trades CPU for a smaller Go heap with `GOGC=70`.
+Check repository refresh and manifest generation after a placement change. UI: `https://argocd.socrat.alchemmist.xyz`, native
 Authentik OIDC. Canonical values: `deploy/platform/argo-cd/values.yaml`; the
 old path is a compatibility symlink. `ansible/playbooks/argocd.yml` permits
 only an explicit empty-cluster bootstrap and refuses when workloads already
@@ -226,11 +228,12 @@ The base scheme and NetBird:
 
 | Name | From | What it does |
 | --- | --- | --- |
-| Kosm | `kosm.toml`, table `applications` | Reconciles the `deploy/argocd/apps` catalog. Argo executes the declared Applications. |
+| Kosm | Named tables in `kosm.toml` | Applies each listed Application. Argo executes the declared Applications. |
 | `netbird` | `deploy/argocd/apps/netbird.yaml` | Chart `charts/netbird`, values `deploy/netbird/values.yaml`; owns the NetBird Kubernetes stack. |
 | `blog` | `deploy/argocd/apps/blog.yaml` | Chart `charts/blog`, values `deploy/blog/values.yaml`, namespace `blog`. |
 
-Kosm recreates missing Applications from Git. Removing a catalog entry
+Kosm recreates missing Applications from Git. Add a table in `kosm.toml`
+when adding an Application manifest. Removing a catalog entry
 requires an explicit retirement. The previous app-of-apps definition
 `deploy/argocd/root.yaml` provides the rollback entry point described in the
 [Socrat cutover](../../plans/kosm-socrat-home.md).
