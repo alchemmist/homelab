@@ -41,5 +41,15 @@ NetworkPolicy does not guarantee isolation from the local node. Do not register 
 Verify `monori-arc-github-app` exists as described above, then manually sync
 only `arc-monori`. Set the Monori repository variable `SOCRAT_RUNNER_SMOKE` to `enabled`, dispatch
 `Socrat runner smoke` on `main`, then remove the variable. Confirm the pod disappears. Disabling the
-variable does not deregister the pool. Keep production jobs hosted until isolated builds, required tools,
-registry connectivity and cluster capacity are verified.
+variable does not deregister the pool. The runner does not have a Docker daemon. Keep Compose and Buildx jobs on isolated external runners.
+
+
+### Refresh the Monori image
+
+Build [the runner Dockerfile](../../../services/monori-runner/Dockerfile) with a Linux amd64 builder.
+Use only `services/monori-runner` as the build context. Push a unique `ci-runner-<image-id>` tag to
+`ghcr.io/alchemmist/monori`, never a release tag. The public image must contain no credentials.
+Test the resulting manifest digest in a disposable non-root Job under the runner policy on both nodes:
+compile a Rust program, check the installed wasm target, and run a query against a local PostgreSQL
+cluster on a Unix socket. Pin that digest in `arc-monori` and manually sync just this application.
+The existing listener secret must never be mounted in the runner container.
