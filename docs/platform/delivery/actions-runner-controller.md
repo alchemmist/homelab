@@ -156,3 +156,19 @@ init and runner exit codes. Check `actionlint -version`, `shellcheck --version`
 and `hadolint --version`, then pipe `echo hello` to `shellcheck -s bash -` and
 `FROM alpine:3.22` to `hadolint -`. Compare cold pull and warm startup times:
 missing image volumes can delay every job, even those not using the linters.
+
+### Stalled Git transfers
+
+The runner supplies URL-specific Git configuration for the Monori HTTPS remote
+used by checkout. Git stops a transfer below 512 bytes/s for 60 seconds, not a
+healthy transfer that takes more than a minute. This allows the pinned checkout
+action to retry a stalled fetch (up to three attempts total). The Git settings
+also apply to other Git operations against that URL, which may not retry.
+They do not control cache or artifact uploads. The runner reserves the first
+two `GIT_CONFIG_*` entries; check for conflicts before adding more settings.
+
+In a credential-free test pod, check `git config --get-urlmatch http.lowSpeedTime
+https://github.com/alchemmist/monori` and the corresponding `http.lowSpeedLimit`.
+Expect 60 and 512 respectively, and no override for an unrelated repository.
+Monitor checkout retries and failures as well as duration. Remove the two entries
+and count together if retries amplify congestion or interrupt slow valid transfers.

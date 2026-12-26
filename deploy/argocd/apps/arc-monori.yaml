@@ -168,6 +168,16 @@ spec:
                 env:
                   - name: RUNNER_TOOL_CACHE
                     value: /tools
+                  - name: GIT_CONFIG_COUNT
+                    value: "2"
+                  - name: GIT_CONFIG_KEY_0
+                    value: http.https://github.com/alchemmist/monori.lowSpeedLimit
+                  - name: GIT_CONFIG_VALUE_0
+                    value: "512"
+                  - name: GIT_CONFIG_KEY_1
+                    value: http.https://github.com/alchemmist/monori.lowSpeedTime
+                  - name: GIT_CONFIG_VALUE_1
+                    value: "60"
                   - name: SEGMENT_DOWNLOAD_TIMEOUT_MINS
                     value: "1"
                 volumeMounts:
