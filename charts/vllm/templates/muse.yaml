@@ -42,6 +42,7 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
           args:
+            - --offline
             - --host
             - 0.0.0.0
             - --port
