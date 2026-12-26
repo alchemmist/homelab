@@ -3,8 +3,8 @@ ingress:
   publicWeb: true
 image:
   repository: harbor.socrat.alchemmist.xyz/format-quorum/format-quorum
-  tag: 70e558c48b7a6a6d720f9c57e53e89112357ddf8
-  digest: sha256:37e595aeed2f0112f23fd924375b2c310a5d9b4e8c52296dc7727c528d3138cc
+  tag: e5bc3b1d0adb8e8d2afcbcfc620fe07f6fa111c6
+  digest: sha256:32b272c6483495b4d0c37bf8d5d4b491b8e50fd974154a7d85d7d5005bae6f35
   pullPolicy: IfNotPresent
 
 imagePullSecrets:
