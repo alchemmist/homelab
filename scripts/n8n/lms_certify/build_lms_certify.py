@@ -22,7 +22,7 @@ from scripts.n8n.lms_certify.lms_reviewed_batch import ORACLE_JS, SPECS
 
 ROOT = Path(__file__).resolve().parents[3] / "docs/n8n/lms-certify"
 PROM = "http://kube-prometheus-stack-prometheus.cattle-monitoring-system.svc.cluster.local:9090/api/v1/query"
-MODEL = "qwen3.8-27b"
+MODEL = "muse-glimmer-1.5-30b"
 RUNNER = "http://REPLACE_RUNNER:9000/certification/check-suite"
 LLM = "http://litellm.llm.svc.cluster.local:4000/v1/chat/completions"
 nodes: list[dict[str, object]] = []

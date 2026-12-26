@@ -70,7 +70,7 @@ def ensure_worker() -> str:
 
     remote = r"""
 import json, os, urllib.request
-body={"key_alias":"socrat-wiki-openapi","models":["qwen3.8-27b"],
+body={"key_alias":"socrat-wiki-openapi","models":["muse-glimmer-1.5-30b"],
     "rpm_limit":3,"tpm_limit":30000,
     "max_parallel_requests":1,
     "metadata":{"purpose":"wiki openapi pull request cleanup"}}
