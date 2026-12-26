@@ -23,6 +23,11 @@ spec:
           key: api-key
       {{- end }}
       {{- if eq $monitor.name "muse" }}
+      authorization:
+        type: Bearer
+        credentials:
+          name: muse-api
+          key: api-key
       metricRelabelings:
         - sourceLabels: [__name__]
           regex: 'llamacpp:requests_processing'
@@ -32,7 +37,9 @@ spec:
           regex: 'llamacpp:requests_deferred'
           targetLabel: __name__
           replacement: 'vllm:num_requests_waiting'
-        - targetLabel: model_name
+        - sourceLabels: [__name__]
+          regex: 'vllm:num_requests_(running|waiting)'
+          targetLabel: model_name
           replacement: muse-glimmer-1.5-30b
       {{- end }}
       relabelings:
