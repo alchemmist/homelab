@@ -138,3 +138,17 @@ The init container copies and verifies the binary before the runner mounts it at
 so keep the digest and version check aligned with the project's pin. Prewarm
 both nodes using disposable pods and check `shfmt --version` and `shfmt -d`
 on formatted input before syncing. Do not mount over the entire bin directory.
+
+### Lint tools
+
+The same init step installs Actionlint 1.7.7, ShellCheck 0.12.0 and Hadolint
+2.12.0 from pinned Linux amd64 images. Use the ShellCheck image, not the older
+ShellCheck bundled with Actionlint. Verify each executable in the runner, not
+just the source image, before changing a digest. The installer skips commands
+already on PATH. Do not remove the fallback installer for other tools.
+
+Test the full template without credentials on both nodes and require successful
+init and runner exit codes. Check `actionlint -version`, `shellcheck --version`
+and `hadolint --version`, then pipe `echo hello` to `shellcheck -s bash -` and
+`FROM alpine:3.22` to `hadolint -`. Compare cold pull and warm startup times:
+missing image volumes can delay every job, even those not using the linters.

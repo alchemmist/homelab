@@ -69,6 +69,21 @@ spec:
                   reference: "docker.io/mvdan/shfmt@sha256:\
                     fd73fd9f9c43c234bc7607a8cb6ddebbc5d28763bf033492a5be112a5fff3f3f"
                   pullPolicy: IfNotPresent
+              - name: actionlint
+                image:
+                  reference: "docker.io/rhysd/actionlint@sha256:\
+                    1d74bfc9fd1963af8f89a7c22afaaafd42f49aad711a09951d02cb996398f61d"
+                  pullPolicy: IfNotPresent
+              - name: shellcheck
+                image:
+                  reference: "docker.io/koalaman/shellcheck@sha256:\
+                    f619045892a01fc24fca1f0e496db18fc4f8db6f71bd691d3042ad33bfac6514"
+                  pullPolicy: IfNotPresent
+              - name: hadolint
+                image:
+                  reference: "docker.io/hadolint/hadolint@sha256:\
+                    9259e253a4e299b50c92006149dd3a171c7ea3c5bd36f060022b5d2c1ff0fbbe"
+                  pullPolicy: IfNotPresent
             initContainers:
               - name: seed-tools
                 image: "docker.io/library/node@sha256:\
@@ -86,6 +101,9 @@ spec:
                   - |
                     cp /seed/shfmt/bin/shfmt /tools/shfmt
                     test "$(/tools/shfmt --version)" = v3.10.0
+                    cp /seed/actionlint/usr/local/bin/actionlint /tools/actionlint
+                    cp /seed/shellcheck/bin/shellcheck /tools/shellcheck
+                    cp /seed/hadolint/bin/hadolint /tools/hadolint
                     dest=/tools/node/22.24.0/x64
                     mkdir -p "$dest/bin" "$dest/lib/node_modules"
                     cd /usr/local
@@ -109,6 +127,15 @@ spec:
                     mountPath: /tools
                   - name: shfmt
                     mountPath: /seed/shfmt
+                    readOnly: true
+                  - name: actionlint
+                    mountPath: /seed/actionlint
+                    readOnly: true
+                  - name: shellcheck
+                    mountPath: /seed/shellcheck
+                    readOnly: true
+                  - name: hadolint
+                    mountPath: /seed/hadolint
                     readOnly: true
                   - name: npm-11-6-2
                     mountPath: /seed/npm
@@ -142,6 +169,18 @@ spec:
                   - name: tool-cache
                     mountPath: /usr/local/bin/shfmt
                     subPath: shfmt
+                    readOnly: true
+                  - name: tool-cache
+                    mountPath: /usr/local/bin/actionlint
+                    subPath: actionlint
+                    readOnly: true
+                  - name: tool-cache
+                    mountPath: /usr/local/bin/shellcheck
+                    subPath: shellcheck
+                    readOnly: true
+                  - name: tool-cache
+                    mountPath: /usr/local/bin/hadolint
+                    subPath: hadolint
                     readOnly: true
                 securityContext:
                   allowPrivilegeEscalation: false
