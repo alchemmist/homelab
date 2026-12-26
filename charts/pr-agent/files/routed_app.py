@@ -6,15 +6,41 @@ import json
 import os
 import sqlite3
 import time
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import ExitStack, closing, contextmanager
 from functools import partial
 from hashlib import sha256
+from importlib import import_module
 from pathlib import Path
+from typing import Protocol
 from urllib.parse import urlsplit
 
-from pr_agent.algo.ai_handlers.litellm_ai_handler import LiteLLMAIHandler
-from pr_agent.servers import github_app
-from pr_agent.tools.pr_reviewer import PRReviewer
+
+class Completion(Protocol):
+    """Review completion called with a named model."""
+
+    async def __call__(self, *, model: str, **kwargs: object) -> object:
+        """Complete one model request."""
+        ...
+
+
+class Handler(Protocol):
+    """Mutable request-scoped completion hook."""
+
+    chat_completion: Completion
+
+
+class Reviewer(Protocol):
+    """PR Agent attributes used by the routing adapter."""
+
+    pr_url: str
+    ai_handler: Handler
+
+
+LiteLLMAIHandler = import_module("pr_agent.algo.ai_handlers.litellm_ai_handler").LiteLLMAIHandler
+github_app = import_module("pr_agent.servers.github_app")
+PRReviewer = import_module("pr_agent.tools.pr_reviewer").PRReviewer
+_COOLDOWN_SECONDS = 60
 
 app = github_app.app
 _original = PRReviewer.run
@@ -29,7 +55,7 @@ def review_key(url: str) -> str:
     return sha256(f"{owner}/{repo}#{number}".encode()).hexdigest()
 
 
-def lock(stack, name):
+def lock(stack: ExitStack, name: str) -> bool:
     """Keep the advisory lock until the owning stack or worker exits."""
     handle = (_state / name).open("a")
     try:
@@ -41,21 +67,21 @@ def lock(stack, name):
     return True
 
 
-def reserve(stack, model):
+def reserve(stack: ExitStack, model: int) -> bool:
     """Bound primary and fallback attempts against the same physical capacity."""
     return any(lock(stack, f"model-{model}-{n}") for n in range(_capacity[model]))
 
 
-def cooling():
+def cooling() -> bool:
     """Temporarily prefer Muse after a Venice transport or admission failure."""
     try:
-        return time.time() - (_state / "venice-failure").stat().st_mtime < 60
+        return time.time() - (_state / "venice-failure").stat().st_mtime < _COOLDOWN_SECONDS
     except FileNotFoundError:
         return False
 
 
 @contextmanager
-def try_slot(key):
+def try_slot(key: str) -> Iterator[tuple[int, ExitStack] | None]:
     """Keep the PR locked across retries, even while switching models."""
     with ExitStack() as review, ExitStack() as capacity:
         if not lock(review, f"pr-{key}"):
@@ -66,11 +92,10 @@ def try_slot(key):
             if lock(gate, "assign.lock"):
                 with closing(sqlite3.connect(_state / "routes.db")) as db, db:
                     db.execute(
-                        "CREATE TABLE IF NOT EXISTS routes (id TEXT PRIMARY KEY, model INTEGER NOT NULL)"
+                        "CREATE TABLE IF NOT EXISTS routes "
+                        "(id TEXT PRIMARY KEY, model INTEGER NOT NULL)"
                     )
-                    row = db.execute(
-                        "SELECT model FROM routes WHERE id=?", (key,)
-                    ).fetchone()
+                    row = db.execute("SELECT model FROM routes WHERE id=?", (key,)).fetchone()
                     first = int(int(key[:8], 16) % sum(_capacity) >= _capacity[0])
                     for model in row or (first, 1 - first):
                         if not model and cooling():
@@ -78,19 +103,18 @@ def try_slot(key):
                         if reserve(capacity, model):
                             chosen = model
                             if not row:
-                                db.execute(
-                                    "INSERT INTO routes VALUES (?, ?)", (key, model)
-                                )
+                                db.execute("INSERT INTO routes VALUES (?, ?)", (key, model))
                             break
         yield (chosen, capacity) if chosen is not None else None
 
 
-async def guarded_call(complete, target, *args, **kwargs):
+async def guarded_call(complete: Callable[[], Awaitable[object]], target: int) -> object:
     """Stop sending pending chunks to a failing Venice bridge."""
     if not target and cooling():
-        raise asyncio.TimeoutError("Venice admission paused after a transport error")
+        message = "Venice admission paused after a transport error"
+        raise TimeoutError(message)
     try:
-        return await complete(*args, **kwargs)
+        return await complete()
     except Exception as exc:
         if not target and (
             getattr(exc, "status_code", None) in (429, 502)
@@ -108,7 +132,15 @@ async def guarded_call(complete, target, *args, **kwargs):
         raise
 
 
-async def other_command(self, model, *args, **kwargs):
+async def wait_for_capacity(stack: ExitStack, target: int) -> None:
+    """Poll file locks shared by independent worker processes."""
+    while True:
+        if reserve(stack, target):
+            return
+        await asyncio.sleep(1)
+
+
+async def other_command(self: object, model: str, *args: object, **kwargs: object) -> object:
     """Share slots with description and suggestion calls, including parallel batches."""
     if model == os.environ.get("CONFIG__MODEL"):
         target = 0
@@ -117,31 +149,31 @@ async def other_command(self, model, *args, **kwargs):
     else:
         return await _chat(self, model, *args, **kwargs)
     with ExitStack() as stack:
-        while not reserve(stack, target):
-            await asyncio.sleep(1)
-        return await guarded_call(_chat, target, self, model, *args, **kwargs)
+        await wait_for_capacity(stack, target)
+        return await guarded_call(partial(_chat, self, model, *args, **kwargs), target)
 
 
-def bounded_completion(complete, slot, stack, models):
+def bounded_completion(
+    complete: Completion, slot: int | None, stack: ExitStack, models: tuple[str, str]
+) -> Completion:
     """Serialize concurrent diff chunks and transfer capacity before fallback."""
     serial = asyncio.Lock()
 
-    async def predict(*, model, **kwargs):
+    async def predict(*, model: str, **kwargs: object) -> object:
         nonlocal slot
         async with serial:
             target = models.index(model)
             if target != slot:
                 stack.close()
                 slot = None
-                while not reserve(stack, target):
-                    await asyncio.sleep(1)
+                await wait_for_capacity(stack, target)
                 slot = target
-            return await guarded_call(complete, target, model=model, **kwargs)
+            return await guarded_call(partial(complete, model=model, **kwargs), target)
 
     return predict
 
 
-async def routed_review(self):
+async def routed_review(self: Reviewer) -> object:
     """Wait asynchronously for a primary and restore the request settings afterwards."""
     key = review_key(self.pr_url)
     settings = github_app.context["settings"]
