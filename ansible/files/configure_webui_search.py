@@ -86,7 +86,7 @@ def _apply_default_permissions(request: Request) -> tuple[bool, dict[str, object
 
 
 def _apply_model_settings(request: Request) -> tuple[bool, dict[str, object], dict[str, object]]:
-    path = "/api/v1/models/model?id=qwen3.8-27b"
+    path = "/api/v1/models/model?id=muse-glimmer-1.5-30b"
     before = cast("dict[str, object]", request(path))
     fields = ("id", "base_model_id", "name", "meta", "params", "access_grants", "is_active")
     desired = {key: copy.deepcopy(before[key]) for key in fields if key in before}

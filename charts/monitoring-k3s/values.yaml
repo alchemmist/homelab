@@ -111,8 +111,8 @@ serviceProbes:
       module: http_2xx
       alertName: SocratServiceSearxngUnavailable
     - id: vllm
-      title: vLLM
-      url: http://vllm.llm.svc.cluster.local:8000/health
+      title: Muse Glimmer
+      url: http://muse.llm.svc.cluster.local:8000/health
       module: http_2xx
       alertName: SocratServiceVllmUnavailable
     - id: rancher
