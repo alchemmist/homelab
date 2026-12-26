@@ -29,12 +29,24 @@ against the pinned LFS metadata before mounting files. Check `n_ctx_slot` on
 each restart: the 393216-token context is divided into three independent slots
 of 131072 tokens each, including 16384 reserved for output. Lower client and proxy limits if the available GPU memory changes.
 
-PR Agent keeps one conservative budget for the primary Venice route and the
-Muse fallback. The primary is the smaller context (32768 tokens); its 24576
-per-call cap is below the measured llama.cpp input budget of 114688. Do not
-raise the shared cap to the larger fallback window. Recheck both budgets if
-the upstreams change; choosing the Qwen rollback profile alone does not
-remap the Muse fallback.
+PR Agent assigns new reviews to a free primary slot (two Venice, three Muse),
+using a capacity-weighted stable hash to break ties. Venice still generates
+one answer at a time; the second request can wait in the bridge queue.
+Apply the five-request LiteLLM and bridge limits before enabling this split. Gunicorn workers coordinate through local
+file locks on the `pr-agent-routes` local-path PVC on socrat-5. SQLite stores
+only the hashed repository/PR key and model index (0 Venice, 1 Muse).
+Repeat reviews wait for their assigned slot. Waiting tasks live in the worker,
+not on disk: a restart preserves assignments but can lose pending reviews.
+Check the latest reviewed SHA before requesting a missing review manually.
+
+Compare `Review slot=` log entries by `wait_seconds` and `run_seconds` under
+similar traffic. Each review serializes diff chunks. Fallback releases the
+previous slot before waiting for the other model. Description and suggestion
+calls share these slots; external clients do not. After Venice 429/502 errors,
+new assignments prefer Muse for 60 seconds. The review's run details report actual model use. Both orders
+keep the 24576-token call cap below Venice's smaller 32768-token window.
+Do not raise it to Muse's measured 114688-token input budget.
+
 
 The LMS gate requires both queue gauges and fresh timestamps. The Muse
 PodMonitor maps llama.cpp processing/deferred gauges to the existing

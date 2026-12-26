@@ -26,6 +26,7 @@ spec:
       securityContext:
         runAsUser: 10001
         runAsGroup: 10001
+        fsGroup: 10001
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
@@ -161,6 +162,8 @@ spec:
             initialDelaySeconds: 30
             periodSeconds: 20
           volumeMounts:
+            - name: routes
+              mountPath: /var/lib/pr-routing
             - name: routing
               mountPath: /opt/routing
               readOnly: true
@@ -171,6 +174,9 @@ spec:
             - name: lancedb
               mountPath: /app/lancedb
       volumes:
+        - name: routes
+          persistentVolumeClaim:
+            claimName: pr-agent-routes
         - name: routing
           configMap:
             name: pr-agent-routing
