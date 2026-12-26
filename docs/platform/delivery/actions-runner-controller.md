@@ -56,12 +56,23 @@ The existing listener secret must never be mounted in the runner container.
 
 ### Runner DNS trial
 
-`single-request-reopen` lets glibc reopen the socket between IPv4 and IPv6 lookups
-when paired queries lose a reply. This does not change CoreDNS or clients with
-independent resolvers. It cannot fix slow transfers or guarantee faster resolution.
+The runner egress policy permits external HTTPS only over IPv4. Use `no-aaaa`
+for glibc lookups in this pod template only. Remove it before enabling IPv6
+or requiring DNSSEC validation in the stub resolver. Clients with their own
+resolvers can still request AAAA records.
 
-After a targeted sync, verify the option on newly created runner pods. Compare
-checkout and `uv lock` step durations and DNS errors in subsequent trusted push
-runs, separating cold and restored caches. Do not count queue time or cancelled
-steps. Remove the option and sync only `arc-monori` if tail latency regresses
-or there is no measurable benefit.
+A disposable pod on each node used the runner image and network policy without
+runner credentials. Six passes rotated `RES_OPTIONS` for fresh Python processes
+calling `socket.getaddrinfo` on github.com, api.github.com, pypi.org,
+files.pythonhosted.org, registry.npmjs.org and static.crates.io. Each cell shows
+median / nearest-rank p95 milliseconds across 36 calls, not job durations.
+
+| Node | ndots:1 | single-request-reopen | no-aaaa |
+| --- | ---: | ---: | ---: |
+| socrat-0 | 11.5 / 102 | 12.5 / 74 | 9 / 60 |
+| socrat-5 | 40 / 153 | 57.5 / 320 | 35 / 156 |
+
+After a targeted sync, verify the option on new pods. Compare checkout and
+`uv lock` durations on comparable successful push jobs by node and cache state.
+Remove the option if resolution fails or job latency regresses. The small DNS
+sample does not establish a workflow speedup.
