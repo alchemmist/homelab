@@ -79,7 +79,7 @@ sample does not establish a workflow speedup.
 
 ### Node.js tool cache
 
-`seed-node` copies Node.js 22.24.0 from the pinned amd64 `node:22.24.0-bookworm-slim`
+`seed-tools` copies Node.js 22.24.0 from the pinned amd64 `node:22.24.0-bookworm-slim`
 image into the pod's own `emptyDir`. The runner reads `RUNNER_TOOL_CACHE=/tools`.
 `actions/setup-node` can use `node/22.24.0/x64` and its sibling `x64.complete`
 for matching requests. Other versions can still download normally. The directory
@@ -93,3 +93,18 @@ cached `bin` first on PATH. This also warms the image on each node. A missing
 image or failed init blocks all new jobs, not just JavaScript jobs. Check init
 duration and `Found in cache` in subsequent setup-node logs. Revert the cache
 change and sync only `arc-monori` if initialization fails or costs outweigh hits.
+
+### uv tool cache
+
+The same init container mounts the pinned amd64 Astral images for uv 0.13.13
+and 0.14.0 as read-only Kubernetes image volumes. It copies the static musl
+`uv` and `uvx` binaries into `/tools/uv/<version>/x86_64`, checks the version
+and writes the sibling `x86_64.complete` marker expected by `setup-uv`.
+This caches executables only, not package metadata, wheels or lock results.
+
+When refreshing a version, update its image digest, mount and init loop together.
+Test both nodes as above, also checking `uvx --version` and creating an offline
+virtual environment with each cached `uv` using `/usr/bin/python3`. Confirm
+`Found uv in tool-cache` in actual setup logs. Check for image volume support
+before adding nodes. Missing images block pod startup; revert this change and
+sync only `arc-monori` to retain the Node cache without the uv volumes.

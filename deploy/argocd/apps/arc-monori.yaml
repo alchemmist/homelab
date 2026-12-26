@@ -49,8 +49,18 @@ spec:
             volumes:
               - name: tool-cache
                 emptyDir: {}
+              - name: uv-0-13-13
+                image:
+                  reference: "ghcr.io/astral-sh/uv@sha256:\
+                    9e1c389e8f3a953f5ae331d9ff0bc33740f897ac790c7333a3dc2326606b16fe"
+                  pullPolicy: IfNotPresent
+              - name: uv-0-14-0
+                image:
+                  reference: "ghcr.io/astral-sh/uv@sha256:\
+                    5e83ebcb04b0fe28e3107164df56ad3aac19530f4bc9cb95a60ab5ccf82a929e"
+                  pullPolicy: IfNotPresent
             initContainers:
-              - name: seed-node
+              - name: seed-tools
                 image: "docker.io/library/node@sha256:\
                   3f85f6ebae3420802287ac84c5d8f12390b5b594d1348c23940151ea59a2e3e6"
                 imagePullPolicy: IfNotPresent
@@ -71,9 +81,22 @@ spec:
                     cp -P bin/node bin/npm bin/npx bin/corepack "$dest/bin/"
                     test "$("$dest/bin/node" --version)" = v22.24.0
                     touch "$dest.complete"
+                    for version in 0.13.13 0.14.0; do
+                      dest=/tools/uv/$version/x86_64
+                      mkdir -p "$dest"
+                      cp "/seed/$version/uv" "/seed/$version/uvx" "$dest/"
+                      test "$("$dest/uv" --version | cut -d ' ' -f 2)" = "$version"
+                      touch "$dest.complete"
+                    done
                 volumeMounts:
                   - name: tool-cache
                     mountPath: /tools
+                  - name: uv-0-13-13
+                    mountPath: /seed/0.13.13
+                    readOnly: true
+                  - name: uv-0-14-0
+                    mountPath: /seed/0.14.0
+                    readOnly: true
                 resources:
                   requests:
                     cpu: 100m
