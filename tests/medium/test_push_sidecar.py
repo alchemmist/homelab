@@ -25,11 +25,17 @@ def test_isolation(app: str, secret: str) -> None:
     deployment, service = json.loads(json.dumps(patches(tenant, IMAGE)))
     for item in (deployment, service):
         assert item["metadata"] == docs[item["kind"]]["metadata"]
+    labels = docs["Deployment"]["spec"]["template"]["metadata"]["labels"]
+    assert labels["app"] == tenant
+    assert "socrat.io/push-ledger" not in labels
     original = docs["Deployment"]["spec"]["template"]["spec"]
     assert original["containers"][0]["name"] == "worker"
     assert {"secretRef": {"name": secret}} in original["containers"][0]["envFrom"]
     assert docs["Service"]["spec"]["ports"] == [{"port": 8080, "targetPort": 8080}]
     assert service["spec"]["ports"] == [{"port": 8080, "targetPort": "handoff"}]
+    assert deployment["spec"]["template"]["metadata"] == {
+        "labels": {"socrat.io/push-ledger": tenant}
+    }
     pod = deployment["spec"]["template"]["spec"]
     worker, gateway = pod["containers"]
     assert worker == {

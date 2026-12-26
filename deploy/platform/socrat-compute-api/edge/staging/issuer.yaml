@@ -1,0 +1,25 @@
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: {name: compute-http01-staging, namespace: socrat-compute-api}
+spec:
+  acme:
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+    privateKeySecretRef: {name: compute-staging-acme-account}
+    solvers:
+      - selector: {dnsNames: [compute.socrat.alchemmist.xyz]}
+        http01:
+          ingress:
+            ingressClassName: compute-solver-internal
+            serviceType: ClusterIP
+            ingressTemplate:
+              metadata:
+                annotations:
+                  traefik.ingress.kubernetes.io/router.entrypoints: web
+            podTemplate:
+              metadata:
+                labels: {compute.socrat.alchemmist.xyz/role: http01}
+              spec:
+                securityContext:
+                  runAsNonRoot: true
+                  seccompProfile: {type: RuntimeDefault}

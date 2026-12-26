@@ -46,6 +46,12 @@ proof that the stage was not executed.
    apply `schema.sql` once under its owner and grant the runtime only SELECT,
    INSERT and UPDATE on its own table. Require verified TLS, a dedicated
    `<tenant>-ledger` Secret with `DATABASE_URL` and `ca.crt`, and tested restore.
+   Verify the `pg-common-push-ledgers` ingress policy before adding the sidecar.
+   Only patched automation Pods with matching `app` and `socrat.io/push-ledger`
+   values qualify for this grant to the Common primary on TCP 5432. The network
+   boundary is the Pod, not the container or database. Keep credentials scoped
+   to the gateway and verify database privileges separately. Remove the opt-in
+   label on rollback; do not rely on strategic merge to remove omitted labels.
    No privilege on n8n tables. Restrict ingress to the n8n runtime and egress to
    the reviewed dependencies. No broker or database credentials in worker mounts.
 3. Build the image from this directory. Review its provenance and digest. Run
