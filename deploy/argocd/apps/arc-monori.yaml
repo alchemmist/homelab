@@ -35,6 +35,14 @@ spec:
                           values: [socrat-0, socrat-5]
             automountServiceAccountToken: false
             enableServiceLinks: false
+            dnsConfig:
+              options:
+                - name: ndots
+                  value: "1"
+                - name: attempts
+                  value: "4"
+                - name: timeout
+                  value: "2"
             containers:
               - name: runner
                 image: ghcr.io/alchemmist/monori@sha256:f592c4a820186f21eab30705dbf9a5d6aa1dedd9964bb26a5f252f712fa11db7
