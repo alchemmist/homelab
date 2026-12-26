@@ -1,15 +1,30 @@
 [authentik]
 enabled = true
 url = "https://auth.socrat.alchemmist.xyz"
-chart = "charts/authentik"
-namespace = "identity"
-values_files = [
-  "deploy/platform/postgres-platform/database-access.yaml",
-  "deploy/platform/authentik/values.yaml",
+version = "2026.8.6"
+image_digest = "sha256:da89d8338a3b1889800eb033fd61f8d43f7aa9a1c5a042cb5e03d891b1f0c56c"
+runtime_secret = "authentik-runtime"
+service_account = "identity-runtime"
+preferred_nodes = ["socrat-0", "socrat-1", "socrat-5"]
+bootstrap_taint = "homelab.io/bootstrap"
+
+database = { host = "pg-critical-rw.postgres.svc.cluster.local", password_secret = "authentik-pg-critical", ca_secret = "pg-critical-ca", ca_mount = "/etc/pg-critical" }
+ingress = { class = "traefik", issuer = "letsencrypt-http01", tls_secret = "authentik-tls", prefer_node = true }
+server = { replicas = 3, min_available = 2, cpu = "500m", memory = "768Mi", memory_limit = "1536Mi", storage = "256Mi", storage_limit = "1Gi", liveness_timeout = 8, liveness_failures = 9 }
+worker = { replicas = 2, min_available = 1, cpu = "100m", memory = "768Mi", memory_limit = "1536Mi", storage = "256Mi", storage_limit = "1Gi" }
+
+extensions.blueprints = [
+  { name = "authentik-wishlist-signup", file = "deploy/platform/authentik/blueprints/wishlist-signup.yaml" },
+  { name = "authentik-kosm-oidc", file = "deploy/platform/authentik/blueprints/kosm-oidc.yaml" },
 ]
+extensions.optional_blueprint = "authentik-rabbitmq-common"
+extensions.pgadmin_databases = "deploy/platform/postgres-platform/database-access.yaml"
+extensions.web_settings = "deploy/platform/authentik/ui_language.py.txt"
+extensions.disable_web_jit = true
 
 [argo-cd]
 enabled = true
+apps = "deploy/argocd/apps/*"
 host = "argocd.socrat.alchemmist.xyz"
 ingress_class = "traefik"
 tls_issuer = "letsencrypt-http01"
@@ -42,231 +57,6 @@ workloads.server = { cpu = "50m", memory = "128Mi", memory_max = "512Mi" }
 
 grafana_notifications.annotation_url = "http://kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local/api/annotations"
 grafana_notifications.secret = "argocd-notifications-secret"
-
-[argo-cd.alertmanager]
-manifest = "deploy/argocd/apps/alertmanager.yaml"
-
-[argo-cd.arc-controller]
-manifest = "deploy/argocd/apps/arc-controller.yaml"
-
-[argo-cd.arc-monori]
-manifest = "deploy/argocd/apps/arc-monori.yaml"
-
-[argo-cd.blog]
-manifest = "deploy/argocd/apps/blog.yaml"
-
-[argo-cd.cats]
-manifest = "deploy/argocd/apps/cats.yaml"
-
-[argo-cd.cert-manager]
-manifest = "deploy/argocd/apps/cert-manager.yaml"
-
-[argo-cd.closed-health]
-manifest = "deploy/argocd/apps/closed-health.yaml"
-
-[argo-cd.cnpg-operator]
-manifest = "deploy/argocd/apps/cnpg-operator.yaml"
-
-[argo-cd.deeperseeker]
-manifest = "deploy/argocd/apps/deeperseeker.yaml"
-
-[argo-cd.descheduler]
-manifest = "deploy/argocd/apps/descheduler.yaml"
-
-[argo-cd.format-quorum]
-manifest = "deploy/argocd/apps/format-quorum.yaml"
-
-[argo-cd.grafana-mcp]
-manifest = "deploy/argocd/apps/grafana-mcp.yaml"
-
-[argo-cd.grafana]
-manifest = "deploy/argocd/apps/grafana.yaml"
-
-[argo-cd.harbor]
-manifest = "deploy/argocd/apps/harbor.yaml"
-
-[argo-cd.img-proxy]
-manifest = "deploy/argocd/apps/img-proxy.yaml"
-
-[argo-cd.kosm]
-manifest = "deploy/argocd/apps/kosm.yaml"
-
-[argo-cd.kube-state-metrics]
-manifest = "deploy/argocd/apps/kube-state-metrics.yaml"
-
-[argo-cd.litellm-infra]
-manifest = "deploy/argocd/apps/litellm-infra.yaml"
-
-[argo-cd.litellm]
-manifest = "deploy/argocd/apps/litellm.yaml"
-
-[argo-cd.lms]
-manifest = "deploy/argocd/apps/lms.yaml"
-
-[argo-cd.loki]
-manifest = "deploy/argocd/apps/loki.yaml"
-
-[argo-cd.mariadb-operator]
-manifest = "deploy/argocd/apps/mariadb-operator.yaml"
-
-[argo-cd.mariadb-platform]
-manifest = "deploy/argocd/apps/mariadb-platform.yaml"
-
-[argo-cd.moex]
-manifest = "deploy/argocd/apps/moex.yaml"
-
-[argo-cd.monitoring-k3s]
-manifest = "deploy/argocd/apps/monitoring-k3s.yaml"
-
-[argo-cd.monitoring-llm]
-manifest = "deploy/argocd/apps/monitoring-llm.yaml"
-
-[argo-cd.monori-beta]
-manifest = "deploy/argocd/apps/monori-beta.yaml"
-
-[argo-cd.monori]
-manifest = "deploy/argocd/apps/monori.yaml"
-
-[argo-cd.moscow-ingress-canary]
-manifest = "deploy/argocd/apps/moscow-ingress-canary.yaml"
-
-[argo-cd.n8n]
-manifest = "deploy/argocd/apps/n8n.yaml"
-
-[argo-cd.netbird]
-manifest = "deploy/argocd/apps/netbird.yaml"
-
-[argo-cd.node-exporter]
-manifest = "deploy/argocd/apps/node-exporter.yaml"
-
-[argo-cd.nvidia-device-plugin]
-manifest = "deploy/argocd/apps/nvidia-device-plugin.yaml"
-
-[argo-cd.open-terminal]
-manifest = "deploy/argocd/apps/open-terminal.yaml"
-
-[argo-cd.open-webui]
-manifest = "deploy/argocd/apps/open-webui.yaml"
-
-[argo-cd.openhands]
-manifest = "deploy/argocd/apps/openhands.yaml"
-
-[argo-cd.password-self-service]
-manifest = "deploy/argocd/apps/password-self-service.yaml"
-
-[argo-cd.postgres-platform]
-manifest = "deploy/argocd/apps/postgres-platform.yaml"
-
-[argo-cd.pr-agent]
-manifest = "deploy/argocd/apps/pr-agent.yaml"
-
-[argo-cd.private-dns-fleet]
-manifest = "deploy/argocd/apps/private-dns-fleet.yaml"
-
-[argo-cd.private-gateway]
-manifest = "deploy/argocd/apps/private-gateway.yaml"
-
-[argo-cd.prometheus-operator]
-manifest = "deploy/argocd/apps/prometheus-operator.yaml"
-
-[argo-cd.prometheus]
-manifest = "deploy/argocd/apps/prometheus.yaml"
-
-[argo-cd.pyroscope]
-manifest = "deploy/argocd/apps/pyroscope.yaml"
-
-[argo-cd.rabbitmq-cluster-operator]
-manifest = "deploy/argocd/apps/rabbitmq-cluster-operator.yaml"
-
-[argo-cd.rabbitmq-platform]
-manifest = "deploy/argocd/apps/rabbitmq-platform.yaml"
-
-[argo-cd.rabbitmq-topology-operator]
-manifest = "deploy/argocd/apps/rabbitmq-topology-operator.yaml"
-
-[argo-cd.rancher]
-manifest = "deploy/argocd/apps/rancher.yaml"
-
-[argo-cd.redis-common]
-manifest = "deploy/argocd/apps/redis-common.yaml"
-
-[argo-cd.redisinsight]
-manifest = "deploy/argocd/apps/redisinsight.yaml"
-
-[argo-cd.remark42]
-manifest = "deploy/argocd/apps/remark42.yaml"
-
-[argo-cd.rustfs]
-manifest = "deploy/argocd/apps/rustfs.yaml"
-
-[argo-cd.schoolbot]
-manifest = "deploy/argocd/apps/schoolbot.yaml"
-
-[argo-cd.searxng]
-manifest = "deploy/argocd/apps/searxng.yaml"
-
-[argo-cd.shared-entry-private]
-manifest = "deploy/argocd/apps/shared-entry-private.yaml"
-
-[argo-cd.socrat-bot]
-manifest = "deploy/argocd/apps/socrat-bot.yaml"
-
-[argo-cd.socrat-compute-api]
-manifest = "deploy/argocd/apps/socrat-compute-api.yaml"
-
-[argo-cd.socrat-compute-kueue]
-manifest = "deploy/argocd/apps/socrat-compute-kueue.yaml"
-
-[argo-cd.spi-triage]
-manifest = "deploy/argocd/apps/spi-triage.yaml"
-
-[argo-cd.storage-tiers]
-manifest = "deploy/argocd/apps/storage-tiers.yaml"
-
-[argo-cd.syncthing]
-manifest = "deploy/argocd/apps/syncthing.yaml"
-
-[argo-cd.tavrik]
-manifest = "deploy/argocd/apps/tavrik.yaml"
-
-[argo-cd.tempo]
-manifest = "deploy/argocd/apps/tempo.yaml"
-
-[argo-cd.thanos]
-manifest = "deploy/argocd/apps/thanos.yaml"
-
-[argo-cd.traefik-edge]
-manifest = "deploy/argocd/apps/traefik-edge.yaml"
-
-[argo-cd.traefik-moscow]
-manifest = "deploy/argocd/apps/traefik-moscow.yaml"
-
-[argo-cd.umami]
-manifest = "deploy/argocd/apps/umami.yaml"
-
-[argo-cd.uptime-kuma]
-manifest = "deploy/argocd/apps/uptime-kuma.yaml"
-
-[argo-cd.venice-api]
-manifest = "deploy/argocd/apps/venice-api.yaml"
-
-[argo-cd.vllm]
-manifest = "deploy/argocd/apps/vllm.yaml"
-
-[argo-cd.vpn-transit]
-manifest = "deploy/argocd/apps/vpn-transit.yaml"
-
-[argo-cd.wiki-runtime]
-manifest = "deploy/argocd/apps/wiki-runtime.yaml"
-
-[argo-cd.wishlist-beta]
-manifest = "deploy/argocd/apps/wishlist-beta.yaml"
-
-[argo-cd.wishlist]
-manifest = "deploy/argocd/apps/wishlist.yaml"
-
-[argo-cd.x-ui]
-manifest = "deploy/argocd/apps/x-ui.yaml"
 
 [socrat-home]
 chart = "charts/socrat-home"

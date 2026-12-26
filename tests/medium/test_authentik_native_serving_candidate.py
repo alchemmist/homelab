@@ -42,10 +42,12 @@ def rendered(*extra: str | Path) -> dict[tuple[object, ...], dict[str, object]]:
 
 def test_extra_mount_changes_only_worker_and_preserves_every_other_object() -> None:
     authentik = tomllib.loads((ROOT / "kosm.toml").read_text())["authentik"]
-    assert authentik["values_files"] == [
-        "deploy/platform/postgres-platform/database-access.yaml",
-        "deploy/platform/authentik/values.yaml",
-    ]
+    assert "chart" not in authentik
+    assert "values_files" not in authentik
+    assert authentik["database"]["host"] == "pg-critical-rw.postgres.svc.cluster.local"
+    assert authentik["extensions"]["pgadmin_databases"] == (
+        "deploy/platform/postgres-platform/database-access.yaml"
+    )
     original = rendered()
     modified = rendered("-f", CANDIDATE / "worker-values.yaml")
     assert original.keys() == modified.keys()

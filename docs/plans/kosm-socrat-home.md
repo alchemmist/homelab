@@ -1,23 +1,23 @@
 # Hand Socrat's application management to Kosm
 
-The [root Kosm stack](../../kosm.toml) manages the production Argo CD
-release, the Authentik and `socrat-home` releases and each remaining Application in its
-own table under `[argo-cd]`. Kosm applies the Helm releases directly. Each delegated table
-points to its Application YAML in `deploy/argocd/apps`, including those
-for the shared ingress, certificate and registry providers. Argo CD executes those
-Applications and the native operators continue reconciling their resources.
+The [root Kosm stack](../../kosm.toml) manages the production Argo CD,
+Authentik and `socrat-home` releases. The Argo CD `apps` glob selects the
+delegated Application manifests. Argo CD executes those Applications.
 The host Ansible and DNS workflows continue operating their existing targets.
 
+Kosm renders Authentik from the official Helm release at its declared
+version. It connects the existing PostgreSQL database using the current
+runtime, password and CA Secrets. Website middleware and Authentik
+blueprints are source assets. The old local Authentik chart and Helm values
+provide an offline render reference for existing quality checks.
+
 Kosm selects the latest stable Argo CD chart from the upstream Helm
-repository. Production values are in `[argo-cd]`. The legacy
-empty-cluster Ansible bootstrap uses `kosm-platform argo-values` to
-render the same TOML settings. Kosm skips Argo initialization hooks when the Redis Secret exists. It
-derives the Argo OIDC issuer from the Authentik URL. Kosm reads the current
-client ID from Argo, preserves its Secret and reconciles the corresponding
-Authentik application. It refuses to replace an existing client or credential.
-The bootstrap identity needs access to execute in the Authentik server pod. Keep existing TLS Secrets, Redis credentials, OIDC
-configuration, service state and DNS. The bootstrap identity and its one
-platform-level grant are outside the stack.
+repository and skips initialization hooks when the Redis Secret exists.
+It derives the Argo OIDC issuer from the Authentik URL, preserves the
+existing client ID and Secret and reconciles the corresponding Authentik
+application. The bootstrap identity needs access to execute in the
+Authentik server pod.
+
 
 ## Prepare the merge
 
