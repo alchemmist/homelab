@@ -26,12 +26,12 @@ revision `4d7120d7c9272fb8b6a99856c30d1a551dcbc2aa` for target and projector,
 and `unsloth/Muse-Glimmer-1.5-30B-GGUF` revision
 `3fd47b689ebdc2e160b537717cae869a85e1811a` for the drafter. Verify SHA-256
 against the pinned LFS metadata before mounting files. Check `n_ctx_slot` on
-each restart: auto-fit measured 398848 tokens, including 16384 reserved for
-output. Lower client and proxy limits if the available GPU memory changes.
+each restart: the 393216-token context is divided into three independent slots
+of 131072 tokens each, including 16384 reserved for output. Lower client and proxy limits if the available GPU memory changes.
 
 PR Agent keeps one conservative budget for the primary Venice route and the
 Muse fallback. The primary is the smaller context (32768 tokens); its 24576
-per-call cap is below the measured llama.cpp input budget of 382464. Do not
+per-call cap is below the measured llama.cpp input budget of 114688. Do not
 raise the shared cap to the larger fallback window. Recheck both budgets if
 the upstreams change; choosing the Qwen rollback profile alone does not
 remap the Muse fallback.
