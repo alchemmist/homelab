@@ -1,6 +1,6 @@
 # GitHub Actions Runner Controller on Socrat
 
-Only the controller is deployed. No runner scale sets are registered, so workflows cannot target `runs-on: socrat` yet. Keep existing runner labels until a repository passes an end-to-end check.
+The controller manages the repository-scoped `monori-main` scale set. No shared `socrat` runner exists.
 
 ## Deployment and verification
 
@@ -15,7 +15,7 @@ kubectl --context Socrat get crd -o name | grep 'actions.github.com$'
 kubectl --context Socrat -n arc-runners get autoscalingrunnersets.actions.github.com
 ```
 
-Expect `Synced` and `Healthy`, a successful rollout and four CRDs. An empty scale set list is expected for the controller-only installation. After onboarding, check the scale set objects rather than counting idle pods: a set can scale to zero.
+Expect `Synced` and `Healthy`, a successful rollout and four CRDs. Expect `monori-main` in the scale set list. It can scale to zero idle pods.
 
 ## Planned repository onboarding
 
@@ -25,10 +25,10 @@ Expect `Synced` and `Healthy`, a successful rollout and four CRDs. An empty scal
 4. For image builds, evaluate an isolated BuildKit builder. Do not mount the node Docker socket or enable privileged Docker-in-Docker under the baseline policy. No builder is deployed yet.
 5. Before migrating workflows, verify registration and run an explicitly approved, trusted smoke job. Check that the ephemeral runner exits and a test image builds without publishing it. Controller health alone does not verify GitHub authentication or image builds.
 
-## Monori pilot (inactive)
+## Monori runner pool
 
 [The application](../../../deploy/argocd/apps/arc-monori.yaml) requires manual sync.
-It allows one ephemeral job at a time, not one reserved worker. Use the existing Monori repository.
+It allows up to three concurrent ephemeral jobs on socrat-0 and socrat-5 (6 CPUs and 12 GiB total). Reduce maxRunners if memory pressure increases.
 Require approval for all external contributors and review workflow and executable changes before approval.
 Neither this policy nor the `socrat-main` environment prevents other jobs from requesting the runner.
 Treat any runner as potentially executing untrusted code.
