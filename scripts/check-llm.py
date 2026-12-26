@@ -15,7 +15,7 @@ from urllib.response import addinfourl
 
 BASE_URL = os.environ.get("LLM_BASE_URL", "http://127.0.0.1:8000/v1").rstrip("/")
 API_KEY = os.environ.get("LLM_API_KEY", "")
-MODEL = os.environ.get("LLM_MODEL", "qwen3.8-27b")
+MODEL = os.environ.get("LLM_MODEL", "muse-glimmer-1.5-30b")
 TIMEOUT = 180
 OLD_CONTEXT_LIMIT = 8192
 

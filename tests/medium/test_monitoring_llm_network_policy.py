@@ -66,6 +66,33 @@ class MonitoringLlmNetworkPolicyTests(unittest.TestCase):
         result = command(args)
         return [doc for doc in yaml.safe_load_all(result.stdout) if isinstance(doc, dict)]
 
+    def test_muse_authenticated_queue_gauges(self) -> None:
+        """Only the two pinned llama.cpp gauges receive the LMS model label."""
+        docs = self.render("monitoring-llm", "charts/monitoring-llm", "llm")
+        monitor = next(d for d in docs if _mapping(d, "metadata")["name"] == "monitoring-muse")
+        (endpoint,) = _sequence(_mapping(monitor, "spec"), "podMetricsEndpoints")
+        assert endpoint["authorization"] == {
+            "type": "Bearer",
+            "credentials": {"name": "muse-api", "key": "api-key"},
+        }
+        processing, deferred, label = _sequence(endpoint, "metricRelabelings")
+        for rule, source, target in (
+            (processing, "requests_processing", "running"),
+            (deferred, "requests_deferred", "waiting"),
+        ):
+            assert rule == {
+                "sourceLabels": ["__name__"],
+                "regex": f"llamacpp:{source}",
+                "targetLabel": "__name__",
+                "replacement": f"vllm:num_requests_{target}",
+            }
+        assert label == {
+            "sourceLabels": ["__name__"],
+            "regex": "vllm:num_requests_(running|waiting)",
+            "targetLabel": "model_name",
+            "replacement": "muse-glimmer-1.5-30b",
+        }
+
     def test_vllm_policy_selects_only_the_separately_owned_vllm_pod(self) -> None:
         """The ingress policy matches the actual vLLM release label, not a guess.
 

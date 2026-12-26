@@ -21,7 +21,13 @@ def render(*options: str) -> tuple[list[str], list[str]]:
     output = subprocess.check_output(
         ["helm", "template", "vllm", str(CHART), "-n", "llm", *options], text=True
     )
-    (deploy,) = (doc for doc in yaml.safe_load_all(output) if doc["kind"] == "Deployment")
+    (deploy,) = (
+        doc
+        for doc in yaml.safe_load_all(output)
+        if isinstance(doc, dict)
+        and doc.get("kind") == "Deployment"
+        and doc["metadata"]["name"] == "vllm"
+    )
     (container,) = deploy["spec"]["template"]["spec"]["containers"]
     return container.get("command", []), container["args"]
 
@@ -52,7 +58,10 @@ def test_rendered_cache_selection(tmp_path: Path, *, sdk: bool) -> None:
     def check(argv: list[str], *, warm: bool = False) -> None:
         output = subprocess.check_output(
             [*command, *argv],
-            env={"HF_HOME": str(tmp_path), "PATH": f"{Path(sys.executable).parent}:{os.defpath}"},
+            env={
+                "HF_HOME": str(tmp_path),
+                "PATH": f"{Path(sys.executable).parent}:{os.defpath}",
+            },
             text=True,
         )
         offline, actual = json.loads(output.splitlines()[-1])
@@ -110,3 +119,41 @@ def test_shared_tokenizer_blob(tmp_path: Path) -> None:
     outside.write_bytes(payload)
     shared.symlink_to(outside)
     assert not matches(tokenizer, repo, digest)
+
+
+@pytest.mark.parametrize("rollback", [False, True])
+def test_gpu_backend_selection(rollback: bool) -> None:
+    """The active and rollback profiles must assign the single GPU exactly once."""
+    args = ["helm", "template", "vllm", str(CHART), "-n", "llm"]
+    if rollback:
+        args.extend(["-f", str(ROOT / "deploy/vllm/profiles/qwen3.8-27b.yaml")])
+    resources = yaml.safe_load_all(subprocess.check_output(args, text=True))
+    replicas = sorted(
+        (doc["metadata"]["name"], doc["spec"]["replicas"])
+        for doc in resources
+        if isinstance(doc, dict) and doc.get("kind") == "Deployment"
+    )
+    assert replicas == [("muse", int(not rollback)), ("vllm", int(rollback))]
+
+
+@pytest.mark.parametrize("counts", ["0,0", "1,1", "0,2", "2,0", "-1,2"])
+def test_reject_invalid_gpu_assignments(counts: str) -> None:
+    """Reject absent, competing and oversized GPU allocations."""
+    vllm, muse = counts.split(",")
+    result = subprocess.run(
+        ["helm", "template", "vllm", str(CHART), "--set", f"replicas={vllm},museReplicas={muse}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "Exactly one GPU backend" in result.stderr
+
+
+def test_gpu_profiles_define_both_replica_counts() -> None:
+    """Never inherit the opposite backend count from chart defaults in a profile."""
+    profiles = sorted((ROOT / "deploy/vllm/profiles").glob("*.yaml"))
+    assert profiles
+    for profile in profiles:
+        values = yaml.safe_load(profile.read_text())
+        assert (values["replicas"], values["museReplicas"]) in {(1, 0), (0, 1)}, profile.name

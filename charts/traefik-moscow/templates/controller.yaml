@@ -154,7 +154,7 @@ data:
         compute-http01:
           loadBalancer:
             passHostHeader: true
-            servers: [{url: 'http://compute-http01.socrat-compute-api.svc.cluster.local:8089'}]
+            servers: [{url: 'http://compute-challenge.traefik-edge.svc.cluster.local:8089'}]
 {{- end }}
         managed-http01:
           loadBalancer:
