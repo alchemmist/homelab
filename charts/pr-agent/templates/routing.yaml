@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pr-agent-routing
+  namespace: {{ .Release.Namespace | quote }}
+data:
+  routed_app.py: |
+    {{- .Files.Get "files/routed_app.py" | nindent 4 }}
