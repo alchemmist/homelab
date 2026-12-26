@@ -230,19 +230,15 @@ def _stack_application_paths(
     if not stack.is_file():
         return {}
 
+    argo = tomllib.loads(stack.read_text()).get("argo-cd", {})
+    pattern = argo.get("apps")
     declared: dict[str, str] = {}
-    prefix = directory + "/"
-    for name, table in tomllib.loads(stack.read_text()).get("argo-cd", {}).items():
-        if not isinstance(table, dict):
-            continue
-        path = table.get("manifest")
-        if path == directory:
-            raise ValueError("Declare each Kosm Application separately: " + name)
-        if not isinstance(path, str) or not path.startswith(prefix):
-            continue
-        if path in declared:
-            raise ValueError("Duplicate Kosm Application: " + name)
-        declared[path] = name
+    if isinstance(pattern, str):
+        declared = {
+            file.relative_to(root).as_posix(): file.stem
+            for file in root.glob(pattern)
+            if file.is_file() and file.suffix in {".yaml", ".yml"}
+        }
 
     expected = {file.relative_to(root).as_posix() for file in files}
     if expected != declared.keys():

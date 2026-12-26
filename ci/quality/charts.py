@@ -218,6 +218,13 @@ def argocd_targets() -> tuple[list[RenderTarget], set[str]]:
             if not isinstance(module, dict) or not module.get("enabled", True):
                 continue
             chart_path = module.get("chart")
+            values_files = module.get("values_files", [])
+            if name == "authentik" and not isinstance(chart_path, str):
+                chart_path = "charts/authentik"
+                values_files = [
+                    "deploy/platform/postgres-platform/database-access.yaml",
+                    "deploy/platform/authentik/values.yaml",
+                ]
             if not isinstance(chart_path, str):
                 continue
             chart = local_path(chart_path)
@@ -225,13 +232,12 @@ def argocd_targets() -> tuple[list[RenderTarget], set[str]]:
                 continue
             consumed.add(chart_path)
             values = module.get("values")
-            values_files = module.get("values_files", [])
             result.append(
                 {
                     "id": name + "-0",
                     "source": "kosm.toml",
                     "chart": chart,
-                    "namespace": str(module["namespace"]),
+                    "namespace": str(module.get("namespace", "identity")),
                     "release": name,
                     "values": (
                         [local_path(values)]

@@ -227,12 +227,11 @@ The base scheme and NetBird:
 
 | Name | From | What it does |
 | --- | --- | --- |
-| Kosm | Named tables in `kosm.toml` | Applies each listed Application. Argo executes the declared Applications. |
+| Kosm | `argo-cd.apps` in `kosm.toml` | Applies each listed Application. Argo executes the declared Applications. |
 | `netbird` | `deploy/argocd/apps/netbird.yaml` | Chart `charts/netbird`, values `deploy/netbird/values.yaml`; owns the NetBird Kubernetes stack. |
 | `blog` | `deploy/argocd/apps/blog.yaml` | Chart `charts/blog`, values `deploy/blog/values.yaml`, namespace `blog`. |
 
-Kosm recreates missing Applications from Git. Add a table in `kosm.toml`
-when adding an Application manifest. Removing a catalog entry
+Kosm recreates missing Applications from Git. The catalog glob discovers new Application manifests. Removing a catalog entry
 requires an explicit retirement. The previous app-of-apps definition
 `deploy/argocd/root.yaml` provides the rollback entry point described in the
 [Socrat cutover](../../plans/kosm-socrat-home.md).
