@@ -10,7 +10,7 @@ spec:
       - selector: {dnsNames: [compute.socrat.alchemmist.xyz]}
         http01:
           ingress:
-            ingressClassName: traefik
+            ingressClassName: compute-solver-internal
             serviceType: ClusterIP
             ingressTemplate:
               metadata:

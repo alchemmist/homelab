@@ -1,12 +1,13 @@
 """Check the offline Helm render contract for the PR Agent chart."""
 
+import asyncio
 import json
 import runpy
 import subprocess
 import unittest
 from pathlib import Path
 from typing import cast
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 import yaml
@@ -14,7 +15,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts" / "pr-agent"
 EXPECTED_FALLBACK_MODEL_COUNT = 2
-EXPECTED_FALLBACK_MODEL = "openai/qwen3.8-27b"
+EXPECTED_FALLBACK_MODEL = "openai/muse-glimmer-1.5-30b"
 EXPECTED_REVIEW_MODEL = "openai/v-deepseek-uc"
 
 
@@ -130,7 +131,7 @@ def _review_model_contract(rendered: str) -> None:
     [
         ("GITHUB_APP__HANDLE_PUSH_TRIGGER", "false"),
         ("GITHUB_APP__PUSH_COMMANDS", "[]"),
-        ("CONFIG__MODEL", "openai/qwen3.8-27b"),
+        ("CONFIG__MODEL", "openai/muse-glimmer-1.5-30b"),
         ("CONFIG__CUSTOM_MODEL_MAX_TOKENS", "131072"),
         ("CONFIG__MAX_MODEL_TOKENS", "131072"),
         ("OPENAI__API_BASE", "https://public.example/v1"),
@@ -330,3 +331,45 @@ def test_redelivery_consumes_github_array_and_skips_successful_guids() -> None:
         calls = connection.return_value.request.call_args_list
         assert [call.args[0] for call in calls] == ["GET", "POST", "GET", "GET"]
         assert calls[1].args[1] == "/app/hook/deliveries/3/attempts"
+
+
+def test_routed_webhooks_keep_model_order_across_commands() -> None:
+    """Exercise the mounted entrypoint without GitHub or inference traffic."""
+    rendered = subprocess.check_output(
+        ["helm", "template", "pr-agent", str(CHART)], text=True
+    )
+    assert "routed_app:app" in rendered
+    assert "CONFIG__OUTPUT_RUN_DETAILS" in rendered
+    github = Mock(handle_request=AsyncMock(), context={})
+    original = github.handle_request
+    with patch.dict("sys.modules", {"pr_agent.servers": Mock(github_app=github)}):
+        runpy.run_path(str(CHART / "files" / "routed_app.py"))
+
+    def route(number: int, manual: bool) -> list[object]:
+        settings = Mock()
+        settings.config.model = EXPECTED_REVIEW_MODEL
+        settings.config.fallback_models = [EXPECTED_FALLBACK_MODEL] * 2
+        github.context["settings"] = settings
+        body: dict[str, object] = {
+            "repository": {"full_name": "Org/Repo"},
+            "pull_request": {"number": number},
+        }
+        event = "pull_request"
+        if manual:
+            body = {
+                "repository": {"full_name": "org/repo"},
+                "issue": {"number": number, "pull_request": {"url": "pr"}},
+            }
+            event = "issue_comment"
+        asyncio.run(github.handle_request(body, event, "delivery"))
+        original.assert_awaited_with(body, event, "delivery")
+        return [c.args for c in settings.set.call_args_list]
+
+    orders = [route(n, False) for n in range(1, 21)]
+    assert orders == [route(n, True) for n in range(1, 21)]
+    swapped = [
+        ("CONFIG.MODEL", EXPECTED_FALLBACK_MODEL),
+        ("CONFIG.FALLBACK_MODELS", [EXPECTED_REVIEW_MODEL] * 2),
+    ]
+    assert [] in orders and swapped in orders
+    assert all(order in ([], swapped) for order in orders)

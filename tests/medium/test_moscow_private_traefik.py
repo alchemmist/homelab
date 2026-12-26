@@ -410,7 +410,7 @@ def test_compute_http01_is_opt_in_and_solver_only() -> None:
     targets, _ = argocd_targets()
     target = next(t for t in targets if t["release"] == "traefik-moscow")
     enabled = merge(target, inline_values={**_inline(target), "computeHttp01": True})
-    baseline = rendered(target)
+    baseline = rendered(merge(target, inline_values={**_inline(target), "computeHttp01": False}))
     candidate = rendered(enabled)
     (original,) = [d for d in baseline if _child(d, "metadata")["name"] == "moscow-local-sni"]
     (modified,) = [d for d in candidate if _child(d, "metadata")["name"] == "moscow-local-sni"]
@@ -439,7 +439,9 @@ def test_compute_http01_is_opt_in_and_solver_only() -> None:
     assert service["spec"]["ports"] == [
         {"name": "http01", "protocol": "TCP", "port": 8089, "targetPort": 8089}
     ]
-    meta = service["metadata"]
+    bridge = list(yaml.safe_load_all((edge / "challenge-bridge.yaml").read_text()))
+    meta = next(doc["metadata"] for doc in bridge if doc["kind"] == "Service")
+    assert meta == {"name": "compute-challenge", "namespace": "traefik-edge"}
     url = f"http://{meta['name']}.{meta['namespace']}.svc.cluster.local:8089"
     expected["http"]["services"]["compute-http01"] = {
         "loadBalancer": {"passHostHeader": True, "servers": [{"url": url}]}
