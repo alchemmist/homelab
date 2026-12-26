@@ -212,6 +212,24 @@ through the canonical Git source; native OIDC and the existing credentials are
 preserved. The accepted Argo acceptance after the move is described in the
 [management handoff](https://github.com/alchemmist/homelab/blob/2fd1179442b3c7b05c9049dfa4bbaa47bfbc3790/docs/vm105-management-20261116.md).
 
+## Monori production rollout observer
+
+`monori-observer` is an API-key-only local account. Its sole Argo CD grant is
+`applications, get, default/monori`. Keep the default role unassigned; do not bind
+it to `role:readonly` or permit sync. The caller checks the three expected image
+digests and Argo sync and health before marking a GitHub deployment successful.
+
+An authorized Argo CD administrator issues an expiring key with
+`argocd account generate-token --account monori-observer --expires-in 2160h`.
+Capture stdout privately, never in CI logs or Git. Verify `get` on `default/monori`
+and denial of `sync` and access to `default/monori-beta`. Supply the token as
+`ARGOCD_MONORI_TOKEN` in the Monori `production` and `production-auto` GitHub
+environments only. Renew before expiration, verify both consumers and revoke the
+superseded token by ID. Do not copy the existing MCP or administrator credential.
+Use the Monori Release workflow's `reconcile` operation to enroll a healthy
+revision without changing the running images. Review the current GitOps SHA and
+check for an active release before approval.
+
 ## How Argo CD is arranged
 
 Argo CD is placed separately: application-controller on `socrat-5`,

@@ -22,6 +22,7 @@ configs:
           essential: true
     url: https://argocd.socrat.alchemmist.xyz
     accounts.mcp: apiKey
+    accounts.monori-observer: apiKey
   params:
     server.insecure: false
   rbac:
@@ -33,6 +34,7 @@ configs:
       g, argocd-kosm-operator, role:kosm-operator
       p, role:kosm-operator, applications, get, default/kosm, allow
       p, role:kosm-operator, applications, sync, default/kosm, allow
+      p, monori-observer, applications, get, default/monori, allow
       g, mcp, role:readonly
       p, mcp, applications, sync, */*, allow
     policy.default: role:unassigned
