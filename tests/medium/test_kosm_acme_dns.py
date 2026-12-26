@@ -1,6 +1,7 @@
 """Check the worker budget at the Kosm Argo CD render boundary."""
 
 import subprocess
+import tomllib
 from pathlib import Path
 
 import yaml
@@ -10,13 +11,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_kosm_challenge_worker_budget() -> None:
     """Keep BIND concurrency independent of the number of CPUs visible on the host."""
-    app = yaml.safe_load((ROOT / "deploy/argocd/apps/kosm.yaml").read_text())
-    path = ROOT / app["spec"]["source"]["path"]
+    stack = tomllib.loads((ROOT / "kosm.toml").read_text())
+    path = ROOT / stack["kosm"]["path"]
     rendered = subprocess.check_output(["kubectl", "kustomize", str(path)], text=True)
     (authority,) = (
         doc
         for doc in yaml.safe_load_all(rendered)
-        if doc and doc["kind"] == "Deployment" and doc["metadata"]["name"] == "kosm-acme-dns"
+        if doc
+        and doc["kind"] == "Deployment"
+        and doc["metadata"]["name"] == "kosm-acme-dns"
     )
     assert authority["metadata"]["namespace"] == "kosm-test"
     (container,) = authority["spec"]["template"]["spec"]["containers"]

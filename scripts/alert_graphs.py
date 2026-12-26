@@ -627,6 +627,21 @@ def outputs(
     return result, mappings
 
 
+def sync_rancher_stack(mappings: dict[str, dict[str, object]]) -> None:
+    """Update Rancher's deployment annotations alongside the generated YAML."""
+    stack = ROOT / "kosm.toml"
+    header = "[rancher.public_entry.alertGraphAnnotations]"
+    values = mappings["rancher"]
+    lines = [
+        f"{json.dumps(name)} = {json.dumps(json.dumps(spec, separators=(',', ':')))}"
+        for name, spec in sorted(values.items())
+    ]
+    text = stack.read_text()
+    start = text.index(header)
+    end = text.index("\n[", start + len(header))
+    stack.write_text(text[:start] + header + "\n" + "\n".join(lines) + "\n" + text[end:])
+
+
 def main() -> None:
     """Regenerate every alert-graph artifact from the rendered owning charts."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -636,6 +651,7 @@ def main() -> None:
     for path, content in generated.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)
+    sync_rancher_stack(mappings)
     for relative in ("docs/n8n/spi/alerts.json", "docs/n8n/yandex-session-alerts.json"):
         path = ROOT / relative
         obj = cast("dict[str, object]", json.loads(path.read_text()))

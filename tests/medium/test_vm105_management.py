@@ -38,7 +38,7 @@ class ManagementMove(unittest.TestCase):
         chart = yaml.safe_load((ROOT / "charts/rancher/Chart.yaml").read_text())
         assert chart["version"] == "2.15.3"
         assert chart["appVersion"] == "v2.15.3"
-        v = yaml.safe_load((ROOT / "deploy/platform/rancher/values.yaml").read_text())
+        v = tomllib.loads((ROOT / "kosm.toml").read_text())["rancher"]["settings"]
         assert v["replicas"] == 1
         assert v["antiAffinity"] == "preferred"
         assert v["extraNodeSelectorTerms"][0]["values"] == ["socrat-5"]
@@ -47,9 +47,7 @@ class ManagementMove(unittest.TestCase):
             {"name": "SSL_CERT_FILE", "value": "/var/lib/ca-certificates/ca-bundle.pem"}
         ]
         assert "CATTLE_INSECURE_SKIP_VERIFY" not in str(v)
-        a = yaml.safe_load((ROOT / "deploy/argocd/apps/rancher.yaml").read_text())
-        assert a["spec"]["sources"][0]["path"] == "charts/rancher"
-        assert not a["spec"]["syncPolicy"]["automated"]["prune"]
+        assert not (ROOT / "deploy/argocd/apps/rancher.yaml").exists()
 
     def upstream(self, target: Path) -> None:
         """Check every vendored Rancher file against its recorded upstream digest."""
@@ -110,7 +108,7 @@ class ManagementMove(unittest.TestCase):
             if not stripped.lstrip().startswith("#")
         )
         assert "helm upgrade" not in tasks
-        assert "get application rancher" in tasks
+        assert "get cronjob kosm-platform" in tasks
         assert "annotate application rancher" in tasks
         assert "patch deployment" not in tasks
         role = yaml.safe_load(

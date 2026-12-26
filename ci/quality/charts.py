@@ -217,6 +217,35 @@ def argocd_targets() -> tuple[list[RenderTarget], set[str]]:
         for name, module in tomllib.loads(stack.read_text()).items():
             if not isinstance(module, dict) or not module.get("enabled", True):
                 continue
+            native = {
+                "harbor": [("harbor-0", "charts/harbor", "harbor", "harbor", "settings")],
+                "rancher": [
+                    ("rancher-0", "charts/rancher", "cattle-system", "rancher", "settings"),
+                    (
+                        "rancher-2",
+                        "deploy/platform/rancher/public-entry",
+                        "cattle-system",
+                        "rancher-public-entry",
+                        "public_entry",
+                    ),
+                ],
+            }
+            if name in native:
+                for target, path, namespace, release, key in native[name]:
+                    consumed.add(path)
+                    result.append(
+                        {
+                            "id": target,
+                            "source": "kosm.toml",
+                            "chart": local_path(path),
+                            "namespace": namespace,
+                            "release": release,
+                            "values": [],
+                            "parameters": [],
+                            "inline_values": module[key],
+                        }
+                    )
+                continue
             chart_path = module.get("chart")
             values_files = module.get("values_files", [])
             if name == "authentik" and not isinstance(chart_path, str):

@@ -6,7 +6,11 @@ import sys
 
 import yaml
 
-from ci.quality.closed_harbor_paths import compile_fixture, owner_command
+from ci.quality.closed_harbor_paths import (
+    compile_fixture,
+    owner_command,
+    owner_settings,
+)
 from ci.quality.closed_root_backend import view
 from ci.quality.closed_root_owners import CATALOG
 from ci.quality.common import command
@@ -18,7 +22,7 @@ def render(*, source_strict: bool) -> dict[str, Sections]:
     if source_strict is not False:
         message = "unsupported Harbor prefix mode"
         raise ValueError(message)
-    result = command(owner_command(), timeout=60)
+    result = command(owner_command(), stdin=owner_settings(), timeout=60)
     objects = [doc for doc in yaml.safe_load_all(result.stdout) if doc is not None]
     for doc in objects:
         kind = doc["kind"]
@@ -33,7 +37,8 @@ def render(*, source_strict: bool) -> dict[str, Sections]:
             message = "additional Harbor route owner"
             raise ValueError(message)
         reviewed = kind == "Ingress" or (
-            kind == "Service" and doc["metadata"]["name"] in {"harbor-portal", "harbor-core"}
+            kind == "Service"
+            and doc["metadata"]["name"] in {"harbor-portal", "harbor-core"}
         )
         expected_api = "v1" if kind == "Service" else "networking.k8s.io/v1"
         if reviewed and (
@@ -66,7 +71,9 @@ def main(argv: list[str] | None = None) -> int:
         subprocess.SubprocessError,
         yaml.YAMLError,
     ) as exc:
-        sys.stderr.write(f"Rejected Harbor route ({type(exc).__name__}); no routes emitted.\n")
+        sys.stderr.write(
+            f"Rejected Harbor route ({type(exc).__name__}); no routes emitted.\n"
+        )
         return 1
     sys.stdout.write(yaml.safe_dump(graph, sort_keys=True))
     return 0

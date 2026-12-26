@@ -5,7 +5,7 @@ import subprocess
 import pytest
 import yaml
 
-from ci.quality.closed_harbor_paths import owner_command
+from ci.quality.closed_harbor_paths import owner_command, owner_settings
 from ci.quality.common import command
 from services.public_entry import harbor_fixture as harbor
 
@@ -34,7 +34,9 @@ def test_real_harbor_owner_preserves_all_five_tls_routes() -> None:
         "harbor-" + target: {
             "loadBalancer": {
                 "passHostHeader": True,
-                "servers": [{"url": f"http://harbor-{target}.harbor.svc.cluster.local:80"}],
+                "servers": [
+                    {"url": f"http://harbor-{target}.harbor.svc.cluster.local:80"}
+                ],
             }
         }
         for target in ["core", "portal"]
@@ -47,7 +49,7 @@ def test_alternate_route_prevents_any_cli_output(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     argv = owner_command()
-    raw = command(argv).stdout
+    raw = command(argv, stdin=owner_settings()).stdout
     extra = yaml.safe_dump(
         {
             "apiVersion": "gateway.networking.k8s.io/v1",
@@ -58,7 +60,9 @@ def test_alternate_route_prevents_any_cli_output(
     monkeypatch.setattr(
         harbor,
         "command",
-        lambda *_args, **_kwargs: subprocess.CompletedProcess(argv, 0, raw + "\n---\n" + extra, ""),
+        lambda *_args, **_kwargs: subprocess.CompletedProcess(
+            argv, 0, raw + "\n---\n" + extra, ""
+        ),
     )
     assert harbor.main(["--source-prefix-mode", "literal"]) == 1
     streams = capsys.readouterr()

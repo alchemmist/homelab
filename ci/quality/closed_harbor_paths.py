@@ -8,10 +8,11 @@ The __main__ block feeds the output of owner_command() back on
 stdin; live keys are never accepted.
 """
 
+import json
 import sys
+import tomllib
 
 import yaml
-
 from ci.quality.closed_root_backend import view
 from ci.quality.public_path_rule import source_priority
 from ci.quality.public_web import CATALOG, ROOT
@@ -27,32 +28,17 @@ ANNOTATIONS = {
     "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
     "traefik.ingress.kubernetes.io/router.tls": "true",
 }
-FILES = ["../../deploy/platform/harbor/values.yaml", "../../deploy/platform/harbor/pg-common.yaml"]
+
+
+def owner_settings() -> str:
+    """Return the production Harbor settings as Helm-compatible JSON."""
+    stack = tomllib.loads((ROOT / "kosm.toml").read_text())
+    return json.dumps(stack["harbor"]["settings"])
 
 
 def owner_command() -> list[str]:
-    """Return the exact offline Helm command after checking the Argo release inputs."""
-    app = yaml.safe_load((ROOT / "deploy/argocd/apps/harbor.yaml").read_text())
-    src = app["spec"]["source"]
-    if (
-        app["metadata"]["name"] != "harbor"
-        or app["spec"]["destination"]
-        != {"namespace": "harbor", "server": "https://kubernetes.default.svc"}
-        or src
-        != {
-            "repoURL": "https://github.com/alchemmist/homelab.git",
-            "targetRevision": "main",
-            "path": "charts/harbor",
-            "helm": {"releaseName": "harbor", "valueFiles": FILES},
-        }
-    ):
-        message = "unexpected Harbor release inputs"
-        raise ValueError(message)
-    chart = ROOT / src["path"]
-    args = ["helm", "template", "harbor", str(chart), "-n", "harbor"]
-    for f in FILES:
-        args += ["-f", str(chart / f)]
-    return args
+    """Render the native Harbor release using the production settings."""
+    return ["helm", "template", "harbor", str(ROOT / "charts/harbor"), "-n", "harbor", "-f", "-"]
 
 
 def compile_fixture(

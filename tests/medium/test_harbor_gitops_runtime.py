@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -24,9 +25,12 @@ class HarborGitopsRuntimeTests(unittest.TestCase):
                 "-n",
                 "harbor",
                 "-f",
-                "deploy/platform/harbor/values.yaml",
+                "-",
             ],
             cwd=ROOT,
+            input=json.dumps(
+                tomllib.loads((ROOT / "kosm.toml").read_text())["harbor"]["settings"]
+            ),
             text=True,
         )
 
@@ -41,7 +45,9 @@ class HarborGitopsRuntimeTests(unittest.TestCase):
         generated runtime key.
         """
         resources = list(yaml.safe_load_all(self.render()))
-        secrets = {r["metadata"]["name"] for r in resources if r and r["kind"] == "Secret"}
+        secrets = {
+            r["metadata"]["name"] for r in resources if r and r["kind"] == "Secret"
+        }
         assert secrets == {"harbor-trivy"}
 
     def test_home_ingress_disables_request_body_deadline_preserving_arguments(
@@ -50,13 +56,18 @@ class HarborGitopsRuntimeTests(unittest.TestCase):
         """Keep zero read timeouts arg-safe in the edge role."""
         role = (ROOT / "ansible/roles/home_ingress_ha/tasks/traefik.yml").read_text()
         for entrypoint in ("websecure", "web"):
-            assert f"--entryPoints.{entrypoint}.transport.respondingTimeouts.readTimeout=0s" in role
+            assert (
+                f"--entryPoints.{entrypoint}.transport.respondingTimeouts.readTimeout=0s"
+                in role
+            )
         assert ".additionalArguments | default([])" in role
         assert "union([" in role
 
     def test_maintenance_policy_never_deletes_artifacts_or_tags(self) -> None:
         """Keep garbage collection scheduled but never destructive."""
-        policy = json.loads((ROOT / "deploy/platform/harbor/maintenance-policy.json").read_text())
+        policy = json.loads(
+            (ROOT / "deploy/platform/harbor/maintenance-policy.json").read_text()
+        )
         assert policy["gc"]["schedule"] == {"type": "Weekly", "cron": "0 0 3 * * 0"}
         assert policy["gc"]["parameters"]["delete_untagged"] is False
         assert policy["gc"]["parameters"]["delete_tag"] is False
@@ -65,9 +76,11 @@ class HarborGitopsRuntimeTests(unittest.TestCase):
 
     def test_oidc_config_uses_existing_secret(self) -> None:
         """Source the Authentik OIDC overwrite from the existing secret."""
-        values = yaml.safe_load((ROOT / "deploy/platform/harbor/values.yaml").read_text())
+        values = tomllib.loads((ROOT / "kosm.toml").read_text())["harbor"]["settings"]
         env = next(
-            e for e in values["core"]["extraEnvVars"] if e["name"] == "CONFIG_OVERWRITE_JSON"
+            e
+            for e in values["core"]["extraEnvVars"]
+            if e["name"] == "CONFIG_OVERWRITE_JSON"
         )
         assert "value" not in env
         assert env["valueFrom"]["secretKeyRef"] == {
