@@ -141,9 +141,10 @@ one worker/replica; no PostgreSQL upgrade or schema migration was enabled.
 - API key injected from llm/venice-bridge-upstream Secret, api-key field, into
   VENICE_BRIDGE_API_KEY. Value is the existing bridge credential, whitespace
   normalized; not the LiteLLM master key. No credential value in Git.
-- Current admission max_parallel_requests4 per deployment, timeout/stream_timeout900s,
-  num_retries0. The bridge executes one generation and queues up to three other
-  requests, with a180s wait timeout. Single worker/replica is material: the
+- LiteLLM sets `max_parallel_requests: 5` per deployment, `timeout: 900` and
+  `stream_timeout: 900` (seconds), and `num_retries: 0`. Of those five calls,
+  the bridge runs one and queues up to four for at most 180 seconds.
+  Single worker/replica is material: the
   LiteLLM admission limiter is process-local.
   Do not scale LiteLLM without reconsidering model concurrency. Browser's own
   lock remains the final single-page guard.
@@ -192,17 +193,28 @@ explicitly raises429 and does not queue. The exact type of the first UI task
 was not established; do not present background-title generation as proven.
 
 Current design replaces that initial policy:
-- LiteLLM admits up to4 in-flight calls for venice-deepseek only.
-- Bridge MAX_PENDING_REQUESTS4 includes one active generation and three waiters.
+- LiteLLM admits up to five in-flight calls for `v-deepseek-uc` only.
+- Bridge `MAX_PENDING_REQUESTS=5` includes one active generation and four waiters.
   Actual browser access remains serialized by the original single-page lock.
 - QUEUE_TIMEOUT180s bounds waiting; full/expired queue returns retryable busy
   errors (HTTP429 + Retry-After5 for non-stream, typed SSE error after streaming
-  headers). It is not unbounded buffering or four browser generations.
+  headers). It is not unbounded buffering or five browser generations.
 - Cancelled waiters/active jobs release their slots. On active cancellation,
   the bridge attempts the visible Stop control before releasing its page lock.
 - Streaming worker is also cancelled if the initial stream is disconnected.
 - No retry of already submitted prompts, extra Google login, UI DB mutation,
   Open WebUI restart, Qwen limit change or existing key-permission change.
+
+For rollout and rollback, arrange a quiet window before reconciliation. Pause
+both direct and LiteLLM traffic and verify that no calls are active or queued.
+The single bridge pod uses `Recreate`; its 45-second termination grace does not
+cover the queue timeout. Replacement can interrupt calls. Do not replay them.
+
+The deployments reconcile independently. Before resuming traffic, verify both
+are ready on the intended revision and compare the running bridge's
+`MAX_PENDING_REQUESTS` with the serving LiteLLM route's `max_parallel_requests`.
+Both must be five for rollout or four for rollback. Until they match, either
+layer may reject a fifth call.
 
 Venice sourcea39f5c9, CI43881708255 SUCCESS; live bridge image
 sha256:b24dfc8d19643bed01aa56538333ce4c3fe9027fc56bc1c6ce21f876d57f9045.

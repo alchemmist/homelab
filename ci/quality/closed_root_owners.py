@@ -211,7 +211,7 @@ def eligible(
             (
                 "Deployment",
                 candidate,
-            ): "4ba55cf34fda1208dac7a549798c901ec1184a9320975ec0566202253b0c4165",
+            ): "582154e5fdc629f09e5d56eea80529609dd0bcb3cca422022dd6811532098b97",
             (
                 "Deployment",
                 name,

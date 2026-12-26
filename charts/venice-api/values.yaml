@@ -32,6 +32,6 @@ browserCandidate:
   bridgeEnabled: false
   bridgeImage: ""
   serveApi: false
-  maxPendingRequests: 4
+  maxPendingRequests: 5
   queueTimeout: 180
 ...
