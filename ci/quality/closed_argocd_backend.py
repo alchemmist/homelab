@@ -28,7 +28,7 @@ HOST = "argocd.socrat.alchemmist.xyz"
 SERVER = "argo-cd-argocd-server"
 TRANSPORT = "argocd-verified-tls"
 SELECTOR = {"app.kubernetes.io/name": "argocd-server", "app.kubernetes.io/instance": "argo-cd"}
-VALUES_SHA256 = "36d824fbc99de879770ee29a9ec1cb4d19f26c685c0109e41c5d065e25c2f5cd"
+VALUES_SHA256 = "53a8c6ebd160171eaca32169c53fa882feef6e1e87e296e30ef39abc8019d24e"
 TRANSPORT_SPEC = {"serverName": HOST, "insecureSkipVerify": False}
 
 

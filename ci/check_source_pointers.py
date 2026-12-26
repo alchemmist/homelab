@@ -263,7 +263,7 @@ def _stack_values(root: Path, active_values: dict[tuple[str, str], set[Path]]) -
         chart, namespace, values = (
             table.get(key) for key in ("chart", "namespace", "values")
         )
-        if name == "argo-cd" and isinstance(values, dict):
+        if name == "argo-cd" and isinstance(table.get("access"), dict):
             active_values.setdefault(("argocd", name), set()).add(stack)
         if (
             isinstance(chart, str)

@@ -75,7 +75,7 @@ specific application, wait for any active operation to finish, and then cut over
 Sources:
 
 - `charts/traefik-edge/{values.yaml,templates/deployment.yaml,templates/crd-rbac.yaml}`;
-- `[argo-cd.values]` in `kosm.toml` — active self-managed multi-source values;
+- `[argo-cd]` in `kosm.toml` — active self-managed multi-source values;
 - `deploy/argocd/{values.yaml,server-transport.yaml}` — matching bootstrap;
 - `ansible/playbooks/argocd.yml` and `roles/argocd_oidc/files/configure.py`;
 - `tests/medium/network/test_traefik_edge_crd.py`, `tests/medium/test_argocd_refresh.py`;

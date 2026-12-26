@@ -1,18 +1,20 @@
 # Hand Socrat's application management to Kosm
 
 The [root Kosm stack](../../kosm.toml) manages the production Argo CD
-release, the `socrat-home` release and each remaining Application in its
-own table under `[argo-cd]`. Kosm applies both Helm releases directly. Each delegated table
+release, the Authentik and `socrat-home` releases and each remaining Application in its
+own table under `[argo-cd]`. Kosm applies the Helm releases directly. Each delegated table
 points to its Application YAML in `deploy/argocd/apps`, including those
 for the shared ingress, certificate and registry providers. Argo CD executes those
 Applications and the native operators continue reconciling their resources.
 The host Ansible and DNS workflows continue operating their existing targets.
 
 Kosm selects the latest stable Argo CD chart from the upstream Helm
-repository. Production values are in `[argo-cd.values]`. The legacy
-empty-cluster Ansible bootstrap reads the same TOML settings. The
-handoff skips Helm hooks because the deployed Argo instance already has
-its Redis credentials. Keep existing TLS Secrets, Redis credentials, OIDC
+repository. Production values are in `[argo-cd]`. The legacy
+empty-cluster Ansible bootstrap uses `kosm-platform argo-values` to
+render the same TOML settings. Kosm skips Argo initialization hooks when the Redis Secret exists. It
+derives the Argo OIDC issuer from the Authentik URL and continues to use
+the existing OAuth client and Kubernetes Secret. The Authentik OAuth
+client must already be registered. Keep existing TLS Secrets, Redis credentials, OIDC
 configuration, service state and DNS. The bootstrap identity and its one
 platform-level grant are outside the stack.
 
@@ -46,21 +48,22 @@ platform-level grant are outside the stack.
    ```
 
 3. With the new scheduler still suspended, confirm the old root and the
-   two Applications have no sync in progress. Retire the root **first**,
-   so it cannot re-create the two Applications or prune their resources.
+   three Applications have no sync in progress. Retire the root **first**,
+   so it cannot re-create the three Applications or prune their resources.
    Use non-cascading deletion from the authorized Argo operator context.
 
    ```sh
    argocd app delete root --cascade=false --yes
    argocd app delete argo-cd --cascade=false --yes
    argocd app delete socrat-home --cascade=false --yes
+   argocd app delete authentik --cascade=false --yes
    ```
 
-   Verify those three Application objects are absent and that the other
+   Verify those four Application objects are absent and that the other
    Applications, Argo controller and public routes are still present. The
    retired root manifest remains available for rollback. Merging with the
    old root still active can cascade-delete the live Argo CD release, since
-   the source deletes its old self-management Application.
+   the source deletes its old self-management Application and the old Authentik Application.
 
 4. Set `KOSM_STACK_REPOSITORY` to
    `https://github.com/alchemmist/homelab.git` and `KOSM_STACK_BRANCH` to
@@ -79,4 +82,4 @@ considering the cutover complete.
 If the handoff needs to be reverted, suspend Kosm sync and wait for its
 active job to exit. Revert the handoff through Git, then restore the old
 root Application from the reverted revision. Let it re-create the original
-two Application declarations and verify both public routes.
+three Application declarations and verify both public routes.

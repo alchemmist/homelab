@@ -225,6 +225,7 @@ def argocd_targets() -> tuple[list[RenderTarget], set[str]]:
                 continue
             consumed.add(chart_path)
             values = module.get("values")
+            values_files = module.get("values_files", [])
             result.append(
                 {
                     "id": name + "-0",
@@ -232,7 +233,11 @@ def argocd_targets() -> tuple[list[RenderTarget], set[str]]:
                     "chart": chart,
                     "namespace": str(module["namespace"]),
                     "release": name,
-                    "values": [local_path(values)] if isinstance(values, str) else [],
+                    "values": (
+                        [local_path(values)]
+                        if isinstance(values, str)
+                        else [local_path(str(file)) for file in values_files]
+                    ),
                     "parameters": [],
                 }
             )

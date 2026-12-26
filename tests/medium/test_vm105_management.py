@@ -27,11 +27,11 @@ class ManagementMove(unittest.TestCase):
 
     def test_controller_only_placement(self) -> None:
         """Pin the controller to socrat-5 and the rest of Argo CD to socrat-0."""
-        v = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]["values"]
-        assert v["controller"]["nodeSelector"]["kubernetes.io/hostname"] == "socrat-5"
-        assert v["global"]["nodeSelector"]["kubernetes.io/hostname"] == "socrat-0"
-        assert v["controller"]["replicas"] == 1
-        assert v["controller"]["resources"]["limits"]["memory"] == "2Gi"
+        v = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]
+        assert v["workloads"]["controller"]["node"] == "socrat-5"
+        assert v["default_node"] == "socrat-0"
+        assert v["workloads"]["controller"]["replicas"] == 1
+        assert v["workloads"]["controller"]["memory_max"] == "2Gi"
 
     def test_exact_rancher_source_native_route_and_security(self) -> None:
         """Require the pinned Rancher chart, native route, and verified TLS bundle."""
