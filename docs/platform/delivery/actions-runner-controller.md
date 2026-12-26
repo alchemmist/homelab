@@ -137,12 +137,16 @@ sync only `arc-monori` to retain the Node cache without the uv volumes.
 
 ### Cache download budget
 
-Leave `SEGMENT_DOWNLOAD_TIMEOUT_MINS` unset. The one-minute trial capped total
-segment duration, not idle time. In run `51976782945`, at least five restores
-aborted. The subsequent CI tests lock took 524 seconds and the rounded left
-accent gate installed 798 npm packages in seven minutes. The clients now choose
-their default budgets. Before tightening them, compare the restore plus install
-and lock time, including cache misses and failures, not just setup duration.
+Trial `SEGMENT_DOWNLOAD_TIMEOUT_MINS=3` for compatible Actions clients. This is
+elapsed time per segment, not an idle timeout or a deadline for the whole step.
+One minute cut off at least five restores in run `51976782945`. With the default
+ten minutes in `51985839703`, Prettier reported a failed restore after 101 seconds
+but setup-node did not exit until 603 seconds. Its pinned cache helper clears the
+timer on fulfillment, not rejection. Three minutes leaves room for observed
+90–105 second setups while limiting this timer on failed downloads.
+
+Compare restore warnings, setup plus install and lock times, and release duration
+on subsequent full runs. Remove the override if cold installs outweigh savings.
 
 ### Shell formatter
 
