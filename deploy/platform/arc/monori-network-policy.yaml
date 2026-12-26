@@ -12,6 +12,12 @@ spec:
   ingress: []
   egress:
     - to:
+        - podSelector:
+            matchLabels:
+              app: monori-cache
+      ports:
+        - {protocol: TCP, port: 8080}
+    - to:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: kube-system
