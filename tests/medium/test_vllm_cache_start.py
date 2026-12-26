@@ -38,9 +38,7 @@ def test_image_change_retains_native_entrypoint() -> None:
 @pytest.mark.parametrize("sdk", [False, True])
 def test_rendered_cache_selection(tmp_path: Path, *, sdk: bool) -> None:
     """Only a complete matching snapshot can replace the hub model argument."""
-    options = (
-        ["-f", str(ROOT / "deploy/monitoring/otel-vllm-sdk-values.yaml")] if sdk else []
-    )
+    options = ["-f", str(ROOT / "deploy/monitoring/otel-vllm-sdk-values.yaml")] if sdk else []
     command, args = render(*options)
     assert command[:2] == ["/bin/sh", "-ec"]
     assert command[2].count(CLI) == 1
