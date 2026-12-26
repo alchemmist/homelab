@@ -1,6 +1,7 @@
 """Exercise the candidate against the actual Authentik chart without submitting an order."""
 
 import subprocess
+import tomllib
 from pathlib import Path
 from typing import cast
 
@@ -32,24 +33,19 @@ def rendered(*extra: str | Path) -> dict[tuple[object, ...], dict[str, object]]:
     result: dict[tuple[object, ...], dict[str, object]] = {}
     for row in rows:
         meta = cast("dict[str, object]", row["metadata"])
-        result[(row["apiVersion"], row["kind"], meta.get("namespace"), meta["name"])] = row
+        result[
+            (row["apiVersion"], row["kind"], meta.get("namespace"), meta["name"])
+        ] = row
     assert len(result) == len(rows)
     return result
 
 
 def test_extra_mount_changes_only_worker_and_preserves_every_other_object() -> None:
-    app = cast(
-        "dict[str, object]",
-        yaml.safe_load((ROOT / "deploy/argocd/apps/authentik.yaml").read_text()),
-    )
-    source = cast("dict[str, object]", cast("dict[str, object]", app["spec"])["source"])
-    assert source["helm"] == {
-        "releaseName": "authentik",
-        "valueFiles": [
-            "../../deploy/platform/postgres-platform/database-access.yaml",
-            "../../deploy/platform/authentik/values.yaml",
-        ],
-    }
+    authentik = tomllib.loads((ROOT / "kosm.toml").read_text())["authentik"]
+    assert authentik["values_files"] == [
+        "deploy/platform/postgres-platform/database-access.yaml",
+        "deploy/platform/authentik/values.yaml",
+    ]
     original = rendered()
     modified = rendered("-f", CANDIDATE / "worker-values.yaml")
     assert original.keys() == modified.keys()
@@ -59,7 +55,9 @@ def test_extra_mount_changes_only_worker_and_preserves_every_other_object() -> N
         if r["kind"] == "Deployment"
         and cast("dict[str, object]", r["metadata"])["name"] == "authentik-worker"
     ]
-    template = cast("dict[str, object]", cast("dict[str, object]", worker["spec"])["template"])
+    template = cast(
+        "dict[str, object]", cast("dict[str, object]", worker["spec"])["template"]
+    )
     spec = cast("dict[str, object]", template["spec"])
     containers = cast("list[dict[str, object]]", spec["containers"])
     (container,) = [c for c in containers if c["name"] == "worker"]

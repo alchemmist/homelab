@@ -141,7 +141,7 @@ class DeploymentOwnership(unittest.TestCase):
             bootstrap["vars"]["argocd_stack_local"]
             == "{{ playbook_dir }}/../../kosm.toml"
         )
-        assert module["values"]["server"]["ingress"]["enabled"]
+        assert module["host"] == "argocd.socrat.alchemmist.xyz"
 
 
 if __name__ == "__main__":

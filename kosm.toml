@@ -1,202 +1,84 @@
+[authentik]
+enabled = true
+url = "https://auth.socrat.alchemmist.xyz"
+chart = "charts/authentik"
+namespace = "identity"
+values_files = [
+  "deploy/platform/postgres-platform/database-access.yaml",
+  "deploy/platform/authentik/values.yaml",
+]
+
 [argo-cd]
 enabled = true
-skip_hooks = true
+host = "argocd.socrat.alchemmist.xyz"
+ingress_class = "traefik"
+tls_issuer = "letsencrypt-http01"
+ingress_labels = { "homelab.alchemmist.xyz/public-web" = "true" }
+transport_labels = { "homelab.alchemmist.xyz/edge-transport" = "argocd" }
+default_node = "socrat-0"
+session_duration = "8h"
+mcp = true
+redis_image = "docker.io/library/redis:8.2-alpine"
 
-[argo-cd.values.applicationSet]
+[argo-cd.oidc]
+client_id = "socrat-argocd"
+
+[argo-cd.access]
+default_role = "role:unassigned"
+groups = [
+  ["homelab-owner", "role:admin"],
+  ["homelab-platform-operator", "role:admin"],
+  ["homelab-project-maintainer", "role:readonly"],
+  ["homelab-observer", "role:readonly"],
+  ["argocd-kosm-operator", "role:kosm-operator"],
+  ["mcp", "role:readonly"],
+]
+permissions = [
+  ["role:kosm-operator", "applications", "get", "default/kosm", "allow"],
+  ["role:kosm-operator", "applications", "sync", "default/kosm", "allow"],
+  ["mcp", "applications", "sync", "*/*", "allow"],
+]
+
+[argo-cd.workloads.application-set]
 replicas = 1
-
-[argo-cd.values.applicationSet.resources.limits]
-memory = "256Mi"
-
-[argo-cd.values.applicationSet.resources.requests]
 cpu = "25m"
 memory = "64Mi"
+memory_max = "256Mi"
 
-[argo-cd.values.configs.cm]
-"users.session.duration" = "8h"
-"oidc.config" = """
-name: Authentik
-issuer: https://auth.socrat.alchemmist.xyz/application/o/argocd/
-clientID: socrat-argocd
-clientSecret: $oidc.authentik.clientSecret
-requestedScopes: [openid, profile, email, groups, offline_access]
-refreshTokenThreshold: 60s
-requestedIDTokenClaims:
-  groups:
-    essential: true
-"""
-url = "https://argocd.socrat.alchemmist.xyz"
-"accounts.mcp" = "apiKey"
-
-[argo-cd.values.configs.params]
-"server.insecure" = false
-
-[argo-cd.values.configs.rbac]
-"policy.csv" = """
-g, homelab-owner, role:admin
-g, homelab-platform-operator, role:admin
-g, homelab-project-maintainer, role:readonly
-g, homelab-observer, role:readonly
-g, argocd-kosm-operator, role:kosm-operator
-p, role:kosm-operator, applications, get, default/kosm, allow
-p, role:kosm-operator, applications, sync, default/kosm, allow
-g, mcp, role:readonly
-p, mcp, applications, sync, */*, allow
-"""
-"policy.default" = "role:unassigned"
-scopes = "[groups]"
-
-[argo-cd.values.controller]
+[argo-cd.workloads.controller]
+node = "socrat-5"
 replicas = 1
-
-[argo-cd.values.controller.nodeSelector]
-"kubernetes.io/hostname" = "socrat-5"
-"kubernetes.io/os" = "linux"
-
-[argo-cd.values.controller.resources.limits]
-memory = "2Gi"
-
-[argo-cd.values.controller.resources.requests]
 cpu = "250m"
 memory = "1Gi"
+memory_max = "2Gi"
 
-[argo-cd.values.dex]
-enabled = false
-
-[argo-cd.values.global.nodeSelector]
-"kubernetes.io/hostname" = "socrat-0"
-
-[argo-cd.values.notifications]
-enabled = true
-argocdUrl = "https://argocd.socrat.alchemmist.xyz"
-
-[argo-cd.values.notifications.secret]
-create = false
-name = "argocd-notifications-secret"
-
-[argo-cd.values.notifications.resources.requests]
+[argo-cd.workloads.notifications]
 cpu = "20m"
 memory = "64Mi"
+memory_max = "128Mi"
 
-[argo-cd.values.notifications.resources.limits]
-memory = "128Mi"
-
-[argo-cd.values.notifications.notifiers]
-"service.webhook.grafana" = """
-url: http://kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local/api/annotations
-headers:
-- name: Authorization
-  value: Bearer $grafana-api-key
-- name: Content-Type
-  value: application/json
-"""
-
-[argo-cd.values.notifications.templates]
-"template.app-deployed" = """
-message: deployed
-webhook:
-  grafana:
-    method: POST
-    body: |
-      {\"text\":\"{{.app.metadata.name}} deployed {{.app.status.sync.revision}}\",\"tags\":[\"deploy\",\"{{.app.metadata.name}}\"]}
-"""
-
-[argo-cd.values.notifications.triggers]
-"trigger.on-deployed" = """
-- description: Annotate Grafana once per synced revision after the app is healthy.
-  oncePer: app.status.sync.revision
-  send: [app-deployed]
-  when: app.status.operationState != nil && app.status.operationState.phase in ['Succeeded'] && app.status.health.status == 'Healthy' && app.metadata.name != 'root' && time.Now().Sub(time.Parse(app.status.operationState.finishedAt)).Minutes() < 10
-"""
-
-[[argo-cd.values.notifications.subscriptions]]
-recipients = [
-    "grafana",
-]
-triggers = [
-    "on-deployed",
-]
-
-[argo-cd.values.redis.image]
-repository = "docker.io/library/redis"
-tag = "8.2-alpine"
-
-[argo-cd.values.redis.resources.limits]
-memory = "512Mi"
-
-[argo-cd.values.redis.resources.requests]
+[argo-cd.workloads.redis]
 cpu = "50m"
 memory = "128Mi"
+memory_max = "512Mi"
 
-[argo-cd.values.redis-ha]
-enabled = false
-
-[argo-cd.values.repoServer]
-env = [
-    { name = "GOGC", value = "70" },
-]
+[argo-cd.workloads.repository]
+node = "socrat-1"
 replicas = 1
-
-[argo-cd.values.repoServer.nodeSelector]
-"kubernetes.io/hostname" = "socrat-1"
-"kubernetes.io/os" = "linux"
-
-[argo-cd.values.repoServer.resources.limits]
-memory = "768Mi"
-
-[argo-cd.values.repoServer.resources.requests]
 cpu = "100m"
 memory = "256Mi"
+memory_max = "768Mi"
+env = { GOGC = "70" }
 
-[argo-cd.values.server]
+[argo-cd.workloads.server]
 replicas = 1
-
-[argo-cd.values.server.ingress]
-controller = "generic"
-enabled = true
-hostname = "argocd.socrat.alchemmist.xyz"
-ingressClassName = "traefik"
-tls = true
-
-[argo-cd.values.server.ingress.labels]
-"homelab.alchemmist.xyz/public-web" = "true"
-
-[argo-cd.values.server.ingress.annotations]
-"cert-manager.io/cluster-issuer" = "letsencrypt-http01"
-
-[argo-cd.values.server.resources.limits]
-memory = "512Mi"
-
-[argo-cd.values.server.resources.requests]
 cpu = "50m"
 memory = "128Mi"
+memory_max = "512Mi"
 
-[argo-cd.values.server.service]
-type = "ClusterIP"
-
-[argo-cd.values.server.service.annotations]
-"traefik.ingress.kubernetes.io/service.serversscheme" = "https"
-"traefik.ingress.kubernetes.io/service.serverstransport" = "argocd-argocd-verified-tls@kubernetescrd"
-
-[[argo-cd.values.extraObjects]]
-apiVersion = "traefik.io/v1alpha1"
-kind = "ServersTransport"
-
-[argo-cd.values.extraObjects.metadata]
-name = "argocd-verified-tls"
-namespace = "argocd"
-
-[argo-cd.values.extraObjects.metadata.labels]
-"homelab.alchemmist.xyz/edge-transport" = "argocd"
-"app.kubernetes.io/managed-by" = "Helm"
-
-[argo-cd.values.extraObjects.metadata.annotations]
-"meta.helm.sh/release-name" = "argo-cd"
-"meta.helm.sh/release-namespace" = "argocd"
-
-[argo-cd.values.extraObjects.spec]
-serverName = "argocd.socrat.alchemmist.xyz"
-insecureSkipVerify = false
+[argo-cd.grafana_notifications]
+annotation_url = "http://kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local/api/annotations"
+secret = "argocd-notifications-secret"
 
 [argo-cd.alertmanager]
 manifest = "deploy/argocd/apps/alertmanager.yaml"
@@ -206,9 +88,6 @@ manifest = "deploy/argocd/apps/arc-controller.yaml"
 
 [argo-cd.arc-monori]
 manifest = "deploy/argocd/apps/arc-monori.yaml"
-
-[argo-cd.authentik]
-manifest = "deploy/argocd/apps/authentik.yaml"
 
 [argo-cd.blog]
 manifest = "deploy/argocd/apps/blog.yaml"

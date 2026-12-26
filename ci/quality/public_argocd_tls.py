@@ -21,8 +21,31 @@ MSG_PIN_DIFFERS = "Argo CD TLS pin and upstream render differ"
 
 def values() -> dict[str, object]:
     """Read the chart values used by the Kosm platform and offline checks."""
-    result: dict[str, object] = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]["values"]
-    return result
+    config = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]
+    transport = yaml.safe_load((ROOT / "deploy/argocd/server-transport.yaml").read_text())
+    return {
+        "configs": {"params": {"server.insecure": False}},
+        "server": {
+            "ingress": {
+                "controller": "generic",
+                "enabled": True,
+                "hostname": config["host"],
+                "ingressClassName": config["ingress_class"],
+                "tls": bool(config["tls_issuer"]),
+                "labels": config["ingress_labels"],
+                "annotations": {"cert-manager.io/cluster-issuer": config["tls_issuer"]},
+            },
+            "service": {
+                "annotations": {
+                    "traefik.ingress.kubernetes.io/service.serversscheme": "https",
+                    "traefik.ingress.kubernetes.io/service.serverstransport": (
+                        "argocd-argocd-verified-tls@kubernetescrd"
+                    ),
+                },
+            },
+        },
+        "extraObjects": [transport],
+    }
 
 
 def owner() -> tuple[str, str, str]:

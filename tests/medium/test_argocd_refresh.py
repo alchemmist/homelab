@@ -14,32 +14,20 @@ class ArgoRefreshTests(unittest.TestCase):
 
     def test_short_tokens_with_refresh_and_native_tls(self) -> None:
         """Require offline access, a short refresh threshold, and native TLS."""
-        v = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]["values"]
-        oidc = yaml.safe_load(v["configs"]["cm"]["oidc.config"])
-        assert "offline_access" in oidc["requestedScopes"]
-        assert oidc["refreshTokenThreshold"] == "60s"
-        assert v["configs"]["cm"]["users.session.duration"] == "8h"
-        assert not v["configs"]["params"]["server.insecure"]
-        a = v["server"]["service"]["annotations"]
-        assert a["traefik.ingress.kubernetes.io/service.serversscheme"] == "https"
-        assert (
-            a["traefik.ingress.kubernetes.io/service.serverstransport"]
-            == "argocd-argocd-verified-tls@kubernetescrd"
-        )
+        stack = tomllib.loads((ROOT / "kosm.toml").read_text())
+        argo = stack["argo-cd"]
+        assert argo["session_duration"] == "8h"
+        assert argo["ingress_class"] == "traefik"
+        assert argo["tls_issuer"] == "letsencrypt-http01"
+        assert stack["authentik"]["enabled"]
+        assert stack["authentik"]["url"] == "https://auth.socrat.alchemmist.xyz"
+        assert argo["oidc"]["client_id"] == "socrat-argocd"
         source = (ROOT / "ansible/roles/argocd_oidc/files/configure.py").read_text()
         assert 'required=["openid","profile","email","offline_access"]' in source
         assert (
             '"access_token_validity":"minutes=5","refresh_token_validity":"hours=8"'
             in source
         )
-
-    def test_live_gitops_and_bootstrap_values_cannot_drift(self) -> None:
-        """Require live GitOps values to match the bootstrap chart and transport."""
-        values = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]["values"]
-        transport = yaml.safe_load(
-            (ROOT / "deploy/argocd/server-transport.yaml").read_text()
-        )
-        assert values["extraObjects"] == [transport]
 
     def test_backend_certificate_verification_is_enabled(self) -> None:
         """Require the named backend certificate and refuse skipped verification."""

@@ -32,7 +32,7 @@ version changes require a new review.
 | Providers, scopes, application bindings, MFA | `ansible/roles/authentik/files/configure.py` |
 | Native app controllers | `ansible/roles/identity_integrations/files/integrate.py` |
 | LiteLLM dedicated controller | `ansible/roles/identity_integrations/files/litellm_oidc.py` |
-| Argo CD, outside the foundation registry | `ansible/roles/argocd_oidc/files/configure.py`, `[argo-cd.values]` in `kosm.toml` |
+| Argo CD, outside the foundation registry | `ansible/roles/argocd_oidc/files/configure.py`, `[argo-cd]` in `kosm.toml` |
 | Consolidated live status | `docs/auth/architecture/access-management.md` |
 | Sanitized results | `deploy/identity/migration-evidence/` |
 
@@ -209,8 +209,8 @@ The full runbook/rollback: `docs/applications/ai/litellm.md`.
 ## 8. Argo CD
 
 Native direct OIDC, Dex off. The live GitOps source is
-`[argo-cd.values]` in `kosm.toml`; the bootstrap mirror is
-`[argo-cd.values]` in `kosm.toml`, `ansible/roles/argocd_oidc/files/configure.py`,
+`[argo-cd]` in `kosm.toml`; the bootstrap mirror is
+`[argo-cd]` in `kosm.toml`, `ansible/roles/argocd_oidc/files/configure.py`,
 playbook `argocd.yml`. Issuer `/application/o/argocd/`, callback
 `https://argocd.socrat.alchemmist.xyz/auth/callback`, client `socrat-argocd`.
 The secret key `oidc.authentik.clientSecret` is in the Argo CD Secret, with no

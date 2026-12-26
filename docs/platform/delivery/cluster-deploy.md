@@ -169,7 +169,7 @@ running pods are not stopped.
 
 The `argo-cd-argocd-notifications-controller` subscribes to all Applications
 except `root`. The `on-deployed` condition in
-`[argo-cd.values]` in `kosm.toml`: sync `Succeeded`, health `Healthy`, the
+`[argo-cd]` in `kosm.toml`: sync `Succeeded`, health `Healthy`, the
 operation finished less than 10 minutes ago. `oncePer: app.status.sync.revision`
 prevents a repeat mark on the same commit. An application without
 `operationState` is skipped by the condition.
@@ -197,7 +197,7 @@ Installation and private credential storage are described in the
 Do not run the credential helper to display the token and do not revive the
 old user wrapper from the historical instructions.
 
-The canonical `[argo-cd.values]` in `kosm.toml` keeps `accounts.mcp:
+The canonical `[argo-cd]` in `kosm.toml` keeps `accounts.mcp:
 apiKey`, `g, mcp, role:readonly` and the existing server-side grant
 `p, mcp, applications, sync, */*, allow`. This is the difference between the
 credential's capabilities and the client's read-only mode, not permission to
@@ -218,7 +218,7 @@ Argo CD is placed separately: application-controller on `socrat-5`,
 repo-server on `socrat-1` and the remaining components on `socrat-0`.
 The stateless repo-server trades CPU for a smaller Go heap with `GOGC=70`.
 Check repository refresh and manifest generation after a placement change. UI: `https://argocd.socrat.alchemmist.xyz`, native
-Authentik OIDC. Canonical values: `[argo-cd.values]` in `kosm.toml`. `ansible/playbooks/argocd.yml` permits
+Authentik OIDC. Canonical values: `[argo-cd]` in `kosm.toml`. `ansible/playbooks/argocd.yml` permits
 only an explicit empty-cluster bootstrap and refuses when workloads already
 exist. Current contract: [context](../system-overview.md); acceptance:
 [management handoff](https://github.com/alchemmist/homelab/blob/2fd1179442b3c7b05c9049dfa4bbaa47bfbc3790/docs/vm105-management-20261116.md).

@@ -79,12 +79,8 @@
     - name: Read Argo CD values from the Kosm stack
       ansible.builtin.command:
         argv:
-          - "{{ ansible_playbook_python }}"
-          - -c
-          - >-
-            import json, sys, tomllib;
-            with_values = tomllib.loads(open(sys.argv[1], encoding="utf-8").read());
-            print(json.dumps(with_values["argo-cd"]["values"]))
+          - kosm-platform
+          - argo-values
           - "{{ argocd_stack_local }}"
       delegate_to: localhost
       changed_when: false

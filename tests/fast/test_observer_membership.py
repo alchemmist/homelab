@@ -303,9 +303,9 @@ class MembershipTests(unittest.TestCase):
     ) -> None:
         """Keep unknown Argo groups unassigned and the machine reader explicit."""
         stack = tomllib.loads((ROOT / "kosm.toml").read_text())
-        rbac = stack["argo-cd"]["values"]["configs"]["rbac"]
-        assert rbac["policy.default"] == "role:unassigned"
-        assert "g, mcp, role:readonly" in rbac["policy.csv"]
+        rbac = stack["argo-cd"]["access"]
+        assert rbac["default_role"] == "role:unassigned"
+        assert ["mcp", "role:readonly"] in rbac["groups"]
 
 
 if __name__ == "__main__":

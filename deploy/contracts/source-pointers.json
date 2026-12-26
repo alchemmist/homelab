@@ -52,10 +52,8 @@
       "source": "kosm.toml",
       "path": [
         "argo-cd",
-        "values",
-        "configs",
-        "rbac",
-        "policy.default"
+        "access",
+        "default_role"
       ],
       "documents": [
         "docs/platform/delivery/cluster-deploy.md"
