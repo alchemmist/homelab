@@ -61,7 +61,11 @@ Use only `services/monori-runner` as the build context. Push a unique `ci-runner
 `ghcr.io/alchemmist/monori`, never a release tag. The public image must contain no credentials.
 Test the resulting manifest digest in a disposable non-root Job under the runner policy on both nodes:
 compile a Rust program, check the installed wasm target, and run a query against a local PostgreSQL
-cluster on a Unix socket. Pin that digest in `arc-monori` and manually sync just this application.
+cluster on a Unix socket. Also run `python3 -m venv /tmp/check` followed by
+`/tmp/check/bin/python -m pip check`. A successful `uv venv` alone does not test
+`ensurepip`, which pip-audit needs. Verify `gitleaks version` and `lychee --version`
+against the project installer; update their Linux amd64 checksums with the versions.
+Pin that digest in `arc-monori` and manually sync just this application.
 The existing listener secret must never be mounted in the runner container.
 
 ### Runner DNS trial

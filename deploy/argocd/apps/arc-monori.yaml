@@ -163,7 +163,7 @@ spec:
             containers:
               - name: runner
                 image: "ghcr.io/alchemmist/monori@sha256:\
-                  f592c4a820186f21eab30705dbf9a5d6aa1dedd9964bb26a5f252f712fa11db7"
+                  54a2abfb44513287666eea84c71969343dee7e236b7dcc51157c6f8180a69060"
                 command: [/home/runner/run.sh]
                 env:
                   - name: RUNNER_TOOL_CACHE
