@@ -146,3 +146,12 @@ def test_reject_invalid_gpu_assignments(counts: str) -> None:
     )
     assert result.returncode != 0
     assert "Exactly one GPU backend" in result.stderr
+
+
+def test_gpu_profiles_define_both_replica_counts() -> None:
+    """Never inherit the opposite backend count from chart defaults in a profile."""
+    profiles = sorted((ROOT / "deploy/vllm/profiles").glob("*.yaml"))
+    assert profiles
+    for profile in profiles:
+        values = yaml.safe_load(profile.read_text())
+        assert (values["replicas"], values["museReplicas"]) in {(1, 0), (0, 1)}, profile.name
