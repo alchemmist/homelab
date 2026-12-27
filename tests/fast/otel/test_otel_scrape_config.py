@@ -336,6 +336,23 @@ def test_native_scrape_cost_is_scoped_and_idempotent() -> None:
     assert src["scrape_configs"][-1]["scrape_interval"] == "5s"
 
 
+def test_state_metrics_changes_only_the_five_second_cluster_scrape() -> None:
+    """Keep slower overrides, adjacent endpoints and source input intact."""
+    base = "serviceMonitor/cattle-monitoring-system/kube-prometheus-stack-kube-state-metrics/"
+    jobs = [
+        {"job_name": base + suffix, "scrape_interval": interval, "scrape_timeout": "4s"}
+        for suffix, interval in (("0", "5s"), ("0", "30s"), ("1", "5s"))
+    ]
+    source = {"scrape_configs": jobs}
+    before = copy.deepcopy(source)
+    result = SCRAPE.select_native_scrape_cost(source)
+    assert source == before
+    assert result == {
+        "scrape_configs": [{**jobs[0], "scrape_interval": "10s"}, *jobs[1:]]
+    }
+    assert SCRAPE.select_native_scrape_cost(result) == result
+
+
 def test_retire_frozen_switcher_only() -> None:
     job = {
         "job_name": "serviceMonitor/cattle-monitoring-system/monitoring-service-probes/15",
