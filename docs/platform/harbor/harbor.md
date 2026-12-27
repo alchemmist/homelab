@@ -512,7 +512,14 @@ be idle between runs; check the run count, last exit code, `cleanup.log` and
 A Git push does not update the installed copy. Check for drift from the
 checkout with `cmp scripts/harbor-cleanup.py ~/.local/state/xyz.alchemmist.socrat.harbor-cleanup/harbor-cleanup.py`.
 
-If a DELETE times out or returns HTTP 5xx, stop and check the affected
+Deletion is serial. A nonblocking per-user file lock prevents scheduled and
+manual invocations on the same Mac from overlapping. A lock conflict means
+another run is active; do not remove the lock file. Inventory reads may overlap.
+For HTTP 500 with PostgreSQL `SQLSTATE 40P01` only, retry after 5 and then 20
+seconds. Refresh Git and cluster pins and re-read the digest before each retry.
+Skip missing, changed or newly protected images. A third deadlock stops the run.
+
+If a DELETE times out or returns another HTTP 5xx, stop and check the affected
 digest with the project robot via the [Harbor API skill](../../../.agents/skills/harbor-api/SKILL.md).
 A failed response does not prove the artifact still exists. Check Harbor
 health and core logs, confirm no cleanup is running, and repeat the dry run
@@ -526,4 +533,7 @@ The dry run selected 157 of 511 artifacts in `homelab/spi-triage` and 73 of
 84 in `homelab/socrat-bot`. The manual run logged 20 successful deletions
 in `spi-triage` before stopping on HTTP 500 responses. It did not reach
 `socrat-bot`. The remaining inventory and reclaimed space are unverified.
-These are historical counts, not a pending deletion queue.
+Harbor core logged two PostgreSQL deadlocks (`40P01`) during quota refresh
+while three deletion workers were active. Both affected digests were still
+present on read-back. The serial worker and retry policy above replace that
+implementation. These are historical counts, not a pending deletion queue.

@@ -3,13 +3,16 @@
 import argparse
 import concurrent.futures
 import datetime as dt
+import fcntl
 import json
 import re
 import subprocess
+import time
 from pathlib import Path
 from typing import TypedDict, cast
 
 PAGE_SIZE = 20
+RETRY_DELAYS = (0, 5, 20)
 
 
 class Tag(TypedDict):
@@ -41,6 +44,10 @@ def run(*args: str, data: str | None = None) -> str:
     return subprocess.check_output(args, input=data, text=True, timeout=200)
 
 
+class DeadlockError(RuntimeError):
+    """Harbor reported a PostgreSQL transaction deadlock."""
+
+
 def api(path: str, method: str = "GET") -> object:
     """Request Harbor metadata with the configured project robot."""
     robot = json.loads((Path.home() / ".config/homelab/harbor/homelab/agent.json").read_text())
@@ -49,7 +56,9 @@ def api(path: str, method: str = "GET") -> object:
         raise ValueError(msg)
     result = run(
         "curl",
-        "-qfsS",
+        "-qsS",
+        "--write-out",
+        "\n%{http_code}",
         "--max-time",
         "180",
         "--netrc-file",
@@ -59,7 +68,15 @@ def api(path: str, method: str = "GET") -> object:
         f"https://{HOST}/api/v2.0/projects/homelab/repositories/{path}",
         data=f"machine {HOST} login {robot['name']} password {robot['secret']}\n",
     )
-    payload: object = json.loads(result or "null")
+    body, status = result.rsplit("\n", 1)
+    if status == "404" and method == "GET" and "/artifacts/sha256:" in path and "NOT_FOUND" in body:
+        return None
+    if status == "500" and "SQLSTATE 40P01" in body:
+        raise DeadlockError(path)
+    if not status.startswith("2"):
+        msg = f"Harbor {method} {path}: HTTP {status}"
+        raise RuntimeError(msg)
+    payload: object = json.loads(body or "null")
     return payload
 
 
@@ -86,6 +103,7 @@ def protected() -> set[str]:
         "git",
         "fetch",
         "-q",
+        "--no-prune",
         "--no-write-fetch-head",
         "origin",
         "main:refs/harbor-cleanup/main",
@@ -134,7 +152,43 @@ def eligible(item: Artifact, pins: set[str], cutoff: dt.datetime) -> bool:
     )
 
 
+def remove(repo: str, old: Artifact, pins: set[str], cutoff: dt.datetime) -> None:
+    """Revalidate before every attempt; only retry confirmed transaction deadlocks."""
+    path = f"{repo}/artifacts/{old['digest']}"
+    for delay in RETRY_DELAYS:
+        if delay:
+            time.sleep(delay)
+            pins.update(protected())
+        current = cast("Artifact | None", api(path))
+        if current is None:
+            print("Already absent", path, flush=True)
+            return
+        if (
+            current["id"] != old["id"]
+            or current["tags"] != old["tags"]
+            or not eligible(current, pins, cutoff)
+        ):
+            return
+        try:
+            api(path, "DELETE")
+        except DeadlockError:
+            print("Deadlock", path, flush=True)
+            if delay == RETRY_DELAYS[-1]:
+                raise
+        else:
+            print("Deleted", repo, old["digest"], flush=True)
+            return
+
+
 def main() -> None:
+    """Serialize manual and scheduled runs on this operator host."""
+    lock = Path.home() / ".config/homelab/harbor/homelab/cleanup.lock"
+    with lock.open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        cleanup()
+
+
+def cleanup() -> None:
     """Report candidates and delete only on explicit request."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
@@ -153,21 +207,10 @@ def main() -> None:
         if not args.apply:
             continue
 
-        def remove(old: Artifact, repo: str = repo) -> None:
-            path = f"{repo}/artifacts/{old['digest']}"
-            current: Artifact = cast("Artifact", api(path))
-            if (
-                current["id"] == old["id"]
-                and current["tags"] == old["tags"]
-                and eligible(current, pins, cutoff)
-            ):
-                api(path, "DELETE")
-                print("Deleted", repo, old["digest"], flush=True)
-
-        with concurrent.futures.ThreadPoolExecutor(3) as pool:
-            for i in range(0, len(candidates), 25):
+        for i, old in enumerate(candidates):
+            if i % 25 == 0:
                 pins.update(protected())
-                list(pool.map(remove, candidates[i : i + 25]))
+            remove(repo, old, pins, cutoff)
 
 
 if __name__ == "__main__":
