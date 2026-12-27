@@ -116,7 +116,7 @@ with native Authentik OIDC. There is no custom login handler or universal proxy 
   binding and by oauth2-proxy's verified `groups` claim. No users, memberships,
   platform roles, foundation objects or outposts are changed. Do not widen this
   to Internal/External/platform-operator: this backend is single-tenant shell access.
-- Secure/HttpOnly/host-only/SameSite=Lax session cookie; configured8h maximum,
+- Secure/HttpOnly/host-only/SameSite=Lax session cookie; 30-day cookie and refresh token,
  2m refresh and5m access tokens. Live owner MFA, silent refresh, logout and group
   revocation remain human/roundtrip acceptance items, not claimed proven.
 - oauth2-proxy's client/cookie credentials exist only in **identity/openhands-oidc**.
