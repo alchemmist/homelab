@@ -229,3 +229,13 @@ The complete render moves from `5b07132f8d45` to `aba9b7eb5afa`. Only the
 bot Deployment gains the `wishlist-notifications` Secret volume and its
 read-only `/run/notify` mount. Setting `wishlistNotifications=false`
 reproduces the previous digest exactly. Public routes are unchanged.
+
+## OpenHands mutation report delivery
+
+The complete Helm render at `ebdfeb456` moves from `8181a0ba333a` to
+`4dff5f118450`. Rendering `da281775e` with the same Helm binary and its
+Git values reproduces the previous digest. The new objects are the spool
+PV and claim, upload ConfigMap and Deployment, and two NetworkPolicies for
+upload traffic to RustFS. The release bridge and publisher change their code
+ConfigMaps and Deployment checksums. The pod quota rises from four to five;
+CPU and memory limits stay fixed. No Service, Ingress or public route changes.
