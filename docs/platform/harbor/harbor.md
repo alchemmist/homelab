@@ -120,8 +120,7 @@ upstream Harbor images remain on Docker Hub.
 
 Trivy and scan-on-push are enabled for `homelab` and `library` (verified
 2026-11-04). Weekly GC runs Sunday 03:00 UTC with one worker, explicitly
-`delete_untagged=false` and `delete_tag=false`. Artifact/tag retention deletion
-is **not** enabled: preserve every release, in-use and rollback artifact.
+`delete_untagged=false` and `delete_tag=false`. Native retention remains disabled. The operator-side cleanup below is separate.
 The API-applied policy is recorded in
 `deploy/platform/harbor/maintenance-policy.json`; this file documents Harbor DB
 settings and is not automatically applied by Helm. A successful non-deleting
@@ -482,3 +481,28 @@ this repo sets a 60 s cap; both Traefik entrypoints already run `readTimeout=0s`
 Full evidence, plus the claims from this investigation that turned out to be wrong,
 are in `docs/records/handoffs/registry-upload-throughput-20261212.md`. Nothing was
 changed in Traefik, ingress or network configuration.
+
+
+## Weekly CI artifact cleanup
+
+Run `python3 scripts/harbor-cleanup.py` from the repository root for counts;
+`--apply` deletes by digest. Scope is limited to homelab/spi-triage and
+homelab/socrat-bot. Only untagged images or single full Git SHA tags older
+than 14 days qualify. Preserve labeled, immutable and multi-tag artifacts,
+the newest ten artifacts and ten tagged builds per repository, index children,
+Git main deployment/chart references, and live Socrat workload and rollback
+references. Refresh pins per batch and check metadata before deletion.
+Do not extend to shared repositories with multiple build streams without
+per-stream retention. A new deployment racing the check is not atomic.
+
+On the operator Mac, from a persistent checkout root, run
+`python3 scripts/install-harbor-cleanup.py` once. The user LaunchAgent runs a
+private snapshot on Saturday at 23:00 local time (MSK), before Sunday GC.
+It requires the user session, network, Git SSH, Socrat kubeconfig and the
+project agent export described in the Harbor skill. No credentials in Git.
+Check `launchctl print gui/$(id -u)/xyz.alchemmist.socrat.harbor-cleanup`
+and logs in `~/.local/state/xyz.alchemmist.socrat.harbor-cleanup/`.
+To disable, run `launchctl bootout gui/$(id -u)/xyz.alchemmist.socrat.harbor-cleanup`
+and remove `~/Library/LaunchAgents/xyz.alchemmist.socrat.harbor-cleanup.plist`.
+Reinstall after reviewing script changes. Check GC history and registry disk
+usage separately; artifact count reductions do not measure reclaimed bytes.
