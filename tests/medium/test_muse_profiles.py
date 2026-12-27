@@ -5,6 +5,7 @@ import json
 import runpy
 import subprocess
 import threading
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -18,14 +19,12 @@ CHART = ROOT / "charts/vllm"
 GATE = runpy.run_path(str(CHART / "files/muse_gate.py"))
 
 
-def test_shared_pool():
+def test_shared_pool() -> None:
     """The gateway budgets must fit in the rendered pool without tripling it."""
     docs = yaml.safe_load_all(
         subprocess.check_output(["helm", "template", "vllm", str(CHART)], text=True)
     )
-    deploy = next(
-        d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "muse"
-    )
+    deploy = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "muse")
     backend, gate = deploy["spec"]["template"]["spec"]["containers"]
     args = backend["args"]
     assert args[args.index("--host") + 1] == "127.0.0.1"
@@ -48,14 +47,14 @@ def test_shared_pool():
             assert budget == pool
 
 
-def test_gate_drains_and_resumes():
+def test_gate_drains_and_resumes() -> None:
     """No fourth concurrent job, no starvation or interleaving across a stream."""
     gate = GATE["Admission"]()
     started = threading.Event()
     release = threading.Event()
 
-    def run(auto):
-        with gate.acquire(auto, lambda: False):
+    def run(auto: bool) -> bool:
+        with gate.acquire(lambda: False, auto=auto):
             if not auto:
                 started.set()
                 assert release.wait(5)
@@ -63,13 +62,13 @@ def test_gate_drains_and_resumes():
 
     with ThreadPoolExecutor(2) as executor:
         with (
-            gate.acquire(True, lambda: False),
-            gate.acquire(True, lambda: False),
-            gate.acquire(True, lambda: False),
+            gate.acquire(lambda: False, auto=True),
+            gate.acquire(lambda: False, auto=True),
+            gate.acquire(lambda: False, auto=True),
         ):
             with (
                 pytest.raises(TimeoutError),
-                gate.acquire(True, lambda: False, timeout=0),
+                gate.acquire(lambda: False, auto=True, timeout=0),
             ):
                 pytest.fail("Fourth request admitted")
             exclusive = executor.submit(run, False)
@@ -86,29 +85,27 @@ def test_gate_drains_and_resumes():
     assert not gate.queue
 
 
-def test_prompt_budget():
+def test_prompt_budget() -> None:
     """Use tokenized templates rather than approximate text length."""
 
+    class Response(io.BytesIO):
+        status = 200
+
     @contextmanager
-    def upstream(path, data):
-        result = (
-            {"prompt": "formatted"}
-            if path == "/apply-template"
-            else {"tokens": [1] * count}
-        )
-        response = io.BytesIO(json.dumps(result).encode())
-        response.status = 200
+    def upstream(path: str, data: object) -> Iterator[io.BytesIO]:
+        result = {"prompt": "formatted"} if path == "/apply-template" else {"tokens": [1] * count}
+        response = Response(json.dumps(result).encode())
         yield response
 
     handler = SimpleNamespace(path="/v1/chat/completions", upstream=upstream)
     budget = GATE["Handler"].budget
-    request = {"messages": [{"role": "user", "content": "hello"}]}
+    request: dict[str, object] = {"messages": [{"role": "user", "content": "hello"}]}
     count = 32768
-    budget(handler, request, True)
+    budget(handler, request, auto=True)
     assert request["max_tokens"] == 8192
     count += 1
     with pytest.raises(ValueError, match="32768"):
-        budget(handler, request, True)
+        budget(handler, request, auto=True)
     with pytest.raises(ValueError, match="8192"):
-        budget(handler, dict(request, max_completion_tokens=8193), True)
-    budget(handler, request, False)
+        budget(handler, dict(request, max_completion_tokens=8193), auto=True)
+    budget(handler, request, auto=False)

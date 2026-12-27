@@ -6,6 +6,13 @@ measured delta its render digest moved on and the reviewed reason; no
 image, port, probe, arg, env, mount, volume, selector, credential
 reference or object set changed unless the text says otherwise.
 
+## LiteLLM Muse profiles
+
+In `9f67d2a41`, adding `muse-auto` and `muse-turbo` to the proxy model
+list changes the LiteLLM render digest from `2d6cbb2f606c` to `d521badd17a5`.
+Both profiles use the internal Muse gateway. Public routes and the
+primary-only branding prefix are unchanged.
+
 ## LiteLLM bridge retirement and Muse input budget
 
 In `d2c8bc251`, the eight-object LiteLLM render in `litellm_fixture.py`
