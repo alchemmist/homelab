@@ -45,6 +45,35 @@ class Foundation(unittest.TestCase):
         assert "readOnlyRootFilesystem: true" in text
         assert "sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2" in text
 
+    def test_boardgames_media_only(self) -> None:
+        """Allow the media reader and sync job, not the public web pods, to reach S3."""
+        assert "rustfs-boardgames-media" not in self.render("--set", "enabled=true")
+        rendered = self.render(
+            "--namespace",
+            "rustfs",
+            "-f",
+            str(ROOT / "charts/rustfs/values-foundation-live.yaml"),
+            "--show-only",
+            "templates/boardgames-media.yaml",
+        )
+        policy = yaml.safe_load(rendered)
+        assert policy["metadata"]["namespace"] == "rustfs"
+        assert policy["spec"]["podSelector"] == {"matchLabels": {"app": "rustfs"}}
+        (rule,) = policy["spec"]["ingress"]
+        assert rule["ports"] == [{"port": 9000, "protocol": "TCP"}]
+        (peer,) = rule["from"]
+        assert peer["namespaceSelector"] == {
+            "matchLabels": {"kubernetes.io/metadata.name": "boardgames"}
+        }
+        (selector,) = peer["podSelector"]["matchExpressions"]
+        media = ROOT / "deploy/boardgames/media.yaml"
+        resources = {doc["kind"]: doc for doc in yaml.safe_load_all(media.read_text())}
+        reader = resources["Deployment"]["spec"]["template"]
+        sync = resources["CronJob"]["spec"]["jobTemplate"]["spec"]["template"]
+        labels = [pod["metadata"]["labels"]["app"] for pod in (reader, sync)]
+        assert "boardgames" not in labels
+        assert selector == {"key": "app", "operator": "In", "values": labels}
+
     def test_protected_routes_and_secret_boundaries(self) -> None:
         """Verify protected routes and the root/gateway Secret boundaries.
 

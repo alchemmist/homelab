@@ -1,0 +1,20 @@
+{{- if and .Values.enabled .Values.boardgamesMedia }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rustfs-boardgames-media
+  namespace: {{ .Release.Namespace | quote }}
+spec:
+  podSelector:
+    matchLabels: {app: rustfs}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: boardgames}}
+          podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [boardgames-media, boardgames-media-sync]
+      ports: [{port: 9000, protocol: TCP}]
+{{- end }}
