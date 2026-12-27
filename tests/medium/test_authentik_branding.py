@@ -139,7 +139,12 @@ class AuthentikBrandingTests(unittest.TestCase):
         assert ":host([part='challenge']) ak-empty-state{--qm-flow-state:active" in css
         assert "@container style(--qm-flow-state:active)" in css
         trace = css.split(":host(ak-stage-flow-error) pre.ak-exception{", 1)[1].split("}", 1)[0]
-        for rule in ("max-height:", "overflow:auto", "white-space:pre-wrap", "overflow-wrap:anywhere"):
+        for rule in (
+            "max-height:",
+            "overflow:auto",
+            "white-space:pre-wrap",
+            "overflow-wrap:anywhere",
+        ):
             assert rule in trace
 
     def test_signup_label_text_has_explicit_ink(self) -> None:
