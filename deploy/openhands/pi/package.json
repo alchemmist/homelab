@@ -1,6 +1,10 @@
 {
+  "private": true,
+  "name": "socrat-canvas-pi",
+  "version": "1.10.0",
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.10.0",
-    "pi-acp": "0.0.36"
+    "@earendil-works/pi-coding-agent": "file:pi-coding-agent-1.10.0-homelab.tar",
+    "pi-acp": "file:pi-acp-0.0.36-homelab.tar",
+    "protobufjs": "file:protobufjs-7.6.6-homelab.tar"
   }
 }

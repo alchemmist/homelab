@@ -1,6 +1,6 @@
 {
   "defaultProvider": "socrat",
-  "defaultModel": "v-deepseek-uc",
+  "defaultModel": "muse-turbo",
   "defaultThinkingLevel": "low",
   "quietStartup": true
 }

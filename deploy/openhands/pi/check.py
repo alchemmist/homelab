@@ -17,6 +17,10 @@ with (
     ) as proc,
 ):
     try:
+        if proc.stdout is None:
+            message = "Missing ACP output pipe"
+            raise RuntimeError(message)
+        response = {}
         for i, (method, params) in enumerate(
             [
                 ("initialize", {"protocolVersion": 1, "clientCapabilities": {}}),
@@ -31,12 +35,15 @@ with (
                 if response.get("id") == i:
                     break
             else:
-                raise RuntimeError("ACP exited early")
+                message = "ACP exited early"
+                raise RuntimeError(message)
             if "error" in response:
                 raise RuntimeError(response["error"]["message"])
             print(method, "OK")
         model = response["result"]["models"]["currentModelId"]
         print(model)
-        assert model == "socrat/v-deepseek-uc"
+        if model != "socrat/muse-turbo":
+            message = "Unexpected ACP model"
+            raise RuntimeError(message)
     finally:
         proc.terminate()

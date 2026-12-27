@@ -15,12 +15,35 @@ import tempfile
 from pathlib import Path
 
 SOURCES = {
+    "@earendil-works/pi-coding-agent": (
+        "1.10.0",
+        "9300XHCA+1ZeRH8QeDhA2JVKhDhRAtyUZ5/goIzDMy0dfmNH+K4/wtLZczrSy10KyULW3c2a6E8XLmHqr6rArg==",
+    ),
+    "pi-acp": (
+        "0.0.36",
+        "/v+bzVxkHApmPWMbd1lVlN2DlgoWZ1mB/nYp3KqSvEkTpT0hT3ydv5c/5zsi6pCc5pjXKGN/nav/8hks6k8Dqg==",
+    ),
+    "protobufjs": (
+        "7.6.6",
+        "dYDWdjSl5RNb7SgPxGQcRU+GtvP7s2fpkrY0r432PcOIaZ0/rBcxEZnQN67iJhFuQiVw754JDoPruPCNdGsbjg==",
+    ),
     "argocd-mcp": (
         "0.9.0",
         "5xfz8JB2ZNCcl/fvkJJnX1aH7AdmSD68cZDY/xzwRoBtoedfDXnwEKN3TBcItFkr0IDpMNR4sXwcsEE4R14trw==",
     ),
 }
-GROUPS = {"argo": ("argocd-mcp",)}
+DEPENDENCY_UPDATES = {
+    "argocd-mcp": {"zod": ("^3.25.0", "^4.6.7")},
+    "pi-acp": {"zod": ("^3.25.0", "4.6.7")},
+    "@earendil-works/pi-coding-agent": {
+        "minimatch": ("11.0.9", "11.0.28"),
+        "semver": ("7.8.5", "7.8.6"),
+    },
+}
+GROUPS = {
+    "pi": ("protobufjs", "pi-acp", "@earendil-works/pi-coding-agent"),
+    "argo": ("argocd-mcp",),
+}
 
 
 def rewrite(name: str, path: str, data: bytes) -> bytes:
@@ -30,11 +53,17 @@ def rewrite(name: str, path: str, data: bytes) -> bytes:
         if (manifest.get("name"), manifest.get("version")) != (name, SOURCES[name][0]):
             msg = f"Unexpected upstream package identity for {name}"
             raise ValueError(msg)
-        if name == "argocd-mcp":
-            if manifest.get("dependencies", {}).get("zod") != "^3.25.0":
-                msg = "Review the new upstream Zod dependency before patching"
+        if (
+            name == "protobufjs"
+            and manifest["scripts"].pop("postinstall") != "node scripts/postinstall"
+        ):
+            msg = "Review the new protobufjs install hook"
+            raise ValueError(msg)
+        for dependency, (old_version, fixed) in DEPENDENCY_UPDATES.get(name, {}).items():
+            if manifest["dependencies"].get(dependency) != old_version:
+                msg = f"Review the new {name} dependency on {dependency}"
                 raise ValueError(msg)
-            manifest["dependencies"]["zod"] = "^4.6.7"
+            manifest["dependencies"][dependency] = fixed
         return (json.dumps(manifest, indent=2) + "\n").encode()
     if name == "argocd-mcp" and path == "package/dist/index.js":
         for old, new, count in (
@@ -96,7 +125,7 @@ def materialize(name: str, directory: Path, *, offline: bool) -> None:
             msg = f"Expected one regular npm pack tarball for {name}@{version}"
             raise ValueError(msg)
         with archives[0].open("rb") as archive:
-            raw = archive.read(4 * 1024 * 1024 + 1)
+            raw = archive.read(8 * 1024 * 1024 + 1)
 
     if hashlib.sha512(raw).digest() != base64.b64decode(digest):
         msg = f"Unexpected upstream SHA-512 for {name}@{version}"

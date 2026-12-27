@@ -4,7 +4,7 @@
       "api": "openai-completions",
       "baseUrl": "http://litellm.llm.svc.cluster.local:4000/v1",
       "apiKey": "SOCRAT_MODEL_KEY",
-      "models": [{"id": "v-deepseek-uc", "contextWindow": 128000, "maxTokens": 8192}]
+      "models": [{"id": "muse-turbo", "contextWindow": 131072, "maxTokens": 16384}]
     }
   }
 }

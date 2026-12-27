@@ -481,6 +481,23 @@ def _npm_lock_document(path: Path) -> dict[str, object] | None:
 
 
 _PATCHED_LOCKS = {
+    "deploy/openhands/pi/package-lock.json": {
+        "@earendil-works/pi-coding-agent": (
+            "1.10.0",
+            "file:pi-coding-agent-1.10.0-homelab.tar",
+            "sha512-UYgO5gjf8uTc1cz+7vUQnietMAXJgA9rG0kdxJiWujX9PYX4MkAzMI4Ce/xzzcLkVXIEa8TTtMrD08UfQqw/Qg==",
+        ),
+        "pi-acp": (
+            "0.0.36",
+            "file:pi-acp-0.0.36-homelab.tar",
+            "sha512-xmKWSHANWNNaOziunMbhEkUOATxEY8PDkdxmNPiP+4BBQA92EXCUMLviN67dpnpkcboTFA6MulZ195S8ie9NZg==",
+        ),
+        "protobufjs": (
+            "7.6.6",
+            "file:protobufjs-7.6.6-homelab.tar",
+            "sha512-D93pBGhupIdpogX/sdDu6Pt+eiKiupzrZdjxdcK4jEpfPa8q2og3uTKaoEfwebLGH5P7PVAc01ULAMXSdlpctg==",
+        ),
+    },
     "deploy/mcp/clients/package-lock.json": {
         "argocd-mcp": (
             "0.9.0",

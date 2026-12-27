@@ -148,7 +148,7 @@ proxy_config:
     disable_env_credential_login: true
     master_key: os.environ/LITELLM_MASTER_KEY
     # UI "Logs" request/response bodies. Applies only to requests after rollout.
-    store_model_in_db: true
+    store_model_in_db: false
     store_prompts_in_spend_logs: true
   litellm_settings:
     callbacks:
@@ -157,19 +157,6 @@ proxy_config:
     request_timeout: 7200
     require_auth_for_metrics_endpoint: true
   model_list:
-    - litellm_params:
-        api_base: http://muse.llm.svc.cluster.local:8000/v1
-        api_key: os.environ/MUSE_API_KEY
-        model: openai/muse-glimmer-1.5-30b
-        stream_timeout: 7200
-        timeout: 7200
-      model_info:
-        access_groups: [socrat-group-local]
-        input_cost_per_token: 0
-        max_input_tokens: 49152
-        max_output_tokens: 16384
-        output_cost_per_token: 0
-      model_name: qwen3.8-27b
     - litellm_params:
         api_base: http://muse.llm.svc.cluster.local:8000/v1
         api_key: os.environ/MUSE_API_KEY
