@@ -42,31 +42,55 @@ then `Middleware/boardgames-https` in `boardgames`. Leave TLS and DNS intact.
 
 ## Same-origin covers
 
-`deploy/boardgames/media.yaml` starts with **zero reader replicas and a suspended
-CronJob**. Do not release the matching frontend before completing the steps below.
+`deploy/boardgames/media.yaml` starts with **zero readers, zero publishers and a suspended
+CronJob**. The [publisher PR](https://github.com/Antropophag/my-boardgames/pull/39)
+removes the independent encoder. Wishlist calls its private Sharp adapter directly;
+there was no existing shared n8n workflow. The new [sub-workflow](../../../scripts/n8n/boardgames/README.md)
+reuses the unchanged `/master` then `/preview` endpoints. No Wishlist PR is needed.
+Only the preview (fit inside 480 × 960) is published. Its immutable key includes the
+`wishlist-preview-v2` profile and preview bytes. The parent owns the BGG source,
+collection snapshot and manifest contract; nginx owns public URLs.
+
+From the my-boardgames checkout, run `uv run --no-project --with pyyaml python scripts/verify_media.py ../homelab ../wishlist`
+with matching checkouts. This disposable Docker check runs the native Wishlist tests,
+then a synthetic games.json entry through real n8n, Sharp, private RustFS and nginx.
+It checks GET/HEAD, anonymous bucket denial, repeat execution and manifest retention
+when the optimizer is stopped. It does not validate production IAM or network policy.
+ Do not release the matching frontend before completing the steps below.
 Both boardgames applications track `main` automatically. The `rustfs` application
 requires a separate authorized manual reconciliation.
 
 1. Prepare a private `boardgames` bucket on the existing RustFS service. In the
    `boardgames` namespace provide two Secrets, each with `AWS_ACCESS_KEY_ID` and
    `AWS_SECRET_ACCESS_KEY`. Use separate machine identities and grant only:
-   - `boardgames-media-writer`: `s3:ListBucket` on `arn:aws:s3:::boardgames` (to
-     distinguish missing keys), `s3:GetObject` and `s3:PutObject` on
-     `arn:aws:s3:::boardgames/*`.
+   - `boardgames-media-writer`: `s3:ListBucket` on `arn:aws:s3:::boardgames`,
+     `s3:GetObject` on `manifest.json` only, `s3:PutObject` on `manifest.json` and
+     `covers/*` in that bucket. Include `PUBLISHER_TOKEN` for the private publisher.
    - `boardgames-media-reader`: `s3:GetObject` on `arn:aws:s3:::boardgames/manifest.json`
      and `arn:aws:s3:::boardgames/covers/*`. No list, originals or writes.
    Keep anonymous access disabled. Verify the denials and do not use root credentials.
 2. Review the rendered `rustfs-boardgames-media` NetworkPolicy and reconcile only
    that new policy from the RustFS application. It allows TCP 9000 to RustFS from
    the two media pod labels in `boardgames`, not the web pods. Confirm the writer
-   can reach `cf.geekdo-images.com` over HTTPS. This change does not add a VPN
-   client or change shared routing.
+   can reach `cf.geekdo-images.com` over HTTPS. Verify the public n8n webhook deny
+   at all entrances before enabling workflows, including the test path. Enable
+   `images.boardgamesWorker: true` in the Wishlist deployment values only after review.
+   Verify only `automation/app=n8n-worker` can reach the publisher and that the
+   optimizer accepts the existing Wishlist pods and these workers, not web pods.
+   The optimizer still has no credentials, egress or public route.
 3. Provision `boardgames-media-ghcr` in `boardgames` as an image pull Secret
    with read-only package access. Verify cluster pull access to the private GHCR
-   image built from `Antropophag/my-boardgames` revision `6e949bc`. Keep both
-   workloads pinned to the same reviewed digest. Set `suspend: false` in Git. The sync job reads
-   `boardgames-data` at minute 15 each hour. It has a 30-minute deadline and cannot
-   overlap another scheduled run. Wait for successful publication of `manifest.json`.
+   image built from `Antropophag/my-boardgames` revision `05cba71`. Keep all three
+   workloads pinned to the same reviewed digest. Set exactly one publisher replica
+   (Recreate). Provision `boardgames-media-trigger` with only `BOARDGAMES_TOKEN`.
+   Follow the [import order](../../../scripts/n8n/boardgames/README.md#import-order)
+   for the two header credentials, shared child and authenticated parent. The trigger
+   has no S3 credentials. After verifying internal connectivity and authorization,
+   set `suspend: false` in Git. At minute 15 the trigger waits for the execution.
+   `/begin` acquires an exclusive lease for the execution ID; `busy` is not a successful
+   publication. The parent waits for each child and ends with `/finish` or `/abort`.
+   A crash leaves a 30-minute idle lease. Do not start a second publisher. Check
+   execution status and wait for successful publication of `manifest.json`.
    A failed download leaves the prior manifest in place. Check the new collection
    against the manifest; the two update paths are asynchronous.
 4. Set `boardgames-media` replicas to 2 in Git. Verify both readers and the web
@@ -78,7 +102,8 @@ requires a separate authorized manual reconciliation.
    - A listed `/images/covers/<hash>-<width>.webp`: 200, decodable WebP,
      `Cache-Control: public, max-age=31536000, immutable`.
    - `/images/originals/<hash>` and `/images/healthz`: 404.
-5. After frontend rollout, check first-cover paint and repeat visits from Russian
+5. Promote the staged `rollout/covers/` client to the root in my-boardgames only
+   after acceptance, following `media/README.md`. Check first-cover paint and repeat visits from Russian
    residential and mobile networks without VPN. Verify in browser network traces
    that images load only from `www.antropophag.ru`.
 
