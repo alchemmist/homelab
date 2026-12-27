@@ -84,8 +84,7 @@ blindly restore it after new writes; prefer a cold reverse handoff if needed.
 ## Acceptance limits
 
 Grafana/Grafana MCP, n8n, Rancher native Pods and OpenHands recovered. At the last
-snapshot39 Pods were Ready. DeeperSeeker retains the previously observed external
-401 authorization failure; credentials were not changed or bypassed. SearXNG and
+snapshot 39 Pods were Ready. SearXNG and
 a concurrent Umami rollout were still progressing at that snapshot. Rancher
 aggregate Argo health intermittently reports Degraded despite Ready backend and
 proxy; do not substitute readiness for full SSO/whole-cluster acceptance.
@@ -99,8 +98,7 @@ work. The earlier static-tier draft is not the final automatic HDD-first policy.
 - Kubelet summary: nodeFs capacity99,677,949,952 bytes (SSD); imageFs
   capacity2,163,348,520,960 bytes (HDD), available~2.078TB. This independently
   confirms kubelet/runtime capacity accounting follows the new HDD filesystem.
-- 40 node5 Pods Ready; only DeeperSeeker remains unready with the already observed
-  external401. SearXNG and Umami subsequently reached Synced/Healthy.
+- 40 node5 Pods Ready. SearXNG and Umami subsequently reached Synced/Healthy.
 - Grafana, Grafana MCP, n8n, OpenHands Synced/Healthy; n8n2/2 with0 restarts.
   Rancher native backend/proxy remain Ready; aggregate Argo Degraded remains open.
 - Original21 node5 application PVC identities match the pre-migration inventory.

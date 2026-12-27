@@ -211,11 +211,11 @@ def eligible(
             (
                 "Deployment",
                 candidate,
-            ): "582154e5fdc629f09e5d56eea80529609dd0bcb3cca422022dd6811532098b97",
+            ): "0b279dac03133c033fe47e51464b258ba01c6925243bfdb524a87a68fe72c01d",
             (
                 "Deployment",
                 name,
-            ): "a5368ef5565848ea7879f09381b4908f24984e80d6e5c78139fdafb256409336",
+            ): "d1a9e9d132a880a312d3130ea3e06b65eb10ff570b33d8fcb993dcd64b6af61f",
             (
                 "NetworkPolicy",
                 candidate,

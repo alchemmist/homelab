@@ -1,0 +1,43 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: monori-cache-hook
+  namespace: arc-runners
+data:
+  seed.sh: |
+    #!/usr/bin/env bash
+    set -u
+    seed() (
+      local client=$1 sha=$2 target=$3 scratch
+      if [[ -e $HOME/$target ]]; then return 0; fi
+      scratch=$(mktemp -d) || return 1
+      trap 'rm -rf -- "$scratch"' EXIT
+      curl -q --noproxy '*' --proto '=http' -fsS --connect-timeout 1 --max-time 4 \
+        --retry 2 --retry-connrefused --retry-max-time 3 \
+        --max-filesize 134217728 \
+        "http://monori-cache.arc-runners.svc.cluster.local:8080/$sha.tar.zst" \
+        -o "$scratch/archive" || return 1
+      echo "$sha  $scratch/archive" | sha256sum --check --status || return 1
+      tar --zstd -xf "$scratch/archive" -C "$scratch" --no-same-owner || return 1
+      mkdir -p "$HOME/$(dirname "$target")" || return 1
+      mv -T "$scratch/$target" "$HOME/$target" || return 1
+      echo "Socrat: $client seed verified and restored"
+    )
+    if [[ ${SOCRAT_NODE:-} == socrat-5 && ${GITHUB_REPOSITORY:-} == alchemmist/monori ]]; then
+      case ${GITHUB_JOB:-} in
+      prettier|lint-md)
+        seed npm 558726981563062d3e6cbf9125d3e452a021621898ce08a6d4cd7be7eac62fe3 .npm/_cacache ||
+          echo 'Socrat: npm seed skipped'
+        ;;
+      rust-fmt|rust-clippy|rust-cargo-test|rust-cargo-replay)
+        seed cargo 00619870602c4f9599b35b3ceb5fe6fa4b077389c4c5da84a37955c1e1eedbc3 \
+          .cargo/registry ||
+          echo 'Socrat: Cargo seed skipped'
+        ;;
+      python-ruff|python-ruff-format|python-bandit|python-vulture|python-pytest-unit|ci-unit)
+        seed uv 33588027d520cd65ba90c5dd08c375bdf452fdfe15d9109dda488be40f4f28de .cache/uv ||
+          echo 'Socrat: uv seed skipped'
+        ;;
+      esac
+    fi

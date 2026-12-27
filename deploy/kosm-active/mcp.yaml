@@ -101,6 +101,9 @@ spec:
             httpGet:
               path: /readyz
               port: oauth
+              httpHeaders:
+                - name: X-Forwarded-Proto
+                  value: https
           resources:
             requests: {cpu: 25m, memory: 64Mi}
             limits: {memory: 256Mi}

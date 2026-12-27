@@ -238,7 +238,7 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
           readinessProbe:
             httpGet:
-              path: /healthz
+              path: /healthz/readiness
               port: http
             initialDelaySeconds: 10
           livenessProbe:

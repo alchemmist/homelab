@@ -8,6 +8,9 @@ resources:
   - pod-memory.yaml
   - postgres-network.yaml
   - system-controller.yaml
+generatorOptions:
+  annotations:
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
 configMapGenerator:
   - name: beta-reconciler
     namespace: monori-beta
