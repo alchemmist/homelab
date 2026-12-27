@@ -4,7 +4,10 @@ import datetime as dt
 import runpy
 import unittest
 from pathlib import Path
+from typing import override
 from unittest.mock import Mock, patch
+
+import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/harbor-cleanup.py"
 
@@ -12,6 +15,7 @@ SCRIPT = Path(__file__).resolve().parents[2] / "scripts/harbor-cleanup.py"
 class HarborCleanupTests(unittest.TestCase):
     """Exercise bounded retries and state checks."""
 
+    @override
     def setUp(self) -> None:
         """Load a fresh script and isolate external calls."""
         self.remove = runpy.run_path(str(SCRIPT))["remove"]
@@ -36,7 +40,7 @@ class HarborCleanupTests(unittest.TestCase):
         """Require read-back before a second DELETE."""
         self.api.side_effect = [self.old, self.error, self.old, None]
         self.attempt()
-        self.assertEqual([len(c.args) for c in self.api.call_args_list], [1, 2, 1, 2])
+        assert [len(c.args) for c in self.api.call_args_list] == [1, 2, 1, 2]
 
     def test_absent_or_changed(self) -> None:
         """Never repeat a write when the artifact vanished or changed."""
@@ -44,21 +48,21 @@ class HarborCleanupTests(unittest.TestCase):
             self.api.reset_mock()
             self.api.side_effect = [self.old, self.error, item]
             self.attempt()
-            self.assertEqual(self.api.call_count, 3)
+            assert self.api.call_count == 3
 
     def test_new_pin(self) -> None:
         """Protect a deployment added during backoff."""
         self.pins.return_value = {self.old["digest"]}
         self.api.side_effect = [self.old, self.error, self.old]
         self.attempt()
-        self.assertEqual(self.api.call_count, 3)
+        assert self.api.call_count == 3
 
     def test_bounded(self) -> None:
         """Propagate persistent deadlocks after three attempts."""
         self.api.side_effect = [self.old, self.error] * 3
-        with self.assertRaises(self.scope["DeadlockError"]):
+        with pytest.raises(self.scope["DeadlockError"]):
             self.attempt()
-        self.assertEqual(self.api.call_count, 6)
+        assert self.api.call_count == 6
 
     def test_http_status(self) -> None:
         """Only a specific PostgreSQL failure permits replay."""
@@ -68,7 +72,7 @@ class HarborCleanupTests(unittest.TestCase):
             Path, "read_text", return_value='{"name":"robot$homelab+agent","secret":"fake"}'
         ):
             api.__globals__["run"] = run
-            with self.assertRaises(api.__globals__["DeadlockError"]):
+            with pytest.raises(api.__globals__["DeadlockError"]):
                 api("test", "DELETE")
-            with self.assertRaisesRegex(RuntimeError, "HTTP 500"):
+            with pytest.raises(RuntimeError, match="HTTP 500"):
                 api("test", "DELETE")

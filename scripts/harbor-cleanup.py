@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TypedDict, cast
 
 PAGE_SIZE = 20
+RETRY_DELAYS = (0, 5, 20)
 
 
 class Tag(TypedDict):
@@ -154,7 +155,7 @@ def eligible(item: Artifact, pins: set[str], cutoff: dt.datetime) -> bool:
 def remove(repo: str, old: Artifact, pins: set[str], cutoff: dt.datetime) -> None:
     """Revalidate before every attempt; only retry confirmed transaction deadlocks."""
     path = f"{repo}/artifacts/{old['digest']}"
-    for delay in (0, 5, 20):
+    for delay in RETRY_DELAYS:
         if delay:
             time.sleep(delay)
             pins.update(protected())
@@ -172,7 +173,7 @@ def remove(repo: str, old: Artifact, pins: set[str], cutoff: dt.datetime) -> Non
             api(path, "DELETE")
         except DeadlockError:
             print("Deadlock", path, flush=True)
-            if delay == 20:
+            if delay == RETRY_DELAYS[-1]:
                 raise
         else:
             print("Deleted", repo, old["digest"], flush=True)
