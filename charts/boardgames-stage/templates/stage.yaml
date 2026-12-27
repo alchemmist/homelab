@@ -3,7 +3,7 @@
 {{- fail "Use only the dedicated boardgames-stage namespace" }}
 {{- end }}
 {{- if not (regexMatch "^sha256:[a-f0-9]{64}$" .Values.imageDigest) }}
-{{- fail "Set imageDigest to a verified Harbor sha256 digest" }}
+{{- fail "Set imageDigest to a verified GHCR sha256 digest" }}
 {{- end }}
 ---
 apiVersion: networking.k8s.io/v1

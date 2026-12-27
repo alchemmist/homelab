@@ -1,7 +1,7 @@
 {{- define "boardgames-stage.pod" -}}
 automountServiceAccountToken: false
 imagePullSecrets:
-  - name: boardgames-pull
+  - name: boardgames-api-ghcr
 securityContext:
   fsGroup: 10001
   runAsNonRoot: true
@@ -19,7 +19,7 @@ volumes:
       name: boardgames-postgres-ca
 containers:
   - name: {{ .role }}
-    image: harbor.socrat.alchemmist.xyz/homelab/boardgames-api@{{ .digest }}
+    image: ghcr.io/antropophag/my-boardgames-api@{{ .digest }}
     imagePullPolicy: IfNotPresent
     securityContext:
       allowPrivilegeEscalation: false
