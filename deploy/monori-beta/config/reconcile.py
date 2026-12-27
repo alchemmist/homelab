@@ -268,7 +268,10 @@ def cleanup_rate_limited(error: HTTPError) -> bool:
 
 
 def cleanup_previews(existing: dict[str, KubeItem], opened: set[str]) -> None:
-    """Remove previews only after confirming the pull request cleanup window."""
+    """Remove previews only after confirming the pull request cleanup window.
+
+    Rotate anonymous checks past retained PRs older than the summary page.
+    """
     candidates = existing.keys() - opened
     if len(candidates) > 1:
         recent = cast(
@@ -281,7 +284,6 @@ def cleanup_previews(existing: dict[str, KubeItem], opened: set[str]) -> None:
                 candidates.discard(f"monori-pr-{summary['number']}")
     ordered = sorted(candidates, key=lambda name: int(name.removeprefix("monori-pr-")))
     if ordered and not GITHUB_TOKEN_FILE.is_file():
-        # Rotate across records older than the summary page, even if a retained PR is first.
         tick = int(datetime.now(UTC).timestamp()) // 600
         start = tick % len(ordered)
         ordered = ordered[start : start + ANONYMOUS_CLEANUP_LIMIT]

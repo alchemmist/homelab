@@ -1,6 +1,6 @@
 {
   "auditedAt": "2026-11-07",
-  "scope": "All 49 current Argo Applications plus all Deployment/StatefulSet/DaemonSet instances and running systemd services on all four nodes; one-off Jobs/CronJobs are supporting automation, not independent user APIs. Upstream negative findings are point-in-time, not claims that MCP can never exist. Pod inventory also records directly operator-owned CNPG/database Pods and supporting jobs, without env/Secret contents.",
+  "scope": "Historical live inventory at auditedAt; subsequent application decisions are Git-only reviews, not live verification. Original scope: 49 Argo Applications plus all Deployment/StatefulSet/DaemonSet instances and running systemd services on all four nodes; one-off Jobs/CronJobs are supporting automation, not independent user APIs. Upstream negative findings are point-in-time, not claims that MCP can never exist. Pod inventory also records directly operator-owned CNPG/database Pods and supporting jobs, without env/Secret contents.",
   "applications": [
     {
       "application": "alertmanager",
@@ -368,6 +368,66 @@
       "application": "mariadb-platform",
       "decision": "no-client",
       "reason": "The platform MariaDB declares clusters, credentials, NetworkPolicies and instrumentation only. SQL is not an MCP endpoint; no database credential or new client is authorized."
+    },
+    {
+      "application": "arc-controller",
+      "decision": "not-selected",
+      "reason": "Runner controller administration is outside the read-only diagnostics scope."
+    },
+    {
+      "application": "arc-monori",
+      "decision": "not-selected",
+      "reason": "Runner scale set configuration belongs in Git; no runner management connector selected."
+    },
+    {
+      "application": "boardgames",
+      "decision": "not-selected",
+      "reason": "Public game catalog; no application management connector selected."
+    },
+    {
+      "application": "moex",
+      "decision": "not-selected",
+      "reason": "Market data service; no application management connector selected."
+    },
+    {
+      "application": "monori-beta",
+      "decision": "not-selected",
+      "reason": "Preview lifecycle belongs to the reconciler, not an interactive connector."
+    },
+    {
+      "application": "monori-foundation",
+      "decision": "not-selected",
+      "reason": "Database isolation and namespace ownership stay in Git; no database access requested."
+    },
+    {
+      "application": "rabbitmq-cluster-operator",
+      "decision": "not-selected",
+      "reason": "Cluster lifecycle belongs to the RabbitMQ operator."
+    },
+    {
+      "application": "rabbitmq-platform",
+      "decision": "not-selected",
+      "reason": "Broker configuration stays in Git; no message or queue access requested."
+    },
+    {
+      "application": "rabbitmq-topology-operator",
+      "decision": "not-selected",
+      "reason": "Topology reconciliation belongs to the operator."
+    },
+    {
+      "application": "socrat-compute-api",
+      "decision": "not-selected",
+      "reason": "Compute job submission is outside the read-only diagnostics scope."
+    },
+    {
+      "application": "socrat-compute-kueue",
+      "decision": "not-selected",
+      "reason": "Queue admission is managed by Kueue, not an interactive connector."
+    },
+    {
+      "application": "monori-dev",
+      "decision": "not-selected",
+      "reason": "Internal development instance; no interactive management or database connector selected."
     }
   ],
   "workloads": [
