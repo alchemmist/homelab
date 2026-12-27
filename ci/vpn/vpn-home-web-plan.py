@@ -123,6 +123,7 @@ def prepare(template: Snapshot, runtime: Snapshot) -> Snapshot:
 
 HOME_AUTHORITIES = (
     "alchemmist.xyz",
+    "antropophag.ru",
     "argocd.socrat.alchemmist.xyz",
     "auth.socrat.alchemmist.xyz",
     "bot.socrat.alchemmist.xyz",
@@ -163,6 +164,7 @@ HOME_AUTHORITIES = (
     "wiki.socrat.alchemmist.xyz",
     "wishlist.alchemmist.xyz",
     "www.alchemmist.xyz",
+    "www.antropophag.ru",
 )
 
 

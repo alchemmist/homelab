@@ -45,12 +45,9 @@ def test_preview_ingress() -> None:
     """No new access to console or from other Monori pods."""
     args = ["helm", "template", "rustfs", "charts/rustfs", "-n", "rustfs"]
     assert (
-        "rustfs-monori-previews"
-        not in command([*args, "--set", "enabled=true"], timeout=60).stdout
+        "rustfs-monori-previews" not in command([*args, "--set", "enabled=true"], timeout=60).stdout
     )
-    live = command(
-        [*args, "-f", "charts/rustfs/values-foundation-live.yaml"], timeout=60
-    ).stdout
+    live = command([*args, "-f", "charts/rustfs/values-foundation-live.yaml"], timeout=60).stdout
     policy = next(
         obj
         for obj in yaml.safe_load_all(live)

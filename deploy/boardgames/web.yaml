@@ -1,0 +1,140 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: boardgames-nginx
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      server_name antropophag.ru;
+      return 301 https://www.antropophag.ru$request_uri;
+    }
+    server {
+      listen 8080 default_server;
+      server_name www.antropophag.ru;
+      root /site/web;
+      etag off;
+      if_modified_since off;
+      add_header Cache-Control no-cache;
+      location ~ /\. { return 404; }
+      location /assets/ { root /site; }
+      location /fonts/ { root /site; }
+      location /data/ { root /site; }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: boardgames
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: boardgames}
+  template:
+    metadata:
+      labels: {app: boardgames}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: web
+          image: >-
+            nginxinc/nginx-unprivileged@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+          command: [nginx, -g, daemon off;]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /data/games.json, port: http}
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: config, mountPath: /etc/nginx/conf.d, readOnly: true}
+            - {name: web, mountPath: /site/web, readOnly: true}
+            - {name: assets, mountPath: /site/assets, readOnly: true}
+            - {name: fonts, mountPath: /site/fonts, readOnly: true}
+            - {name: data, mountPath: /site/data, readOnly: true}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: config
+          configMap: {name: boardgames-nginx}
+        - name: web
+          configMap: {name: boardgames-web}
+        - name: assets
+          configMap: {name: boardgames-assets}
+        - name: fonts
+          configMap: {name: boardgames-fonts}
+        - name: data
+          configMap: {name: boardgames-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: boardgames
+spec:
+  selector: {app: boardgames}
+  ports:
+    - {port: 80, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: boardgames
+  labels:
+    homelab.alchemmist.xyz/public-web: "true"
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-http01
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [antropophag.ru]
+      secretName: boardgames-tls
+  rules:
+    - host: antropophag.ru
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: boardgames
+                port: {number: 80}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: boardgames-www
+  labels:
+    homelab.alchemmist.xyz/public-web: "true"
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-http01
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [www.antropophag.ru]
+      secretName: boardgames-www-tls
+  rules:
+    - host: www.antropophag.ru
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: boardgames
+                port: {number: 80}
+...

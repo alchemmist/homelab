@@ -21,9 +21,7 @@ HELM_PHASES = {
 
 def _recognized(value: object, phases: set[str]) -> bool:
     """Reject empty, mixed or misspelled lifecycle annotations."""
-    return isinstance(value, str) and all(
-        part.strip() in phases for part in value.split(",")
-    )
+    return isinstance(value, str) and all(part.strip() in phases for part in value.split(","))
 
 
 def _resources(doc: dict[str, object]) -> Iterator[dict[str, object]]:
@@ -37,10 +35,7 @@ def _resources(doc: dict[str, object]) -> Iterator[dict[str, object]]:
 
 def _ttl_conflict(doc: dict[str, object]) -> bool:
     """Check only desired standalone Jobs; child Jobs have a different lifecycle."""
-    if (
-        doc.get("kind") != "Job"
-        or view(doc["spec"]).get("ttlSecondsAfterFinished") is None
-    ):
+    if doc.get("kind") != "Job" or view(doc["spec"]).get("ttlSecondsAfterFinished") is None:
         return False
     annotations = view(view(doc["metadata"]).get("annotations") or {})
     if "argocd.argoproj.io/hook" in annotations:
@@ -58,9 +53,7 @@ def test_self_healing_applications_do_not_recreate_expiring_jobs() -> None:
     for target in targets:
         assert {"id", "source", "release"} <= target.keys(), target.keys()
         app = yaml.safe_load((ROOT / target["source"]).read_text())
-        assert isinstance(app, dict) and isinstance(app.get("spec"), dict), target[
-            "source"
-        ]
+        assert isinstance(app, dict) and isinstance(app.get("spec"), dict), target["source"]
         policy = view(view(app["spec"]).get("syncPolicy") or {})
         automated = view(policy.get("automated") or {})
         if "automated" not in policy:
@@ -123,6 +116,4 @@ def test_rendered_list_jobs() -> None:
     }
     group = {"kind": "List", "items": [{**job, "kind": "CronJob"}, job]}
     docs = _resources({"kind": "List", "items": [group]})
-    assert [view(doc["metadata"])["name"] for doc in docs if _ttl_conflict(doc)] == [
-        "expires"
-    ]
+    assert [view(doc["metadata"])["name"] for doc in docs if _ttl_conflict(doc)] == ["expires"]

@@ -6,6 +6,16 @@ measured delta its render digest moved on and the reviewed reason; no
 image, port, probe, arg, env, mount, volume, selector, credential
 reference or object set changed unless the text says otherwise.
 
+## LiteLLM bridge retirement and Muse input budget
+
+In `d2c8bc251`, the eight-object LiteLLM render in `litellm_fixture.py`
+moves from `fa5ffb79cb72` to `2d6cbb2f606c`. The `litellm-config` ConfigMap
+removes `o-deepseek` and reduces `qwen3.8-27b` max input tokens from 114688
+to 49152. The Deployment drops `DEEPSEEK_PROXY_API_KEY` (the
+`deeperseeker-upstream` Secret reference) and updates `checksum/config`.
+Restoring only those fields reproduces the previous digest exactly. The
+other six objects, public routes and branding prefix are unchanged.
+
 ## Socrat bot image promotion 12d18200d
 
 The bot owner digest moves from `90762f8309e8` to `9e0426ef8376`.
