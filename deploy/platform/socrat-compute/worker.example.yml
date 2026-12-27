@@ -1,0 +1,10 @@
+---
+k3s_worker_profile: compute
+k3s_worker_extra_node_labels:
+  - socrat.lab/pool=lab-01
+k3s_worker_taints:
+  - socrat.lab/dedicated=compute:NoSchedule
+k3s_worker_compute_reserved_cpus: 0-1,8-9
+k3s_worker_system_reserved: cpu=2,memory=4Gi
+k3s_worker_kube_reserved: cpu=2,memory=2Gi
+k3s_worker_swap_enabled: false

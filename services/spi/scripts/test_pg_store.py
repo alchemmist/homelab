@@ -4,7 +4,6 @@ import hashlib
 import os
 import sys
 import unittest
-from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,10 +17,16 @@ from core import LLM_MINUTE_TOKEN_LIMIT, Store
 
 url = os.environ["SPI_TEST_PG"]
 schemas: set[str] = set()
-orig: Callable[[Store, object, int], None] = Store.__init__
+orig = Store.__init__
 
 
-def init(self: Store, path: object, minute_token_limit: int = LLM_MINUTE_TOKEN_LIMIT) -> None:
+def init(
+    self: Store,
+    path: object,
+    minute_token_limit: int = LLM_MINUTE_TOKEN_LIMIT,
+    *,
+    rabbit_dispatch: bool = False,
+) -> None:
     """Point each test Store at its own temporary Postgres schema."""
     schema = "test_" + hashlib.sha256(str(path).encode()).hexdigest()[:24]
     if schema not in schemas:
@@ -31,7 +36,7 @@ def init(self: Store, path: object, minute_token_limit: int = LLM_MINUTE_TOKEN_L
     with patch.dict(
         os.environ, SPI_POSTGRES_URL=make_conninfo(url, options="-c search_path=" + schema)
     ):
-        orig(self, path, minute_token_limit)
+        orig(self, path, minute_token_limit, rabbit_dispatch=rabbit_dispatch)
 
 
 try:

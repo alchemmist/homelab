@@ -6,7 +6,22 @@ measured delta its render digest moved on and the reviewed reason; no
 image, port, probe, arg, env, mount, volume, selector, credential
 reference or object set changed unless the text says otherwise.
 
+## Socrat bot image promotion 12d18200d
+
+The bot owner digest moves from `90762f8309e8` to `9e0426ef8376`.
+Replacing the single rendered `9ab36b302e73` image digest with its prior
+`df6da29b4e21` value exactly reproduces the previous pin. The tag is not
+rendered; routes, credentials and all other manifest fields are unchanged.
+
 ## spi-triage
+
+The Common dispatch promotion moves `27d1963b0d72` to `c8d2c457c60e`.
+The worker, its two init containers, the queue UI and the GitHub broker
+CronJob move to the shared `2930296b6058` image index. Only the worker gets
+`SPI_RABBITMQ_DISPATCH=true`, a read-only projection of the SPI tenant CA,
+username and password at `/rabbitmq`, and TCP 5671 egress to RabbitMQ Common.
+The previous values reproduce the previous pin. The rendered HTTP entry,
+selectors, ingress rules, ports and service identities are unchanged.
 
 The worker NetworkPolicy adds `10.250.0.41/32` (socrat-5) to the existing
 Kubernetes API egress rule on TCP 6443 for evidence reads. Removing just
@@ -183,3 +198,17 @@ Owners, aliases, hosts, routes, services and refusal codes are unchanged;
 membership/bridge/probe behavior tests pass byte-identically.
 
 SPI release promotion and transport adapter: full render `86d0ec815aa0e9a11adcebeefecbd8fe9b35c4925e19900fd048abedb7a57c02` → `cafdce7613ed93972ca1de50723cd8065131a2c6bc38d3f0d29590d1767c2751`. Comparison against `a71586d40` changes five image references and only the retarget-bot init command argument; route, auth and Service objects are identical.
+
+## Socrat bot Quality Graph upgrade
+
+The image rollout in `e7c181394` follows the CI dependency update in
+`socrat-bot@5db2360`. The complete render moves to `41059ebe85af`.
+Substituting only the previous image tag and digest reproduces the exact
+prior `9e0426ef8376` render. Routing, ports and workload placement are unchanged.
+
+## Socrat bot Wishlist verifier
+
+The complete render moves from `5b07132f8d45` to `aba9b7eb5afa`. Only the
+bot Deployment gains the `wishlist-notifications` Secret volume and its
+read-only `/run/notify` mount. Setting `wishlistNotifications=false`
+reproduces the previous digest exactly. Public routes are unchanged.

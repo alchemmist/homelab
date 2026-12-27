@@ -1,0 +1,30 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: monori-beta-kosm-names}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [platform.kosm.io]
+        apiVersions: [v1alpha1]
+        operations: [CREATE, UPDATE]
+        resources: [kosmservices]
+  validations:
+    - expression: >-
+        request.namespace == 'monori-beta' ?
+        object.metadata.name.matches('^monori-pr-[1-9][0-9]*$') :
+        !object.metadata.name.startsWith('monori-pr-')
+      message: Monori preview routes are reserved for numbered services in monori-beta.
+    - expression: >-
+        request.namespace != 'monori-beta' || (object.spec.port == 8000 &&
+        object.spec.postgres == 'pg-internal' && object.spec.retention == 'delete' &&
+        object.spec.image.startsWith('harbor.socrat.alchemmist.xyz/monori-beta/' +
+        object.metadata.name + '@sha256:'))
+      message: A preview must use its own immutable image on port 8000.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: monori-beta-kosm-names}
+spec:
+  policyName: monori-beta-kosm-names
+  validationActions: [Deny]

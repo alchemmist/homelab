@@ -50,7 +50,7 @@ resuming the API.
 ## Public entrance admission
 
 The public API Ingress is present only in the activation overlay. Admit the exact API
-hostname `kosm.apps.socrat.alchemmist.xyz` through the
+hostname `api.kosm.socrat.alchemmist.xyz` through the
 [managed public-web procedure](../../tools/public_web_dns/README.md).
 Verify the expected backend response and hostname/TLS on every eligible
 entrance before publishing the name. The two pilot names check the entrance and the initial end-to-end deployment.
@@ -69,7 +69,7 @@ uv run --locked python -m tools.public_web_dns.kosm_preflight
 The probe does not turn on the public Ingress or write the DNS zone. The managed wildcard supplies the pilot hostnames and subsequent service names.
 
 For general app deployment, admit the sandbox suffix once. Publish the
-managed wildcard `*.apps.socrat.alchemmist.xyz` only after a common sandbox
+managed wildcard `*.kosm.socrat.alchemmist.xyz` only after a common sandbox
 route and canary pass TLS and backend checks on each eligible entrance.
 Provision the wildcard certificate with DNS-01 for the shared ingress.
 Kosm already derives each host from `service.name` in the repo manifest.
@@ -121,13 +121,13 @@ steps below to locate the failure before rerunning.
    Wait for the API to become ready and for `Certificate/kosm-wildcard-tls`
    to report `Ready=True`. On reactivation, confirm Argo recreated
    `Ingress/kosm-public-api` in `kosm-test`.
-3. Check `kosm.apps.socrat.alchemmist.xyz` and
-   `canary.apps.socrat.alchemmist.xyz` on each eligible entrance using its
+3. Check `api.kosm.socrat.alchemmist.xyz` and
+   `canary.kosm.socrat.alchemmist.xyz` on each eligible entrance using its
    fixed IP and the hostname as TLS SNI. Verify that the served certificate
    is trusted and covers both names through the wildcard SAN
-   `*.apps.socrat.alchemmist.xyz`. Both health probes must return `204`.
+   `*.kosm.socrat.alchemmist.xyz`. Both health probes must return `204`.
    Stage the test app for the full preflight and require
-   `hello.apps.socrat.alchemmist.xyz` to return its own response. Check an
+   `hello.kosm.socrat.alchemmist.xyz` to return its own response. Check an
    unrelated hostname to confirm it retains its route.
 4. After admission, apply the reviewed managed cohort to the selector and
    all authoritative writers using the
@@ -166,8 +166,8 @@ while leaving the previously applied public Ingress in the cluster.
 
    ```sh
    curl --noproxy '*' --max-time 10 --include \
-     --resolve "kosm.apps.socrat.alchemmist.xyz:443:${entrance_ip}" \
-     https://kosm.apps.socrat.alchemmist.xyz/healthz
+     --resolve "api.kosm.socrat.alchemmist.xyz:443:${entrance_ip}" \
+     https://api.kosm.socrat.alchemmist.xyz/healthz
    ```
 
    Confirm each entrance has no route to the Kosm backend for that hostname.

@@ -42,7 +42,7 @@ def run(
         llm_url.rstrip("/") + "/chat/completions",
         data=json.dumps(
             {
-                "model": "qwen3.8-27b",
+                "model": "muse-glimmer-1.5-30b",
                 "temperature": 0.1,
                 "max_tokens": 1500,
                 "response_format": {"type": "json_object"},

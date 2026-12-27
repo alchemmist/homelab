@@ -183,6 +183,33 @@ class PostgresDB(Database):
         """Open a fresh autocommit connection to the Postgres database."""
         return psycopg.connect(self.url, autocommit=True)
 
+    def enqueue(self, wallpaper_id: str, filename: str) -> None:
+        """Use the row itself as the durable outbox, distinct from legacy uploads."""
+        with self._conn() as conn:
+            conn.execute(
+                "INSERT INTO wallpaper (id, filename, status) VALUES (%s, %s, 'queued')",
+                (wallpaper_id, filename),
+            )
+
+    def next_ticket(self) -> str | None:
+        """Select only unclaimed new uploads, never old processing rows."""
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT id FROM wallpaper WHERE status='queued' ORDER BY created_at,id LIMIT 1"
+            ).fetchone()
+            return str(row[0]) if row else None
+
+    def claim_ticket(self, wallpaper_id: str) -> bool:
+        """Commit ownership before settlement even across concurrent consumers."""
+        with self._conn() as conn:
+            return (
+                conn.execute(
+                    "UPDATE wallpaper SET status='processing' WHERE id=%s AND status='queued'",
+                    (wallpaper_id,),
+                ).rowcount
+                == 1
+            )
+
     @override
     def insert(self, wallpaper_id: str, filename: str) -> None:
         """Add a wallpaper row in the initial uploaded status."""

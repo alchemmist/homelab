@@ -198,3 +198,37 @@ def test_status_page_catalog_tracks_gatus_not_retired_kuma() -> None:
     assert "uptime-kuma" not in catalog
     assert catalog["gatus"]["github"] == "TwiN/gatus"
     assert catalog["gatus"]["current"] == chart["appVersion"]
+
+
+def test_quota_reset_retries_only_blocked_repositories() -> None:
+    """Stop on exhaustion and retain successful probes across the retry."""
+    watch = load_module()
+    targets = [{"id": app, "github": app, "current": "1.0.0"} for app in "abc"]
+    headers = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "200"}
+    exhausted = watch.urllib.error.HTTPError("", 403, "quota", headers, None)
+    ok = [{"tag_name": "1.0.0"}]
+    state = watch.State()
+    with (
+        patch.object(watch, "fetch_releases", side_effect=[ok, exhausted, ok, ok]) as fetch,
+        patch.object(watch.time, "time", return_value=100),
+        patch.object(watch.time, "sleep") as sleep,
+    ):
+        watch.refresh_once(state, targets, 20, 21600)
+    sleep.assert_called_once_with(110)
+    assert [call.args[0] for call in fetch.call_args_list] == list("abbc")
+    assert state.body.count(b"} 1\n") == 3
+
+
+def test_truncated_release_response_cannot_stop_refresh() -> None:
+    """Retry one truncated read and isolate repeated failures to their repository."""
+    watch = load_module()
+    targets = [{"id": app, "github": app, "current": "1.0.0"} for app in "abc"]
+    broken = watch.http.client.IncompleteRead(b"partial")
+    ok = [{"tag_name": "1.0.0"}]
+    state = watch.State()
+    responses = [broken, ok, broken, broken, ok]
+    with patch.object(watch, "fetch_releases", side_effect=responses) as fetch:
+        watch.refresh_once(state, targets, 20, 21600)
+    assert [call.args[0] for call in fetch.call_args_list] == list("aabbc")
+    assert b'socrat_software_update_check_success{app="b"} 0' in state.body
+    assert state.body.count(b"} 1\n") == 2

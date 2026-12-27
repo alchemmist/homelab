@@ -101,7 +101,7 @@ def create_model_secret() -> None:
             data=json.dumps(
                 {
                     "key_alias": "openhands-monori",
-                    "models": ["v-deepseek-uc", "qwen3.8-27b"],
+                    "models": ["v-deepseek-uc", "muse-glimmer-1.5-30b"],
                     "max_parallel_requests": 3,
                     "metadata": {"purpose": "owner-approved OpenHands; no paid fallback"},
                 }
@@ -143,15 +143,14 @@ def create_model_secret() -> None:
 def main() -> None:
     """Provision the scoped OpenHands model key and native agent settings.
 
-    o-deepseek rpm is shared: the scoped key must not hold
-    that model, parallelism stays at least 3 and is never
+    Parallelism stays at least three and is never
     lowered below the live key. Input travels on a private
     exec stream, not argv, logs, chat or Git.
     """
     dry = os.environ.get("PROVISION_OPENHANDS_DRY_RUN") == "1"
     current = kube_secret("openhands", "openhands-model")
     if dry and not monori_secret_current(current):
-        print("dry-run: would create openhands-monori without o-deepseek, max_parallel_requests 3")
+        print("dry-run: would create openhands-monori, max_parallel_requests 3")
         return
     if not monori_secret_current(current):
         create_model_secret()
@@ -202,7 +201,7 @@ def main() -> None:
         )
         live_parallel = int(info.get("max_parallel_requests") or 0)
         parallel = max(live_parallel, 3)
-        models = ["v-deepseek-uc", "qwen3.8-27b"]
+        models = ["v-deepseek-uc", "muse-glimmer-1.5-30b"]
         if dry:
             print(
                 "dry-run openhands-monori models",

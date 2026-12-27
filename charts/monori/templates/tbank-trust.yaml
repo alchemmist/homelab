@@ -1,0 +1,11 @@
+{{- if .Values.tbankFirefoxTrust }}
+{{- $db := required "missing T-Bank NSS database" (.Files.Get "files/tbank-cert9.db") }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: monori-tbank-{{ sha256sum $db | trunc 16 }}
+  namespace: {{ .Release.Namespace | quote }}
+immutable: true
+binaryData:
+  cert9.db: {{ $db | b64enc | quote }}
+{{- end }}

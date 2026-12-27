@@ -67,13 +67,20 @@
         src: public-coredns/start-on-address
         dest: "{{ install_dir }}/start-on-address"
         mode: "0755"
+    - name: Create the Kosm public zone directory
+      ansible.builtin.file:
+        path: /var/lib/public-authoritative-dns/kosm
+        owner: root
+        group: root
+        mode: "0755"
+        state: directory
     - name: Configure exact public listener and existing NL transit socket
       ansible.builtin.copy:
         dest: /etc/public-coredns/Corefile
         mode: "0644"
         content: |
           {% if public_dns_kosm_challenge | default(false) %}
-          _acme-challenge.apps.socrat.alchemmist.xyz:53 {
+          _acme-challenge.kosm.socrat.alchemmist.xyz:53 {
               bind {{ addresses[inventory_hostname] }}
               errors
               forward . {{ public_dns_kosm_challenge_service_ip }} {
@@ -81,7 +88,7 @@
               }
           }
           {% if inventory_hostname == 'socrat-2' %}
-          _acme-challenge.apps.socrat.alchemmist.xyz:{{ public_dns_nl_transit_port }} {
+          _acme-challenge.kosm.socrat.alchemmist.xyz:{{ public_dns_nl_transit_port }} {
               bind {{ public_dns_nl_transit_address }}
               errors
               forward . {{ public_dns_kosm_challenge_service_ip }} {
@@ -90,6 +97,14 @@
           }
           {% endif %}
           {% endif %}
+          .:53 {
+              bind {{ addresses[inventory_hostname] }}
+              errors
+              auto {
+                  directory /var/lib/public-authoritative-dns/kosm
+                  reload 5s
+              }
+          }
           alchemmist.xyz:53 {
               bind {{ addresses[inventory_hostname] }}
               errors

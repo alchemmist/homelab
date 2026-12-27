@@ -20,6 +20,7 @@ spec:
         rehearsal: true
         localMonoriPassthrough: true
         managedWebFront: true
+        computeHttp01: true
         directOwner: public
       parameters: []
   destination:

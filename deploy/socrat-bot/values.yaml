@@ -1,4 +1,5 @@
 ---
+wishlistNotifications: true
 databaseSecret: socrat-bot-pg-common
 publicApiEnabled: true
 disableLegacyApi: true
@@ -11,8 +12,8 @@ telegramPathProbes:
   enabled: true
 image:
   repository: harbor.socrat.alchemmist.xyz/homelab/socrat-bot
-  tag: 6d6ab82e11b08d05ec515f4928dd19603bb59579
-  digest: sha256:df6da29b4e21f7c92138d3e9c2c941e3476ec99422f5fbcccfcb97c67f6c4056
+  tag: 0a8490f2ae82dfe6e6a2a2542e4b06f77395aa9d
+  digest: sha256:fe9ea378bdfba922cafa979aefb0bbf3d097add1f3c8f560ec7441fee1a270d6
   pullPolicy: IfNotPresent
 imagePullSecrets:
   - socrat-bot-harbor-pull

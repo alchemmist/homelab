@@ -1,0 +1,41 @@
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: kosm-mcp-signing
+  namespace: kosm-test
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: kosm-mcp-broker-key
+  namespace: kosm-test
+spec:
+  secretName: kosm-mcp-broker-key
+  commonName: kosm-mcp-broker
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    rotationPolicy: Never
+  issuerRef:
+    name: kosm-mcp-signing
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: kosm-mcp-client-key
+  namespace: kosm-test
+spec:
+  secretName: kosm-mcp-client-key
+  commonName: kosm-mcp-client
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    rotationPolicy: Never
+  issuerRef:
+    name: kosm-mcp-signing
+    kind: Issuer
+...

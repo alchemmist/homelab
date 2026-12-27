@@ -434,3 +434,218 @@ series, and either latest observation older than eight seconds. Recheck through
 the entire run. The independent recovery window still requires every live
 signal, S5 workspace review and an operator-controlled lease; never substitute
 this diagnostic for the observer or relax freshness to compensate for lag.
+
+## Cold relocation: preparation and source stop
+
+`warmColdMove: source` keeps the serving chart unchanged. These stages are
+not a transfer, a target start or a retirement mechanism. Use separate GitOps
+revisions, never advance more than one stage at a time. Helm cannot enforce
+transition order. The hold on the raw compactor stays in place. Do not start
+while a voter is unavailable or the independent recovery checks are failing.
+
+1. `prepare` declares only `thanos-warm-s5-cold-v1`, a new retained `local-hdd`
+   claim. Never reuse the partial S5 candidate, compactor workspace or TSDB.
+   Expect Pending until a separately reviewed S5 consumer binds it. Verify the
+   new PV UID, reclaim policy, node affinity and mounted device against
+   `docs/platform/storage/storage-tiers.md`. Reject preexisting contents.
+   Verify the exact RustFS build can restore an isolated cold copy including
+   its internal metadata and identities. Budget actual source bytes, verified
+   transfer throughput, full readback and rollback before stopping anything.
+2. `drain` suspends both warm CronJobs. It does not kill existing Jobs. Wait
+   for all active runs and any other marker writers to exit. Verify fresh
+   uploads, the local TSDB's oldest unshipped block and remaining retention.
+   Record the last confirmed upload, source PVC UID and a private recovery
+   snapshot. Leave the S5 Prometheus process, WAL and shipper journal intact.
+3. `offline` additionally scales only `thanos-warm-api` to zero. Historical
+   reads and shipping can fail until service resumes. Check there is no Pod
+   using the source claim, no endpoint and no other writer. Never copy a live
+   RustFS tree. Mount the stopped source read-only. Require an authenticated
+   private transfer, full path/metadata and SHA-256 comparison, isolated restore
+   and strict Store parity before considering a separate writer cutover.
+4. Abort before the measured local retention deadline minus the full recovery
+   and catch-up budget. Before any target writes, stop and unmount copy workers,
+   return to `drain`, verify source TLS, Store reads and shipper catch-up, then
+   `prepare` to resume schedules. Watch for missed executions on unsuspend.
+   After target writes, never switch back without a reconciled delta. Neither
+   rollback nor a successful copy authorizes deletion or pruning of either PVC.
+
+### Stopped tree stream and isolated restore rehearsal (17 December 2026 UTC)
+
+`scripts/thanos_migration/cold_tree.py` is the payload layer, not a transport
+or an admission decision. `digest` sends canonical records and file bytes;
+`receive` exclusively creates the destination root, fsyncs the tree and
+reopens every file to compute a separate SHA-256. Require matching private
+sender and receiver receipts. A trailer is not authentication. Use exclusive
+mounts, a physically read-only stopped source, a new empty destination parent,
+UID/GID 10001, authenticated bounded transport with clean EOF, and a live
+independent lease guard on **both** workers. Never use an always-true test
+guard outside isolated fixtures. A guard must return exactly `True`; a failed
+read, expired lease or interrupted stream leaves a rejected destination, not
+an invitation to overwrite or serve it. Readback can hit filesystem cache;
+it does not prove physical durability or TSDB validity.
+
+The observed contract is directories 0755, regular files 0644, no hardlinks,
+no nested devices. Compare nanosecond mtimes and native SELinux labels; never
+write labels supplied by a peer. Reject other xattrs, symlinks, special files
+and unexpected ownership. Include hidden RustFS state, event directories,
+fixture buckets and every marker. Verify the source inventory again offline.
+The 06:36 live metadata-only sample counted 7,509 files, 3,492 directories,
+146,790,290,216 logical bytes and no multiply linked regular files. This is
+not a frozen inventory. A sustained 8 MiB/s would need 4.86 hours for payload
+alone before verification, restore and rollback. It is not a measured rate.
+
+An isolated Docker rehearsal used the production Linux amd64 RustFS 1.0.4
+manifest `sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2`.
+With synthetic credentials only, create a bucket and four fixtures (large
+chunk, metadata, marker, empty object), stop cleanly, mount that volume
+read-only in a networkless Linux Python worker and stream into a second
+volume as 10001:10001. In the final run all 54 entries matched on source,
+readback and source recheck. Restart the pinned server with only volume two
+and the same synthetic identity. Listing and GET compared exactly for four
+objects totaling 12,583,038 bytes. This exercised neither production identity
+recovery nor network throughput, tenant IAM, historical queries or cutover.
+
+### Cold transport and capacity observations (17 December 2026 UTC)
+
+`cold_channel.send_tree` consumes one connected source socket;
+`receive_tree` consumes one accepted destination socket. Use fresh, dedicated
+run certificates and independent CA-verified TLS contexts with reciprocal
+leaf pins. The sender checks the DNS/IP SAN. Both endpoints require TLS 1.3,
+no session reuse, a matching role-specific run header and clean TLS shutdown.
+Timeouts are per operation, not a bulk deadline. The receiver acknowledges
+TLS shutdown before performing its final disk readback. A returned sender
+hash does **not** mean acceptance. Compare both receipts independently and
+terminate both workers before the retention budget expires. Neither this
+library nor a successful local rehearsal grants production access.
+
+Two Linux Python processes (UID/GID 10001, no external network, 512 MiB
+container) transferred 7,509 synthetic files in 3,492 directories, including
+a chunk larger than 512 MiB. Transfer took 18.9 seconds and the receiver
+finished readback at 30.5 seconds. The source recheck matched. These are
+loopback numbers, not a measurement of S1 to S5 or the shared HDD.
+
+At 06:52 UTC all 16 visible closed Prometheus blocks appeared in the shipper
+journal, latest block end 06:00 UTC. Recheck at drain; this is not S3 parity.
+The Prometheus TSDB and proposed destination share `/dev/sdb1`, not two
+independent capacity pools. A 15-minute grid over 72 hours ending around
+06:50 UTC returned 288 of 289 points for the S1 root filesystem. Among
+observed pairs, maximum losses were 0.353 GiB in one hour, 1.793 GiB in
+12 hours and 3.376 GiB in 24 hours. Missing points and unmeasured bursts
+preclude a hard upper bound. These observations neither override the 120 GiB
+floor nor extend the comparison-only exception. Keep production on `source`
+until capacity, recovery evidence, throughput and rollback are independently
+qualified.
+
+### Cold relocation: authorized destination only
+
+The `prepare` phase only adds the retained destination claim. Never jump phases. Before staging, confirm
+`offline` is live, source pods and endpoints are absent, all workers have
+exited and the new S5 claim is not mounted. Require matching private tree
+receipts, isolated restore and inventory/marker/identity checks, and enough
+time to roll back. Verify the source UID and S5 bound PV, claim UID, mount
+UUID, device and `Retain` again. The partial S5 candidate is never eligible.
+
+After independent acceptance the operator must place the private restore
+receipt at the root of the new S5 claim as `cold-restore.json`, **outside**
+`workshop-s3`, regular file 10001:10001 mode 0600, single link, exclusive
+creation. Include run identity, source and destination PV/PVC identities,
+matching source and readback SHA-256, restore evidence and decision time.
+Pin only its SHA-256 in `warmColdRestoreReceiptSHA256` in the same revision
+as `stage-s5`. The init container checks that file against Git, not the
+truth of its contents. It does not replace independent acceptance or rescan
+the entire mutable store on restart. The RustFS process sees only the data
+subdirectory. Keep the receipt on the retained PVC for future restarts.
+
+1. `stage-s5`: change only the stopped Deployment's node, claim and init
+   guard. Both CronJobs remain suspended. Verify zero replicas and zero
+   endpoints, the exact new claim and the unchanged Service, certificate,
+   root identity and Recreate strategy. Do not mount the source again.
+2. `start-s5`: raise that Deployment to one replica with both schedules
+   still suspended. This is a **production write boundary**: the sidecar
+   can resume as soon as the endpoint is Ready. Confirm exactly one S5
+   endpoint, verified TLS, historical Store and strict query parity, new
+   uploads, backlog recovery and healthy TSDB ingestion. If validation
+   fails, return to `stage-s5` to fence writes and reconcile all deltas
+   before any rollback. Never route back automatically.
+3. `serve-s5`: after reviewing missed executions, resume the two schedules.
+   Verify the next inventory, natural cascade and hourly archive
+   (socrat-3). Keep the compactor fenced. No phase deletes the source.
+
+Helm cannot check the previous revision or attest a real receipt. Protect
+all phase changes through Git and targeted reconciliation, not live scaling.
+Reverting a Git revision alone is not safe after a target write.
+
+### Cold worker time and traffic budget
+
+Use the same immutable UTC epoch-second `cutoff` for sender and receiver,
+including destination readback. Derive it **before drain** from the oldest
+unshipped data, verified effective retention, remaining disk, measured
+restore and shipping catch-up costs, and rollback margin. Never reset it on
+retry. The library rejects windows longer than 36h, not an authorization to
+use 36h. Reserve at least 12h of the 48h retention for recovery and shorten
+the window further for preexisting backlog and other constraints. Confirm
+`storageRetention` in Prometheus runtime info, not only the desired CR.
+Do not start if projected transfer and verification cannot fit. A blocked
+system call cannot be cancelled by the cooperative window: enforce a separate
+worker deadline and monitor completion independently.
+
+`mib_per_second` is a mandatory integer ceiling (1–8 MiB/s), not a minimum
+throughput. The source charges every frame with at most one chunk of burst.
+Both workers stop accepting results on UTC or monotonic expiry or observer
+veto. A 148,489,650,176-byte tree needs over 39h at 1 MiB/s before verification;
+the earlier rate-limited shelf backup is not a qualifying throughput test.
+This does not change the source disk, independent lease or recovery gates.
+
+### One-time expired compaction input cleanup, 2026-12-18
+
+`expired-inputs-20261218.yaml` is a destructive one-shot Pod outside Argo.
+Do not replay it. The operator approved reclaiming S1 history. Use only the
+native Thanos cleanup command, not compact, mark, object deletion scripts or
+filesystem edits. No root identity, volume mount, retries or change of TTL.
+The command acts on current bucket state, not an embedded allowlist, and can
+also remove old malformed partials. Recheck the entire inventory immediately
+before creation. Require no partials, no competing writer of marks, no active
+compactor, no quarantined inputs and exactly the reviewed 94 expired raw
+compaction inputs, each covered by an unmarked, non-quarantined successor at
+the same resolution, with matching labels, enclosing interval, nonzero samples
+and source inclusion. Compare the full surviving key, size and ETag inventory
+and actual root free space afterwards. This is not a data migration or proof
+of sample parity. Keep the 48h delay, compactor hold and all PVCs intact.
+
+The first process received a TCP refusal on the initial bucket location GET
+before listing. A separate inventory verified identical keys, sizes and ETags.
+Revision `-b` waits 25 seconds for network initialization before invoking the
+single native command. Do not retry an uncertain delete.
+
+### Explicit one-time raw history retirement, 2026-12-18
+
+The operator explicitly requested permanent loss of the 99.2 GiB raw cohort
+on S1, without requiring downsampled replacements. This exception is not
+scheduled retention or authorization to remove any other cohort. The frozen
+set has 381 raw block IDs and 106,527,464,928 object bytes. SHA-256 of sorted
+concatenated ASCII ULIDs without separators:
+`8a0f70fa2c0b3a81157b6673168abb2c86db5988ce8469edfa37b21dcc829aaa`.
+Do not select by time alone. Exclude all later arrivals, all special markers,
+all other resolutions and both quarantines. Keep private manifests outside Git.
+
+Require stable complete inventory and unchanged metadata, sizes and ETags for
+every target; zero prior deletion marks, no competing compaction or cascade,
+healthy ongoing local ingestion and preserved WAL and shipper journal. Use the
+pinned one-shot Pod security envelope of the expired-inputs operation with
+`tools bucket mark`, the tier marker identity, explicit repeated `--id` and
+`--marker=deletion-mark.json`. Validate every marker and every original object
+before proceeding. Allow the raw Store to drop marked inputs before physical
+cleanup; temporarily shorten only its mark visibility delay, then restore 1h.
+For this explicit purge only, use a separate native `tools bucket cleanup`
+invocation with a 1s delete delay after verifying the exact expired set and
+no partials; do not change the 48h compactor policy. No automated retry.
+Verify all non-target objects, shipper and root disk after cleanup. This creates
+intentional historical gaps; current local Prometheus overlap is not a backup.
+
+At 11:48:14 UTC the one-shot cleanup reported 381 deletions. The independent
+S3 listing contained exactly the 63 expected surviving objects across 12
+blocks, unchanged sizes and ETags, no remaining deletion marks. S1 root free
+space reached 182,806,528,000 bytes. Target block bounds spanned December 1
+00:00 through December 18 10:00 UTC, not every block in that time range.
+The local TSDB and three later arrivals were excluded. The Store visibility
+override is reverted; the normal 48h compactor policy was never changed.

@@ -3,6 +3,7 @@
 import json
 import math
 import time
+from enum import StrEnum
 from http.client import OK, HTTPConnection
 from urllib.parse import urlencode
 
@@ -16,16 +17,23 @@ MAX_AGE = 60
 Points = dict[tuple[str, int], float]
 
 
+class Source(StrEnum):
+    """Fixed in-cluster query endpoints for the recent recording window."""
+
+    THANOS = "thanos-query"
+    PROMETHEUS = "kube-prometheus-stack-prometheus"
+
+
 def classes(expr: str) -> str:
     """Keep non-HTTP codes out of the class panel only."""
     return "sum by (class) (label_replace(" + expr + ', "class", "$1", "code", "([1-5])[0-9]{2}"))'
 
 
-def query(expr: str, label: str, **params: float) -> Points:
+def query(expr: str, label: str, *, source: Source = Source.THANOS, **params: float) -> Points:
     """Read one strict matrix without redirects, retries or partial responses."""
     endpoint = "query_range" if "step" in params else "query"
     args = urlencode({"query": expr, "partial_response": "false", **params})
-    conn = HTTPConnection("thanos-query", 9090, timeout=10)
+    conn = HTTPConnection(source.value, 9090, timeout=10)
     try:
         conn.request("GET", f"/api/v1/{endpoint}?{args}")
         with conn.getresponse() as response:
@@ -54,12 +62,32 @@ def query(expr: str, label: str, **params: float) -> Points:
     return points
 
 
+def differences(actual: Points, expected: Points) -> int:
+    """Count differing samples and missing keys in both directions."""
+    return len(actual.keys() ^ expected.keys()) + sum(
+        not math.isclose(actual[k], expected[k], abs_tol=1e-10)
+        for k in actual.keys() & expected.keys()
+    )
+
+
 def compare(actual: Points, expected: Points) -> None:
     """Reject absent, extra and different samples, including missing zeroes."""
-    if actual.keys() != expected.keys() or any(
-        not math.isclose(v, expected[k], abs_tol=1e-10) for k, v in actual.items()
-    ):
+    if differences(actual, expected):
         raise ValueError
+
+
+def verify_codes(recorded: Points, window: dict[str, float]) -> None:
+    """Separate rule-time differences from disagreements between raw query engines."""
+    expr = "sum by(code)(" + RAW + ")"
+    local = query(expr, "code", source=Source.PROMETHEUS, **window)
+    remote = query(expr, "code", source=Source.THANOS, **window)
+    counts = {
+        "recorded_vs_prometheus": differences(recorded, local),
+        "recorded_vs_thanos": differences(recorded, remote),
+        "prometheus_vs_thanos": differences(local, remote),
+    }
+    if any(counts.values()):
+        raise ValueError(json.dumps(counts, sort_keys=True))
 
 
 def check() -> dict[str, int]:
@@ -78,9 +106,14 @@ def check() -> dict[str, int]:
     ):
         raise ValueError
     window = {"start": start, "end": end, "step": float(STEP)}
-    compare(recorded, query("sum by(code)(" + RAW + ")", "code", **window))
-    grouped = query(classes(METRIC + "{" + FILTER + "}"), "class", **window)
-    compare(grouped, query(classes(RAW.replace('"}', '",' + FILTER + "}")), "class", **window))
+    verify_codes(recorded, window)
+    grouped = query(classes(METRIC + "{" + FILTER + "}"), "class", source=Source.THANOS, **window)
+    compare(
+        grouped,
+        query(
+            classes(RAW.replace('"}', '",' + FILTER + "}")), "class", source=Source.THANOS, **window
+        ),
+    )
     return {"end_ms": latest, "codes": len(recorded), "classes": len(grouped)}
 
 
