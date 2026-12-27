@@ -38,6 +38,19 @@ spec:
     persistentvolumeclaims: "2"
     requests.storage: 20Gi
 {{- if $dev }}
+{{- range $role := list "back" "sync" }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: monori-dev-{{ $role }}
+  namespace: monori-dev
+  annotations: {argocd.argoproj.io/sync-options: Prune=false}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: pg-local-retain
+  resources: {requests: {storage: 2Gi}}
+{{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

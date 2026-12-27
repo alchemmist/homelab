@@ -12,11 +12,17 @@ STAGES = Path("deploy/monori/stages")
 
 def stage_args(stage: str) -> list[str]:
     """Use exactly the values and destination declared in each application."""
-    app = yaml.safe_load((STAGES / f"{stage}-application.yaml").read_text())["spec"]
+    source = (
+        Path("deploy/argocd/apps/monori-dev.yaml")
+        if stage == "dev"
+        else STAGES / "prestable-application.yaml"
+    )
+    app = yaml.safe_load(source.read_text())["spec"]
     name = f"monori-{stage}"
     assert app["source"]["helm"]["valueFiles"] == [f"../../{STAGES}/{stage}.yaml"]
     assert app["destination"]["namespace"] == name == app["source"]["helm"]["releaseName"]
-    assert "automated" not in app["syncPolicy"]
+    if stage == "prestable":
+        assert "automated" not in app["syncPolicy"]
     return [
         "helm",
         "template",
@@ -57,7 +63,9 @@ def test_stage_boundaries(stage: str) -> None:
         assert "ledger-dev" in result
         assert "monori_dev" in result
         assert "monori-pg-migrator" in result
-        assert "Wrong Dev migration target" in result
+        assert "Wrong Dev bootstrap target" in result
+        assert "Refusing to seed a nonempty Dev schema" in result
+        assert "kind: Ingress" not in result
     else:
         assert "monori-pg-migrator" not in result
         assert "MIGRATION_URL" not in result

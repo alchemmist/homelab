@@ -1,9 +1,9 @@
 # Monori release-stage activation
 
-These Argo Application definitions are deliberately outside the recursive
-`deploy/argocd/apps` root. They neither provision credentials nor register live
-hosts. Use the reviewed GitOps onboarding path only after the prerequisites
-below are verified. The chart renders three workloads with the same immutable
+`monori-foundation` creates three isolated namespaces and a single-instance
+Dev database. `monori-dev` syncs through Argo with no public Ingress while
+`internalOnly` is true. Prestable remains outside the recursive application
+root, and its reserved namespace denies all ingress and egress. The chart renders three workloads with the same immutable
 pins. Each stage has its own namespace, ingress, TLS, service account, claims,
 application keys and secret references. The initial pins are a rendering
 baseline, not proof of a release. Update all three from one verified manifest.
@@ -17,7 +17,8 @@ migrator, application and console privilege model, verified TLS and an explicit
 inbound policy for the Dev API and schema job only. Verify the roles cannot
 connect to any real ledger. Do not copy production credentials. Bootstrap a
 supported schema and synthetic reviewer ledger once; never replay bootstrap
-on rollout. The chart's schema hook upgrades an existing DB, refuses a different
+on rollout. The Dev-only hook initializes a pristine database once, refuses an unknown
+nonempty schema, then uses the shared migrator. It rejects a different
 DB or cluster and never downgrades. If Dev is ahead, keep its data and roll
 forward with a compatible image; do not rewrite the schema marker.
 

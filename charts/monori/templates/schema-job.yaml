@@ -33,13 +33,7 @@ spec:
           args:
             - |
 {{- if eq .Values.releaseStage "dev" }}
-              import os, psycopg
-              from psycopg.conninfo import conninfo_to_dict
-              target = conninfo_to_dict(os.environ["MIGRATION_URL"])
-              if target.get("dbname") != "monori_dev" or target.get("sslmode") != "verify-full":
-                  raise RuntimeError("Wrong Dev migration target or missing verified TLS")
-              if target.get("host") != "ledger-dev-rw.monori-dev-db.svc.cluster.local" or "hostaddr" in target:
-                  raise RuntimeError("Dev requires ledger-dev")
+{{ .Files.Get "files/dev_bootstrap.py" | indent 14 }}
 {{- end }}
 {{ .Files.Get "files/schema_upgrade.py" | indent 14 }}
           env:

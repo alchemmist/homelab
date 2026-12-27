@@ -146,7 +146,9 @@ spec:
           - |
             import os, pathlib, psycopg
             p=pathlib.Path('/app/data')
+            {{- if ne .Values.releaseStage "dev" }}
             assert all((p/k).stat().st_size for k in ('.auth_secret','.encryption_key'))
+            {{- end }}
             with psycopg.connect(os.environ['MONORI_DATABASE_URL'],connect_timeout=6) as c:
                 {{- if eq .Values.releaseStage "dev" }}
                 if c.execute('SELECT current_database()').fetchone()!=('monori_dev',):
