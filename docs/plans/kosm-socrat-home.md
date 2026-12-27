@@ -1,8 +1,9 @@
 # Hand Socrat's application management to Kosm
 
 The [root Kosm stack](../../kosm.toml) manages the production Argo CD,
-Authentik, Harbor, Rancher and `socrat-home` releases. The platform Job
-also applies the Kosm runtime overlay directly, independently of Argo CD. The Argo CD `apps` glob selects the
+Authentik, Harbor, Rancher and `socrat-home` releases. The bootstrap separately configures the
+Kosm runtime overlay through `KOSM_STACK_RUNTIME_PATH`. The platform Job
+applies it independently of Argo CD. The Argo CD `apps` glob selects the
 delegated Application manifests. Argo CD executes those Applications.
 The host Ansible and DNS workflows continue operating their existing targets.
 
@@ -24,7 +25,8 @@ Authentik server pod.
 
 1. Merge [the Kosm bootstrap](https://github.com/markmelix/kosm/pull/100)
    first. Pin its published platform image and install it with the distinct
-   `kosm-platform` ServiceAccount and the scheduler suspended. Because this
+   `kosm-platform` ServiceAccount and the scheduler suspended. Set
+   `KOSM_STACK_RUNTIME_PATH` to `deploy/kosm-active` before the dry run. Because this
    stack applies Argo's cluster-scoped RBAC and CRDs, the bootstrap operator
    grants that identity cluster-level installation rights. Use only a
    reviewed Socrat branch as the source for this identity.
@@ -90,7 +92,9 @@ Authentik server pod.
 
 4. Set `KOSM_STACK_REPOSITORY` to
    `https://github.com/alchemmist/homelab.git` and `KOSM_STACK_BRANCH` to
-   `main`. Leave `KOSM_STACK_NAMESPACE` and `KOSM_STACK_IMAGE_PREFIX` empty.
+   `main`. Set `KOSM_STACK_RUNTIME_PATH` to `deploy/kosm-active` in the
+   bootstrap ConfigMap. Leave `KOSM_STACK_NAMESPACE` and
+   `KOSM_STACK_IMAGE_PREFIX` empty.
    Enable scheduled sync once the old owners are stopped and the merge is
    ready. The job syncs the merged stack when it appears on main.
 

@@ -1,11 +1,12 @@
 """Source contracts for the owner-approved15Nov VM application handoff."""
 
-import tomllib
 import unittest
 from pathlib import Path
 from typing import cast
 
 import yaml
+
+from ci.quality.native_values import rancher_values
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -44,7 +45,7 @@ class VMApplicationPlacementTests(unittest.TestCase):
         assert values["replicaCount"] == 1
 
     def test_rancher_single_replica_recovery_preserves_native_oidc_trust(self) -> None:
-        values = tomllib.loads((ROOT / "kosm.toml").read_text())["rancher"]["settings"]
+        values = rancher_values(ROOT)
         role = document("ansible/roles/rancher_placement/defaults/main.yml")
         assert values["replicas"] == 1
         assert values["antiAffinity"] == "preferred"

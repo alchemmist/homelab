@@ -10,7 +10,6 @@ stdin; live keys are never accepted.
 
 import json
 import sys
-import tomllib
 
 import yaml
 from ci.quality.closed_root_backend import view
@@ -30,10 +29,12 @@ ANNOTATIONS = {
 }
 
 
+from ci.quality.native_values import harbor_values
+
+
 def owner_settings() -> str:
     """Return the production Harbor settings as Helm-compatible JSON."""
-    stack = tomllib.loads((ROOT / "kosm.toml").read_text())
-    return json.dumps(stack["harbor"]["settings"])
+    return json.dumps(harbor_values(ROOT))
 
 
 def owner_command() -> list[str]:

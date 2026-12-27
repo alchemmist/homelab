@@ -29,6 +29,7 @@ from ci.quality.common import (
     report,
     tracked,
 )
+from ci.quality.native_values import harbor_values, rancher_public_values, rancher_values
 
 
 class ManifestLoader(yaml.SafeLoader):
@@ -242,7 +243,13 @@ def argocd_targets() -> tuple[list[RenderTarget], set[str]]:
                             "release": release,
                             "values": [],
                             "parameters": [],
-                            "inline_values": module[key],
+                            "inline_values": (
+                                harbor_values(ROOT)
+                                if name == "harbor"
+                                else rancher_values(ROOT)
+                                if key == "settings"
+                                else rancher_public_values(ROOT)
+                            ),
                         }
                     )
                 continue

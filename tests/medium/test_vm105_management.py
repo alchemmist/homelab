@@ -11,6 +11,8 @@ from pathlib import Path
 
 import yaml
 
+from ci.quality.native_values import rancher_values
+
 ROOT = Path(__file__).resolve().parents[2]
 NAMESPACE_PATCHES = {
     "templates/configMap.yaml": 1,
@@ -38,7 +40,7 @@ class ManagementMove(unittest.TestCase):
         chart = yaml.safe_load((ROOT / "charts/rancher/Chart.yaml").read_text())
         assert chart["version"] == "2.15.3"
         assert chart["appVersion"] == "v2.15.3"
-        v = tomllib.loads((ROOT / "kosm.toml").read_text())["rancher"]["settings"]
+        v = rancher_values(ROOT)
         assert v["replicas"] == 1
         assert v["antiAffinity"] == "preferred"
         assert v["extraNodeSelectorTerms"][0]["values"] == ["socrat-5"]
