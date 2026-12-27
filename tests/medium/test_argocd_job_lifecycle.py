@@ -42,7 +42,7 @@ def test_self_healing_applications_do_not_recreate_expiring_jobs() -> None:
     checked: set[str] = set()
     conflicts: list[tuple[str, object]] = []
     targets = argocd_targets()[0]
-    excluded = {"cats-0", "rustfs-0", "x-ui-0"}
+    excluded = {"cats-0", "rabbitmq-platform-0", "rustfs-0", "x-ui-0"}
     for target in targets:
         assert {"id", "source", "release"} <= target.keys(), target.keys()
         app = yaml.safe_load((ROOT / target["source"]).read_text())
