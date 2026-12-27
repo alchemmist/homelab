@@ -122,6 +122,28 @@ class ScrapeConfigTests(unittest.TestCase):
         ][2]["relabel_configs"]
         assert SCRAPE.refresh_public_edge_probe(result) == result
 
+    def test_muse_probe_keeps_service_identity(self) -> None:
+        """Migrate the captured vLLM URL without accepting arbitrary destinations."""
+        job: _ScrapeJob = {
+            "job_name": "serviceMonitor/cattle-monitoring-system/monitoring-service-probes/32",
+            "params": {
+                "module": ["http_2xx"],
+                "target": ["http://vllm.llm.svc.cluster.local:8000/health"],
+            },
+            "relabel_configs": [
+                {"target_label": "service_id", "replacement": "vllm"},
+            ],
+        }
+        source = {"scrape_configs": [job]}
+        result = SCRAPE.refresh_public_edge_probe(source)
+        updated = result["scrape_configs"][0]
+        assert updated["params"]["target"] == ["http://muse.llm.svc.cluster.local:8000/health"]
+        assert updated["relabel_configs"] == job["relabel_configs"]
+        assert SCRAPE.refresh_public_edge_probe(result) == result
+        job["params"]["target"] = ["http://example.invalid/health"]
+        with pytest.raises(ValueError, match="Unrecognized Muse probe"):
+            SCRAPE.refresh_public_edge_probe(source)
+
     def test_gateway_probe_keeps_node_and_health_contract(self) -> None:
         """Refresh only the gateway URL; never substitute device readiness."""
         job: _ScrapeJob = {

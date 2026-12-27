@@ -68,7 +68,7 @@ SELF_IP_BY_NODE = {
 SELF_IP_ONLY = {"sync.socrat"}
 SELF_IP_OWNERS = (frozenset(FAILOVER) - {"2.socrat", "3.socrat", "sso.socrat"}) | SELF_IP_ONLY
 
-KOSM_WILDCARD = "*.apps.socrat"
+KOSM_WILDCARD = "*.kosm.socrat"
 
 
 def managed_web_owners(cohort: str) -> "list[str]":
@@ -110,6 +110,9 @@ STATIC_A = {
     "pg.socrat": [HOME],
     "mariadb.socrat": [HOME],
     "redis.socrat": [HOME],
+    "compute.socrat": [HOME],
+    "rabbitmq.common.socrat": [HOME],
+    "rabbitmq.critical.socrat": [HOME],
     "vpn": ["91.189.82.238"],
     "netbird-relay-vps.socrat": [VPS],
     "devsyringe": [HOME],

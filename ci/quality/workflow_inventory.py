@@ -10,7 +10,12 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-GENERATED = {"quality-graph.yml", "quality-graph-push.yml", "quality-graph-publish.yml"}
+GENERATED = {
+    "quality-graph.yml",
+    "quality-graph-push.yml",
+    "quality-graph-publish.yml",
+    "quality-graph-push-check.yml",
+}
 RELEASE_PUSH = {
     "spi-release.yml": {"branches": ["main"]},
     "moex-release.yml": {

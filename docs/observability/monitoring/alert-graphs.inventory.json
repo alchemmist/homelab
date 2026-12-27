@@ -1086,37 +1086,6 @@
   },
   {
     "owner": "monitoring-k3s",
-    "resource": "monitoring-k3s-shared-registry",
-    "group": "socrat.containers.health",
-    "alert": "SocratDeeperSeekerSessionLoggedOut",
-    "expr": "kube_pod_container_status_ready{job=\"kube-state-metrics\",namespace=\"deeperseeker\",container=\"deeperseeker\"} == 0\nand\nkube_pod_container_status_running{job=\"kube-state-metrics\",namespace=\"deeperseeker\",container=\"deeperseeker\"} == 1\n",
-    "uid": null,
-    "graphs": {
-      "version": 1,
-      "graphs": [
-        {
-          "id": "primary",
-          "title": "SocratDeeperSeekerSessionLoggedOut",
-          "dashboard_uid": "alerts-45608093acd53723",
-          "panel_id": 5,
-          "variables": {},
-          "before_seconds": 1800,
-          "after_seconds": 300
-        },
-        {
-          "id": "condition",
-          "title": "SocratDeeperSeekerSessionLoggedOut / rule evaluations",
-          "dashboard_uid": "alerts-45608093acd53723",
-          "panel_id": 6,
-          "variables": {},
-          "before_seconds": 7200,
-          "after_seconds": 300
-        }
-      ]
-    }
-  },
-  {
-    "owner": "monitoring-k3s",
     "resource": "socrat-control-plane-safety",
     "group": "socrat.control-plane.safety",
     "alert": "SocratEtcdQuorumHealthUnproven",
@@ -3197,7 +3166,7 @@
     "resource": "socrat-wg-mesh",
     "group": "socrat.wireguard.mesh",
     "alert": "SocratWireGuardMeshProbesIncomplete",
-    "expr": "(count(max by (source,target) (socrat_wg_mesh_reachable)) or vector(0)) < 30 or (count(max by (source) (socrat_wg_mesh_checked_seconds) > time() - 180) or vector(0)) < 6",
+    "expr": "(count(\n  max by (source, target) (\n    socrat_wg_mesh_reachable{source=~\"socrat-[0-5]\",target=~\"socrat-[0-5]\"}\n  )\n  unless on (source, target)\n  label_replace(\n    max by (source) (socrat_wg_mesh_reachable{source=~\"socrat-[0-5]\"}),\n    \"target\", \"$1\", \"source\", \"(.+)\"\n  )\n) or vector(0)) < 30\nor (count(max by (source) (\n  socrat_wg_mesh_checked_seconds{source=~\"socrat-[0-5]\"}\n) > time() - 180) or vector(0)) < 6",
     "uid": null,
     "graphs": {
       "version": 1,
@@ -4747,7 +4716,7 @@
     "resource": "kube-prometheus-stack-homelab-job-failures",
     "group": "homelab-job-failures",
     "alert": "KubeJobFailed",
-    "expr": "(kube_job_failed{job=\"kube-state-metrics\"} > 0)\nunless on(namespace, job_name)\nkube_job_owner{job=\"kube-state-metrics\",namespace=\"kube-system\",owner_kind=\"CronJob\",owner_name=\"descheduler\"}\nunless on(namespace, job_name)\nkube_job_owner{job=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",owner_kind=\"CronJob\",owner_name=\"thanos-hour-inventory\"}\nunless on(namespace, job_name)\nkube_job_owner{job=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",owner_kind=\"CronJob\",owner_name=\"thanos-cascade\"}\nunless on(namespace, job_name)\nkube_job_owner{job=\"kube-state-metrics\",namespace=\"pr-agent\",owner_kind=\"CronJob\",owner_name=\"pr-agent-webhook-redelivery\"}\nunless on(namespace, job_name)\n(\n  kube_job_owner{job=\"kube-state-metrics\",namespace=\"pr-agent\",owner_kind=\"CronJob\",owner_name=\"spi-github-broker\"}\n  and on(namespace, job_name)\n  (kube_job_status_succeeded{job=\"kube-state-metrics\",namespace=\"pr-agent\"} == 1)\n  and on(namespace, job_name) (\n    kube_job_status_start_time{job=\"kube-state-metrics\",namespace=\"pr-agent\"}\n    < on(namespace) group_left() max by(namespace) (\n      kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"pr-agent\",cronjob=\"spi-github-broker\"}\n    )\n  )\n)\n",
+    "expr": "(kube_job_failed{job=\"kube-state-metrics\"} > 0)\nunless on(namespace, job_name)\nkube_job_owner{job=\"kube-state-metrics\",namespace=\"kube-system\",owner_kind=\"CronJob\",owner_name=\"descheduler\"}\nunless on(namespace, job_name)\nkube_job_owner{job=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",owner_kind=\"CronJob\",owner_name=\"thanos-hour-inventory\"}\nunless on(namespace, job_name)\nkube_job_owner{job=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",owner_kind=\"CronJob\",owner_name=\"thanos-cascade\"}\nunless on(namespace, job_name)\nkube_job_owner{job=\"kube-state-metrics\",namespace=\"pr-agent\",owner_kind=\"CronJob\",owner_name=\"pr-agent-webhook-redelivery\"}\nunless on(namespace, job_name) (\n  (\n    kube_job_status_start_time{job=\"kube-state-metrics\"}\n    * on(namespace, job_name) group_left(owner_name) (\n      kube_job_owner{\n        job=\"kube-state-metrics\",\n        namespace=\"pr-agent\",\n        owner_kind=\"CronJob\",\n        owner_name=~\"spi-github-broker|wiki-openapi-broker\"\n      }\n      or kube_job_owner{\n        job=\"kube-state-metrics\",\n        namespace=\"rabbitmq\",\n        owner_kind=\"CronJob\",\n        owner_name=~\"deliver-socrat-rabbitmq-(authwall|blog-updates-worker|broker-ca|ca|probe-common|spi-triage|wiki-openapi-worker|wishlist)\"\n      }\n      or kube_job_owner{\n        job=\"kube-state-metrics\",\n        namespace=\"wishlist-beta\",\n        owner_kind=\"CronJob\",\n        owner_name=\"beta-reconciler\"\n      }\n      or kube_job_owner{\n        job=\"kube-state-metrics\",\n        namespace=\"cattle-monitoring-system\",\n        owner_kind=\"CronJob\",\n        owner_name=\"metrics-evidence-canary-v1\"\n      }\n    )\n  ) < on(namespace, owner_name) group_left() max by(namespace, owner_name) (\n    (\n      kube_job_status_start_time{job=\"kube-state-metrics\"}\n      * on(namespace, job_name) group_left(owner_name) (\n        kube_job_owner{\n          job=\"kube-state-metrics\",\n          namespace=\"pr-agent\",\n          owner_kind=\"CronJob\",\n          owner_name=~\"spi-github-broker|wiki-openapi-broker\"\n        }\n        or kube_job_owner{\n          job=\"kube-state-metrics\",\n          namespace=\"rabbitmq\",\n          owner_kind=\"CronJob\",\n          owner_name=~\"deliver-socrat-rabbitmq-(authwall|blog-updates-worker|broker-ca|ca|probe-common|spi-triage|wiki-openapi-worker|wishlist)\"\n        }\n        or kube_job_owner{\n          job=\"kube-state-metrics\",\n          namespace=\"wishlist-beta\",\n          owner_kind=\"CronJob\",\n          owner_name=\"beta-reconciler\"\n        }\n        or kube_job_owner{\n          job=\"kube-state-metrics\",\n          namespace=\"cattle-monitoring-system\",\n          owner_kind=\"CronJob\",\n          owner_name=\"metrics-evidence-canary-v1\"\n        }\n      )\n    ) and on(namespace, job_name)\n    (kube_job_status_succeeded{job=\"kube-state-metrics\"} == 1)\n  )\n)\n",
     "uid": null,
     "graphs": {
       "version": 1,

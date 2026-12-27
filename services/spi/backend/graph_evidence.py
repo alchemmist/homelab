@@ -1,4 +1,4 @@
-"""Checkpointed binary graph evidence. PNG bytes stay on the existing private PVC.
+"""Checkpointed binary graph evidence. PNG bytes stay in a private checkpoint store.
 
 Only small, content-addressed references enter job JSON. No base64 or image bytes
 are sent to the model or stored in its context. Existing S3 publication performs
@@ -19,11 +19,14 @@ import re
 import stat
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
+    from services.spi.backend.core import Failure
     from services.spi.backend.evidence_bundle import grafana_panel_url
+    from services.spi.backend.graph_checkpoints import GraphCheckpoints
     from services.spi.backend.graph_contract import (
         GraphError,
         canonical,
@@ -31,12 +34,17 @@ if TYPE_CHECKING:
         resolve,
         validate_png,
     )
+    from services.spi.backend.s3_evidence import StorageConflict, StoragePermanent, StorageTransient
+    from services.spi.backend.storage_runtime import checkpoint_store
 else:
+    from core import Failure
     from evidence_bundle import grafana_panel_url
     from graph_contract import GraphError, canonical, parse_annotation, resolve, validate_png
+    from s3_evidence import StorageConflict, StoragePermanent, StorageTransient
+    from storage_runtime import checkpoint_store
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
     from graph_client import GraphClient
 
@@ -119,6 +127,31 @@ def _immutable(path: Path, data: bytes) -> None:
             temporary.unlink(missing_ok=True)
 
 
+@contextmanager
+def _checkpoint_errors() -> Iterator[None]:
+    """Storage failures must not turn into a missing graph or a local fallback."""
+    try:
+        yield
+    except StorageTransient as exc:
+        msg = "STORAGE_TRANSIENT"
+        raise Failure(msg, exc.retry_after) from None
+    except StorageConflict:
+        msg = "STORAGE_CONFLICT"
+        raise Failure(msg) from None
+    except StoragePermanent:
+        msg = "STORAGE_INTEGRITY"
+        raise Failure(msg) from None
+
+
+def _store() -> GraphCheckpoints | None:
+    """Reopen the projected credentials to honor rotation without caching secrets."""
+    try:
+        return checkpoint_store()
+    except RuntimeError:
+        msg = "STORAGE_CONFIG"
+        raise Failure(msg) from None
+
+
 def read_artifact(ref: object) -> bytes:
     """Return the exact checkpointed PNG bytes for one two-field reference."""
     if (
@@ -128,6 +161,14 @@ def read_artifact(ref: object) -> bytes:
     ):
         msg = "GRAPH_CHECKPOINT_INVALID"
         raise GraphError(msg)
+    remote = _store()
+    if remote is not None:
+        with _checkpoint_errors():
+            record = remote.load(ref["event_key"], ref["render_digest"])
+        if record is None:
+            msg = "STORAGE_INTEGRITY"
+            raise Failure(msg)
+        return record[0]
     directory = _directory(_directory(ARTIFACT_ROOT) / cast("str", ref["event_key"]))
     data = _read(directory / (cast("str", ref["render_digest"]) + ".png"), 2 * 1024 * 1024)
     validate_png(data)
@@ -176,6 +217,62 @@ def _observation_time(directory: Path, specs: list[dict[str, object]]) -> str:
     return observed
 
 
+def _observation(
+    remote: GraphCheckpoints | None,
+    directory: Path,
+    specs: list[dict[str, object]],
+    deadline: float | None,
+) -> str:
+    """Reuse the original observation before deriving any window or render digest."""
+    if remote is None:
+        return _observation_time(_directory(_directory(directory.parent) / directory.name), specs)
+    with _checkpoint_errors():
+        record = remote.load(directory.name, None, deadline=deadline)
+        if record is None:
+            observed = datetime.datetime.now(datetime.UTC).isoformat()
+            raw = canonical({"specs": specs, "observed_at": observed}).encode("ascii")
+            remote.save(directory.name, None, raw, None, deadline=deadline)
+            return observed
+        state = json.loads(record[0])
+        if state["specs"] != specs:
+            raise StorageConflict
+        return cast("str", state["observed_at"])
+
+
+def _image(
+    remote: GraphCheckpoints | None,
+    path: Path,
+    request: dict[str, object],
+    client: GraphClient,
+    deadline: float | None,
+) -> tuple[bytes, dict[str, object], str]:
+    """Preserve original collection time and bytes across replacement workers."""
+    if remote is None:
+        remaining = 20 if deadline is None else min(20, deadline - time.monotonic())
+        data, meta = _capture_png(path, request, client, remaining)
+        return (
+            data,
+            meta,
+            datetime.datetime.fromtimestamp(path.stat().st_mtime, datetime.UTC).isoformat(),
+        )
+    with _checkpoint_errors():
+        record = remote.load(path.parent.name, path.stem, deadline=deadline)
+        if record is not None:
+            data, when = record
+            if when is None:
+                raise StoragePermanent
+            return data, validate_png(data), when
+        remaining = 20 if deadline is None else min(20, deadline - time.monotonic())
+        if remaining <= 0:
+            msg = "GRAPH_CAPTURE_DEFERRED"
+            raise GraphError(msg)
+        data, _ = client.render(request, seconds=remaining)
+        meta = validate_png(data)
+        collected = datetime.datetime.now(datetime.UTC).isoformat()
+        remote.save(path.parent.name, path.stem, data, collected, deadline=deadline)
+        return data, meta, collected
+
+
 def collect(
     event: dict[str, object],
     client: GraphClient,
@@ -199,14 +296,14 @@ def collect(
     if not isinstance(event_key, str) or not HEX.fullmatch(event_key):
         msg = "GRAPH_CHECKPOINT_INVALID"
         raise GraphError(msg)
-    directory = _directory(_directory(ARTIFACT_ROOT) / event_key)
-    observed = _observation_time(directory, specs)
+    directory = ARTIFACT_ROOT / event_key
+    remote = _store()
+    observed = _observation(remote, directory, specs, deadline)
     artifacts: list[dict[str, object]] = []
     missing: list[dict[str, object]] = []
     for spec in specs:
         request = None
         try:
-            remaining = 20 if deadline is None else min(20, deadline - time.monotonic())
             request = resolve(
                 spec,
                 event["labels"],
@@ -217,7 +314,7 @@ def collect(
                 purpose="spi",
             )
             path = directory / (cast("str", request["digest"]) + ".png")
-            data, meta = _capture_png(path, request, client, remaining)
+            data, meta, collected = _image(remote, path, request, client, deadline)
             source = {
                 "kind": "grafana_panel_png",
                 "graph_id": spec["id"],
@@ -228,9 +325,7 @@ def collect(
                 "from_ms": request["from_ms"],
                 "to_ms": request["to_ms"],
                 "observed_at": observed,
-                "collected_at": datetime.datetime.fromtimestamp(
-                    path.stat().st_mtime, datetime.UTC
-                ).isoformat(),
+                "collected_at": collected,
                 "mode": request["mode"],
                 "render_digest": request["digest"],
             }

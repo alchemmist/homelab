@@ -142,6 +142,7 @@ def test_power_and_quorum_with_native_promtool(tmp_path: Path) -> None:
         ("two targets on one voter", 0, "481x4", False),
         ("API only node", 1, "481x4", False),
         ("API only node 5", 5, "481x4", False),
+        ("worker node 3", 3, "481x4", False),
         ("future clock", 4, "601x4", False),
         ("outside window", 4, "300x4", False),
         ("stale start sample", 4, "481 _ _ _ _", False),

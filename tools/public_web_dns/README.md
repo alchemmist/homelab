@@ -32,7 +32,7 @@ The sections below describe the same DNS stages for manual recovery.
 
 
 The public CoreDNS writers forward only
-`_acme-challenge.apps.socrat.alchemmist.xyz` to the internal `kosm-acme-dns`
+`_acme-challenge.kosm.socrat.alchemmist.xyz` to the internal `kosm-acme-dns`
 authority. The parent zone keeps its existing public nameservers. The internal
 authority serves this challenge name and accepts only TSIG-signed TXT updates
 to its apex. cert-manager uses the Service directly for its RFC2136 updates.
@@ -61,7 +61,7 @@ for as long as Kosm uses the wildcard certificate.
 
 ## Stage the Kosm sandbox wildcard
 
-`*.apps.socrat` is an optional managed owner. The publisher probes the
+`*.kosm.socrat` is an optional managed owner. The publisher probes the
 reserved Kosm API hostname and a second platform-owned name under the same
 suffix on each entrance in the usual order. Both must pass on the same
 entrance before the publisher selects it. The wildcard has no static or
@@ -70,7 +70,7 @@ managed decision for the configured cohort. A separate verified snapshot
 protects against primary cache corruption. If both snapshots exist but
 neither validates, the renderer fails and leaves the previous zone in place.
 
-Before applying the managed inventory with `*.apps.socrat`, configure one-label
+Before applying the managed inventory with `*.kosm.socrat`, configure one-label
 SNI routing for the suffix on the eligible entrances. Forward it to the same
 sandbox ingress, with a trusted DNS-01 wildcard certificate covering the
 suffix. Confirm the API canary gives the expected HTTPS response and a second

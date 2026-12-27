@@ -135,6 +135,8 @@ def test_backend_is_persistent_bounded_unprivileged_and_private() -> None:
     assert "-usage-stats.enabled=false" in c["args"]
     assert c["resources"]["limits"]["memory"] == "1Gi"
     assert c["workingDir"] == "/data"
+    assert {"name": "GOGC", "value": "60"} in c["env"]
+    assert {"name": "GOMEMLIMIT", "value": "768MiB"} in c["env"]
     assert dep["spec"]["replicas"] == 1
     assert dep["spec"]["strategy"]["type"] == "Recreate"
     claim = yaml.safe_load((ROOT / "deploy/storage/pyroscope-drill/pvc.yaml").read_text())
