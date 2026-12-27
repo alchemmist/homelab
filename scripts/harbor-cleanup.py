@@ -102,6 +102,7 @@ def protected() -> set[str]:
         "git",
         "fetch",
         "-q",
+        "--no-prune",
         "--no-write-fetch-head",
         "origin",
         "main:refs/harbor-cleanup/main",
