@@ -119,6 +119,7 @@ spec:
             - name: BROWSER_GRACE_SECONDS
               value: {{ .Values.browserCleanup.graceSeconds | quote }}
           securityContext:
+            readOnlyRootFilesystem: true
             runAsUser: 1000
             runAsGroup: 1000
             allowPrivilegeEscalation: false
