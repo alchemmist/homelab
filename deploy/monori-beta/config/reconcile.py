@@ -107,9 +107,11 @@ def fetch(
     req = Request(
         url,
         method=method,
-        headers=headers or {},
+        headers={},
         data=json.dumps(body).encode() if body is not None else None,
     )
+    for name, value in (headers or {}).items():
+        req.add_unredirected_header(name, value)
     with urlopen(req, timeout=20, context=context) as response:
         return response.headers if method == "HEAD" else json.load(response)
 
