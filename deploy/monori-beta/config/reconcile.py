@@ -174,7 +174,12 @@ def sync_preview(existing: dict[str, KubeItem], name: str, sha: str, ref: str) -
             "name": name,
             "annotations": {"monori.alchemmist.xyz/head-sha": sha},
         },
-        "spec": {"image": ref, "port": 8000, "postgres": "pg-internal", "retention": "delete"},
+        "spec": {
+            "image": ref,
+            "port": 8000,
+            "postgres": "pg-internal",
+            "retention": "delete",
+        },
     }
     if name not in existing:
         kube("", "POST", obj)
@@ -227,6 +232,11 @@ def reconcile() -> None:
         if len(prs) < GITHUB_PAGE_SIZE:
             break
         page += 1
+    cleanup_previews(existing, opened)
+
+
+def cleanup_previews(existing: dict[str, KubeItem], opened: set[str]) -> None:
+    """Remove previews only after confirming the pull request cleanup window."""
     candidates = existing.keys() - opened
     if len(candidates) > 1:
         recent = cast(

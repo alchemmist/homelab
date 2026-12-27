@@ -26,9 +26,9 @@ class ManagementMove(unittest.TestCase):
     """Keep controller placement, Rancher source, and upstream bytes unchanged."""
 
     def test_controller_only_placement(self) -> None:
-        """Pin the controller to socrat-5 and the rest of Argo CD to socrat-0."""
+        """Keep the controller and global Argo CD selector on socrat-0."""
         v = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]
-        assert v["workloads"]["controller"]["node"] == "socrat-5"
+        assert v["workloads"]["controller"]["node"] == "socrat-0"
         assert v["default_node"] == "socrat-0"
         assert v["workloads"]["controller"].get("replicas", 1) == 1
         assert v["workloads"]["controller"]["memory_max"] == "2Gi"
@@ -100,7 +100,7 @@ class ManagementMove(unittest.TestCase):
             assert render(d) == render(ROOT / "charts/rancher")
 
     def test_ansible_cannot_resurrect_unpatched_upstream_chart(self) -> None:
-        """Keep the placement role on annotation, not a Helm upgrade or pod patch."""
+        """Keep the placement role dependent on Kosm and free of Helm or Argo CD writes."""
         tasks = (ROOT / "ansible/roles/rancher_placement/tasks/main.yml").read_text()
         assert "--reuse-values" not in "\n".join(
             stripped
@@ -109,7 +109,7 @@ class ManagementMove(unittest.TestCase):
         )
         assert "helm upgrade" not in tasks
         assert "get cronjob kosm-platform" in tasks
-        assert "annotate application rancher" in tasks
+        assert "annotate application rancher" not in tasks
         assert "patch deployment" not in tasks
         role = yaml.safe_load(
             (ROOT / "ansible/roles/rancher_placement/defaults/main.yml").read_text()

@@ -219,9 +219,7 @@ def render_metrics(samples: Iterable[Sample]) -> str:
             f'current="{escape_label(sample["current"])}",'
             f'latest="{escape_label(sample["latest"])}"'
         )
-        lines.append(
-            f"socrat_software_update_available{{{labels}}} {sample['available']}"
-        )
+        lines.append(f"socrat_software_update_available{{{labels}}} {sample['available']}")
         lines.append(
             "socrat_software_update_check_success"
             f'{{app="{escape_label(sample["app"])}"}} {sample["success"]}'
@@ -339,9 +337,7 @@ def deployment_image(target: Target, timeout: int) -> str | None:
     port = os.environ.get("KUBERNETES_SERVICE_PORT", "443")
     if ":" in host and not host.startswith("["):
         host = f"[{host}]"
-    with Path("/var/run/secrets/kubernetes.io/serviceaccount/token").open(
-        encoding="utf-8"
-    ) as h:
+    with Path("/var/run/secrets/kubernetes.io/serviceaccount/token").open(encoding="utf-8") as h:
         token = h.read().strip()
     url = f"https://{host}:{port}/apis/apps/v1/namespaces/{namespace}/{resource}/{name}"
     request = urllib.request.Request(
@@ -380,9 +376,7 @@ def load_images(targets: Iterable[Target], timeout: int) -> dict[str, str | None
     return images
 
 
-def refresh_once(
-    state: State, targets: list[Target], timeout: int, interval: int
-) -> None:
+def refresh_once(state: State, targets: list[Target], timeout: int, interval: int) -> None:
     """Publish failures promptly and retry quota-blocked repositories once after reset."""
     blocked: set[str] = set()
     reset = 0
@@ -398,10 +392,7 @@ def refresh_once(
             except http.client.IncompleteRead:
                 return fetch_releases(repo, seconds)
         except urllib.error.HTTPError as error:
-            if (
-                error.code in (403, 429)
-                and error.headers.get("X-RateLimit-Remaining") == "0"
-            ):
+            if error.code in (403, 429) and error.headers.get("X-RateLimit-Remaining") == "0":
                 blocked.add(repo)
                 reset = int(error.headers.get("X-RateLimit-Reset", "0"))
             raise

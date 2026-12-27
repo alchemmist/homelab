@@ -205,3 +205,10 @@ The image rollout in `e7c181394` follows the CI dependency update in
 `socrat-bot@5db2360`. The complete render moves to `41059ebe85af`.
 Substituting only the previous image tag and digest reproduces the exact
 prior `9e0426ef8376` render. Routing, ports and workload placement are unchanged.
+
+## Socrat bot Wishlist verifier
+
+The complete render moves from `5b07132f8d45` to `aba9b7eb5afa`. Only the
+bot Deployment gains the `wishlist-notifications` Secret volume and its
+read-only `/run/notify` mount. Setting `wishlistNotifications=false`
+reproduces the previous digest exactly. Public routes are unchanged.

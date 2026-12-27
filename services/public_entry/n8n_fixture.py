@@ -16,8 +16,8 @@ DRIFT = "unreviewed n8n release"
 def render() -> "dict[str, object]":
     """Render the n8n chart and verify the expected object set and digest.
 
-    Only the first eligible main node changed from socrat-5 to socrat-1.
-    Reversing this selector restores the previous verified render digest.
+    Only the readiness path changed from /healthz to /healthz/readiness.
+    Reversing this path restores the previous verified render digest.
     The owner check pins both native password guards and every machine path.
     """
     app = yaml.safe_load((ROOT / "deploy/argocd/apps/n8n.yaml").read_text())["spec"]
@@ -57,7 +57,7 @@ def render() -> "dict[str, object]":
     )
     if (
         hashlib.sha256(json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        != "880cba892b92d9db2a32f8f97fe7fcb947127389df169c0c66b0a867a264324b"
+        != "655ed7499e63d2639e4906e4549ba3a27ae8fd6f681602eebdd2012e549c0653"
     ):
         raise ValueError(DRIFT)
     routers = {"n8n-password-deny": n8n_password_deny()}

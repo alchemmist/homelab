@@ -8,6 +8,7 @@ RUN rm -f /etc/apt/sources.list.d/git-core-ubuntu-ppa-noble.sources && \
         build-essential=12.10ubuntu1 \
         pkg-config=1.8.1-2build1 \
         libssl-dev=3.0.13-0ubuntu3.18 \
+        python3.12-venv=3.12.3-1ubuntu0.19 \
         python3-dev=3.12.3-0ubuntu2.1 \
         python-is-python3=3.11.4-1 \
         postgresql-16=16.16-0ubuntu0.24.04.1 \
@@ -48,4 +49,17 @@ RUN apt-get -o Acquire::Retries=3 update && \
         libxrandr2=2:1.5.2-2build1 \
         fonts-liberation=1:2.1.5-3 && \
     rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL --retry 3 --max-time 120 \
+        https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz \
+        -o /tmp/gitleaks.tgz && \
+    echo '5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba  /tmp/gitleaks.tgz' | sha256sum -c - && \
+    tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks && \
+    curl -fsSL --retry 3 --max-time 120 \
+        https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-gnu.tar.gz \
+        -o /tmp/lychee.tgz && \
+    echo '1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a  /tmp/lychee.tgz' | sha256sum -c - && \
+    tar -xzf /tmp/lychee.tgz -C /usr/local/bin --strip-components=1 lychee-x86_64-unknown-linux-gnu/lychee && \
+    rm /tmp/gitleaks.tgz /tmp/lychee.tgz
 USER 1001
+RUN python3 -m venv /tmp/venv-check && /tmp/venv-check/bin/python -m pip --version && \
+    rm -rf /tmp/venv-check && gitleaks version && lychee --version

@@ -16,7 +16,7 @@ spec:
         githubConfigSecret: monori-arc-github-app
         runnerScaleSetName: monori-main
         minRunners: 0
-        maxRunners: 7
+        maxRunners: 14
         controllerServiceAccount:
           namespace: arc-systems
           name: arc-controller-gha-rs-controller
@@ -25,15 +25,18 @@ spec:
             labels:
               socrat.io/runner: monori-main
           spec:
+            priorityClassName: socrat-monori-ci
+            topologySpreadConstraints:
+              - maxSkew: 1
+                topologyKey: kubernetes.io/hostname
+                whenUnsatisfiable: ScheduleAnyway
+                nodeAffinityPolicy: Honor
+                nodeTaintsPolicy: Honor
+                labelSelector:
+                  matchLabels:
+                    socrat.io/runner: monori-main
             affinity:
               nodeAffinity:
-                preferredDuringSchedulingIgnoredDuringExecution:
-                  - weight: 100
-                    preference:
-                      matchExpressions:
-                        - key: kubernetes.io/hostname
-                          operator: In
-                          values: [socrat-0]
                 requiredDuringSchedulingIgnoredDuringExecution:
                   nodeSelectorTerms:
                     - matchExpressions:
@@ -54,6 +57,10 @@ spec:
             securityContext:
               fsGroup: 1001
             volumes:
+              - name: cache-hook
+                configMap:
+                  name: monori-cache-hook
+                  defaultMode: 365
               - name: tool-cache
                 emptyDir: {}
               - name: npm-11-6-2
@@ -163,9 +170,16 @@ spec:
             containers:
               - name: runner
                 image: "ghcr.io/alchemmist/monori@sha256:\
-                  f592c4a820186f21eab30705dbf9a5d6aa1dedd9964bb26a5f252f712fa11db7"
+                  54a2abfb44513287666eea84c71969343dee7e236b7dcc51157c6f8180a69060"
                 command: [/home/runner/run.sh]
                 env:
+                  - name: SOCRAT_NODE
+                    valueFrom:
+                      fieldRef:
+                        apiVersion: v1
+                        fieldPath: spec.nodeName
+                  - name: ACTIONS_RUNNER_HOOK_JOB_STARTED
+                    value: /etc/monori-cache/seed.sh
                   - name: RUNNER_TOOL_CACHE
                     value: /tools
                   - name: GIT_CONFIG_COUNT
@@ -179,10 +193,13 @@ spec:
                   - name: GIT_CONFIG_VALUE_1
                     value: "60"
                   - name: SEGMENT_DOWNLOAD_TIMEOUT_MINS
-                    value: "1"
+                    value: "3"
                 volumeMounts:
                   - name: tool-cache
                     mountPath: /tools
+                  - name: cache-hook
+                    mountPath: /etc/monori-cache
+                    readOnly: true
                   - name: tool-cache
                     mountPath: /usr/local/bin/shfmt
                     subPath: shfmt
@@ -205,8 +222,8 @@ spec:
                     drop: [ALL]
                 resources:
                   requests:
-                    cpu: 750m
-                    memory: 3328Mi
+                    cpu: 350m
+                    memory: 1792Mi
                     ephemeral-storage: 2Gi
                   limits:
                     cpu: "2"
