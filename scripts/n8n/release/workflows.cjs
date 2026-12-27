@@ -108,9 +108,9 @@ function build(config) {
         rule: { interval: [{ field: "minutes", minutesInterval: 5 }] },
       }),
       control("Check release", "tick"),
-      make("Only queued incidents", "code", 2, {
+      make("Validate clock response", "code", 2, {
         jsCode:
-          "return $input.all().filter(item => item.json.run && item.json.phase);",
+          "const data=$input.first().json; if(data.idle!==true && !(data.run && data.phase)) throw new Error('Invalid bridge response');return [{json:data}];",
       }),
       make("Handle incident", "executeWorkflow", 1, {
         source: "database",
@@ -143,7 +143,7 @@ function build(config) {
     [
       make("Receive", "executeWorkflowTrigger", 1, {}),
       make("Prepare", "code", 2, {
-        jsCode: `return [{json:(${prepare.toString()})($input.first().json,${JSON.stringify({ chat: config.chat })})}];`,
+        jsCode: `if ($input.first().json.idle===true) return [];return [{json:(${prepare.toString()})($input.first().json,${JSON.stringify({ chat: config.chat })})}];`,
       }),
       bot,
       make("First failure only", "code", 2, {
@@ -186,6 +186,22 @@ function build(config) {
     },
   );
   child.connections["Check integration every 30 minutes"] = {
+    main: [
+      [{ node: "Verify Canvas profile and journal", type: "main", index: 0 }],
+    ],
+  };
+  child.nodes.push({
+    ...make("Health only when idle", "code", 2, {
+      jsCode: "return $input.all().filter(item=>item.json.idle===true);",
+    }),
+    position: [0, 240],
+  });
+  child.connections.Receive.main[0].push({
+    node: "Health only when idle",
+    type: "main",
+    index: 0,
+  });
+  child.connections["Health only when idle"] = {
     main: [
       [{ node: "Verify Canvas profile and journal", type: "main", index: 0 }],
     ],
