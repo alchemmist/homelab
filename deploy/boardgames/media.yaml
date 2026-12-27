@@ -41,7 +41,8 @@ spec:
       imagePullSecrets: [{name: boardgames-media-ghcr}]
       containers:
         - name: reader
-          image: ghcr.io/antropophag/my-boardgames-media@sha256:0152584f5bff860b42cdd99a4c15598804244eccfd91f73cf540ea9bd6b82f3d
+          image: "ghcr.io/antropophag/my-boardgames-media@sha256:\
+            0152584f5bff860b42cdd99a4c15598804244eccfd91f73cf540ea9bd6b82f3d"
           command: [python, /app/media.py, serve]
           securityContext:
             allowPrivilegeEscalation: false
@@ -92,7 +93,8 @@ spec:
           imagePullSecrets: [{name: boardgames-media-ghcr}]
           containers:
             - name: sync
-              image: ghcr.io/antropophag/my-boardgames-media@sha256:0152584f5bff860b42cdd99a4c15598804244eccfd91f73cf540ea9bd6b82f3d
+              image: "ghcr.io/antropophag/my-boardgames-media@sha256:\
+                0152584f5bff860b42cdd99a4c15598804244eccfd91f73cf540ea9bd6b82f3d"
               command: [python, /app/media.py, sync, /site/data/games.json]
               securityContext:
                 allowPrivilegeEscalation: false
