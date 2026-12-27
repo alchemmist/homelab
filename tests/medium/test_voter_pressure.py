@@ -60,6 +60,20 @@ def test_voter_memory_stalls(tmp_path: Path) -> None:
             "name": name,
             "interval": "1m",
             "input_series": series,
+            "promql_expr_test": [
+                {
+                    "expr": 'ALERTS{alertname="SocratEtcdVoterMemoryStalls",alertstate="pending"}',
+                    "eval_time": "2m",
+                    "exp_samples": [
+                        {
+                            "labels": f'ALERTS{{alertname="SocratEtcdVoterMemoryStalls",alertstate="pending",node="{host}",severity="warning"}}',
+                            "value": 1,
+                        }
+                    ]
+                    if 3 in firing or name.startswith("old ")
+                    else [],
+                }
+            ],
             "alert_rule_test": [
                 {
                     "eval_time": f"{minute}m",
@@ -76,7 +90,15 @@ def test_voter_memory_stalls(tmp_path: Path) -> None:
             for node in (0, 2, 4)
         ),
         scenario("non-voter API", 1, set()),
-        scenario("below threshold", 2, set(), psi="0+5x25"),
+        scenario(
+            "five seconds stalled per minute is below threshold", 2, set(), psi="0+5x25"
+        ),
+        scenario(
+            "seven seconds stalled per minute exceeds threshold",
+            2,
+            {6, 12, 20, 21, 22},
+            psi="1000+7x25",
+        ),
         scenario("old PSI cannot finish pending", 2, set(), psi="1000 1036 _x23"),
         scenario("old identity cannot finish pending", 2, set(), identity="1 1 _x23"),
         scenario("identity loss after firing", 2, {3, 6, 12, 20}, identity="1x4 _x20"),
