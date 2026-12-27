@@ -15,7 +15,9 @@ disconnection releases the reservation; streams retain it through the last
 chunk. The pod admits twelve outstanding requests including waiters, then
 returns HTTP 429. Use Turbo for images. Both profiles use the same weights,
 Q8 KV, and continuous batching. Exclusive access removes contention; it is not
-a guarantee of a particular generation rate. No draft model is loaded.
+a guarantee of a particular generation rate. Both profiles use DFlash with up to
+four draft tokens per step. Check accepted draft tokens and decode throughput
+at comparable context sizes after rollout.
 
 `charts/vllm` owns the gate and GPU process. The latter listens on loopback
 only. The shared KV pool is 131,072 tokens total, not per concurrent request.
