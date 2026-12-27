@@ -300,7 +300,7 @@ def changes(files: object, *, qa: bool = False) -> list[Doc]:
     return result
 
 
-def owned_pr(n: object, sha: object) -> Doc:
+def owned_pr(n: object, sha: object, release: int | None = None) -> Doc:
     """Return the pull request only when its head, base, owner and branch are ours.
 
     Each helper refuses an answer that lost one of these blocks, so the
@@ -318,7 +318,7 @@ def owned_pr(n: object, sha: object) -> Doc:
         and text(head_repo["full_name"]) == REPO
         and text(author["login"]) == "alchemmist"
         and re.fullmatch(
-            QA + "[0-9]+/[a-f0-9]{32}",
+            QA + "[0-9]+/[a-f0-9]{32}" if release is None else f"release-fix-{release}",
             head_ref(p),
         )
         and text(head["sha"]) == sha
@@ -326,9 +326,9 @@ def owned_pr(n: object, sha: object) -> Doc:
     return p
 
 
-def review(x: Doc) -> Doc:
+def review(x: Doc, release: int | None = None) -> Doc:
     """List threads, report on, or resolve one thread of an owned pull request."""
-    p = owned_pr(x["pr"], x["head"])
+    p = owned_pr(x["pr"], x["head"], release)
     a = text(x["action"])
     sha = x["head"]
     if a == "threads":
@@ -403,7 +403,7 @@ def review(x: Doc) -> Doc:
         {"t": t, "b": body},
     )
     check(one(one(reply, "addPullRequestReviewThreadReply"), "comment")["id"])
-    owned_pr(x["pr"], sha)
+    owned_pr(x["pr"], sha, release)
     resolved = gql(
         "mutation($t:ID!){resolveReviewThread(input:{threadId:$t}){thread{isResolved}}}",
         {"t": t},
