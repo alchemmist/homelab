@@ -1,0 +1,57 @@
+---
+stage: common
+tiers:
+  common:
+    nodes: [socrat-0]
+    stageIdentity: true
+    publicUI: true
+    storage: rabbitmq-local-retain
+    ui: true
+  critical:
+    nodes: [socrat-0, socrat-1, socrat-5]
+    storage: rabbitmq-local-retain
+    ui: false
+tenants:
+  - name: probe-common
+    namespace: rabbitmq
+    tier: common
+    app: probe-common
+    connections: 4
+    queues: 4
+  - name: probe-critical
+    namespace: rabbitmq
+    tier: critical
+    app: probe-critical
+    connections: 4
+    queues: 4
+  - name: spi-triage
+    namespace: automation
+    tier: common
+    app: spi-triage
+    connections: 4
+    queues: 2
+  - name: wishlist
+    namespace: wishlist
+    tier: common
+    app: wishlist
+    connections: 4
+    queues: 2
+  - name: blog-updates-worker
+    namespace: automation
+    tier: common
+    app: blog-updates-worker
+    connections: 4
+    queues: 2
+  - name: wiki-openapi-worker
+    namespace: automation
+    tier: common
+    app: wiki-openapi-worker
+    connections: 4
+    queues: 2
+  - name: authwall
+    namespace: identity
+    tier: common
+    app: authwall
+    connections: 4
+    queues: 2
+...

@@ -27,7 +27,7 @@ BOOTSTRAP = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BOOTSTRAP)
 NS = "cattle-monitoring-system"
 SA = "otel-application-credentials"
-APPS = ["harbor", "litellm", "vllm", "open-webui", "lms", "wishlist"]
+APPS = ["harbor", "litellm", "vllm", "open-webui", "lms", "wishlist", "monori"]
 
 
 def resources() -> "list[dict[str, object]]":

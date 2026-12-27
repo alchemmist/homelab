@@ -29,6 +29,36 @@
         daemon_reload: true
         state: restarted
 
+- name: Install private peer45 ciphertext relay
+  hosts: socrat-0
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Install isolated relay executable
+      ansible.builtin.copy:
+        src: ../scripts/wg-peer15-relay.py
+        dest: /usr/local/libexec/homelab-wg-peer45-relay.py
+        mode: "0755"
+      notify: Restart peer45 relay
+    - name: Install peer45 unit
+      ansible.builtin.copy:
+        src: wg-peer45-relay.service
+        dest: /etc/systemd/system/homelab-wg-peer45-relay.service
+        mode: "0644"
+      notify: Restart peer45 relay
+    - name: Enable private relay
+      ansible.builtin.systemd_service:
+        name: homelab-wg-peer45-relay.service
+        daemon_reload: true
+        enabled: true
+        state: started
+  handlers:
+    - name: Restart peer45 relay
+      ansible.builtin.systemd_service:
+        name: homelab-wg-peer45-relay.service
+        daemon_reload: true
+        state: restarted
+
 - name: Check every directed wg-socrat path from its actual source
   hosts: Socrat
   become: true

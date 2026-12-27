@@ -482,13 +482,44 @@ class Watchdog:
             }
         )
 
-    def fencing_evidence(self, health: dict[str, object]) -> bool:
-        """Require loss of the workload, its traffic path and local self-repair.
+    def stalled_first_start(self) -> bool:
+        """Allow only the opted-in NL boot path to time out a never-ready server."""
+        if (
+            os.environ.get("HOMELAB_NL_BOOT_RECOVERY") != "socrat-2"
+            or socket.gethostname() != "socrat-2"
+            or self.agent != "k3s.service"
+            or self.config.get("timer_policy")
+            or self.config.get("writer_interlock")
+            or not self.config.get("coordinated_return")
+            or not self.config.get("warm_return_enabled")
+        ):
+            return False
+        before = time.monotonic_ns() // 1000
+        report = self.command(
+            "systemctl",
+            "show",
+            self.agent,
+            "--property=ActiveState,SubState,ActiveEnterTimestampMonotonic,InactiveExitTimestampMonotonic",
+        )
+        fields = dict(line.split("=", 1) for line in report.splitlines())
+        started = fields.pop("InactiveExitTimestampMonotonic", "")
+        limit_us = 300 * 1_000_000
+        return (
+            len(report.splitlines()) == len(fields) + 1
+            and fields
+            == {
+                "ActiveState": "activating",
+                "SubState": "start",
+                "ActiveEnterTimestampMonotonic": "0",
+            }
+            and started.isascii()
+            and started.isdecimal()
+            and 0 < int(started) <= before - limit_us
+            and not self.occupied()
+        )
 
-        An active or starting service can still repair the workload, and a
-        failed CRI request alone cannot establish absence, so surviving
-        xray/x-ui containers count as self-repair evidence.
-        """
+    def fencing_evidence(self, health: dict[str, object]) -> bool:
+        """Require both probe failures and exclude serving or still-starting owners."""
         errors = cast("list[str]", health.get("errors", []))
         port = self.config.get("vpn_workload_port", 32087)
         if health["healthy"] or not {
@@ -496,7 +527,7 @@ class Watchdog:
             "Public VPN TLS/WebSocket handshake failed",
         }.issubset(errors):
             return False
-        if self.service_active(self.agent):
+        if self.service_active(self.agent) and not self.stalled_first_start():
             return False
         for pid in self.processes():
             path = Path("/proc") / str(pid)
@@ -741,7 +772,7 @@ class Watchdog:
                 return False
         return True
 
-    def confirm_return_path(self, probe: str) -> None:
+    def confirm_return_path(self, probe: str, *, cold_start: bool = False) -> None:
         """Probe the external VPN path until it accepts a fresh connection.
 
         A cold ingress may not accept the first connection, so the whole
@@ -749,7 +780,7 @@ class Watchdog:
         Missing evidence neither condemns the serving owner nor admits a new
         one: an unavailable witness defers the decision.
         """
-        until = time.monotonic() + 8
+        until = time.monotonic() + (40 if cold_start else 8)
         while time.monotonic() < until:
             try:
                 subprocess.run(
@@ -757,7 +788,7 @@ class Watchdog:
                     check=True,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
-                    timeout=max(0.01, until - time.monotonic()),
+                    timeout=min(8, max(0.01, until - time.monotonic())),
                 )
             except FileNotFoundError as error:
                 self.write("external-validation.json", {"status": "unavailable", "at": time.time()})
@@ -974,7 +1005,7 @@ class Watchdog:
             if any(self.service_active(u) for u in self.units) or self.occupied():
                 fail("Native runtime did not release ownership")
             self.owner_permit.touch(exist_ok=False)
-            self.confirm_return_path(probe)
+            self.confirm_return_path(probe, cold_start=True)
             if not self.health()["healthy"]:
                 fail("Cluster ingress not healthy")
             (self.state / "active").unlink()

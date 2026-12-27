@@ -445,8 +445,8 @@ in `syncthing` covering public alias names do not authorize that namespace as
 their public key source. The fixed NetBird VPS relay remains excluded.
 
 For Argo CD, repeat the independently verified external chart render with
-`helm pull argo/argo-cd --version 10.11.6` (official Argo Helm repository),
-then `uv run python -m ci.quality.public_argocd_tls argo-cd-10.11.6.tgz`.
+`helm pull argo/argo-cd --version 10.20.14` (official Argo Helm repository),
+then `uv run python -m ci.quality.public_argocd_tls argo-cd-10.20.14.tgz`.
 The checker verifies the reviewed archive digest **before** invoking Helm;
 CI checks the declared version, inputs and pin without downloading a chart.
 Rancher uses the Kubernetes version from the repository k3s defaults, not

@@ -95,6 +95,6 @@ def verify_rustfs_owner() -> None:
     )
     if (
         hashlib.sha256(json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        != "13e42d924582e20f730b5383a15197f5fa77312467a4e28ce173399b72185694"
+        != "238b3d09701f19942dd077ea2ead36e1f7c1f19a5b427488eb6584a3295a7238"
     ):
         raise ValueError(DRIFT)

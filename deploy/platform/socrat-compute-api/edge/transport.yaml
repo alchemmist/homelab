@@ -1,0 +1,28 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: shared-entry-to-compute, namespace: socrat-compute-api}
+spec:
+  podSelector: {matchLabels: {app: socrat-compute-api}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: public-entry-private}}
+          podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [shared-entry-moscow, shared-entry-green]}
+      ports: [{protocol: TCP, port: 8443}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: shared-entry-compute-egress, namespace: public-entry-private}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [shared-entry-moscow, shared-entry-green]}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: socrat-compute-api}}
+          podSelector: {matchLabels: {app: socrat-compute-api}}
+      ports: [{protocol: TCP, port: 8443}]
