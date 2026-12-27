@@ -74,6 +74,8 @@ def test_voter_memory_stalls(tmp_path: Path) -> None:
         scenario("below threshold", 2, set(), psi="0+5x25"),
         scenario("old PSI cannot finish pending", 2, set(), psi="1000 1036 _x23"),
         scenario("old identity cannot finish pending", 2, set(), identity="1 1 _x23"),
+        scenario("identity loss after firing", 2, {3, 6, 12, 20}, identity="1x4 _x20"),
+        scenario("both scrapes lost", 2, {3, 6, 12, 20}, psi="1000+36x4 _x20", identity="1x4 _x20"),
         scenario("hold then expire on scrape loss", 2, {3, 6, 12, 20}, psi="1000+36x4 _x20"),
     ]
     (tmp_path / "tests.yaml").write_text(
