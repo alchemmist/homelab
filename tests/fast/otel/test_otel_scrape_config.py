@@ -137,9 +137,7 @@ class ScrapeConfigTests(unittest.TestCase):
         source = {"scrape_configs": [job]}
         result = SCRAPE.refresh_public_edge_probe(source)
         updated = result["scrape_configs"][0]
-        assert updated["params"]["target"] == [
-            "http://muse.llm.svc.cluster.local:8000/health"
-        ]
+        assert updated["params"]["target"] == ["http://muse.llm.svc.cluster.local:8000/health"]
         assert updated["relabel_configs"] == job["relabel_configs"]
         assert SCRAPE.refresh_public_edge_probe(result) == result
         job["params"]["target"] = ["http://example.invalid/health"]

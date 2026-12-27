@@ -341,9 +341,7 @@ filesystem MCP, and 240-event condensation without a token threshold. Repeated
 
 `e4bc9aaf…` briefly executed tools but its condenser lacked a resolved credential:
 never roundtrip a redacted GET `agent` into a new conversation. Switching the
-main LLM afterwards did not repair this separate summarizer. An unrelated
-`o-deepseek` chat hit provider-side proof-of-work auth failure; that proxy was
-not ready (separate owner), not a Canvas budget error.
+main LLM afterwards did not repair this separate summarizer.
 
 Use `kubectl -n openhands exec -i openhands-0 -- python - < scripts/openhands-compact-profile.py`
 for native compact profile creation/activation. Launch with `agent_profile_id`,

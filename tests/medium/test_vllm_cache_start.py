@@ -122,9 +122,12 @@ def test_shared_tokenizer_blob(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("rollback", [False, True])
-def test_gpu_backend_selection(rollback: bool) -> None:
-    """The active and rollback profiles must assign the single GPU exactly once."""
+@pytest.mark.parametrize("suspend_muse", [False, True])
+def test_gpu_backend_selection(rollback: bool, suspend_muse: bool) -> None:
+    """Suspending Muse must not start a replacement or disable an explicit rollback."""
     args = ["helm", "template", "vllm", str(CHART), "-n", "llm"]
+    if suspend_muse:
+        args.extend(["--set", "suspendMuse=true"])
     if rollback:
         args.extend(["-f", str(ROOT / "deploy/vllm/profiles/qwen3.8-27b.yaml")])
     resources = yaml.safe_load_all(subprocess.check_output(args, text=True))
@@ -133,7 +136,7 @@ def test_gpu_backend_selection(rollback: bool) -> None:
         for doc in resources
         if isinstance(doc, dict) and doc.get("kind") == "Deployment"
     )
-    assert replicas == [("muse", int(not rollback)), ("vllm", int(rollback))]
+    assert replicas == [("muse", int(not rollback and not suspend_muse)), ("vllm", int(rollback))]
 
 
 @pytest.mark.parametrize("counts", ["0,0", "1,1", "0,2", "2,0", "-1,2"])

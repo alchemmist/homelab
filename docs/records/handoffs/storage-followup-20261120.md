@@ -58,22 +58,6 @@ Existing scheduled Jobs succeeded after the fix; old failure records expired by
 their existing TTL, not a bulk deletion to hide errors. MCP tree then had no
 unhealthy resources and Application became Synced/Healthy.
 
-## Remaining external limitation: DeepSeek
-
-DeeperSeeker's native readiness remains false; earlier failures were external401/
-invalid session. Read-only local SQLite inspection found one ACTIVE token: local
-ACTIVE status does not prove upstream validity, and it is not claimed currently
-QUARANTINED. No new upstream calls were made by this followup to rediscover an
-already known failure.
-Current authoritative docs/applications/ai/deeperseeker.md records a historically revoked/
-quarantined main token and a no-login/no-restart window for two banned accounts until
-**21 November2026 23:48 MSK**. Whether main is the banned account is not proven.
-Do not try to close this by reauthentication now, repeated Restore, browser
-automation, token purge, inference tests, credential reset or readiness suppression.
-This followup did NONE of those operations. After the documented window, native
-owner recovery follows that runbook and requires account/session prerequisites.
-Storage is accepted; the external session is **not claimed fixed**.
-
 ## Limits and rollback
 
 Physical Proxmox backing capacity was not checked and cannot be inferred from VM
