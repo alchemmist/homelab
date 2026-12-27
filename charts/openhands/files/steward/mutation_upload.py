@@ -7,10 +7,11 @@ import socket
 import subprocess
 from pathlib import Path
 
+MAX_BYTES = 32 * 1024 * 1024
 SOCKET = Path("/spool/upload.sock")
 
 
-def serve(client):
+def serve(client: socket.socket) -> None:
     """Accept only bounded report payloads; sign requests for the internal S3 endpoint."""
     client.settimeout(45)
     with client.makefile("rb") as stream:
@@ -19,10 +20,12 @@ def serve(client):
             r"(?:test851|[0-9]{8}-[a-f0-9]{40})/(?:(?:back|front)\.(?:json|html)|(?:heartbeat|summary)\.json)",
             key,
         ):
-            raise ValueError("key")
-        data = stream.read(33554433)
-        if len(data) > 33554432:
-            raise ValueError("size")
+            msg = "key"
+            raise ValueError(msg)
+        data = stream.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            msg = "size"
+            raise ValueError(msg)
         user, password = json.loads(Path("/auth/writer").read_text())
         args = [
             "curl",
@@ -36,19 +39,14 @@ def serve(client):
         ]
         if data:
             Path("/tmp/report").write_bytes(data)
-            mime = (
-                "text/html; charset=utf-8"
-                if key.endswith(".html")
-                else "application/json"
-            )
+            mime = "text/html; charset=utf-8" if key.endswith(".html") else "application/json"
             args += ["-T", "/tmp/report", "-H", "Content-Type: " + mime]
         else:
             args += ["-X", "DELETE"]
         subprocess.run(
             [
                 *args,
-                "http://rustfs.rustfs.svc.cluster.local:9000/public/monori/mutation/"
-                + key,
+                "http://rustfs.rustfs.svc.cluster.local:9000/public/monori/mutation/" + key,
             ],
             input=f'user = "{user}:{password}"\n'.encode(),
             check=True,

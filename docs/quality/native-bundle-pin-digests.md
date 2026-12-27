@@ -239,3 +239,10 @@ PV and claim, upload ConfigMap and Deployment, and two NetworkPolicies for
 upload traffic to RustFS. The release bridge and publisher change their code
 ConfigMaps and Deployment checksums. The pod quota rises from four to five;
 CPU and memory limits stay fixed. No Service, Ingress or public route changes.
+
+## OpenHands mutation bridge typing
+
+The complete render moves from `4dff5f118450` to `ff15b7a64e88` after typing
+the mutation bridge, socket handler and release dispatcher. The diff is
+limited to the two code ConfigMaps and their Deployment checksum annotations.
+Network policies, storage, quotas and public routing are unchanged.

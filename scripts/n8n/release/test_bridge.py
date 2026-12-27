@@ -2,50 +2,65 @@
 
 import sys
 import unittest
+from email.message import Message
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-sys.path.insert(
-    0, str(Path(__file__).resolve().parents[3] / "charts/openhands/files/steward")
-)
-import release_bridge as bridge
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "charts/openhands/files/steward"))
+if TYPE_CHECKING:
+    from charts.openhands.files.steward import release_bridge as bridge
+else:
+    import release_bridge as bridge
+
+
+STAGES = 2
 
 
 class ReleaseTest(unittest.TestCase):
     """Use in-memory substitutes for the durable production journal and Canvas."""
 
-    def test_delivery(self):
+    def test_delivery(self) -> None:
         """Duplicate deliveries cannot start a second author or review session."""
-        state = {"run": 17, "phase": "fix"}
+        state: dict[str, object] = {"run": 17, "phase": "fix"}
         fix = state.copy()
         with (
-            patch.object(bridge, "journal", side_effect=lambda: state.copy()),
+            patch.object(bridge, "journal", side_effect=state.copy),
             patch.object(bridge, "save", side_effect=state.update),
             patch.object(bridge, "launch", return_value={}) as launch,
         ):
-            self.assertTrue(bridge.control("/voice", fix)["announce"])
-            self.assertFalse(bridge.control("/voice", fix)["announce"])
+            if not bridge.control("/voice", fix)["announce"]:
+                self.fail("Unexpected bridge.control('/voice', fix)['announce']")
+            if bridge.control("/voice", fix)["announce"]:
+                self.fail("Unexpected bridge.control('/voice', fix)['announce']")
             bridge.control("/accept", fix)
-            with self.assertRaises(ValueError):
+            try:
                 bridge.control("/accept", fix)
-            self.assertEqual(state["phase"], "authoring")
+            except ValueError:
+                pass
+            else:
+                self.fail("Expected ValueError")
+            if state["phase"] != "authoring":
+                self.fail("Unexpected state['phase']")
             state.update(phase="review", pr=35)
             bridge.control("/accept", {"run": 17, "phase": "review"})
-            self.assertEqual(state["phase"], "reviewing")
-            self.assertEqual(launch.call_count, 2)
+            if state.get("phase") != "reviewing":
+                self.fail("Unexpected state['phase']")
+            if launch.call_count != STAGES:
+                self.fail("Unexpected launch.call_count")
 
-    def test_session(self):
+    def test_session(self) -> None:
         """Check both bodies and the response-loss path without inference."""
-        sessions = {}
+        sessions: dict[str, dict[str, object]] = {}
 
-        def canvas(path, body=None):
+        def canvas(path: str, body: dict[str, object] | None = None) -> dict[str, object]:
             if body:
-                sessions["conversations/" + body["conversation_id"]] = body
+                sessions["conversations/" + cast("str", body["conversation_id"])] = body
                 return {}
             if path in sessions:
                 return {"execution_status": "running"}
-            raise HTTPError(path, 404, "", None, None)
+            raise HTTPError(path, 404, "", Message(), None)
 
         with (
             patch.object(bridge, "canvas", side_effect=canvas),
@@ -55,19 +70,21 @@ class ReleaseTest(unittest.TestCase):
         ):
             for phase in ("fix", "fix", "review", "review"):
                 bridge.launch({"run": 17, "phase": phase})
-        self.assertEqual(len(sessions), 2)
-        self.assertIn(
-            "/skill:ready-to-merge",
-            list(sessions.values())[1]["initial_message"]["content"][0]["text"],
-        )
-
-    def test_publisher_bounds(self):
-        """Reject arbitrary operations and privileged file changes before publication."""
-        with patch.object(
-            bridge, "journal", return_value={"run": 17, "phase": "authoring"}
+        if len(sessions) != STAGES:
+            self.fail("Unexpected len(sessions)")
+        if "/skill:ready-to-merge" not in cast(
+            "str",
+            bridge.rows(bridge.doc(list(sessions.values())[1]["initial_message"])["content"])[0][
+                "text"
+            ],
         ):
+            self.fail("Unexpected '/skill:ready-to-merge'")
+
+    def test_publisher_bounds(self) -> None:
+        """Reject arbitrary operations and privileged file changes before publication."""
+        with patch.object(bridge, "journal", return_value={"run": 17, "phase": "authoring"}):
             for action in ("merge", "ready", "create"):
-                with self.assertRaises(ValueError):
+                try:
                     bridge.agent(
                         {
                             "run": 17,
@@ -77,3 +94,7 @@ class ReleaseTest(unittest.TestCase):
                             "files": {".github/workflows/test.yml": "test"},
                         }
                     )
+                except ValueError:
+                    pass
+                else:
+                    self.fail("Expected ValueError")

@@ -7,12 +7,16 @@ import secrets
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "rustfs"))
-import n8n_objectstore as store
+if TYPE_CHECKING:
+    from scripts.rustfs import n8n_objectstore as store
+else:
+    import n8n_objectstore as store
 
 
-def main():
+def main() -> None:
     """Never modify an existing policy or attach to a pre-existing user."""
     os.umask(0o077)
     root = Path.home() / ".config/homelab"
@@ -21,7 +25,8 @@ def main():
         hashlib.sha256(binary.read_bytes()).hexdigest()
         != binary.with_suffix(".sha256sum").read_text().split()[0]
     ):
-        raise ValueError("mc checksum")
+        msg = "mc checksum"
+        raise ValueError(msg)
     source = root / "n8n-objectstore/storage.json"
     store.private(source)
     config = json.loads(source.read_text())
@@ -40,7 +45,7 @@ def main():
             json.dumps({"version": "10", "aliases": {"store": alias}})
         )
 
-        def mc(*args, stdin=None):
+        def mc(*args: str, stdin: bytes | None = None) -> list[store.CommandRow]:
             return store.run(str(binary), tmp, args, stdin)
 
         users = {x["accessKey"] for x in mc("admin", "user", "list", "store")}
@@ -51,7 +56,8 @@ def main():
             or name in policies
             or not any(x["key"] == "public/" for x in mc("ls", "store"))
         ):
-            raise ValueError("Check bucket or existing identity; no changes made")
+            msg = "Check bucket or existing identity; no changes made"
+            raise ValueError(msg)
         if sys.argv[1:] != ["--apply"]:
             print("Ready to create dedicated public/monori/mutation writer")
             return

@@ -5,6 +5,7 @@ import json
 import sys
 import uuid
 from pathlib import Path
+from typing import cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from native_api import api
@@ -13,20 +14,27 @@ NAME = "Monori mutation sweep · #851"
 URL = "http://release-bridge.openhands.svc.cluster.local:8091/mutation/"
 PREPARE = """const {run,pr,started,idle}=$input.first().json;
 if(idle===true) return [];
-if(!Number.isSafeInteger(pr)||pr<1||!Number.isSafeInteger(run)||!Number.isFinite(Date.parse(started)))throw Error('Invalid readiness receipt');
+if(!Number.isSafeInteger(pr)||pr<1||
+   !Number.isSafeInteger(run)||!Number.isFinite(Date.parse(started)))
+throw Error('Invalid readiness receipt');
 const link='https://github.com/alchemmist/monori/pull/'+pr;
 const summary='🧬 Monori: PR #'+pr+' готов к ревью и ручному слиянию. CI прошёл. '+link;
-return [{json:{run,message:{chat_id:891074228,alert:{status:'firing',fingerprint:'monori-mutation-'+run,startsAt:started,generatorURL:link,labels:{alertname:'MonoriMutationReady-'+run,component:'mutation',namespace:'monori',severity:'info'},annotations:{summary,description:summary}}}}}];"""
+return [{json:{run,message:{chat_id:891074228,alert:{
+status:'firing',fingerprint:'monori-mutation-'+run,startsAt:started,generatorURL:link,
+labels:{alertname:'MonoriMutationReady-'+run,component:'mutation',namespace:'monori',
+severity:'info'},
+annotations:{summary,description:summary}}}}}];"""
 
 
-def build(control, bot, probe):
+def build(control: object, bot: object, *, probe: bool) -> dict[str, object]:
+    """Construct the isolated health probe or scheduled delivery workflow."""
     template = json.loads(
         (Path(__file__).resolve().parents[3] / "docs/n8n/workflow-failure-alerts.json").read_text()
     )
-    nodes = []
+    nodes: list[dict[str, object]] = []
 
-    def add(name, kind, v, params, auth=None):
-        node = {
+    def add(name: str, kind: str, v: float, params: dict[str, object], auth: object = None) -> None:
+        node: dict[str, object] = {
             "id": str(uuid.uuid4()),
             "name": name,
             "type": "n8n-nodes-base." + kind,
@@ -39,7 +47,7 @@ def build(control, bot, probe):
             node["alwaysOutputData"] = True
         nodes.append(node)
 
-    def post(name, url, body, auth):
+    def post(name: str, url: str, body: str, auth: object) -> None:
         add(
             name,
             "httpRequest",
@@ -75,7 +83,9 @@ def build(control, bot, probe):
             "code",
             2,
             {
-                "jsCode": "if($input.first().json.profile!==true)throw Error('Profile unavailable');return $input.all();"
+                "jsCode": "if($input.first().json.profile!==true)"
+                "throw Error('Profile unavailable');"
+                "return $input.all();"
             },
         )
     else:
@@ -116,28 +126,31 @@ def build(control, bot, probe):
     }
 
 
-def main():
-    workflows = api("GET", "workflows?limit=250")["data"]
+def main() -> None:
+    """Install the explicitly selected workflow with existing credentials."""
+    workflows = cast("list[dict[str,object]]", api("GET", "workflows?limit=250")["data"])
     [bot] = [
-        n["credentials"]["httpHeaderAuth"]
+        cast("dict[str,object]", n["credentials"])["httpHeaderAuth"]
         for w in workflows
         if w["name"] == "Socrat Alerts" and w["active"]
-        for n in w["nodes"]
+        for n in cast("list[dict[str,object]]", w["nodes"])
         if n["name"] == "Post Telegram Message"
     ]
     control = json.loads((Path.home() / ".config/n8n/release-control.json").read_text())
-    body = build(control, bot, "--live" not in sys.argv)
+    body = build(control, bot, probe="--live" not in sys.argv)
     matches = [w for w in workflows if w["name"] == NAME]
     if matches:
         [match] = matches
         if match["id"] not in sys.argv:
-            raise ValueError("Provide exact workflow ID for update")
+            msg = "Provide exact workflow ID for update"
+            raise ValueError(msg)
         result = api("PUT", "workflows/" + match["id"], body)
     else:
         if "--live" in sys.argv:
-            raise ValueError("Run health probe first")
+            msg = "Run health probe first"
+            raise ValueError(msg)
         result = api("POST", "workflows", body)
-    wid = result["id"]
+    wid = cast("str", result["id"])
     print(NAME, wid)
     if not result["active"]:
         result = api("POST", "workflows/" + wid + "/activate")

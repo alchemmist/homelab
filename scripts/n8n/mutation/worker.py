@@ -10,41 +10,56 @@ import socket
 import subprocess
 import time
 from pathlib import Path
+from typing import TypedDict, cast
 from urllib.request import urlopen
 
+
+class Report(TypedDict):
+    """The fields used by the local completion ledger."""
+
+    score: float
+    findings: list[object]
+
+
+RETENTION_SECONDS = 30 * 24 * 3600
+RETRY_LIMIT = 3
+BACKOFF_SECONDS = 2 * 3600
 ROOT = Path.home() / "mutation-851"
 WORK = ROOT / "sandbox"
 BASE = "https://rustfs.socrat.alchemmist.xyz/public/monori/mutation/"
 
 
-def upload(key, data=None):
+def upload(key: str, data: bytes | None = None) -> None:
     """Retry transient DNS and verification failures with identical object bytes."""
     for delay in (5, 15, 30, 60, 0):
         try:
             transfer(key, data)
-            return
         except (OSError, ValueError, RuntimeError):
             if not delay:
                 raise
             time.sleep(delay)
+        else:
+            return
 
 
-def transfer(key, data):
-    """The writer key stays in Kubernetes, outside both runner and host workspace."""
+def transfer(key: str, data: bytes | None) -> None:
+    """Keep the writer key in Kubernetes, outside both runner and host workspace."""
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(90)
         client.connect(str(ROOT / "spool/upload.sock"))
         client.sendall((key + "\n").encode() + (data or b""))
         client.shutdown(socket.SHUT_WR)
         if client.recv(2) != b"ok":
-            raise RuntimeError("RustFS upload failed")
+            msg = "RustFS upload failed"
+            raise RuntimeError(msg)
     if data is not None:
         with urlopen(BASE + key, timeout=40) as response:
             if response.read(len(data) + 1) != data:
-                raise ValueError("Public verification failed")
+                msg = "Public verification failed"
+                raise ValueError(msg)
 
 
-def execute(sha, scope, key):
+def execute(sha: str, scope: str, key: str) -> Report:
     """Separate PID, mount and home namespaces; no operator git, SSH or cloud configuration."""
     home = Path.home()
     cmd = [
@@ -59,7 +74,7 @@ def execute(sha, scope, key):
         "--dev",
         "/dev",
         "--tmpfs",
-        "/tmp",
+        str(Path("/") / "tmp"),
         "--symlink",
         "usr/bin",
         "/bin",
@@ -114,7 +129,8 @@ def execute(sha, scope, key):
             except subprocess.TimeoutExpired:
                 if shutil.disk_usage(ROOT).free < 15 * 1024**3:
                     process.kill()
-                    raise RuntimeError("Low disk space")
+                    msg = "Low disk space"
+                    raise RuntimeError(msg) from None
                 try:
                     transfer(
                         key + "/heartbeat.json",
@@ -125,20 +141,23 @@ def execute(sha, scope, key):
                 except (OSError, ValueError, RuntimeError):
                     print("Heartbeat delayed; local computation continues", flush=True)
         if process.returncode:
-            raise RuntimeError(f"{scope} failed; inspect private stage log")
+            msg = f"{scope} failed; inspect private stage log"
+            raise RuntimeError(msg)
     fd = os.open(WORK / "repo" / f"{scope}.json", os.O_RDONLY | os.O_NOFOLLOW)
     with os.fdopen(fd, "rb") as stream:
         result = json.loads(stream.read(16777216))
     if result["sha"] != sha or result["scope"] != scope:
-        raise ValueError("Wrong report")
-    return result
+        msg = "Wrong report"
+        raise ValueError(msg)
+    return cast("Report", result)
 
 
-def publish(key, result):
+def publish(key: str, result: Report) -> dict[str, float]:
     """Render inert HTML; JSON is also the completion marker for this stage."""
     findings = result["findings"]
     page = (
-        "<!doctype html><meta charset=utf-8><title>Monori mutation</title><h1>Monori mutation</h1><pre>"
+        "<!doctype html><meta charset=utf-8><title>Monori mutation</title>"
+        "<h1>Monori mutation</h1><pre>"
         + html.escape(json.dumps(result, indent=2, ensure_ascii=False))
         + "</pre>"
     )
@@ -147,7 +166,7 @@ def publish(key, result):
     return {"score": result["score"], "count": len(findings)}
 
 
-def tick():
+def tick() -> None:
     """Checkpoint only verified uploads and prune only keys from our local ledger."""
     with urlopen("https://api.github.com/repos/alchemmist/monori/issues/851", timeout=30) as resp:
         issue = json.load(resp)
@@ -163,10 +182,10 @@ def tick():
     run(state)
 
 
-def expire():
+def expire() -> None:
     """Retain smoke and production objects for the same thirty days."""
     for marker in ROOT.glob("*.done"):
-        if time.time() - marker.stat().st_mtime > 2592000 and re.fullmatch(
+        if time.time() - marker.stat().st_mtime > RETENTION_SECONDS and re.fullmatch(
             r"(?:test851|\d{8}-[a-f0-9]{40})", marker.stem
         ):
             for name in [
@@ -182,11 +201,12 @@ def expire():
             (ROOT / (marker.stem + ".state")).unlink(missing_ok=True)
 
 
-def run(state):
+def run(state: dict[str, object]) -> None:
     """Resume the last incomplete stage, backing off on persistent tool failures."""
     key = f"{state['run']}-{state['sha']}"
     if not re.fullmatch(r"\d{8}-[a-f0-9]{40}", key):
-        raise ValueError("Invalid journal")
+        msg = "Invalid journal"
+        raise ValueError(msg)
     done = ROOT / (key + ".done")
     if done.exists():
         return
@@ -199,8 +219,8 @@ def run(state):
         failures = ROOT / (key + "." + scope + ".failures")
         if (
             failures.exists()
-            and int(failures.read_text()) >= 3
-            and time.time() - failures.stat().st_mtime < 7200
+            and int(failures.read_text()) >= RETRY_LIMIT
+            and time.time() - failures.stat().st_mtime < BACKOFF_SECONDS
         ):
             return
         upload(
@@ -213,7 +233,7 @@ def run(state):
         else:
             count = int(failures.read_text()) if failures.exists() else 0
             try:
-                result = execute(state["sha"], scope, key)
+                result = execute(cast("str", state["sha"]), scope, key)
             except (OSError, ValueError, RuntimeError):
                 failures.write_text(str(count + 1))
                 raise
