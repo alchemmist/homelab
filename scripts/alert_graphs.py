@@ -364,6 +364,11 @@ def build(
             + name
             + ". "
             + " ".join(sorted(set(reasons)))
+            + (
+                " A stall fraction of 0.1 means 10% of wall time."
+                if name == "SocratEtcdVoterMemoryStalls"
+                else ""
+            )
             + " This rule-scoped panel may show multiple affected series; "
             "identify the alert target by its legend labels.",
             "datasource": {"type": "prometheus", "uid": "prometheus"},

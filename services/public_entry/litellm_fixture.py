@@ -20,7 +20,7 @@ RENDERS = (
         "litellm",
         "charts/litellm",
         "deploy/platform/litellm/values.yaml",
-        "fa5ffb79cb72839752f91b924199b4ddc5f7b68944dae0236d30a33f5cc879ff",
+        "2d6cbb2f606c61b4cc3c042be7c48cfe9194cdeff5d4317b2442f7fc0c873f25",
     ),
     (
         "litellm-public-entry",
