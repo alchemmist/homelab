@@ -257,8 +257,9 @@ The Authentik values digest moves from `e0142a4b032f` to `5f3edd49dc27`. The sol
 change adds `server.startupProbe.timeoutSeconds: 8`. All other fixture files
 match their previous pins. This review records existing settings only.
 
-To verify the previous pins, remove only the timeout added in #1128 from
-a temporary copy of the Authentik values and compare it byte for byte with
-the previous file. In the OpenHands render, replace the single
+To verify the previous Authentik pin, remove both lines added by #1128 from
+a temporary copy of `deploy/platform/authentik/values.yaml`: `startupProbe:`
+under `server` and its child `timeoutSeconds: 8`. Compare the result byte for
+byte with the file at `e097d8b17`. In the OpenHands render, replace the single
 `--cookie-expire=720h` argument from `a37e3a577` with `--cookie-expire=8h`
 before recomputing the full render digest.
