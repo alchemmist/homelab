@@ -1,0 +1,82 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kosm-mcp
+  namespace: kosm-test
+spec:
+  ingressClassName: traefik
+  tls:
+    - secretName: kosm-wildcard-tls
+      hosts: [mcp.kosm.socrat.alchemmist.xyz]
+  rules:
+    - host: mcp.kosm.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /mcp
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: mcp}
+          - path: /.well-known/oauth-protected-resource/mcp
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: mcp}
+          - path: /.well-known/oauth-authorization-server
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: oauth}
+          - path: /.well-known/openid-configuration
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: oauth}
+          - path: /.well-known/jwks.json
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: oauth}
+          - path: /authorize
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: oauth}
+          - path: /authorize/consent
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: oauth}
+          - path: /identity/callback
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: oauth}
+          - path: /register
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: oauth}
+          - path: /revoke
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: oauth}
+          - path: /token
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-mcp
+                port: {name: oauth}
+...

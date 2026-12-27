@@ -7,6 +7,7 @@ from typing import ClassVar
 from authentik._managers import _Manager
 
 class User:
+    is_superuser: bool
     objects: ClassVar[_Manager[User]]
     username: object
     uuid: object

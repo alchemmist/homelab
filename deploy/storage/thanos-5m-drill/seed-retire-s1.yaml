@@ -1,0 +1,39 @@
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: thanos-5m-seed-retire-s1
+  namespace: cattle-monitoring-system
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  activeDeadlineSeconds: 600
+  restartPolicy: Never
+  nodeSelector:
+    kubernetes.io/hostname: socrat-1
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 2000
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: seed
+      image: >-
+        python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+      command: [python3, -I, -B, -c, import time; time.sleep(570)]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+      resources:
+        requests: {cpu: 25m, memory: 32Mi}
+        limits: {cpu: 500m, memory: 128Mi}
+      volumeMounts:
+        - name: seed
+          mountPath: /seed
+          subPath: seed-five-d616060a-86fd-4834-b892-caac18bd3eda/tree
+  volumes:
+    - name: seed
+      persistentVolumeClaim:
+        claimName: thanos-warm-s1-candidate
+...

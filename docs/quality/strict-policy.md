@@ -6,6 +6,10 @@ See [active CI scope](README.md#active-ci-scope) for hosted versus local checks.
 
 Monori (`/Users/antonmoss/code/monori`) is the reference for strict Python, read-only. It selects Ruff `ALL` with `strict` mypy. Its test ignores (`D*`, `S105`, `S106`, `S107`, `F401`, `PLR2004`) and its `D212` choice are not copied. Homelab keeps Ruff exceptions in its native configuration.
 
+## PR exceptions
+
+All checks are blocking by default. Only GitHub repository administrators (including the owner) may approve individual findings, files or entire nodes on a PR. For example, `/qg ignore dependencies` approves the dependency audit for that PR; `/qg remove-ignore dependencies` revokes the approval. Quality Graph records the actor and command in the PR ledger. An approval does not fix a vulnerability, change the audit baseline or apply to pushes to `main`.
+
 ## Python
 
 - Ruff `0.15.12` selects `ALL`. The formatter check is mandatory.
@@ -38,7 +42,7 @@ Shellcheck uses `--enable=all` on `*.sh` and shell shebangs. Jinja templates are
 
 Workflow security uses `zizmor --persona auditor` on the whole `.github/workflows` directory. Generated files are included. No workflow file or rule is excluded from scanning. The exact publication-trigger decision is documented below. Every tracked workflow is explicitly passed to actionlint with ShellCheck and Pyflakes required, and to zizmor in strict collection mode without loading repository configs. CI provides the job’s read-only token to enable online audits; a local run without GH_TOKEN does not verify those online rules. hadolint `failure-threshold` is `style` and `ignored` is empty. The single `DL3064` exception is the exact line `ENV TOKENIZERS_PARALLELISM=false RAYON_NUM_THREADS=1 PYTHONPATH=/app` in `services/spi/tokenizer/Dockerfile`. Any other line fails. JavaScript is `node --check` only.
 
-The generated publisher publishes PR results on requested and completed `workflow_run` events. Neither it nor the command handler checks out PR code. Each write permission is documented at its point of use. A passing execution job alone does not replace the aggregate check. If the base changes before publication, update the PR and rerun on the new head. The scanner still reports `dangerous-triggers`. The report classifier accepts only the reviewed occurrence and exact publisher file SHA-256. Any edit (including a changed action pin or permissions) invalidates that decision. The pinned action runs its locked runtime from the action directory and reads governance from the verified base revision; PR code is not executed by the publisher.
+The generated publisher publishes PR results on `workflow_run` events: `requested` for the first attempt, `in_progress` only for reruns, and `completed` for every attempt. Neither it nor the command handler checks out PR code. Each write permission is documented at its point of use. A passing execution job alone does not replace the aggregate check. If the base changes before publication, update the PR and rerun on the new head. The scanner still reports `dangerous-triggers`. The pinned actionlint also rejects the GitHub Actions `queue: max` key that retains up to 100 pending PR commands. Only its exact diagnostic on the reviewed publisher is accepted. The report classifier accepts only the reviewed occurrence and exact publisher file SHA-256. Any edit (including a changed action pin or permissions) invalidates that decision. The pinned action runs its locked runtime from the action directory and reads governance from the verified base revision; PR code is not executed by the publisher.
 
 Not adopted, and not counted as a pass: ESLint, Prettier execution, Bandit beside Ruff `S`, Vulture, and mutation testing. Those need a reviewed tool lock or a test-owned change. This configuration does not add them.
 
@@ -88,7 +92,7 @@ Secret matches still pass only on an exact id, path, and rule in `ci/quality/sec
 
 Source cleanup is not done. Downstream partitions still own `scripts`, `tests`, `ansible`, `manifests`/`services`, and `tools`/`workflows`. Kind acceptance, native reports, and the curated pytest suites stay in place. A strict lint or schema result is not production acceptance.
 
-The QG 0.2.7 recovery job is serialized by its authorized target run ID without
+The QG 0.2.13 recovery job is serialized by its authorized target run ID without
 cancelling active recovery. The repository renderer adds that job-local bound and
 explicit required shell variables. Independent review verified the pinned action's
 role authorization, API-bound current PR/run identity, trusted declarations and

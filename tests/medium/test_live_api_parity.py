@@ -15,12 +15,20 @@ def test_exact_full_window() -> None:
     codes = {("200", t): 0.0 for t in range(START, END + 1, 30000)}
     groups = {("2", t): 0.0 for _, t in codes}
     with (
-        patch.object(api, "query", side_effect=[codes, codes, codes, groups, groups]) as query,
+        patch.object(
+            api, "query", side_effect=[codes, codes, codes, codes, groups, groups]
+        ) as query,
         patch("time.time", return_value=END / 1000 + 25),
     ):
         assert api.check() == {"end_ms": END, "codes": 361, "classes": 361}
     assert query.call_args_list[1].args[0] == api.METRIC + "[10801s]"
-    assert query.call_args_list[2].kwargs == {"start": START / 1000, "end": END / 1000, "step": 30}
+    assert query.call_args_list[2].kwargs["source"] == api.Source.PROMETHEUS
+    assert query.call_args_list[3].kwargs == {
+        "source": api.Source.THANOS,
+        "start": START / 1000,
+        "end": END / 1000,
+        "step": 30,
+    }
     assert api.FILTER in query.call_args_list[-1].args[0]
 
 
@@ -63,3 +71,22 @@ def test_strict_matrix(raw: str) -> None:
                 api.query("test", "code")
         assert "partial_response=false" in conn.request.call_args.args[1]
         conn.close.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("local", "remote", "counts"), [(1, 0, (1, 0, 1)), (0, 1, (0, 1, 1)), (1, 1, (1, 1, 0))]
+)
+def test_distinguish_recording_from_read_path(
+    local: int, remote: int, counts: tuple[int, int, int]
+) -> None:
+    key = ("200", END)
+    with (
+        patch.object(api, "query", side_effect=[{key: local}, {key: remote}]),
+        pytest.raises(ValueError) as failure,
+    ):
+        api.verify_codes({key: 0.0}, {"step": 30.0})
+    assert json.loads(str(failure.value)) == {
+        "recorded_vs_prometheus": counts[0],
+        "recorded_vs_thanos": counts[1],
+        "prometheus_vs_thanos": counts[2],
+    }

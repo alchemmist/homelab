@@ -41,7 +41,6 @@ def build(source: dict[str, object] | None = None) -> dict[str, object]:
     colors = {
         "qwen3.8-27b": "#73BF69",
         "v-deepseek-uc": "#5794F2",
-        "o-deepseek": "#FF9830",
     }
     field_config["overrides"] = [
         {

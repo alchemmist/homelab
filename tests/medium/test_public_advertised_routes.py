@@ -223,7 +223,7 @@ def test_kosm_health_contract(
     monkeypatch: pytest.MonkeyPatch, path: str, frame: bytes, want: str
 ) -> None:
     """Require a reviewed path and an exact response from the pinned HTTPS peer."""
-    host = "kosm.apps.socrat.alchemmist.xyz"
+    host = "api.kosm.socrat.alchemmist.xyz"
 
     def run(args: Argv, **_process_options: object) -> Completed:
         assert_anonymous_read(args, host)
