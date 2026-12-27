@@ -120,7 +120,7 @@ upstream Harbor images remain on Docker Hub.
 
 Trivy and scan-on-push are enabled for `homelab` and `library` (verified
 2026-11-04). Weekly GC runs Sunday 03:00 UTC with one worker, explicitly
-`delete_untagged=false` and `delete_tag=false`. Native retention remains disabled. The operator-side cleanup below is separate.
+`delete_untagged=false` and `delete_tag=false`. Native retention remains disabled. The [operator-side cleanup](#weekly-ci-artifact-cleanup) is separate.
 The API-applied policy is recorded in
 `deploy/platform/harbor/maintenance-policy.json`; this file documents Harbor DB
 settings and is not automatically applied by Helm. A successful non-deleting
@@ -170,7 +170,6 @@ be stale; do not reset it or rerun the old initializer just to change auth. A su
 Secret-backed CONFIG_OVERWRITE_JSON and conditional Helm identity overlay preserve
 OIDC configuration. See [identity/access-management.md](../../auth/architecture/access-management.md)
 for migration, backup/restore evidence and remaining browser acceptance.
-
 
 ## Verified scanning and GC (2026-11-04)
 
@@ -414,7 +413,6 @@ OTel and do not delete data without agreement. The next step is a decision on
 RAM/capacity, then an independent verified backup and an isolated HA
 foundation deployment.
 
-
 ## Addition November 1, 2026: Authentik
 
 **Harbor now uses native OIDC / Authentik**: provider grant_types fixed,
@@ -467,7 +465,6 @@ Working existing break-glass admin access was supplied privately; no password/OI
 
 GC dry-run execution 13 succeeded with delete_untagged=false, delete_tag=false, workers=1, server safety window 2h: 0 purged blobs/manifests, 0 bytes freed; all 60 artifacts and 62 tags unchanged. Weekly schedule 3 configured for Sunday 03:00 UTC (cron `0 0 3 * * 0`, next 2026-11-08). No retention/deletion policy enabled. Conservative no-op GC when there are no unreferenced artifacts is expected. API-applied policy intent recorded in deploy/platform/harbor/maintenance-policy.json; Helm does not apply this JSON. Job log download API returns 500 because existing jobLoggers is stdout-only; job parameters/success were verified in stdout and GC history. No broader logging/storage change made.
 
-
 ## Upload-path re-check — 2026-12-12
 
 Re-ran the failing `Publish verified SPI image` job on an unchanged commit and it
@@ -481,7 +478,6 @@ this repo sets a 60 s cap; both Traefik entrypoints already run `readTimeout=0s`
 Full evidence, plus the claims from this investigation that turned out to be wrong,
 are in `docs/records/handoffs/registry-upload-throughput-20261212.md`. Nothing was
 changed in Traefik, ingress or network configuration.
-
 
 ## Weekly CI artifact cleanup
 
@@ -506,3 +502,28 @@ To disable, run `launchctl bootout gui/$(id -u)/xyz.alchemmist.socrat.harbor-cle
 and remove `~/Library/LaunchAgents/xyz.alchemmist.socrat.harbor-cleanup.plist`.
 Reinstall after reviewing script changes. Check GC history and registry disk
 usage separately; artifact count reductions do not measure reclaimed bytes.
+
+### Verification and recovery
+
+The LaunchAgent runs on the operator Mac, not in Kubernetes. Closing a chat
+or terminal does not unload it. A loaded job with `state = not running` can
+be idle between runs; check the run count, last exit code, `cleanup.log` and
+`error.log` before reporting success. Argo CD health does not cover this job.
+A Git push does not update the installed copy. Check for drift from the
+checkout with `cmp scripts/harbor-cleanup.py ~/.local/state/xyz.alchemmist.socrat.harbor-cleanup/harbor-cleanup.py`.
+
+If a DELETE times out or returns HTTP 5xx, stop and check the affected
+digest with the project robot via the [Harbor API skill](../../../.agents/skills/harbor-api/SKILL.md).
+A failed response does not prove the artifact still exists. Check Harbor
+health and core logs, confirm no cleanup is running, and repeat the dry run
+before resuming. Never replay a saved deletion list. After a successful run,
+verify the next GC execution in Harbor and compare registry filesystem usage
+with the pre-run measurement. The project robot cannot verify global GC.
+
+### Initial run — 2026-12-27
+
+The dry run selected 157 of 511 artifacts in `homelab/spi-triage` and 73 of
+84 in `homelab/socrat-bot`. The manual run logged 20 successful deletions
+in `spi-triage` before stopping on HTTP 500 responses. It did not reach
+`socrat-bot`. The remaining inventory and reclaimed space are unverified.
+These are historical counts, not a pending deletion queue.
