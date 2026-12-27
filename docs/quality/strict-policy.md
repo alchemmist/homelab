@@ -10,6 +10,16 @@ Monori (`/Users/antonmoss/code/monori`) is the reference for strict Python, read
 
 All checks are blocking by default. Only GitHub repository administrators (including the owner) may approve individual findings, files or entire nodes on a PR. For example, `/qg ignore dependencies` approves the dependency audit for that PR; `/qg remove-ignore dependencies` revokes the approval. Quality Graph records the actor and command in the PR ledger. An approval does not fix a vulnerability, change the audit baseline or apply to pushes to `main`.
 
+## Temporary Authwall dependency exception
+
+From 2026-12-27 until 2027-01-26 00:00 UTC, only CVE-2026-137940 for
+`pillow==13.0.0` in `services/authwall/uv.lock` is non-blocking on PRs and
+pushes. Authwall does not use the affected ImageMath integer division or
+modulo operations, and no fixed release was available when reviewed.
+The full audit and exit-code checks still run. The adapter logs the accepted
+finding. Upgrade the lock and runtime image and remove the exception when a
+fix ships, or revisit the risk before introducing ImageMath operations.
+
 ## Python
 
 - Ruff `0.15.12` selects `ALL`. The formatter check is mandatory.

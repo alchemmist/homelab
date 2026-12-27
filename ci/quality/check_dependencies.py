@@ -16,6 +16,7 @@ import tempfile
 import time
 import tomllib
 import zlib
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -870,6 +871,24 @@ _AUTHWALL_PUBLIC_DISTRIBUTIONS = {
 _UV_COVERAGE_ERROR = "Incomplete or unsupported Authwall lockfile advisory coverage"
 
 
+def _blocking_authwall_findings(findings: list[Finding], today: date) -> list[Finding]:
+    """Apply the temporary ImageMath exception only after validating the full audit."""
+    advisory = "CVE-2026-137940"
+    accepted = finding(
+        advisory,
+        _AUTHWALL_LOCK,
+        1,
+        f"pillow 13.0.0: {advisory}",
+        f"pillow:13.0.0:{advisory}",
+    )
+    if date(2026, 12, 27) <= today < date(2027, 1, 26) and accepted in findings:
+        sys.stderr.write(
+            f"dependencies: Authwall pillow 13.0.0: {advisory} accepted until 2027-01-26 UTC\n"
+        )
+        return [item for item in findings if item != accepted]
+    return findings
+
+
 def audit_authwall_lock(path: Path) -> tuple[list[Finding], int]:
     """Export offline, then audit every public locked version, including non-host markers."""
     if path.stat().st_size > _MAX_REQUIREMENT_LOCK_BYTES:
@@ -925,7 +944,7 @@ def audit_authwall_lock(path: Path) -> tuple[list[Finding], int]:
         raise ValueError(_UV_COVERAGE_ERROR)
     if (result.returncode == 0) != (not findings):
         raise ValueError(_DEPENDENCY_PROTOCOL_FAILURE)
-    return findings, count
+    return _blocking_authwall_findings(findings, datetime.now(UTC).date()), count
 
 
 def _audit_owned_lock(
