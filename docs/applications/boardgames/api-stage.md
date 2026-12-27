@@ -9,6 +9,27 @@ This is an inactive release candidate for [Boardgames #30](https://github.com/An
 3. Create database `boardgames` owned by the migration role. Configure `boardgames_api` without DDL or membership in that role. The database must grant no public schema creation to other users. Verify the writer service hostname against the server certificate. Put its trust chain in `boardgames-postgres-ca` under `ca.crt`.
 4. Provision `boardgames-migrate-db` and `boardgames-api-db` Secrets separately. Each contains a `pg_service.conf` file with one `[boardgames]` section, staging writer `host`, `dbname`, appropriate `user` and `password`. Do not override TLS options. The non-secret SQLAlchemy URL selects psycopg; libpq reads the mounted service file and verifies the server using `PGSSLMODE=verify-full` and `PGSSLROOTCERT`. Never put credentials into Helm parameters or submit generated Secrets to Git.
 
+## Database and registry bootstrap
+
+Use a separate reviewed infrastructure change to create the staging namespace and register only [the database directory](../../../deploy/boardgames-stage/database) as an Argo CD directory Application with manual sync, pruning disabled and no cascading finalizer. Do not register its parent: the ApplicationSet is a later release step. Verify the CNPG operator watches this namespace and `pg-local-retain` has capacity. This single-instance database has no HA or backup guarantee and must not hold user data.
+
+Before the first database sync, use an authorized operator context and an existing protected Docker config containing only a GHCR pull identity for this package. The following is **create-only** for an empty namespace. Verify that none of the three target Secrets exists first. Stop on any error; never regenerate a pair to repair a partial operation. Preserve the private directory until both roles have been verified and the credentials have been secured under the operator's secret handling policy.
+
+```bash
+set -eu
+: "${STAGE_CONTEXT:?select the approved context}" "${GHCR_PULL_CONFIG:?private Docker config file}"
+stage() { kubectl --context "$STAGE_CONTEXT" -n boardgames-stage "$@"; }
+creds=$(bash scripts/boardgames/stage-credentials.sh)
+for role in migrate api; do
+  name="boardgames-$role-db"
+  stage create secret generic "$name" --type=kubernetes.io/basic-auth --from-file="$creds/$name"
+done
+stage create secret generic boardgames-api-ghcr --type=kubernetes.io/dockerconfigjson \
+  --from-file=".dockerconfigjson=$GHCR_PULL_CONFIG"
+```
+
+The helper generates independent passwords offline in a private temporary directory and prints only its path. CNPG reads the `username` and `password` keys; libpq uses the matching service file. The database policy precedes bootstrap. After sync verify `boardgames-stage-rw` and managed role reconciliation before starting migrations. Copy only the public `ca.crt` from the generated `boardgames-stage-ca` Secret into `boardgames-postgres-ca`; never copy the signing key. Test hostname validation, wrong-CA rejection, migration ownership and denial of API DDL. Keep the retained PVC and all role Secrets during rollback. This disposable database is outside the shared pgAdmin catalog; do not grant any shared users access.
+
 ## Activation and verification
 
 Verify the ApplicationSet controller is enabled and can read the public release branch. The Git files generator accepts only a SHA-256 digest as a dynamic parameter; chart, namespace, registry and workload names remain controlled by this repository. No cross-repository write key, CI access to the cluster or changes to `boardgames-content` are required.
