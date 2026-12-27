@@ -34,11 +34,6 @@ extraEnvVars:
       secretKeyRef:
         key: api-key
         name: muse-api
-  - name: DEEPSEEK_PROXY_API_KEY
-    valueFrom:
-      secretKeyRef:
-        key: api-key
-        name: deeperseeker-upstream
   - name: GENERIC_CLIENT_ID
     valueFrom:
       secretKeyRef:
@@ -171,7 +166,7 @@ proxy_config:
       model_info:
         access_groups: [socrat-group-local]
         input_cost_per_token: 0
-        max_input_tokens: 114688
+        max_input_tokens: 49152
         max_output_tokens: 16384
         output_cost_per_token: 0
       model_name: qwen3.8-27b
@@ -190,26 +185,6 @@ proxy_config:
       model_info:
         access_groups: [socrat-group-external]
         mode: chat
-        input_cost_per_token: 0
-        output_cost_per_token: 0
-    - model_name: o-deepseek
-      litellm_params:
-        model: openai/v4.1flash
-        api_base: http://deeperseeker.deeperseeker.svc.cluster.local:4000/v1
-        api_key: os.environ/DEEPSEEK_PROXY_API_KEY
-        timeout: 600
-        stream_timeout: 600
-        # One in flight and six calls a minute. Eight sat on the observed
-        # "too frequent" threshold for new web chats, with no room for a probe.
-        rpm: 6
-        max_parallel_requests: 1
-        max_retries: 0
-        num_retries: 0
-      model_info:
-        access_groups: [socrat-group-external]
-        mode: chat
-        max_input_tokens: 369228
-        max_output_tokens: 8192
         input_cost_per_token: 0
         output_cost_per_token: 0
 redis:
