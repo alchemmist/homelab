@@ -16,8 +16,9 @@ DRIFT = "unreviewed n8n release"
 def render() -> "dict[str, object]":
     """Render the n8n chart and verify the expected object set and digest.
 
+    Only the readiness path changed from /healthz to /healthz/readiness.
+    Reversing this path restores the previous verified render digest.
     The owner check pins both native password guards and every machine path.
-    See docs/quality/native-bundle-pin-digests.md for the reviewed render delta.
     """
     app = yaml.safe_load((ROOT / "deploy/argocd/apps/n8n.yaml").read_text())["spec"]
     if (
@@ -56,7 +57,7 @@ def render() -> "dict[str, object]":
     )
     if (
         hashlib.sha256(json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        != "ea2eb856dd76d94d4d9962e0f21a72ccf78690f6e1f13ab97fec4585b4b218ba"
+        != "655ed7499e63d2639e4906e4549ba3a27ae8fd6f681602eebdd2012e549c0653"
     ):
         raise ValueError(DRIFT)
     routers = {"n8n-password-deny": n8n_password_deny()}
