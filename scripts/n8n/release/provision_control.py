@@ -7,18 +7,23 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from native_api import JS
+if TYPE_CHECKING:
+    from scripts.n8n.native_api import JS
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from native_api import JS
 
 
-def main():
+def main() -> None:
     """Stop on any existing receipt or object rather than overwriting either side."""
     os.umask(0o077)
     folder = Path.home() / ".config/n8n"
     receipt = folder / "release-control.json"
     if receipt.exists():
-        raise RuntimeError("Existing receipt")
+        msg = "Existing receipt"
+        raise RuntimeError(msg)
     value = secrets.token_urlsafe(48)
     name = "Monori release control"
     obj = {
@@ -47,8 +52,7 @@ def main():
         [
             "ssh",
             "socrat-0",
-            "kubectl -n automation exec -i deployment/n8n -c n8n -- node -e "
-            + shlex.quote(JS),
+            "kubectl -n automation exec -i deployment/n8n -c n8n -- node -e " + shlex.quote(JS),
         ],
         input=json.dumps(req).encode(),
         timeout=30,
