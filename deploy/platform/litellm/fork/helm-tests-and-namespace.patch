@@ -124,3 +124,17 @@ index 9f027755..103775b3 100644
 -  restartPolicy: Never
 \ No newline at end of file
 +  restartPolicy: Never
+diff --git a/charts/litellm/templates/deployment.yaml b/charts/litellm/templates/deployment.yaml
+index cf7b3f8a3..cf973c317 100644
+--- a/charts/litellm/templates/deployment.yaml
++++ b/charts/litellm/templates/deployment.yaml
+@@ -102,6 +102,9 @@ spec:
+             timeoutSeconds: {{ .Values.livenessProbe.timeoutSeconds }}
+             successThreshold: {{ .Values.livenessProbe.successThreshold }}
+             failureThreshold: {{ .Values.livenessProbe.failureThreshold }}
++            {{- with .Values.livenessProbe.terminationGracePeriodSeconds }}
++            terminationGracePeriodSeconds: {{ . }}
++            {{- end }}
+           readinessProbe:
+             httpGet:
+               path: {{ .Values.readinessProbe.path | quote }}

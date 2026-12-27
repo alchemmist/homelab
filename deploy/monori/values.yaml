@@ -1,5 +1,6 @@
 ---
 publicWebHost: monori.alchemmist.xyz
+adminEmails: [anton.ingrish@gmail.com]
 oidc:
   enabled: true
   onlyUserIds: [1, 3]
@@ -10,18 +11,18 @@ frontNodeName: socrat-5
 images:
   front:
     repository: harbor.socrat.alchemmist.xyz/monori/monori
-    tag: c798e6c34a2a22480bf7c03dc909fb791b8c82af
-    digest: sha256:945ed3920e06302b86c9774db5c0b1aa54da749c634b4acb21969fbb900e0fb0
+    tag: 03fd52a5e1d258944cb9728c2b4ee9f245eda542
+    digest: sha256:dca0609adcbd229edac908a7e16590738d29c6da9129829c984123cb4c209ffc
     fallback: ghcr.io/alchemmist/homelab-monori-front:latest
   back:
     repository: harbor.socrat.alchemmist.xyz/monori/monori
-    tag: c798e6c34a2a22480bf7c03dc909fb791b8c82af
-    digest: sha256:88c72a2476e0511299fa72ca47ceeaa8f5fd6a04d66835ccee5c3097bf378f69
+    tag: 03fd52a5e1d258944cb9728c2b4ee9f245eda542
+    digest: sha256:826a273b7a8c7553f3ac59614bb57c0f1a902f3e91cdc25e134b58160c1eb593
     fallback: ghcr.io/alchemmist/homelab-monori-back:latest
   sync:
     repository: harbor.socrat.alchemmist.xyz/monori/monori
-    tag: c798e6c34a2a22480bf7c03dc909fb791b8c82af
-    digest: sha256:ddb7026bdda824c468bd579256f24f275756387eaeda3d82dc90145fb6137920
+    tag: 03fd52a5e1d258944cb9728c2b4ee9f245eda542
+    digest: sha256:b912cbbfab0825a9f422a0e05bf484f77a893b7d70adb82d849fbac10e508816
     fallback: ghcr.io/alchemmist/homelab-monori-sync:latest
 
 
@@ -32,6 +33,15 @@ imagePullSecrets:
 backReplicaCount: 1
 postgresEnabled: true
 syncReplicaCount: 1
+manualPeriodPilots: true
+bankLinks: true
+tbankDom: true
+monoriPreviews: true
+tbankFirefoxTrust: true
+observability:
+  dashboard: true
+  traces: false
+  apiTraces: true
 statefulRecreate: true
 
 statefulNodeName: socrat-5

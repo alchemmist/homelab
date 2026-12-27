@@ -8,11 +8,13 @@ import subprocess
 
 
 def kube(*args: str, document: dict[str, object] | None = None) -> dict[str, object]:
+    """Run one kubectl verb and return its parsed JSON object."""
     r = subprocess.run(
         ["kubectl", *args],
         input=json.dumps(document) if document else None,
         text=True,
         capture_output=True,
+        check=False,
     )
     if r.returncode:
         msg = "Kubernetes operation failed; sensitive output suppressed"
@@ -23,6 +25,7 @@ def kube(*args: str, document: dict[str, object] | None = None) -> dict[str, obj
 existing = subprocess.run(
     ["kubectl", "-n", "lms", "get", "secret", "lms-ha-app", "-o", "name"],
     capture_output=True,
+    check=False,
 )
 if existing.returncode:
     obj: dict[str, object] = {
@@ -37,6 +40,7 @@ print(json.dumps({"applicationCredentialPrepared": True, "secretsPrinted": False
 existing = subprocess.run(
     ["kubectl", "-n", "lms", "get", "secret", "lms-backup-key", "-o", "name"],
     capture_output=True,
+    check=False,
 )
 if existing.returncode:
     obj = {

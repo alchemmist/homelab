@@ -188,7 +188,7 @@ def run(mc: str, config: str, args: Sequence[str], stdin: bytes | None = None) -
 
 def validate_credentials(c: Credentials) -> None:
     """Fail unless the parsed credentials match the private port-forward contract."""
-    if not isinstance(c, dict) or c.get("endpoint") != PRIVATE_ADDRESS:
+    if c.get("endpoint") != PRIVATE_ADDRESS:
         msg = "private port-forward required"
         raise CredentialFormatError(msg)
     for role in ("root", "n8n"):

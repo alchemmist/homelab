@@ -19,20 +19,36 @@ import hashlib
 import inspect
 import json
 import unittest
-from typing import Protocol, cast
+from typing import TYPE_CHECKING, Protocol, cast
 from unittest.mock import Mock, patch
 
 import pytest
 import test_triage as f
-from core import Failure, Store
-from evidence_bundle import prepare_bundle
-from integrations import GitHub
-from managed_catalog import ManagedCatalog
-from service import Engine, serve
 from test_wait_integration import IntegrationTests
 
+if TYPE_CHECKING:
+    from services.spi.backend.core import MAX_FAILURES, Failure, Store
+else:
+    from core import MAX_FAILURES, Failure, Store
+if TYPE_CHECKING:
+    from services.spi.backend.evidence_bundle import prepare_bundle
+else:
+    from evidence_bundle import prepare_bundle
+if TYPE_CHECKING:
+    from services.spi.backend.integrations import GitHub
+else:
+    from integrations import GitHub
+if TYPE_CHECKING:
+    from services.spi.backend.managed_catalog import ManagedCatalog
+else:
+    from managed_catalog import ManagedCatalog
+if TYPE_CHECKING:
+    from services.spi.backend.service import Engine, serve
+else:
+    from service import Engine, serve
 Doc = dict[str, object]
 
+ANALYZED_STAGE = 3
 CATALOG_ISSUE_COUNT = 20
 HISTORICAL_ALIAS_COUNT = 152
 ROUTE_FRESH_REVIEW_ISSUE = 12
@@ -51,7 +67,7 @@ class Catalog(Protocol):
 
     by_issue: dict[int, str]
 
-    def route(self, event: Doc, previous: int | None = None) -> Doc:
+    def route(self, event: Doc, previous: int = 0) -> Doc:
         """Route one event to its managed issue."""
         ...
 
@@ -88,6 +104,14 @@ class ManagedEngine(Protocol):
         ...
 
 
+def rotated_catalog() -> ManagedCatalog:
+    """Simulate a reviewed change of the active review anchor, retaining its alias."""
+    policy = ManagedCatalog().policy
+    review = cast("dict[str, Doc]", policy["topics"])["review"]
+    review.update(issue=999, members=[17, 999])
+    return ManagedCatalog(policy)
+
+
 class PolicyTests(unittest.TestCase):
     """Managed-catalog policy validation and deterministic topic routing."""
 
@@ -104,13 +128,30 @@ class PolicyTests(unittest.TestCase):
         with pytest.raises(Failure):
             ManagedCatalog({})
         p = copy.deepcopy(ManagedCatalog().policy)
-        p["topics"]["bad"] = {"issue": 999, "members": [999], "title": "bad"}
+        bad_topic = {"issue": 999, "members": [999], "title": "bad"}
+        cast("dict[str, object]", p["topics"])["bad"] = bad_topic
         with pytest.raises(Failure):
             ManagedCatalog(p)
         p = copy.deepcopy(ManagedCatalog().policy)
-        p["topics"]["review"]["issue"] = 12
+        cast("dict[str, object]", cast("dict[str, object]", p["topics"])["review"])["issue"] = 12
         with pytest.raises(Failure):
             ManagedCatalog(p)
+
+    def test_malformed_json_objects_report_catalog_failure(self) -> None:
+        """Malformed document, topic map and individual topic all use the policy error."""
+        policy = ManagedCatalog().policy
+        topics = cast("dict[str, object]", policy["topics"])
+        invalid_documents: tuple[object, ...] = (
+            [],
+            {**policy, "topics": []},
+            {**policy, "topics": {**topics, "review": []}},
+        )
+        for invalid in invalid_documents:
+            with (
+                self.subTest(invalid=invalid),
+                pytest.raises(Failure, match="INVALID_CATALOG_POLICY"),
+            ):
+                ManagedCatalog(invalid)
 
     def test_unknown_critical_incident_has_visible_review_bucket(self) -> None:
         """An unknown critical incident lands in the visible review bucket."""
@@ -159,6 +200,7 @@ class ManagedFlowTests(IntegrationTests):
                 return {
                     "number": number,
                     "state": "open",
+                    "comments": 0,
                     "title": "[SPI] managed fixture",
                     "body": "<!-- socrat-spi-catalog:v1:" + key + " -->",
                     "updated_at": "2026-11-10T00:00:00Z",
@@ -188,7 +230,7 @@ class ManagedFlowTests(IntegrationTests):
         assert self.posts[0][0] == "/issues/17/comments"
         assert "not proven root causes" in cast("str", self.posts[0][1]["body"])
         assert "A service symptom requires investigation." in cast("str", self.posts[0][1]["body"])
-        job = self.store.get(cast("str", self.key))
+        job = self.store.get(self.key)
         report = cast("Doc", cast("Doc", job["result"])["report"])
         assert report["issue_number"] == 0
         assert job["issue"] == REVIEW_ANCHOR_ISSUE
@@ -214,6 +256,181 @@ class ManagedFlowTests(IntegrationTests):
                     catalog.issue(self.github, catalog.route(f.event()))
         self.model.match.assert_not_called()
         self.model.analyze.assert_not_called()
+
+    def test_ambiguous_marker_rejected_with_valid_headroom(self) -> None:
+        """Reject copied, duplicate and competing topic markers on otherwise valid issues."""
+        self.managed()
+        row = self.github.request("GET", "/issues/17")
+        marker = str(row["body"])
+        self.github.request.side_effect = None
+        self.github.request.return_value = row
+        catalog = ManagedCatalog()
+        route = catalog.route(f.event())
+        row["body"] = f"Heading\r\n{marker}\r\nDetails"
+        catalog.issue(self.github, route)
+        for body in (
+            f"> {marker}",
+            f"{marker} copied",
+            f"{marker}\n{marker}",
+            f"{marker}\n<!-- socrat-spi-catalog:v1:probes -->",
+            [marker],
+        ):
+            with self.subTest(body=body):
+                row["body"] = body
+                with pytest.raises(Failure, match="CATALOG_TARGET_UNAVAILABLE"):
+                    catalog.issue(self.github, route)
+
+    def test_unwritable_anchor_stops_before_analysis(self) -> None:
+        """No match candidate may pass without valid headroom and an unlocked target."""
+        self.managed()
+        row = self.github.request("GET", "/issues/17")
+        self.github.request.side_effect = None
+        self.github.request.return_value = row
+        catalog = ManagedCatalog()
+        route = catalog.route(f.event())
+        for count in (None, -1, True, "0", 2500, 2501):
+            row["comments"] = count
+            code = "CATALOG_TARGET_FULL" if count in (2500, 2501) else "CATALOG_TARGET_UNAVAILABLE"
+            with self.subTest(count=count), pytest.raises(Failure, match=code):
+                catalog.issue(self.github, route)
+        row.update(comments=2499, locked=True)
+        with pytest.raises(Failure, match="CATALOG_TARGET_LOCKED"):
+            catalog.issue(self.github, route)
+        row.update(locked=False)
+        catalog.issue(self.github, route)
+        row.update(comments=2500)
+        with pytest.raises(Failure, match="CATALOG_TARGET_FULL"):
+            self.engine.run_v1("match", self.data)
+        self.model.analyze.assert_not_called()
+        assert not self.posts
+
+    def test_full_after_analysis_preserves_report_without_write_intent(self) -> None:
+        """An anchor can fill while the model is working."""
+        self.managed()
+        for stage in ("match", "collect", "analyze"):
+            self.data = self.engine.run_v1(stage, self.data)
+        row = self.github.request("GET", "/issues/17")
+        self.github.request.side_effect = None
+        self.github.request.return_value = {**row, "comments": 2500}
+        self.github.request.reset_mock()
+        with pytest.raises(Failure, match="CATALOG_TARGET_FULL"):
+            self.engine.run_v1("publish", self.data)
+        self.github.request.assert_called_once_with("GET", "/issues/17")
+        job = self.store.get(self.key)
+        assert not job["intent"]
+        assert cast("Doc", job["result"])["report"]
+        self.model.analyze.assert_called_once()
+
+    def test_full_anchor_blocks_s3_upload(self) -> None:
+        """Recheck capacity after analysis before spending on evidence storage."""
+        self.managed()
+        engine = cast("ManagedEngine", self.engine)
+        engine.storage_backend = "s3"
+        for stage in ("match", "collect", "analyze"):
+            self.data = self.engine.run_v1(stage, self.data)
+        row = self.github.request("GET", "/issues/17")
+        self.github.request.side_effect = None
+        self.github.request.return_value = {**row, "comments": 2500}
+        with patch.object(self.engine, "upload_evidence") as upload:
+            with pytest.raises(Failure, match="CATALOG_TARGET_FULL"):
+                self.engine.run_v1("publish", self.data)
+            upload.assert_not_called()
+        assert not self.store.get(self.key)["intent"]
+
+    def test_rotation_checkpoint_precedes_collection(self) -> None:
+        """A failed collection must not lose the remap or advance the stage."""
+        self.managed()
+        self.data = self.engine.run_v1("match", self.data)
+        catalog = rotated_catalog()
+        cast("ManagedEngine", self.engine).catalog = catalog
+        self.evidence.collect.side_effect = Failure("COLLECT_FAILED")
+        with pytest.raises(Failure, match="COLLECT_FAILED"):
+            self.engine.run_v1("collect", self.data)
+        job = self.store.get(self.key)
+        assert job["stage"] == 1
+        result = cast("Doc", job["result"])
+        assert cast("Doc", result["catalog_route"])["issue"] == catalog.aliases[17]
+
+    def test_rotation_checkpoint_survives_full_successor(self) -> None:
+        """Keep the new destination without advancing a failed publication."""
+        self.managed()
+        for stage in ("match", "collect", "analyze"):
+            self.data = self.engine.run_v1(stage, self.data)
+        record = cast("Doc", self.store.get(self.key)["result"])
+        record["publication_backend"] = "legacy"
+        with self.store.db() as db:
+            db.execute("UPDATE jobs SET result=? WHERE id=?", (json.dumps(record), self.key))
+            db.execute("INSERT INTO job_failure_budget VALUES(?, ?)", (self.key, MAX_FAILURES - 1))
+        catalog = rotated_catalog()
+        cast("ManagedEngine", self.engine).catalog = catalog
+        row = self.github.request("GET", "/issues/999")
+        self.github.request.side_effect = None
+        self.github.request.return_value = {**row, "comments": 2500}
+        with pytest.raises(Failure, match="CATALOG_TARGET_FULL"):
+            self.engine.run_v1("publish", self.data)
+        job = self.store.get(self.key)
+        assert job["stage"] == ANALYZED_STAGE
+        assert job["state"] == "dead"
+        assert job["error"] == "CATALOG_TARGET_FULL"
+        assert not job["intent"]
+        result = cast("Doc", job["result"])
+        assert cast("Doc", result["catalog_route"])["issue"] == catalog.aliases[17]
+
+    def test_rotation_after_analysis_preserves_report_and_writes_once(self) -> None:
+        """A queued report can migrate before the first POST, without re-analysis."""
+        self.managed()
+        for stage in ("match", "collect", "analyze"):
+            self.data = self.engine.run_v1(stage, self.data)
+        before = cast("Doc", self.store.get(self.key)["result"])
+        cast("ManagedEngine", self.engine).catalog = rotated_catalog()
+        self.engine.run_v1("publish", self.data)
+        after = cast("Doc", self.store.get(self.key)["result"])
+        assert before["report"] == after["report"]
+        assert before["match"] == after["match"]
+        assert [path for path, _ in self.posts] == ["/issues/999/comments"]
+        self.model.analyze.assert_called_once()
+
+    def test_rotation_never_redirects_an_existing_intent(self) -> None:
+        """Reconcile a possibly committed write against the old marker only."""
+        self.managed()
+        for stage in ("match", "collect", "analyze"):
+            self.data = self.engine.run_v1(stage, self.data)
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE jobs SET intent=? WHERE id=?",
+                (json.dumps({"number": 17}), self.key),
+            )
+        cast("ManagedEngine", self.engine).catalog = rotated_catalog()
+        self.github.reconcile.return_value = REVIEW_ANCHOR_ISSUE
+        self.github.request.reset_mock()
+        self.engine.run_v1("publish", self.data)
+        self.github.reconcile.assert_called_once()
+        assert self.github.reconcile.call_args.args[1] == REVIEW_ANCHOR_ISSUE
+        self.github.request.assert_not_called()
+        assert not self.posts
+        self.model.analyze.assert_called_once()
+
+    def test_rotation_validates_recovery_topic_and_alias(self) -> None:
+        """Reject mixed topics and remap both persisted and legacy recovery records."""
+        old = ManagedCatalog().route(f.event(), previous=17)
+        new = rotated_catalog()
+        for prior in ({}, {"catalog_route": old}):
+            record: Doc = {**prior, "resolved_issue": 17}
+            assert new.resume(record, f.event("resolved"))["issue"] == new.aliases[17]
+            assert record["resolved_issue"] == new.aliases[17]
+            checkpoint = json.dumps(record, sort_keys=True)
+            retry = json.loads(checkpoint)
+            new.resume(retry, f.event("resolved"))
+            assert json.dumps(retry, sort_keys=True) == checkpoint
+        for bad in (
+            {**old, "topic": "lms"},
+            {**old, "issue": 12},
+            {**old, "version": True},
+        ):
+            with pytest.raises(Failure, match="INVALID_CATALOG_TARGET"):
+                new.current_route(bad)
+        with pytest.raises(Failure, match="INVALID_CATALOG_TARGET"):
+            new.resume({"catalog_route": old, "resolved_issue": 12}, f.event("resolved"))
 
     def test_topic_comment_churn_does_not_repeat_paid_work(self) -> None:
         """Comment churn on publish never triggers a snapshot retry or re-analysis."""
@@ -241,14 +458,14 @@ class ManagedFlowTests(IntegrationTests):
         self.github.request.side_effect = fail
         with pytest.raises(Failure):
             self.engine.run_v1("publish", self.data)
-        job = self.store.get(cast("str", self.key))
+        job = self.store.get(self.key)
         assert "17" in cast("str", job["intent"])
         self.model.analyze.assert_called_once()
 
     def test_high_impact_probe_is_promoted_without_another_analysis_call(self) -> None:
         """A high-impact report promotes the route without another paid analysis."""
         self.managed()
-        event = cast("Doc", self.store.get(cast("str", self.key))["event"])
+        event = cast("Doc", self.store.get(self.key)["event"])
         event["labels"] = {"alertname": "NewServiceFailure", "severity": "warning"}
         with self.store.db() as c:
             c.execute("UPDATE jobs SET event=? WHERE id=?", (json.dumps(event), self.key))
@@ -257,7 +474,7 @@ class ManagedFlowTests(IntegrationTests):
         self.model.analyze.return_value = report
         for stage in ("match", "collect", "analyze", "publish"):
             self.data = self.engine.run_v1(stage, self.data)
-        row = self.store.get(cast("str", self.key))
+        row = self.store.get(self.key)
         original_route = cast("Doc", cast("Doc", row["result"])["catalog_original_route"])
         assert original_route["issue"] == HIGH_IMPACT_PROMOTED_FROM
         assert row["issue"] == REVIEW_ANCHOR_ISSUE
@@ -344,6 +561,7 @@ class ResolutionAliasTests(unittest.TestCase):
                 return {
                     "number": ALIASED_LMS_ISSUE,
                     "state": "open",
+                    "comments": 0,
                     "title": "[SPI] LMS",
                     "body": "<!-- socrat-spi-catalog:v1:lms -->",
                 }
@@ -363,6 +581,7 @@ class ResolutionAliasTests(unittest.TestCase):
         assert data["status"] == "complete"
         assert self.store.get(old)["issue"] == RESOLVED_LMS_ISSUE
         assert self.store.get(key)["issue"] == ALIASED_LMS_ISSUE
+        assert cast("Doc", self.store.get(key)["result"])["resolved_issue"] == ALIASED_LMS_ISSUE
         assert len(posts) == 1
         assert "does not establish root-cause remediation" in cast("str", posts[0]["body"])
         model.match.assert_not_called()

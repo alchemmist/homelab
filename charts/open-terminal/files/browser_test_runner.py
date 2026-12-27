@@ -5,12 +5,14 @@ import argparse
 import ctypes
 import math
 import os
+import platform
 import signal
 import subprocess
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import cast
 
 ProcessIdentity = tuple[int, int]
 
@@ -31,6 +33,7 @@ def processes() -> dict[int, tuple[int, int]]:
 
 
 def descendants() -> set[ProcessIdentity]:
+    """Collect the runner's descendants as (pid, start-ticks) identities."""
     current = processes()
     parents = {os.getpid()}
     owned: set[ProcessIdentity] = set()
@@ -44,16 +47,19 @@ def descendants() -> set[ProcessIdentity]:
 
 
 def send(identity: ProcessIdentity, sig: int) -> None:
+    """Signal a descendant only if its start ticks still match the identity."""
     pid, start = identity
+    pidfd_open = cast("Callable[[int], int]", getattr(os, "pidfd_open"))
+    pidfd_send_signal = cast("Callable[[int, int], None]", getattr(signal, "pidfd_send_signal"))
     try:
-        descriptor = os.pidfd_open(pid)
+        descriptor = pidfd_open(pid)
     except ProcessLookupError:
         return
     try:
         stat = Path(f"/proc/{pid}/stat").read_text()
         current_start = int(stat[stat.rindex(")") + 2 :].split()[19])
         if current_start == start:
-            signal.pidfd_send_signal(descriptor, sig)
+            pidfd_send_signal(descriptor, sig)
     except (ProcessLookupError, FileNotFoundError):
         pass
     finally:
@@ -61,6 +67,7 @@ def send(identity: ProcessIdentity, sig: int) -> None:
 
 
 def reap() -> None:
+    """Reap every exited child released by the killed process tree."""
     while True:
         try:
             pid, _status = os.waitpid(-1, os.WNOHANG)
@@ -71,6 +78,7 @@ def reap() -> None:
 
 
 def cleanup(owned: set[ProcessIdentity], grace: float) -> None:
+    """Terminate the owned tree, escalating to SIGKILL once grace expires."""
     deadline = time.monotonic() + grace
     while True:
         owned.update(descendants())
@@ -93,7 +101,8 @@ def cleanup(owned: set[ProcessIdentity], grace: float) -> None:
 
 
 def run(command: Sequence[str], timeout: float = 180, grace: float = 2) -> int:
-    if sys.platform != "linux":
+    """Run the command as a subreaper and return its bounded exit status."""
+    if platform.system() != "Linux":
         message = "homelab-browser-test requires Linux"
         raise RuntimeError(message)
     libc = ctypes.CDLL(None, use_errno=True)
@@ -105,7 +114,7 @@ def run(command: Sequence[str], timeout: float = 180, grace: float = 2) -> int:
     owned = set()
     process = None
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        previous[sig] = signal.signal(sig, lambda number, frame: interrupted.append(number))
+        previous[sig] = signal.signal(sig, lambda number, _frame: interrupted.append(number))
     try:
         process = subprocess.Popen(command, start_new_session=True)
         deadline = time.monotonic() + timeout
@@ -134,6 +143,7 @@ def run(command: Sequence[str], timeout: float = 180, grace: float = 2) -> int:
 
 
 def positive(value: str) -> float:
+    """Parse a finite positive --timeout argument."""
     number = float(value)
     if not math.isfinite(number) or number <= 0:
         message = "timeout must be finite and positive"
@@ -142,6 +152,7 @@ def positive(value: str) -> float:
 
 
 def main() -> int:
+    """Parse arguments and report the wrapped command's exit status."""
     parser = argparse.ArgumentParser(
         description="Run a bounded browser test and clean up all its child processes"
     )

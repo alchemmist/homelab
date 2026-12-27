@@ -13,6 +13,8 @@ from typing import cast
 
 TABLE = "homelab_k3s_overlay_marks"
 OWNER = "homelab:k3s-overlay-marks:v1"
+REQUIRED_NET_VERSION = 4
+MIN_POD_PREFIXLEN = 16
 
 type _JSON = dict[str, object]
 
@@ -33,23 +35,31 @@ def run(
     return p
 
 
-def rules(interface: str, cidr: str, exists: bool) -> str:
+def rules(interface: str, cidr: str, *, exists: bool) -> str:
     """Perform the rules operation."""
     net = ipaddress.ip_network(cidr, strict=True)
-    if net.version != 4 or not net.is_private or net.prefixlen < 16:
+    if (
+        net.version != REQUIRED_NET_VERSION
+        or not net.is_private
+        or net.prefixlen < MIN_POD_PREFIXLEN
+    ):
         msg = "Require a narrow private IPv4 pod network"
         raise ValueError(msg)
     if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", interface):
         msg = "Invalid overlay interface"
         raise ValueError(msg)
     prefix = f"delete table inet {TABLE}\n" if exists else ""
+    mark_rule = (
+        f'  iifname "{interface}" ip saddr {net} ip daddr {net} '
+        f'meta mark != 0 counter meta mark set 0 comment "{OWNER}"'
+    )
     return (
         prefix
         + f"""table inet {TABLE} {{
  comment "{OWNER}"
  chain pod_ingress {{
   type filter hook prerouting priority -175; policy accept;
-  iifname "{interface}" ip saddr {net} ip daddr {net} meta mark != 0 counter meta mark set 0 comment "{OWNER}"
+  {mark_rule}
  }}
 }}
 """
@@ -162,7 +172,7 @@ def main() -> None:
     if exists and not owned(before, before_text):
         msg = "Refusing to replace a foreign table"
         raise RuntimeError(msg)
-    batch = rules(args.interface, args.pod_cidr, exists)
+    batch = rules(args.interface, args.pod_cidr, exists=exists)
     expected = normalize({"nftables": desired(args.interface, args.pod_cidr)})
     run("nft", "--check", "-f", "-", stdin=batch)
     needed = normalize(before) != expected

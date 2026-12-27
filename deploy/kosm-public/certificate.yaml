@@ -5,7 +5,7 @@ metadata:
   name: kosm-wildcard-tls
 spec:
   secretName: kosm-wildcard-tls
-  dnsNames: ["*.apps.socrat.alchemmist.xyz"]
+  dnsNames: ["*.kosm.socrat.alchemmist.xyz"]
   issuerRef:
     name: kosm-public-dns01
     kind: Issuer

@@ -9,16 +9,35 @@ import copy
 import json
 import time
 import unittest
-from collections.abc import Callable
-from typing import Protocol, cast
+from collections.abc import Callable, Collection
+from typing import TYPE_CHECKING, Protocol, cast
 from unittest.mock import Mock, patch
 
 import pytest
 import test_triage as f
-from core import MATCH_SCHEMA, REPORT_SCHEMA, Failure, validate
-from integrations import Model
-from report_bounds import ARRAY_LIMITS, TEXT_LIMITS, guided_report_schema, validate_generated_report
 
+if TYPE_CHECKING:
+    from services.spi.backend.core import MATCH_SCHEMA, REPORT_SCHEMA, Failure, validate
+else:
+    from core import MATCH_SCHEMA, REPORT_SCHEMA, Failure, validate
+if TYPE_CHECKING:
+    from services.spi.backend.integrations import Model
+else:
+    from integrations import Model
+if TYPE_CHECKING:
+    from services.spi.backend.report_bounds import (
+        ARRAY_LIMITS,
+        TEXT_LIMITS,
+        guided_report_schema,
+        validate_generated_report,
+    )
+else:
+    from report_bounds import (
+        ARRAY_LIMITS,
+        TEXT_LIMITS,
+        guided_report_schema,
+        validate_generated_report,
+    )
 ANALYSIS_MAX_TOKENS = 2500
 MATCH_MAX_TOKENS = 768
 WORST_CASE_BYTE_CAP = 2200
@@ -206,8 +225,8 @@ class ReportBoundsTests(unittest.TestCase):
 class ReportCompletenessTests(unittest.TestCase):
     """Tests for generated-report completeness verdicts."""
 
-    def test_cap_fragment_is_rejected_without_an_extra_paid_regeneration(self) -> None:
-        """A cap fragment is rejected without an extra paid regeneration."""
+    def test_repeated_fragment_exhausts_one_shared_repair(self) -> None:
+        """A repeated fragment exhausts the existing repair budget."""
         value = f.report()
         value["summary"] = "No application-level errors, pan"
         http, store = Mock(), Mock()
@@ -217,8 +236,21 @@ class ReportCompletenessTests(unittest.TestCase):
         }
         with pytest.raises(Failure, match="LLM_INVALID_MODEL_SCHEMA"):
             m.call("analysis", {}, REPORT_SCHEMA, time.monotonic() + 30)
-        assert http.request.call_count == 1
-        store.finish_llm.assert_called_once()
+        assert http.request.call_count == 2
+        assert store.finish_llm.call_count == 2
+
+    def test_repair_accepts_complete_second_response(self) -> None:
+        """One incomplete hypothesis may be regenerated once."""
+        bad = f.report()
+        bad["hypotheses"] = ["x" * 88]
+        http = Mock()
+        http.request.side_effect = [
+            {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(value)}}]}
+            for value in (bad, f.report())
+        ]
+        model = Model(http, "test-only", store=Mock())
+        assert model.call("analysis", {}, REPORT_SCHEMA, time.monotonic() + 30) == f.report()
+        assert http.request.call_count == 2
 
     def test_ellipsis_or_open_parenthetical_is_not_a_complete_generated_report(self) -> None:
         """An ellipsis or open parenthetical is not a completed report."""
@@ -300,7 +332,9 @@ class TrailingCitationCompletenessTests(unittest.TestCase):
             value = f.report()
             value["hypotheses"] = ["Capacity is constrained. [E001]"]
             with pytest.raises(Failure):
-                validate_generated_report(value, guided_report_schema(), ids)
+                validate_generated_report(
+                    value, guided_report_schema(), cast("Collection[str]", ids)
+                )
 
     def test_real_model_path_accepts_allowed_citations_in_one_call(self) -> None:
         """The real model path accepts allowed citations in one call."""

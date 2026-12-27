@@ -9,6 +9,8 @@ Requires Playwright + Chromium. Run from the owner Mac with --run.
 
 import argparse
 
+from grafana_fixture import SSH, cleanup, preflight
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument(
     "--run",
@@ -32,7 +34,6 @@ import json
 import subprocess
 import urllib.error
 import urllib.request
-from pathlib import Path
 from typing import Literal
 
 BASE = "https://auth.socrat.alchemmist.xyz"
@@ -69,16 +70,7 @@ def public_auth(
 
 
 socket.getaddrinfo = public_auth
-SSH = [
-    "ssh",
-    "-o",
-    "ConnectTimeout=10",
-    "-o",
-    "Hostname=109.173.40.247",
-    "-o",
-    "HostKeyAlias=[socrat.alchemmist.xyz]:2222",
-    "socrat-0",
-]
+preflight()
 credential: dict[str, object] = json.loads(
     subprocess.check_output([*SSH, "cat ~/.cache/homelab-authentik/credentials.json"])
 )
@@ -157,16 +149,17 @@ try:
         components: list[object] = []
         errors: list[str] = []
 
-        def observe(response: Response) -> None:
+        def observe(response: object) -> None:
             """Log the flow executor responses and captured stage components."""
-            if "/api/v3/flows/executor/" in response.url and response.status in (EXECUTOR_STATUSES):
+            r = cast("Response", response)
+            if "/api/v3/flows/executor/" in r.url and r.status in (EXECUTOR_STATUSES):
                 try:
-                    data = response.json()
+                    data = cast("dict[str, object]", r.json())
                     last.clear()
                     last.update(data)
                     print(
                         "Executor result:",
-                        response.status,
+                        r.status,
                         data.get("type"),
                         data.get("component"),
                         "errors:",
@@ -221,10 +214,13 @@ try:
                     wrong = str((int(code) + 1) % 1000000).zfill(6)
                     stage.locator("input[name=code]").fill(wrong)
                     with page.expect_response(
-                        lambda r: "/api/v3/flows/executor/" in r.url and r.request.method == "POST"
+                        lambda r: (
+                            "/api/v3/flows/executor/" in cast("Response", r).url
+                            and cast("Response", r).request.method == "POST"
+                        )
                     ) as rejection:
                         stage.locator("button[type=submit]").click()
-                    if not rejection.value.json().get("response_errors"):
+                    if not cast("dict[str, object]", rejection.value.json()).get("response_errors"):
                         msg = "Expected native enrollment error"
                         raise RuntimeError(msg)
                     rejected_code = True
@@ -252,7 +248,7 @@ try:
                 if resp.status != GRAFANA_OK:
                     page.wait_for_timeout(500)
                     continue
-                profile: dict[str, object] = resp.json()
+                profile = cast("dict[str, object]", resp.json())
                 if profile["login"] != username:
                     msg = "Grafana session carries a different identity than the fixture"
                     raise RuntimeError(msg)
@@ -284,16 +280,4 @@ finally:
         api("DELETE", "core/users/" + str(user["pk"]) + "/")
         print("Temporary Authentik theme identity removed")
     finally:
-        source = Path(__file__).with_name("identity-grafana-smoke.py").read_text()
-        cleanup = source.split('cleanup = """', 1)[1].split('"""', 1)[0]
-        cleanup = cleanup.replace(
-            "user.get('name')=='Temporary SSO acceptance probe'",
-            "user.get('name') in ['Temporary theme acceptance probe',"
-            "'Temporary SSO acceptance probe']",
-        )
-        subprocess.run(
-            [*SSH, "python3", "-"],
-            input=("target=" + repr(username) + "\n" + cleanup).encode(),
-            check=True,
-            timeout=60,
-        )
+        cleanup(username)

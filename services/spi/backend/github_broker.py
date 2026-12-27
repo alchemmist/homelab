@@ -51,8 +51,11 @@ LOG_REDACTED = "REDACTED"
 
 
 def log_event(event: str, level: str = "info", **fields: object) -> None:
-    """Print one operational counter line; evidence and IDs never log."""
-    # Only operational counters and bounded machine codes, never evidence or IDs.
+    """Print one operational counter line; evidence and IDs never log.
+
+    Only operational counters and bounded machine codes pass, never
+    evidence or IDs.
+    """
     allowed = LOG_ALLOWED_FIELDS
     record: dict[str, object] = {key: value for key, value in fields.items() if key in allowed}
     for key in ("stage", "phase", "code"):

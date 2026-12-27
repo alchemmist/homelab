@@ -5,6 +5,7 @@ import os
 import subprocess
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 from writer_acceptance import confirm, native_identity
 from writer_capacity import require_capacity
@@ -15,42 +16,53 @@ from writer_permit import OWNER, readmit, require_closed
 from writer_prestart import KUBECONFIG, require_denial, verify
 from writer_timer import receipt, sync
 
+if TYPE_CHECKING:
+    from server import Watchdog
+
 UNIT = "homelab-vpn-workload-primary.service"
+RETURN_DEFER_SECONDS = 1800
 
 
-def writer_visible(name, pinned):
-    """A Ready projection may precede exec/flock/open; observe only the granted process."""
+def writer_visible(name: str, pinned: "tuple[str, str, int, str]") -> bool:
+    """Observe only the granted process: a Ready projection may precede its flock."""
     uid, _, pid, start = pinned
     proc = Path("/proc", str(pid))
     if (proc / "stat").read_text().rsplit(")", 1)[1].split()[19] != start:
-        raise RuntimeError("Granted process changed before return acceptance")
+        refusal = "Granted process changed before return acceptance"
+        raise RuntimeError(refusal)
     try:
         current = identity(name, uid, LOCK_PIN)
     except (RuntimeError, FileNotFoundError):
         return False
     if current[:4] != pinned:
-        raise RuntimeError("Different writer after return grant")
+        refusal = "Different writer after return grant"
+        raise RuntimeError(refusal)
     return True
 
 
-def resume(watchdog, journal, boot):
+def resume(watchdog: "Watchdog", journal: Path, boot: str) -> "dict[str, object]":
+    """Resume one acknowledged return-only transition from its durable journal."""
     if (
         not (journal / "coordinator-released").is_file()
         or (journal / "coordinator-released").read_text() != boot
         or os.path.lexists(journal / "return-intent")
     ):
-        raise RuntimeError("Existing workload transition requires inspection")
-    saved = json.loads((journal / "accepted-owner").read_bytes())
-    owner = tuple(saved["owner"])
-    old = saved["retired_uid"]
-    accepted = json.loads((journal / "native-recovery-accepted").read_bytes())
+        refusal = "Existing workload transition requires inspection"
+        raise RuntimeError(refusal)
+    saved = cast("dict[str, object]", json.loads((journal / "accepted-owner").read_bytes()))
+    owner: tuple[object, ...] = tuple(cast("list[object]", saved["owner"]))
+    old = cast("str", saved["retired_uid"])
+    accepted = cast(
+        "dict[str, object]", json.loads((journal / "native-recovery-accepted").read_bytes())
+    )
     if (
         saved["boot"] != boot
         or accepted != {"phase": "native-recovery-accepted", "uid": old, "boot": boot}
         or native_identity(*LOCK_PIN) != owner
     ):
-        raise RuntimeError("Native writer no longer matches accepted ownership")
-    if time.monotonic() - saved["accepted"] < 1800:
+        refusal = "Native writer no longer matches accepted ownership"
+        raise RuntimeError(refusal)
+    if time.monotonic() - cast("float", saved["accepted"]) < RETURN_DEFER_SECONDS:
         return {"mode": "native", "return_deferred": True}
 
     try:
@@ -62,8 +74,8 @@ def resume(watchdog, journal, boot):
             "reason": "capacity-unconfirmed",
         }
 
-    def transfer(session):
-        def preflight():
+    def transfer(session: "subprocess.Popen[bytes]") -> "dict[str, object]":
+        def preflight() -> None:
             require_capacity()
             native_fenced()
             require_denial()
@@ -73,44 +85,51 @@ def resume(watchdog, journal, boot):
                 or os.path.lexists(OWNER / "native-admission.sock")
                 or native_identity(*LOCK_PIN) != owner
             ):
-                raise RuntimeError("Cannot stop commissioned native owner")
+                refusal = "Cannot stop commissioned native owner"
+                raise RuntimeError(refusal)
 
         preflight()
-        [pod] = query(
-            "kubectl",
-            "--kubeconfig=" + KUBECONFIG,
-            "--request-timeout=4s",
-            "-n",
-            "x-ui",
-            "get",
-            "pods",
-            "-l",
-            "app.kubernetes.io/name=x-ui",
-            "-o",
-            "json",
-        )["items"]
-        meta = pod["metadata"]
-        uid = meta["uid"]
-        name = meta["name"]
+        [pod] = cast(
+            "list[dict[str, object]]",
+            query(
+                "kubectl",
+                "--kubeconfig=" + KUBECONFIG,
+                "--request-timeout=4s",
+                "-n",
+                "x-ui",
+                "get",
+                "pods",
+                "-l",
+                "app.kubernetes.io/name=x-ui",
+                "-o",
+                "json",
+            )["items"],
+        )
+        meta = cast("dict[str, object]", pod["metadata"])
+        uid = cast("str", meta["uid"])
+        name = cast("str", meta["name"])
         pinned = waiter(uid, native_return=True)
         if uid == old:
-            raise RuntimeError("Retired Pod unexpectedly present")
+            refusal = "Retired Pod unexpectedly present"
+            raise RuntimeError(refusal)
         confirm(session, *LOCK_PIN, expected=owner)
         preflight()
         if waiter(uid, native_return=True) != pinned:
-            raise RuntimeError("Waiter changed before native stop")
+            refusal = "Waiter changed before native stop"
+            raise RuntimeError(refusal)
         receipt(journal, "return-intent", {"uid": uid, "owner": owner, "boot": boot})
         deadline = time.monotonic() + 52
 
-        def bounded():
+        def bounded() -> None:
             if session.poll() is not None or time.monotonic() >= deadline:
-                raise RuntimeError("Return requires inspection")
+                refusal = "Return requires inspection"
+                raise RuntimeError(refusal)
 
         preflight()
         bounded()
         subprocess.run(["/usr/bin/systemctl", "stop", UNIT], check=True, timeout=32)
 
-        def retired():
+        def retired() -> None:
             bounded()
             native_fenced()
             require_closed()
@@ -147,7 +166,8 @@ def resume(watchdog, journal, boot):
                 or os.path.lexists(OWNER / "native-admission.sock")
                 or waiter(uid, native_return=True) != pinned
             ):
-                raise RuntimeError("Native retirement or waiter not confirmed")
+                refusal = "Native retirement or waiter not confirmed"
+                raise RuntimeError(refusal)
             bounded()
 
         readmit(session, PERMIT_PIN, retired)
@@ -165,12 +185,16 @@ def resume(watchdog, journal, boot):
                 "-o",
                 "json",
             )
-            [c] = row["status"]["containerStatuses"]
+            [c] = cast(
+                "list[dict[str, object]]",
+                cast("dict[str, object]", row["status"])["containerStatuses"],
+            )
             if (
-                row["metadata"]["uid"] != uid
+                cast("dict[str, object]", row["metadata"])["uid"] != uid
                 or c["containerID"] != "containerd://" + pinned[1]
             ):
-                raise RuntimeError("Granted waiter changed")
+                refusal = "Granted waiter changed"
+                raise RuntimeError(refusal)
             if c["ready"] is True and writer_visible(name, pinned):
                 break
             time.sleep(0.15)
@@ -182,11 +206,13 @@ def resume(watchdog, journal, boot):
     if result.get("return_deferred") is True:
         return {"mode": "native", "return_deferred": True}
     if result != {"mode": "kubernetes", "warm_return": True}:
-        raise RuntimeError("Unconfirmed return release")
+        refusal = "Unconfirmed return release"
+        raise RuntimeError(refusal)
     receipt(journal, "return-released", {"boot": boot})
     dest = journal.with_name("completed-" + str(journal.stat().st_ino))
     if os.path.lexists(dest):
-        raise RuntimeError("Previous journal archive exists")
+        refusal = "Previous journal archive exists"
+        raise RuntimeError(refusal)
     journal.rename(dest)
     sync(dest.parent)
     return result

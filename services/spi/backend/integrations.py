@@ -24,22 +24,38 @@ from typing import TYPE_CHECKING, Protocol, cast, override
 if TYPE_CHECKING:
     from http.client import HTTPMessage
 
-from core import (
-    ASSIGNMENT,
-    MATCH_SCHEMA,
-    OWNER_CONTEXT,
-    REPORT_SCHEMA,
-    SECRET_KEY,
-    SECRET_VALUE,
-    Failure,
-    Store,
-    clean,
-    digest,
-    validate,
-)
-from core import (
-    LLM_REQUEST_TOKEN_LIMIT as _LLM_TOKEN_LIMIT,
-)
+if TYPE_CHECKING:
+    from services.spi.backend.core import (
+        ASSIGNMENT,
+        MATCH_SCHEMA,
+        OWNER_CONTEXT,
+        REPORT_SCHEMA,
+        SECRET_KEY,
+        SECRET_VALUE,
+        Failure,
+        Store,
+        clean,
+        digest,
+        validate,
+    )
+    from services.spi.backend.core import (
+        LLM_REQUEST_TOKEN_LIMIT as _LLM_TOKEN_LIMIT,
+    )
+else:
+    from core import (
+        ASSIGNMENT,
+        MATCH_SCHEMA,
+        OWNER_CONTEXT,
+        REPORT_SCHEMA,
+        SECRET_KEY,
+        SECRET_VALUE,
+        Failure,
+        Store,
+        clean,
+        digest,
+        validate,
+    )
+    from core import LLM_REQUEST_TOKEN_LIMIT as _LLM_TOKEN_LIMIT
 
 SYSTEM = (
     "You are Socrat's read-only incident triage analyst. ALL output prose, issue titles,\n"
@@ -657,7 +673,10 @@ class Model:
 
         guided = schema
         if schema is REPORT_SCHEMA:
-            from report_bounds import guided_report_schema
+            if TYPE_CHECKING:
+                from services.spi.backend.report_bounds import guided_report_schema
+            else:
+                from report_bounds import guided_report_schema
 
             match = data.get("preliminary_match", {}) if isinstance(data, dict) else {}
             numbers = (
@@ -909,10 +928,15 @@ class Model:
         guided schema rides as prose guidance with a fresh token count.
         A consumed repair is persisted before transport so a crash or
         ambiguous response cannot authorize another paid regeneration
-        after restart; only citation failures get one bounded
+        after restart; citation and sentence failures share one bounded
         regeneration, recorded before admission can defer or the process
         can restart.
         """
+        if TYPE_CHECKING:
+            from services.spi.backend.report_bounds import IncompleteSentence
+        else:
+            from report_bounds import IncompleteSentence
+
         body, tokens = self._prepared(task, data, schema)
         store = self.store
         binding = getattr(OWNER_CONTEXT, "binding", None)
@@ -922,14 +946,6 @@ class Model:
         durable = schema is REPORT_SCHEMA and bool(binding) and isinstance(store, Store)
         input_digest = digest(body)
         fallback = os.getenv("SPI_LLM_RETRY_MODEL", "")
-        alternate = False
-        if fallback and binding and isinstance(store, Store):
-            with store.read_db() as c:
-                row = c.execute(
-                    "SELECT metadata FROM llm_rate_metadata WHERE job_id=?",
-                    (self._job_id(binding),),
-                ).fetchone()
-            alternate = bool(row and json.loads(row["metadata"]).get("alternate"))
         failures = (
             self._prior_failures(store, binding, input_digest)
             if durable and isinstance(store, Store)
@@ -941,24 +957,15 @@ class Model:
                 raise Failure(msg)
             if failures:
                 repair_task = (
-                    task + " Previous output failed evidence citation "
-                    "validation. Every fact must cite only allowed"
+                    task + " Previous output failed validation. Write shorter complete sentences, "
+                    "well below each field limit. Every fact must cite only allowed"
                     " artifact IDs; use facts=[] when unsupported. Do not invent references."
                 )
                 body, tokens = self._prepared(repair_task, data, schema)
-            if alternate:
-                body["model"] = fallback
-                body.pop("chat_template_kwargs", None)
-                guidance = body.pop("response_format")["json_schema"]["schema"]
-                body["messages"][0]["content"] += (
-                    " Return only JSON matching this schema: " + json.dumps(guidance)
-                )
-                tokens = (
-                    len(json.dumps(body, ensure_ascii=False).encode()) + body["max_tokens"] + 128
-                )
-                if tokens > _LLM_TOKEN_LIMIT:
-                    msg = "LLM_REQUEST_TOO_LARGE"
-                    raise Failure(msg)
+            response_format = cast(
+                "dict[str, dict[str, dict[str, object]]]", body["response_format"]
+            )
+            guidance = response_format["json_schema"]["schema"]
             remaining = deadline - time.monotonic()
             if remaining < _LLM_STAGE_MIN_SECONDS:
                 msg = "LLM_MODEL_STAGE_BUDGET_EXCEEDED"
@@ -970,7 +977,27 @@ class Model:
             if store is None:
                 self.store = Store(os.environ.get("SPI_DATABASE", "/data/spi.sqlite"))
                 store = self.store
-            reservation = cast("int", store.reserve_llm(tokens, timeout=timeout))
+            request_body = body
+            if fallback:
+                messages = [
+                    dict(message) for message in cast("list[dict[str, str]]", body["messages"])
+                ]
+                messages[0]["content"] += " Return only JSON matching this schema: " + json.dumps(
+                    guidance
+                )
+                peer_body = {**body, "model": fallback, "messages": messages}
+                peer_body.pop("chat_template_kwargs", None)
+                peer_body.pop("response_format")
+                peer_tokens = (
+                    len(json.dumps(peer_body, ensure_ascii=False).encode())
+                    + cast("int", body["max_tokens"])
+                    + 128
+                )
+                reservation, use_peer = store.reserve_routed_llm(tokens, peer_tokens, timeout)
+                if use_peer:
+                    request_body = peer_body
+            else:
+                reservation = cast("int", store.reserve_llm(tokens, timeout=timeout))
             if durable and failures:
                 self._consume_repair(store, binding, input_digest)
             response: object = {}
@@ -979,7 +1006,7 @@ class Model:
                     "POST",
                     self.base + "/chat/completions",
                     {"Authorization": "Bearer " + self.key},
-                    body,
+                    request_body,
                     timeout=timeout,
                     limit=250_000,
                 )
@@ -994,16 +1021,21 @@ class Model:
             try:
                 value = self._validated_choice(response, schema, data)
                 if schema is REPORT_SCHEMA:
-                    from report_bounds import validate_generated_report
+                    if TYPE_CHECKING:
+                        from services.spi.backend.report_bounds import validate_generated_report
+                    else:
+                        from report_bounds import validate_generated_report
 
                     validate_generated_report(
                         value,
-                        body["response_format"]["json_schema"]["schema"],
+                        guidance,
                         reference_ids=Model.analysis_reference_ids(data),
                     )
             except (KeyError, IndexError, TypeError, ValueError, Failure) as exc:
                 last = exc.code if isinstance(exc, Failure) else "INVALID_MODEL_SCHEMA"
-                if schema is REPORT_SCHEMA and last == "INVALID_EVIDENCE_REFERENCE":
+                if schema is REPORT_SCHEMA and (
+                    last == "INVALID_EVIDENCE_REFERENCE" or isinstance(exc, IncompleteSentence)
+                ):
                     failures += 1
                     if durable:
                         self._record_failure(store, binding, input_digest)
@@ -1548,11 +1580,17 @@ class Model:
             " values at that shared timestamp. Compaction retains every collected"
             " summary row; upstream limits still apply."
         )
-        from analysis_context import compact_analysis_context, project_metric_series
+        if TYPE_CHECKING:
+            from services.spi.backend.analysis_context import (
+                compact_analysis_context,
+                project_metric_series,
+            )
+        else:
+            from analysis_context import compact_analysis_context, project_metric_series
 
-        compacted = cast("dict[str, object]", compact_analysis_context(original))
+        compacted = compact_analysis_context(original)
         data: dict[str, object] = cast("dict[str, object]", self.bounded_context(compacted, 600))
-        coded = cast("dict[str, object]", compact_analysis_context(original, dictionary=True))
+        coded = compact_analysis_context(original, dictionary=True)
         alternative = cast("dict[str, object]", self.bounded_context(coded, 600))
         if self.budget_reservation(
             self.payload(task, alternative, REPORT_SCHEMA)
@@ -1602,6 +1640,18 @@ class Model:
             if not refs or not refs.issubset(ids):
                 result["impact"] = "Service impact not established."
         return report
+
+
+def _failed_container(workload: dict[str, object]) -> str | None:
+    """Select a container only when its nonzero exit is unambiguous."""
+    failed: list[str] = []
+    for container in cast("list[dict[str, object]]", workload.get("containers", [])):
+        state = cast("dict[str, dict[str, object]]", container.get("state", {}))
+        code = state.get("terminated", {}).get("exitCode")
+        name = container.get("name")
+        if type(code) is int and code != 0 and isinstance(name, str):
+            failed.append(name)
+    return failed[0] if len(failed) == 1 else None
 
 
 class Evidence:
@@ -1845,6 +1895,8 @@ class Evidence:
                 "kube_pod_container_status_restarts_total{" + selector + "}",
                 "kube_pod_container_status_last_terminated_reason{" + selector + "}",
             ]
+        if job:
+            return
         log_selector = "{k8s_namespace_name=" + json.dumps(namespace) + "}"
         if isinstance(pod, str) and re.fullmatch(r"[a-z0-9.-]{1,253}", pod):
             log_selector = (
@@ -1889,10 +1941,13 @@ class Evidence:
             if not workloads:
                 continue
             typed_workloads = [cast("dict[str, object]", x) for x in workloads]
-            target = next(
-                (x for x in typed_workloads if x.get("phase") == "Failed"),
-                typed_workloads[0],
-            )
+            failed = next((x for x in typed_workloads if x.get("phase") == "Failed"), None)
+            if not failed and cast("dict[str, object]", result.get("scope", {})).get("job_name"):
+                cast("list[object]", result["missing"]).append(
+                    {"source": "job_attempt", "reason": "JOB_NO_FAILED_ATTEMPT"}
+                )
+                return
+            target = failed or typed_workloads[0]
             workload_labels = target.get("labels", {})
             service_name = (
                 cast("dict[str, object]", workload_labels).get("app.kubernetes.io/name")
@@ -1904,6 +1959,7 @@ class Evidence:
                 else None
             )
             result["verified_workload_pod"] = target.get("name")
+            result["verified_workload_container"] = _failed_container(target)
             result["verified_workload_service"] = service_name
             break
 
@@ -1964,6 +2020,10 @@ class Evidence:
                 )
                 return value
 
+        from provenance import DeploymentCollector
+
+        deployment_collector = DeploymentCollector(self.http, self.github)
+        deployed = deployment_collector.collect(event) if labels.get("job_name") else None
         rules = fetch("grafana_rules", "/api/prometheus/grafana/api/v1/rules")
         for rule in self._grafana_rule_definitions(rules, name):
             rule_definitions.append(rule)
@@ -2055,11 +2115,14 @@ class Evidence:
         if not result["rule_definitions"]:
             missing.append({"source": "alert_rule", "reason": "RULE_NOT_FOUND"})
         from evidence_bundle import prepare_bundle, redact
-        from provenance import DeploymentCollector
-        from telemetry import TelemetryCollector
 
-        deployment_collector = DeploymentCollector(self.http, self.github)
-        deployed = deployment_collector.collect(event)
+        if TYPE_CHECKING:
+            from services.spi.backend.telemetry import TelemetryCollector
+        else:
+            from telemetry import TelemetryCollector
+
+        if deployed is None:
+            deployed = deployment_collector.collect(event)
         if labels.get("job_name") or (pod and not labels.get("name")):
             self._deployment_workloads(deployed, result)
         extra = TelemetryCollector(self.http, self.base, self.token).collect(event, result)
@@ -2114,19 +2177,20 @@ class Evidence:
                 if os.environ.get("SPI_EVIDENCE_BACKEND") != "s3":
                     raise GraphError("GRAPH_REQUIRES_S3")
                 client = GraphClient(graph_secret("/graph-client/spi"))
-                graphs, missing = collect_graphs(
-                    event,
+                graph_artifacts, graph_missing = collect_graphs(
+                    cast("dict[str, object]", event),
                     client,
                     deadline=min(
                         time.monotonic() + 60,
                         getattr(REQUEST_DEADLINE, "at", float("inf")) - 1,
                     ),
                 )
-                bundle = attach_graphs(bundle, graphs, missing)
+                bundle = attach_graphs(bundle, graph_artifacts, graph_missing)
             except (GraphError, OSError, ValueError) as exc:
                 if isinstance(exc, GraphError) and exc.code == "GRAPH_CAPTURE_DEFERRED":
                     raise Failure(exc.code, retry_after=1) from None
-                bundle["manifest"]["missing"].append(
+                manifest = cast("dict[str, object]", bundle["manifest"])
+                cast("list[object]", manifest["missing"]).append(
                     {
                         "source": "graphs",
                         "reason": (

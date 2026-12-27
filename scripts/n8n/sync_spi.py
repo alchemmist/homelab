@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 from sync import BASE, CONFIG, api
 
 
-def render(template, mapping) -> dict[str, object]:
+def render(template: dict[str, object], mapping: dict[str, object]) -> dict[str, object]:
     """Bind private SPI credentials from the mapping into a workflow copy."""
     w: dict[str, object] = copy.deepcopy(template)
     aliases = {
@@ -20,13 +20,13 @@ def render(template, mapping) -> dict[str, object]:
     for n in cast("list[dict[str, object]]", w["nodes"]):
         for kind, c in list(cast("dict[str, object]", n.get("credentials", {})).items()):
             alias = aliases[cast("str", cast("dict[str, object]", c)["id"])]
-            if not mapping.get(alias, {}).get("id"):
+            if not cast("dict[str, object]", mapping.get(alias, {})).get("id"):
                 raise RuntimeError("Missing private SPI credential mapping: " + alias)
             cast("dict[str, object]", n["credentials"])[kind] = mapping[alias]
     return w
 
 
-def sync(relative) -> dict[str, object]:
+def sync(relative: str) -> dict[str, object]:
     """Upsert the reviewed workflow inactive, refusing ambiguous or active matches.
 
     Every page is searched before resolving identity: SPI
@@ -37,17 +37,17 @@ def sync(relative) -> dict[str, object]:
     template = json.loads((BASE / relative).read_text())
     w = render(template, mapping)
     matches: list[dict[str, object]] = []
-    cursor = None
-    seen = set()
+    cursor: str | None = None
+    seen: set[str] = set()
     while True:
-        query = {"limit": 250}
+        query: dict[str, str | int] = {"limit": 250}
         if cursor:
             query["cursor"] = cursor
         page = api("GET", "workflows?" + urlencode(query))
         matches.extend(
             x for x in cast("list[dict[str, object]]", page["data"]) if x["name"] == w["name"]
         )
-        cursor = page.get("nextCursor")
+        cursor = cast("str | None", page.get("nextCursor"))
         if not cursor:
             break
         if cursor in seen:

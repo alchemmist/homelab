@@ -45,15 +45,16 @@ def test_chart_app_versions_stay_plain_strings() -> None:
     """
     for relative, expected in CHART_TEXT.items():
         text = (ROOT / relative).read_text(encoding="utf-8")
+        locked = expected
         if relative == "charts/pyroscope/Chart.yaml":
             image = yaml.safe_load((ROOT / "charts/pyroscope/values.yaml").read_text())["image"]
             release = image.split("@", 1)[0].rsplit(":", 1)[1]
             assert yaml.safe_load(text)["appVersion"] == release
-            expected = expected.replace("appVersion: 2.4.2\n", "appVersion: " + release + "\n")
-        assert text == expected
+            locked = expected.replace("appVersion: 2.4.2\n", "appVersion: " + release + "\n")
+        assert text == locked
         version = next(
             line.removeprefix("appVersion: ")
-            for line in expected.splitlines()
+            for line in locked.splitlines()
             if line.startswith("appVersion: ")
         )
         assert " " not in version

@@ -27,6 +27,7 @@ class Element {
   setPointerCapture(id) { this.pointer = id; }
   hasPointerCapture(id) { return this.pointer === id; }
   releasePointerCapture() { this.pointer = null; }
+  getBoundingClientRect() { return {top:2000}; }
   focus() { this.focused = true; }
 }
 function createHarness(source) {

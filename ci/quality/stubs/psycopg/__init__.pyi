@@ -4,7 +4,7 @@
 # psycopg[binary]==3.2.13 with `--no-index`), so the repository venv never has the
 # driver's real inline types for mypy to read. This stub declares only the driver
 # surface the checked repository modules use, follows the reviewed
-# tests/spi_triage/tokenizers.pyi precedent, and ships no runtime code: the driver
+# ci/quality/stubs/tokenizers.pyi precedent, and ships no runtime code: the driver
 # stays a real runtime dependency installed in the image, never from here.
 #
 # `Any` appears nowhere: every value is either a literal scalar, a composed

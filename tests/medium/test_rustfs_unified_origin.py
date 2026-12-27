@@ -3,8 +3,17 @@
 import subprocess
 import unittest
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def matches_public_reader_policy(document: dict[str, object]) -> bool:
+    """Match the public-reader NetworkPolicy document."""
+    return (
+        document.get("kind") == "NetworkPolicy"
+        and cast("dict[str, object]", document["metadata"])["name"] == "rustfs-public-reader"
+    )
 
 
 class UnifiedOrigin(unittest.TestCase):
@@ -100,25 +109,22 @@ def test_optional_public_entry_peer_changes_only_reader_ingress() -> None:
         "browserRoutes.unifiedOrigin=true",
     ]
 
-    def render(*args: str) -> list[dict]:
+    def render(*args: str) -> list[dict[str, object]]:
         return list(yaml.safe_load_all(subprocess.check_output([*helm, *args], text=True)))
 
     default = render()
     enabled = render("--set", "browserRoutes.allowPublicEntryReaderPeer=true")
-    (policy,) = [
-        d
-        for d in enabled
-        if d and d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "rustfs-public-reader"
-    ]
-    assert policy["metadata"]["namespace"] == "identity"
-    (rule,) = policy["spec"]["ingress"]
+    (policy,) = [d for d in enabled if matches_public_reader_policy(d)]
+    assert cast("dict[str, object]", policy["metadata"])["namespace"] == "identity"
+    (rule,) = cast("list[dict[str, object]]", cast("dict[str, object]", policy["spec"])["ingress"])
     assert rule["ports"] == [{"protocol": "TCP", "port": 8080}]
-    peer = {
+    peer: dict[str, object] = {
         "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "public-entry"}},
         "podSelector": {"matchLabels": {"homelab.alchemmist.xyz/public-entry-controller": "true"}},
     }
-    assert rule["from"].count(peer) == 1, "expected exactly one scoped common controller peer"
-    rule["from"].remove(peer)
+    peers = cast("list[dict[str, object]]", rule["from"])
+    assert peers.count(peer) == 1, "expected exactly one scoped common controller peer"
+    peers.remove(peer)
     assert enabled == default
     result = subprocess.run(
         [*helm, "--set-string", "browserRoutes.allowPublicEntryReaderPeer=false"],
@@ -126,7 +132,8 @@ def test_optional_public_entry_peer_changes_only_reader_ingress() -> None:
         text=True,
         check=False,
     )
-    assert result.returncode and "allowPublicEntryReaderPeer" in result.stderr
+    assert result.returncode
+    assert "allowPublicEntryReaderPeer" in result.stderr
 
 
 def test_reader_schema_rejects_misspelled_browser_switch() -> None:
@@ -143,10 +150,12 @@ def test_reader_schema_rejects_misspelled_browser_switch() -> None:
         text=True,
         check=False,
     )
-    assert result.returncode and "unifiedOrigins" in result.stderr
+    assert result.returncode
+    assert "unifiedOrigins" in result.stderr
 
 
-def test_socrat_reader_adds_only_public_prefix_to_tracked_ingress():
+def test_socrat_reader_adds_only_public_prefix_to_tracked_ingress() -> None:
+    """The socrat alias routes only the public prefix through the reader."""
     import yaml
 
     cmd = [
@@ -160,19 +169,27 @@ def test_socrat_reader_adds_only_public_prefix_to_tracked_ingress():
         "charts/rustfs/values-foundation-live.yaml",
     ]
 
-    def docs(*args):
+    def docs(*args: str) -> dict[tuple[str, str], dict[str, object]]:
+        """Render the chart once per flag set, keyed by (kind, name)."""
+        rendered = list(
+            yaml.safe_load_all(subprocess.check_output([*cmd, *args], cwd=ROOT, text=True))
+        )
+        documents = cast("list[dict[str, object]]", [r for r in rendered if r])
         return {
-            (r["kind"], r["metadata"]["name"]): r
-            for r in yaml.safe_load_all(subprocess.check_output([*cmd, *args], cwd=ROOT, text=True))
-            if r
+            (
+                cast("str", r["kind"]),
+                cast("str", cast("dict[str, object]", r["metadata"])["name"]),
+            ): r
+            for r in documents
         }
 
     base, live = docs("--set", "browserRoutes.socratPublicReader=false"), docs()
-    entry = live["Ingress", "rustfs-public-reader"]
-    assert (
-        entry["metadata"]["annotations"]["traefik.ingress.kubernetes.io/router.priority"] == "155"
-    )
-    alias = entry["spec"]["rules"].pop()
+    entry = live[("Ingress", "rustfs-public-reader")]
+    entry_metadata = cast("dict[str, object]", entry["metadata"])
+    entry_annotations = cast("dict[str, object]", entry_metadata["annotations"])
+    assert entry_annotations["traefik.ingress.kubernetes.io/router.priority"] == "155"
+    entry_spec = cast("dict[str, object]", entry["spec"])
+    alias = cast("list[dict[str, object]]", entry_spec["rules"]).pop()
     assert alias == {
         "host": "socrat.alchemmist.xyz",
         "http": {

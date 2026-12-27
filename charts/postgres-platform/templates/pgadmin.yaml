@@ -1,10 +1,12 @@
 {{- if .Values.enabled }}
+{{- $scoped := and .Values.wishlistReader .Values.wishlistReaderLogin }}
+{{- $config := ternary "pgadmin-config-browser-v6" "pgadmin-config-browser-v4" $scoped }}
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
   namespace: {{ $.Release.Namespace | quote }}
-  name: pgadmin-config-browser-v4
+  name: {{ $config }}
 data:
   config_local.py: |
     from pathlib import Path
@@ -17,7 +19,15 @@ data:
         'OAUTH2_SERVER_METADATA_URL': 'https://auth.socrat.alchemmist.xyz/application/o/pgadmin/.well-known/openid-configuration',
         'OAUTH2_API_BASE_URL': 'https://auth.socrat.alchemmist.xyz/application/o/',
         'OAUTH2_USERINFO_ENDPOINT': 'userinfo/', 'OAUTH2_SCOPE': 'openid email profile groups',
-        'OAUTH2_USERNAME_CLAIM': 'email', 'OAUTH2_ADDITIONAL_CLAIMS': {'groups': ['homelab-owner', 'pgadmin-reader']},
+        'OAUTH2_USERNAME_CLAIM': 'email', 'OAUTH2_ADDITIONAL_CLAIMS': {'groups': ['homelab-owner', 'pgadmin-reader'{{ if $scoped }}, 'pgadmin-reader-wishlist'{{ end }}]},
+        {{- if $scoped }}
+        'OAUTH2_SERVER_GROUP_CLAIM': 'groups',
+        'OAUTH2_SERVER_GROUP_CLAIM_MAPPING': {
+            'homelab-owner': ['Socrat'],
+            'pgadmin-reader': ['Socrat'],
+            'pgadmin-reader-wishlist': ['Socrat (restricted)'],
+        },
+        {{- end }}
     }]
     ALLOW_SAVE_PASSWORD = False
     MASTER_PASSWORD_REQUIRED = False
@@ -34,14 +44,50 @@ data:
     targets = {f'pg-{t}-rw.postgres.svc.cluster.local': t for t in ('common', 'critical', 'internal')}
     tier = targets.get(env.get('PGADMIN_PASSEXEC_HOST'))
     if (not tier or env.get('PGADMIN_PASSEXEC_AUTH_SOURCE') != 'oauth2'
+            {{- if not $scoped }}
             or env.get('PGADMIN_PASSEXEC_USERNAME') != 'pgadmin_browser'
+            {{- end }}
             or env.get('PGADMIN_PASSEXEC_PORT') != '5432'):
         sys.exit(1)
+    {{- if $scoped }}
+    user = env.get('PGADMIN_PASSEXEC_PGADMIN_USER')
+    login = env.get('PGADMIN_PASSEXEC_USERNAME')
+    database = env.get('PGADMIN_PASSEXEC_DATABASE')
+    root = Path('/browser-auth')
+    global_users = set((root / 'global-users').read_text().splitlines())
+    scoped_users = set((root / 'wishlist-users').read_text().splitlines())
+    if not user or user in global_users & scoped_users:
+        sys.exit(1)
+    if login == 'pgadmin_browser' and user in global_users and database == 'postgres':
+        key = tier
+    elif (login == 'pgadmin_wishlist_reader' and user in scoped_users
+          and tier == 'common' and database == 'wishlist'):
+        key = 'wishlist'
+    else:
+        sys.exit(1)
+    sys.stdout.write((root / key).read_text())
+    {{- else }}
     sys.stdout.write(Path('/browser-auth', tier).read_text())
+    {{- end }}
   servers.json: |
     {"Servers":{
     {{- range $i,$tier := list "common" "critical" "internal" }}
       {{ if $i }},{{ end }}"{{ add $i 1 }}":{"Name":"pg-{{ $tier }}","Group":"Socrat","Host":"pg-{{ $tier }}-rw.postgres.svc.cluster.local","Port":5432,"MaintenanceDB":"postgres","Username":"pgadmin_browser","SharedUsername":"pgadmin_browser","PasswordExecCommand":"cluster-browser","Shared":true,"ConnectionParameters":{"sslmode":"verify-full","connect_timeout":5,"sslrootcert":"CNPG:/{{ $tier }}.crt"}}
+    {{- end }}
+    {{- if $scoped }}
+    {{- range $i,$tier := list "common" "critical" "internal" }}
+      ,"{{ add $i 4 }}":{
+        "Name":"pg-{{ $tier }}","Group":"Socrat (restricted)",
+        "Host":"pg-{{ $tier }}-rw.postgres.svc.cluster.local","Port":5432,
+        {{- if eq $tier "common" }}
+        "MaintenanceDB":"wishlist","PasswordExecCommand":"cluster-browser",
+        {{- else }}
+        "MaintenanceDB":"postgres",
+        {{- end }}
+        "Username":"pgadmin_wishlist_reader","SharedUsername":"pgadmin_wishlist_reader","Shared":true,
+        "ConnectionParameters":{"sslmode":"verify-full","connect_timeout":5,"sslrootcert":"CNPG:/{{ $tier }}.crt"}
+      }
+    {{- end }}
     {{- end }}
     }}
 ---
@@ -86,6 +132,7 @@ spec:
           image: dpage/pgadmin4:9.19@sha256:3591b3d02910dcd817dec6fcaa681c278ba6966945283dd0ea0042731c330c83
           securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
           ports: [{name: http, containerPort: 5050}]
+          startupProbe: {httpGet: {path: /misc/ping, port: http}, periodSeconds: 5, timeoutSeconds: 3, failureThreshold: 36}
           readinessProbe: {httpGet: {path: /misc/ping, port: http}}
           livenessProbe: {httpGet: {path: /misc/ping, port: http}, periodSeconds: 20, failureThreshold: 3}
           resources: {requests: {cpu: 50m, memory: 192Mi}, limits: {memory: 768Mi}}
@@ -112,13 +159,17 @@ spec:
             items: [{key: client-secret, path: client-secret}]
         - {name: browser-trust, emptyDir: {}}
         - {name: state, persistentVolumeClaim: {claimName: pgadmin-state}}
-        - {name: config, configMap: {name: pgadmin-config-browser-v4}}
+        - {name: config, configMap: {name: {{ $config }}}}
         - name: browser-auth
           projected:
             defaultMode: 0440
             sources:
             {{- range $tier := list "common" "critical" "internal" }}
               - secret: {name: pgadmin-browser-{{ $tier }}, items: [{key: password, path: {{ $tier }}}]}
+            {{- end }}
+            {{- if $scoped }}
+              - secret: {name: pgadmin-wishlist-reader, items: [{key: password, path: wishlist}]}
+              - secret: {name: pgadmin-reader-access, items: [{key: global-users, path: global-users}, {key: wishlist-users, path: wishlist-users}]}
             {{- end }}
         - name: cas
           projected:

@@ -134,6 +134,32 @@
       ]
     },
     {
+      "namespace": "monori",
+      "workloads": [
+        "monori-back"
+      ],
+      "application": "monori-api",
+      "productionSdkEnabled": false,
+      "dedicatedClientCertificate": "otel-app-tls-monori-api",
+      "productionLogCorrelationVerified": false,
+      "notes": [
+        "API-only client leaf. Enable separately after validating the named mirror."
+      ]
+    },
+    {
+      "namespace": "monori",
+      "workloads": [
+        "monori-sync"
+      ],
+      "application": "monori",
+      "productionSdkEnabled": false,
+      "dedicatedClientCertificate": "otel-app-tls-monori",
+      "productionLogCorrelationVerified": false,
+      "notes": [
+        "Worker-only OTLP after dedicated client leaf provisioning; dashboard consumes existing namespace logs."
+      ]
+    },
+    {
       "namespace": "wishlist",
       "workloads": [
         "wishlist"
@@ -179,7 +205,7 @@
   "internalSdkCoverageComplete": false,
   "productionApplicationDeploymentsModified": true,
   "sharedNativeHttpTransport": {
-    "endpoint": "https://10.250.0.3:44318/v1/traces",
+    "endpoint": "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces",
     "clientCertificateRequired": true,
     "tlsMinimumVersion": "1.3",
     "newMetricOrLogOwnership": false,

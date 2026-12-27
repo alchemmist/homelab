@@ -78,7 +78,7 @@ Application. Retained storage is not a backup.
 ```sh
 helm lint charts/tavrik -f deploy/tavrik/values.yaml
 uv run pytest -q tests/medium/test_tavrik_chart.py tests/medium/test_tavrik_smb.py
-uv run python -m tests.tavrik_smb_smoke
+uv run python -m tests.support.tavrik_smb_smoke
 ```
 
 The manual smoke requires local Docker and Helm, starts only disposable resources,

@@ -32,7 +32,9 @@ def render(name: str, kind: str, *extra: str) -> "dict[str, object]":
     ns = cast("str", destination["namespace"])
     h = cast("dict[str, object]", src["helm"])
     path = ROOT / cast("str", src["path"])
-    assert not h.get("parameters")
+    if h.get("parameters"):
+        message = "inline helm parameters are not part of the reviewed shape"
+        raise RuntimeError(message)
     cmd = ["helm", "template", cast("str", h["releaseName"]), str(path), "-n", ns]
     for value in cast("list[object]", h.get("valueFiles", [])):
         cmd += ["-f", str(path / cast("str", value))]
@@ -69,10 +71,12 @@ def probe(pod: "dict[str, object]", *, accepted: bool) -> None:
 
 
 if __name__ == "__main__":
-    assert (
+    if (
         subprocess.check_output([*REMOTE, "hostname"], text=True).strip()
-        == "lima-ingress-cni-evening"
-    )
+        != "lima-ingress-cni-evening"
+    ):
+        message = "rehearsal must run on the Lima ingress guest"
+        raise RuntimeError(message)
     current = render("x-ui", "Deployment")
     gated = render("x-ui", "Deployment", "--set", "writerInterlock=true")
     neighbor = render("node-exporter", "DaemonSet")

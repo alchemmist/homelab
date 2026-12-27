@@ -9,7 +9,6 @@ import base64
 import hashlib
 import io
 import json
-import os
 import subprocess
 import tarfile
 import tempfile
@@ -54,7 +53,7 @@ def rewrite(name: str, path: str, data: bytes) -> bytes:
     return data
 
 
-def materialize(name: str, directory: Path, offline: bool) -> None:
+def materialize(name: str, directory: Path, *, offline: bool) -> None:
     """Make a deterministic uncompressed tar, checked by npm ci against the lock.
 
     Fresh destinations use just npm's cache, and npm flattens scoped
@@ -112,13 +111,17 @@ def materialize(name: str, directory: Path, offline: bool) -> None:
                 if not member.isfile():
                     msg = f"Unexpected non-regular member: {member.name}"
                     raise ValueError(msg)
-                body = rewrite(name, member.name, src.extractfile(member).read())
+                extracted = src.extractfile(member)
+                if extracted is None:
+                    msg = "missing regular member body"
+                    raise ValueError(msg)
+                body = rewrite(name, member.name, extracted.read())
                 header = tarfile.TarInfo(member.name)
                 header.size = len(body)
                 header.mode = member.mode
                 out.addfile(header, io.BytesIO(body))
         verify(tmp, name, directory)
-        os.replace(tmp, dest)
+        tmp.replace(dest)
 
 
 def verify(path: Path, name: str, directory: Path) -> None:
@@ -140,7 +143,7 @@ def main() -> None:
     parser.add_argument("--offline", action="store_true")
     args = parser.parse_args()
     for name in GROUPS[args.consumer]:
-        materialize(name, Path.cwd(), args.offline)
+        materialize(name, Path.cwd(), offline=args.offline)
 
 
 if __name__ == "__main__":

@@ -592,7 +592,7 @@ change.
 Rebased onto `2af601aa0`, the counts above become **35 failed, 4043 passed** once
 main's `tests/fast/test_voter_cycle.py` lands. The rebase also exposed a different kind
 of pre-existing problem: Quality Graph failed Q000 with 46 errors in
-`tests/test_vpn_transit_failover.py`.
+`tests/medium/vpn/test_vpn_transit_failover.py`.
 
 Same investigation, same verdict of "not ours" - the branch never touches that file,
 a clean `origin/main` checkout reproduces all 46 through the repo's own

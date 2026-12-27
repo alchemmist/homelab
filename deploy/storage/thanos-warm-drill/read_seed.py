@@ -8,6 +8,7 @@ from job import PYTHON, THANOS, container
 
 
 def render(uid: str) -> dict[str, object]:
+    """Render the verified warm seed read-back Job for one sampled uid."""
     seed = "seed-five-" + str(UUID(uid)) + "/tree"
     dst = {
         "name": "candidate",
@@ -28,7 +29,7 @@ def render(uid: str) -> dict[str, object]:
             "--grpc-address=127.0.0.1:10901",
         ],
         dst,
-        True,
+        sidecar=True,
     )
     query = container(
         "query",
@@ -47,8 +48,10 @@ import json, time, urllib.parse, urllib.request
 
 def read(res):
     q=urllib.parse.urlencode({'query':'sum(count_over_time(up[1h]))','time':'1792785600','max_source_resolution':res,'partial_response':'false'})
-    with urllib.request.urlopen('http://127.0.0.1:12902/api/v1/query?'+q,timeout=5) as f: data=json.load(f)
-    assert data['status']=='success' and not data.get('warnings'), data
+    url='http://127.0.0.1:12902/api/v1/query?'+q
+    with urllib.request.urlopen(url,timeout=5) as f: data=json.load(f)
+    assert data['status']=='success', data
+    assert not data.get('warnings'), data
     return [float(d['value'][1]) for d in data['data']['result']]
 for _ in range(90):
     try:

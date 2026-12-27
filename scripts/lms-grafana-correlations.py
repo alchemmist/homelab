@@ -11,7 +11,7 @@ import subprocess
 from typing import NotRequired, TypedDict
 
 NAMESPACE = "cattle-monitoring-system"
-SECRET = "otel-grafana-datasources"
+TARGET = "otel-grafana-datasources"
 FIELD: dict[str, object] = {
     "name": "TraceID",
     "matcherRegex": "trace_id=([0-9a-f]{32})",
@@ -34,6 +34,7 @@ class _Provisioning(TypedDict):
 
 
 def configure(document: _Provisioning) -> _Provisioning:
+    """Add the TraceID derived-field rule to the Loki datasource only."""
     loki = next(source for source in document["datasources"] if source["uid"] == "loki")
     data = loki.setdefault("jsonData", {})
     fields = [field for field in data.get("derivedFields", []) if field.get("name") != "TraceID"]
@@ -42,8 +43,9 @@ def configure(document: _Provisioning) -> _Provisioning:
 
 
 def run() -> None:
+    """Patch the provisioned datasource Secret without exposing its contents."""
     result = subprocess.run(
-        ["kubectl", "-n", NAMESPACE, "get", "secret", SECRET, "-o", "json"],
+        ["kubectl", "-n", NAMESPACE, "get", "secret", TARGET, "-o", "json"],
         text=True,
         capture_output=True,
         check=True,
@@ -59,13 +61,14 @@ def run() -> None:
             NAMESPACE,
             "patch",
             "secret",
-            SECRET,
+            TARGET,
             "--type=merge",
             "--patch-file=/dev/stdin",
         ],
         input=patch,
         text=True,
         capture_output=True,
+        check=False,
     )
     if result.returncode:
         msg = "Datasource update failed; sensitive response suppressed"

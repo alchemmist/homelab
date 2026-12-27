@@ -14,6 +14,9 @@ from pathlib import Path
 spec = importlib.util.spec_from_file_location(
     "acl", Path(__file__).resolve().parents[1] / "redis-common/onboard-litellm.py"
 )
+if spec is None or spec.loader is None:
+    msg = "missing script loader for redis-common/onboard-litellm.py"
+    raise ValueError(msg)
 acl = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(acl)
 if __name__ == "__main__":

@@ -1,0 +1,85 @@
+{{- if .Values.frontendEnabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-frontend
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  replicas: 2
+  selector:
+    matchLabels: &labels
+      app.kubernetes.io/name: {{ .Chart.Name }}-frontend
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        {{- range .Values.imagePullSecrets }}
+        - name: {{ . }}
+        {{- end }}
+      containers:
+        - name: frontend
+          image: {{ .Values.image.repository }}@{{ .Values.image.digest }}
+          command: [uvicorn, app.frontend:app, --host, 0.0.0.0, --port, '8000', --no-access-log]
+          ports: [{name: http, containerPort: 8000}]
+          readinessProbe:
+            httpGet: {path: /static/app.js, port: http}
+            periodSeconds: 5
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 192Mi}
+          {{- if .Values.observability.enabled }}
+          env:
+            - {name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: {{ .Values.observability.tracesEndpoint | quote }}}
+            - {name: OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE, value: /etc/otel-client/ca.crt}
+            - {name: OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE, value: /etc/otel-client/tls.crt}
+            - {name: OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY, value: /etc/otel-client/tls.key}
+          volumeMounts:
+            - {name: telemetry, mountPath: /etc/otel-client, readOnly: true}
+      volumes:
+        - name: telemetry
+          secret: {secretName: {{ .Values.observability.clientSecret }}}
+          {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-frontend
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app.kubernetes.io/name: {{ .Chart.Name }}-frontend
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}-frontend
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.priority: '1'
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  tls:
+    - hosts: [{{ .Values.ingress.host }}]
+      secretName: {{ .Values.ingress.tlsSecretName }}
+  rules:
+    - host: {{ .Values.ingress.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: {{ .Release.Name }}-frontend, port: {number: 80}}
+{{- end }}

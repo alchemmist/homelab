@@ -28,14 +28,10 @@ def test_corruption_requires_recent_evidence(tmp_path: Path) -> None:
         and doc["kind"] == "PrometheusRule"
         and doc["metadata"]["name"] == "socrat-prometheus-storage-integrity"
     ]
-    assert len(matches) == 1, (
-        f"Expected one storage-integrity PrometheusRule, found {len(matches)}"
-    )
+    assert len(matches) == 1, f"Expected one storage-integrity PrometheusRule, found {len(matches)}"
     rules = matches[0]["spec"]
     alert = "SocratPrometheusTsdbCorruptionObserved"
-    alerts = [
-        r for group in rules["groups"] for r in group["rules"] if r["alert"] == alert
-    ]
+    alerts = [r for group in rules["groups"] for r in group["rules"] if r["alert"] == alert]
     assert len(alerts) == 1, f"Expected one {alert}, found {len(alerts)}"
     rule = alerts[0]
     (tmp_path / "rules.yaml").write_text(yaml.safe_dump(rules))
@@ -69,9 +65,7 @@ def test_corruption_requires_recent_evidence(tmp_path: Path) -> None:
             {
                 "rule_files": ["rules.yaml"],
                 "evaluation_interval": "1m",
-                "tests": [
-                    {"interval": "1m", "input_series": inputs, "alert_rule_test": tests}
-                ],
+                "tests": [{"interval": "1m", "input_series": inputs, "alert_rule_test": tests}],
             }
         )
     )

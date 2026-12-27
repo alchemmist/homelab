@@ -9,6 +9,8 @@ import urllib.request
 from typing import cast
 
 _JSON = dict[str, object]
+_ITEMS = list[dict[str, object]]
+_HTTP_OK = 200
 
 
 def kubectl(*arguments: str) -> _JSON:
@@ -24,18 +26,41 @@ def kubectl(*arguments: str) -> _JSON:
     )
 
 
+def _name(item: dict[str, object]) -> str:
+    """Return the metadata name of one API object."""
+    return cast("str", cast("_JSON", item["metadata"])["name"])
+
+
+def gateway_connection(gateway: str) -> http.client.HTTPSConnection:
+    """Use a pinned TCP destination and source, but authenticate the Rancher DNS name."""
+    host = "rancher.socrat.alchemmist.xyz"
+    context = ssl.create_default_context()
+    connection = http.client.HTTPSConnection(host, timeout=30, context=context)
+    with socket.create_connection((gateway, 443), 30, source_address=("10.250.0.1", 0)) as raw:
+        connection.sock = context.wrap_socket(raw, server_hostname=host)
+    return connection
+
+
 def verify() -> None:
     """Verify."""
-    expected = sorted(node["metadata"]["name"] for node in kubectl("get", "nodes")["items"])
-    tokens = kubectl("get", "tokens.management.cattle.io")["items"]
+    expected = sorted(_name(node) for node in cast("_ITEMS", kubectl("get", "nodes")["items"]))
+    tokens = cast("_ITEMS", kubectl("get", "tokens.management.cattle.io")["items"])
     token = next(
         item
         for item in tokens
         if not item.get("expired") and item.get("token") and item.get("enabled") is not False
     )
-    authorization = "Bearer " + token["metadata"]["name"] + ":" + token["token"]
-    pods = kubectl("-n", "cattle-system", "get", "pods", "-l", "app=rancher")["items"]
-    endpoints = [(pod["metadata"]["name"], "http://" + pod["status"]["podIP"]) for pod in pods]
+    authorization = "Bearer " + _name(token) + ":" + cast("str", token["token"])
+    pods = cast(
+        "_ITEMS", kubectl("-n", "cattle-system", "get", "pods", "-l", "app=rancher")["items"]
+    )
+    endpoints = [
+        (
+            _name(pod),
+            "http://" + cast("str", cast("_JSON", pod["status"])["podIP"]),
+        )
+        for pod in pods
+    ]
     endpoints.extend(("gateway-" + address, address) for address in ("10.250.0.1", "10.250.0.3"))
     for name, endpoint in endpoints:
         headers = {
@@ -44,24 +69,11 @@ def verify() -> None:
             "X-Forwarded-Proto": "https",
         }
         if name.startswith("gateway-"):
-            connection = http.client.HTTPSConnection(
-                "rancher.socrat.alchemmist.xyz",
-                timeout=30,
-                context=ssl.create_default_context(),
-            )
-            connection._create_connection = (
-                lambda target, timeout, source_address=None, endpoint=endpoint: (
-                    socket.create_connection(
-                        (endpoint, 443),
-                        timeout,
-                        source_address=("10.250.0.1", 0),
-                    )
-                )
-            )
+            connection = gateway_connection(endpoint)
             try:
                 connection.request("GET", "/k8s/clusters/local/v1/nodes", headers=headers)
                 response = connection.getresponse()
-                if response.status != 200:
+                if response.status != _HTTP_OK:
                     raise RuntimeError("Rancher API returned HTTP " + str(response.status))
                 result = json.load(response)
             finally:
@@ -72,7 +84,8 @@ def verify() -> None:
             )
             with urllib.request.urlopen(request, timeout=30) as response:
                 result = json.load(response)
-        actual = sorted(node["metadata"]["name"] for node in result["data"])
+        items = cast("_ITEMS", result["data"])
+        actual = sorted(_name(node) for node in items)
         print(name, "nodes=" + ",".join(actual), "revision=" + str(result.get("revision")))
         if actual != expected:
             raise RuntimeError("Rancher node list does not match Kubernetes on " + name)

@@ -51,7 +51,7 @@ ONE_SHOT_RELEASES = (
         "charts/thanos",
         "charts/thanos/alert-graphs.values.yaml",
         "cattle-monitoring-system",
-        ("thanos-warm-s1-volume-check-v2", "thanos-warm-s5-volume-check-v1"),
+        (),
     ),
 )
 
@@ -141,6 +141,26 @@ def test_every_standalone_job_expires_after_finishing() -> None:
         assert tuple(sorted(jobs)) == tuple(sorted(expected)), release
         for name, job in jobs.items():
             assert whole(path(job, "spec")["ttlSecondsAfterFinished"]) == ONE_SHOT_TTL_SECONDS, name
+
+
+def test_warm_claims_survive_rehearsal_retirement() -> None:
+    """Keep the retained volumes independent of the retired one-shot writers."""
+    objects = render("thanos", THANOS_CHART, THANOS_VALUES, THANOS_NAMESPACE)
+    claims = by_kind(objects, "PersistentVolumeClaim")
+    for node, storage_class, size in (
+        ("s1", "rustfs-retain", "80Gi"),
+        ("s5", "local-hdd", "300Gi"),
+    ):
+        claim = claims[f"thanos-warm-{node}-candidate"]
+        options = path(claim, "metadata", "annotations")["argocd.argoproj.io/sync-options"]
+        assert options == "Prune=false,Delete=false"
+        assert path(claim, "spec")["storageClassName"] == storage_class
+        assert path(claim, "spec", "resources", "requests")["storage"] == size
+    api = by_kind(objects, "Deployment")["thanos-warm-api"]
+    volumes = path(api, "spec", "template", "spec")["volumes"]
+    assert isinstance(volumes, list)
+    source = {"claimName": "thanos-warm-s1-candidate"}
+    assert {"name": "data", "persistentVolumeClaim": source} in volumes
 
 
 def test_cronjob_managed_jobs_use_history_limits_instead_of_ttl() -> None:

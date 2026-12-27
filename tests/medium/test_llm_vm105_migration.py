@@ -30,6 +30,7 @@ class Container(TypedDict):
 
     name: str
     env: list[EnvVar]
+    ports: object
 
 
 class InitContainer(TypedDict):
@@ -47,6 +48,7 @@ class PodSpec(TypedDict):
     initContainers: list[InitContainer]
     containers: list[Container]
     automountServiceAccountToken: bool
+    hostNetwork: object
     hostAliases: object
     volumes: list[dict[str, dict[str, object]]]
 
@@ -283,8 +285,9 @@ class FourAppMigrationTests(unittest.TestCase):
         assert s["hostNetwork"] is True
         container = s["containers"][0]
         assert container["ports"] == [{"name": "http", "containerPort": 18080, "protocol": "TCP"}]
+        probe_fields = cast("dict[str, dict[str, object]]", container)
         for probe in ("startupProbe", "readinessProbe", "livenessProbe"):
-            assert container[probe]["tcpSocket"] == {"host": "10.250.0.1", "port": 18080}
+            assert probe_fields[probe]["tcpSocket"] == {"host": "10.250.0.1", "port": 18080}
         cm = cast("ConfigMapDoc", obj(docs, "ConfigMap", "open-webui-gateway"))["data"][
             "default.conf"
         ]
@@ -307,26 +310,29 @@ class FourAppMigrationTests(unittest.TestCase):
         """Prove the terminal policy peer is emitted by the independently rendered WebUI chart."""
         terminal = render("open-terminal")
         webui = render("open-webui")
-        peer = cast("PolicyDoc", obj(terminal, "NetworkPolicy", "open-terminal-isolation"))["spec"][
-            "ingress"
-        ][0]["from"][0]["podSelector"]["matchLabels"]
+        ingress_spec = cast("PolicyDoc", obj(terminal, "NetworkPolicy", "open-terminal-isolation"))[
+            "spec"
+        ]
+        ingress_entry = ingress_spec["ingress"][0]
+        peer_source = cast("dict[str, object]", cast("list[object]", ingress_entry["from"])[0])
+        peer = cast(
+            "dict[str, object]",
+            cast("dict[str, object]", peer_source["podSelector"])["matchLabels"],
+        )
         webui_pod = cast("DeploymentDoc", obj(webui, "Deployment", "open-webui"))["spec"][
             "template"
         ]["spec"]
         assert peer
         assert webui_pod["nodeSelector"] == {"kubernetes.io/hostname": "socrat-5"}
-        rendered_labels = cast(
-            "dict[str, object]",
-            cast("object", obj(webui, "Deployment", "open-webui"))["spec"]["template"]["metadata"][
-                "labels"
-            ],
+        webui_doc = obj(webui, "Deployment", "open-webui")
+        webui_spec = cast("dict[str, object]", webui_doc["spec"])
+        template_metadata = cast(
+            "dict[str, object]", cast("dict[str, object]", webui_spec["template"])["metadata"]
         )
+        rendered_labels = cast("dict[str, object]", template_metadata["labels"])
         assert all(rendered_labels.get(key) == value for key, value in peer.items())
         selector = cast(
-            "dict[str, object]",
-            cast("object", obj(webui, "Deployment", "open-webui"))["spec"]["selector"][
-                "matchLabels"
-            ],
+            "dict[str, object]", cast("dict[str, object]", webui_spec["selector"])["matchLabels"]
         )
         assert all(selector.get(key) == value for key, value in peer.items())
 
@@ -336,13 +342,11 @@ class FourAppMigrationTests(unittest.TestCase):
         spec = cast("DeploymentDoc", obj(docs, "Deployment", "open-webui"))["spec"]["template"][
             "spec"
         ]
-        assert "hostAliases" not in spec
-        assert (
-            "hostAliases"
-            not in cast("DeploymentDoc", obj(docs, "Deployment", "open-webui-gateway"))["spec"][
-                "template"
-            ]["spec"]
-        )
+        assert "hostAliases" not in cast("dict[str, object]", spec)
+        gateway_spec = cast("DeploymentDoc", obj(docs, "Deployment", "open-webui-gateway"))["spec"][
+            "template"
+        ]["spec"]
+        assert "hostAliases" not in cast("dict[str, object]", gateway_spec)
         env = {e["name"]: e for e in spec["containers"][0]["env"]}
         assert env["WEBUI_AUTH"]["value"] == "True"
         assert env["WEBUI_AUTH_COOKIE_SECURE"]["value"] == "True"

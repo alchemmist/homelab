@@ -223,7 +223,7 @@ def test_kosm_health_contract(
     monkeypatch: pytest.MonkeyPatch, path: str, frame: bytes, want: str
 ) -> None:
     """Require a reviewed path and an exact response from the pinned HTTPS peer."""
-    host = "kosm.apps.socrat.alchemmist.xyz"
+    host = "api.kosm.socrat.alchemmist.xyz"
 
     def run(args: Argv, **_process_options: object) -> Completed:
         assert_anonymous_read(args, host)
@@ -329,7 +329,11 @@ def test_priority_dns_requires_all_direct_routes(
         "observe",
         lambda site, _ip, hosts: (
             site,
-            {h + "/" + p: {"A": ["91.189.82.238"], "AAAA": []} for h in hosts for p in ("tcp", "udp")},
+            {
+                h + "/" + p: {"A": ["91.189.82.238"], "AAAA": []}
+                for h in hosts
+                for p in ("tcp", "udp")
+            },
         ),
     )
     assert checks.main() == int(broken)

@@ -20,24 +20,36 @@ if TYPE_CHECKING:
     from typing import NotRequired, TypedDict
 
     class EnvVar(TypedDict):
+        """One reviewed Grafana environment entry."""
+
         name: str
         value: NotRequired[str]
         valueFrom: NotRequired[dict[str, object]]
 
     class Container(TypedDict):
+        """One deployment container with its environment list."""
+
         name: str
         env: NotRequired[list[EnvVar]]
 
     class PodSpec(TypedDict):
+        """The pod spec carrying the audited containers."""
+
         containers: list[Container]
 
     class PodTemplate(TypedDict):
+        """The deployment pod template."""
+
         spec: PodSpec
 
     class DeploymentSpec(TypedDict):
+        """The deployment spec selecting the audited template."""
+
         template: PodTemplate
 
     class Deployment(TypedDict):
+        """The Grafana deployment under audit."""
+
         spec: DeploymentSpec
 
 
@@ -46,12 +58,22 @@ DEPLOY = "kube-prometheus-stack-grafana"
 DESIRED = {
     "GF_AUTH_ANONYMOUS_ENABLED": "false",
     "GF_AUTH_GENERIC_OAUTH_AUTO_LOGIN": "true",
-    "GF_AUTH_GENERIC_OAUTH_ALLOWED_GROUPS": "homelab-owner homelab-observer homelab-platform-operator homelab-project-maintainer app-grafana-viewer app-grafana-editor",
-    "GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH": "contains(groups[*], 'homelab-owner') && 'GrafanaAdmin' || contains(groups[*], 'app-grafana-editor') && 'Editor' || (contains(groups[*], 'homelab-observer') || contains(groups[*], 'homelab-platform-operator') || contains(groups[*], 'homelab-project-maintainer') || contains(groups[*], 'app-grafana-viewer')) && 'Viewer' || ''",
+    "GF_AUTH_GENERIC_OAUTH_ALLOWED_GROUPS": (
+        "homelab-owner homelab-observer homelab-platform-operator "
+        "homelab-project-maintainer app-grafana-viewer app-grafana-editor"
+    ),
+    "GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH": (
+        "contains(groups[*], 'homelab-owner') && 'GrafanaAdmin' "
+        "|| contains(groups[*], 'app-grafana-editor') && 'Editor' "
+        "|| (contains(groups[*], 'homelab-observer') "
+        "|| contains(groups[*], 'homelab-platform-operator') "
+        "|| contains(groups[*], 'homelab-project-maintainer') "
+        "|| contains(groups[*], 'app-grafana-viewer')) && 'Viewer' || ''"
+    ),
 }
 
 
-def require(ok: bool, message: str) -> None:
+def require(ok: object, message: str) -> None:
     """Raise an error when a required condition is not met."""
     if not ok:
         raise RuntimeError(message)
@@ -98,7 +120,10 @@ def env_plan(d: Deployment) -> tuple[int, list[str], list[EnvVar]]:
     legacy_groups = (
         "homelab-owner homelab-observer homelab-platform-operator homelab-project-maintainer"
     )
-    previous_role = "contains(groups[*], 'homelab-owner') && 'GrafanaAdmin' || contains(groups[*], 'app-grafana-editor') && 'Editor' || 'Viewer'"
+    previous_role = (
+        "contains(groups[*], 'homelab-owner') && 'GrafanaAdmin' "
+        "|| contains(groups[*], 'app-grafana-editor') && 'Editor' || 'Viewer'"
+    )
     legacy_role = "contains(groups[*], 'homelab-owner') && 'GrafanaAdmin' || 'Viewer'"
     require(
         lookup["GF_AUTH_GENERIC_OAUTH_ALLOWED_GROUPS"]["value"]

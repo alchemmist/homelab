@@ -6,6 +6,8 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2] / "deploy/monitoring/otel"
+SLOW_LATENCY_THRESHOLD_MS = 2000
+OTHER_SAMPLING_PERCENT = 10
 
 
 def config(name: str) -> dict[str, object]:
@@ -82,6 +84,62 @@ class ObservabilityConfigTests(unittest.TestCase):
                 if "reload_interval" in tls:
                     assert tls["reload_interval"] == "1m"
 
+    def test_tempo_dns_candidate_only_overrides_destination_and_resolver(self) -> None:
+        """Keep the sampler's TLS name and queue independent of its dial address.
+
+        The override stays out of the deployment so applying it never restarts
+        the routinely managed agents.
+        """
+        repo = ROOT.parents[2]
+        files = repo / "ansible/files/otel"
+        name = "otel-tempo.cattle-monitoring-system.svc.cluster.local"
+        override = files / "60-tempo-service-dns.conf"
+        assert override.read_text().splitlines() == [
+            "[Service]",
+            f"Environment=OTEL_TEMPO_ENDPOINT={name}:4317",
+            "BindReadOnlyPaths=/etc/homelab-otel/tempo-resolv.conf:/etc/resolv.conf",
+        ]
+        assert (files / "native-agent-resolv.conf").read_text().splitlines() == [
+            "nameserver 10.43.0.10",
+            "options timeout:2 attempts:2 ndots:1",
+        ]
+        playbook = (repo / "ansible/playbooks/otel-production-agents.yml").read_text()
+        assert override.name not in playbook
+        assert f"--set=exporters.otlp/tempo.tls.server_name_override={name}" in playbook
+        exporters = _mapping(config("trace-gateway")["exporters"])
+        assert _mapping(exporters["otlp/tempo"])["endpoint"] == "${env:OTEL_TEMPO_ENDPOINT}"
+
+    def test_routine_agent_rollout_cannot_reconfigure_or_restart_sampler(self) -> None:
+        """Guard the legacy IP renderer, both writes, enablement and the handler."""
+        repo = ROOT.parents[2]
+        (play,) = yaml.safe_load(
+            (repo / "ansible/playbooks/otel-production-agents.yml").read_text()
+        )
+        flag = "otel_trace_gateway_maintenance_approved"
+        assert flag not in play["vars"]
+        guard = ["inventory_hostname == 'socrat-0'", f"({flag} | default(false)) is sameas true"]
+        names = {
+            "Discover the Tempo Service IPv4 address for the native gateway",
+            "Install trace gateway configuration on its planned host",
+            "Install native tail sampling gateway",
+            "Enable native trace gateway",
+            "Restart native trace gateway",
+        }
+        items = play["tasks"] + play["handlers"]
+        guarded = {item["name"] for item in items if item.get("when") == guard}
+        assert guarded == names
+        for item in items:
+            if any(
+                key in str(item)
+                for key in (
+                    "homelab-otel-traces",
+                    "traces.yaml",
+                    "trace_gateway_service",
+                    "Restart native trace gateway",
+                )
+            ):
+                assert item["name"] in guarded
+
     def test_production_ingestion_uses_the_service_identity(self) -> None:
         """The host dials the Service IP but verifies its DNS SAN without a DNS dependency."""
         repo = ROOT.parents[2]
@@ -131,9 +189,12 @@ class ObservabilityConfigTests(unittest.TestCase):
             policies[_text(policy["name"])] = policy
         errors = _mapping(policies["errors"])
         assert _mapping(errors["status_code"])["status_codes"] == ["ERROR"]
-        assert _mapping(_mapping(policies["slow"])["latency"])["threshold_ms"] == 2000
+        assert (
+            _mapping(_mapping(policies["slow"])["latency"])["threshold_ms"]
+            == SLOW_LATENCY_THRESHOLD_MS
+        )
         probabilistic = _mapping(_mapping(policies["other"])["probabilistic"])
-        assert probabilistic["sampling_percentage"] == 10
+        assert probabilistic["sampling_percentage"] == OTHER_SAMPLING_PERCENT
         for name, key in [
             ("http-5xx", "http.response.status_code"),
             ("legacy-http-5xx", "http.status_code"),

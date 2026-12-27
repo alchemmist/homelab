@@ -15,14 +15,16 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
+from typing import NoReturn, cast
 
 ENV_PATH = "/etc/socrat-sudo.env"
 POLL_SECONDS = 2
 WAIT_SECONDS = 300
 
 
-def fail(message: str) -> None:
-    """Fail."""
+def fail(message: str) -> NoReturn:
+    """Abort the run with one operator-readable reason."""
     sys.stderr.write(f"socrat-sudo: {message}\n")
     raise SystemExit(1)
 
@@ -30,7 +32,7 @@ def fail(message: str) -> None:
 def load_env(path: str = ENV_PATH) -> dict[str, str]:
     """Load env."""
     try:
-        info = os.stat(path)
+        info = Path(path).stat()
     except FileNotFoundError:
         fail(f"{path} is missing")
     except PermissionError:
@@ -39,24 +41,25 @@ def load_env(path: str = ENV_PATH) -> dict[str, str]:
         fail(f"{path} must be mode 0600")
     values: dict[str, str] = {}
     try:
-        handle = open(path, encoding="utf-8")
+        with Path(path).open(encoding="utf-8") as handle:
+            for raw in handle:
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                key = key.strip()
+                if key.startswith("export "):
+                    key = key[len("export ") :].strip()
+                values[key] = value.strip().strip('"').strip("'")
     except PermissionError:
         fail(f"cannot read {path}")
-    with handle:
-        for raw in handle:
-            line = raw.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            key, value = line.split("=", 1)
-            key = key.strip()
-            if key.startswith("export "):
-                key = key[len("export ") :].strip()
-            values[key] = value.strip().strip('"').strip("'")
     return values
 
 
-def call(method: str, url: str, token: str, body: dict | None = None) -> dict:
-    """Call."""
+def call(
+    method: str, url: str, token: str, body: dict[str, object] | None = None
+) -> dict[str, object]:
+    """Perform one broker call, failing the run on any transport error."""
     data = None if body is None else json.dumps(body).encode()
     request = urllib.request.Request(url, data=data, method=method)
     request.add_header("X-Internal-Token", token)
@@ -77,7 +80,7 @@ def call(method: str, url: str, token: str, body: dict | None = None) -> dict:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Main."""
+    """Ask the broker to approve the command, then exec it unchanged."""
     args = list(sys.argv[1:] if argv is None else argv)
     if not args or args[0] in {"-h", "--help"}:
         sys.stderr.write("usage: socrat-sudo <command> [args...]\n")
@@ -112,7 +115,7 @@ def main(argv: list[str] | None = None) -> None:
     if status != "approved":
         fail(status or "unexpected broker status")
     returned = current.get("argv")
-    if returned is not None and list(returned) != args:
+    if returned is not None and list(cast("list[str]", returned)) != args:
         fail("broker returned a different command")
     try:
         os.execvp(args[0], args)

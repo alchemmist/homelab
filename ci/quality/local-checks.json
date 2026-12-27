@@ -1,11 +1,4 @@
 {
-  "python": {
-    "title": "Python correctness",
-    "run": "make python",
-    "results": {
-      "native": "reports/python.json"
-    }
-  },
   "tests-fast": {
     "title": "Unit tests",
     "run": "make tests-fast",

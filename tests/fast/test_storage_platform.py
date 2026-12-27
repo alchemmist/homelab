@@ -1,5 +1,6 @@
 """Offline platform/tier guards; no network or production writes."""
 
+import importlib.machinery
 import importlib.util
 import json
 import os
@@ -7,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 
 import yaml
 
@@ -55,7 +57,7 @@ class StoragePlatformTest(unittest.TestCase):
             sc["metadata"]["annotations"]["storageclass.kubernetes.io/is-default-class"] == "false"
         )
 
-    def run_setup(self, device, marker):
+    def run_setup(self, device: int, marker: str) -> "tuple[int, bool]":
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             parent = root / "volumes"
@@ -77,6 +79,7 @@ class StoragePlatformTest(unittest.TestCase):
                 },
                 capture_output=True,
                 text=True,
+                check=False,
             )
             return p.returncode, (parent / "pvc-test").exists()
 
@@ -126,7 +129,8 @@ class StoragePlatformTest(unittest.TestCase):
                 " /mnt/files) echo /dev/sdb1;;\n"
                 " */containerd) echo '/dev/sdb1[/homelab/runtime/containerd]';;\n"
                 " *-cold-backups) echo '/dev/sdb1[/homelab/openhands-archives/cold-backups]';;\n"
-                " *-upgrade-backups) echo '/dev/sdb1[/homelab/openhands-archives/upgrade-backups]';;\n"
+                " *-upgrade-backups) echo "
+                "'/dev/sdb1[/homelab/openhands-archives/upgrade-backups]';;\n"
                 " *) exit 1;;\nesac\n"
             )
             stat = tools / "stat"
@@ -146,15 +150,19 @@ class StoragePlatformTest(unittest.TestCase):
                 assert result.returncode == status
 
     def test_inventory_matches_claim_namespace_not_only_name(self) -> None:
-        spec = importlib.util.spec_from_file_location(
-            "audit_storage", ROOT / "scripts/audit_storage.py"
+        spec = cast(
+            "importlib.machinery.ModuleSpec",
+            importlib.util.spec_from_file_location(
+                "audit_storage", ROOT / "scripts/audit_storage.py"
+            ),
         )
         module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        cast("importlib.abc.Loader", spec.loader).exec_module(module)
         pv = {
-            "metadata": {"name": "fixture"},
+            "metadata": {"name": "fixture", "uid": "volume-1"},
+            "status": {"phase": "Bound"},
             "spec": {
-                "claimRef": {"namespace": "a", "name": "data"},
+                "claimRef": {"namespace": "a", "name": "data", "uid": "claim-1"},
                 "capacity": {"storage": "1Gi"},
                 "persistentVolumeReclaimPolicy": "Retain",
             },
@@ -169,7 +177,14 @@ class StoragePlatformTest(unittest.TestCase):
             }
             for ns in ["a", "b"]
         ]
-        assert module.inventory([pv], pods)[0]["consumers"] == [{"pod": "a", "node": "socrat-5"}]
+        claim = {
+            "metadata": {"namespace": "a", "name": "data", "uid": "claim-1"},
+            "status": {"phase": "Bound"},
+            "spec": {"volumeName": "fixture"},
+        }
+        assert module.inventory([pv], pods, [claim])[0]["consumers"] == [
+            {"pod": "a", "node": "socrat-5"}
+        ]
 
     def test_storage_dashboard_keeps_missing_as_unknown(self) -> None:
         d = json.loads((ROOT / "charts/monitoring-k3s/dashboards/storage.json").read_text())

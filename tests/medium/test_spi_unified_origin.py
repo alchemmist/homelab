@@ -17,12 +17,14 @@ class PublicationOrigin(unittest.TestCase):
 
     def test_publication_origin_changes_links_not_objects(self) -> None:
         """Rewrite markdown links for the reviewed origin and reject the others."""
-        code = ROOT / "charts/spi-triage/files"
+        code = ROOT / "services/spi/backend"
         sys.path.insert(0, str(code))
         try:
             spec = importlib.util.spec_from_file_location(
                 "unified_evidence_bundle", code / "evidence_bundle.py"
             )
+            assert spec is not None
+            assert spec.loader is not None
             bundle = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(bundle)
             objects = [
@@ -48,12 +50,16 @@ class PublicationOrigin(unittest.TestCase):
                 "https://rustfs.socrat.alchemmist.xyz/",
                 "http://rustfs.socrat.alchemmist.xyz",
             ):
-                with patch.dict(os.environ, SPI_EVIDENCE_PUBLIC_ORIGIN=origin):
-                    with pytest.raises(bundle.Failure):
-                        bundle.storage_markdown(objects)
-            with patch.dict(os.environ, SPI_EVIDENCE_PUBLIC_ORIGIN="https://evil.invalid"):
-                with pytest.raises(bundle.Failure):
+                with (
+                    patch.dict(os.environ, SPI_EVIDENCE_PUBLIC_ORIGIN=origin),
+                    pytest.raises(bundle.Failure),
+                ):
                     bundle.storage_markdown(objects)
+            with (
+                patch.dict(os.environ, SPI_EVIDENCE_PUBLIC_ORIGIN="https://evil.invalid"),
+                pytest.raises(bundle.Failure),
+            ):
+                bundle.storage_markdown(objects)
         finally:
             sys.path.pop(0)
 
@@ -87,9 +93,10 @@ class PublicationOrigin(unittest.TestCase):
         assert env["SPI_EVIDENCE_PUBLIC_ORIGIN"] == "https://rustfs.socrat.alchemmist.xyz"
         assert env["SPI_LLM_MINUTE_TOKENS"] == "30000"
         assert worker["spec"]["strategy"]["type"] == "Recreate"
+        image = yaml.safe_load((ROOT / "charts/spi-triage/values.yaml").read_text())["image"]
         assert (
-            "@sha256:4cd6a12c1b046c03b74195b2d93aff183d8465230d364b527fa116fd25624a91"
-            in worker["spec"]["template"]["spec"]["containers"][0]["image"]
+            worker["spec"]["template"]["spec"]["containers"][0]["image"]
+            == f"{image['repository']}@{image['digest']}"
         )
         failed = subprocess.run(
             [
@@ -101,5 +108,6 @@ class PublicationOrigin(unittest.TestCase):
                 "s3Evidence.publicOrigin=https://evil.invalid",
             ],
             capture_output=True,
+            check=False,
         )
         assert failed.returncode != 0

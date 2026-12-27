@@ -53,8 +53,7 @@ def _pages(namespace: str, read_page: ReadPage) -> list[dict[str, object]]:
             type(remaining) is not int
             or remaining < 0
             or (not cursor and remaining != 0)
-            or
-            not isinstance(version, str)
+            or not isinstance(version, str)
             or not version
             or version == "0"
             or (rv is not None and rv != version)

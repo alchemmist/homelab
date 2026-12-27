@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def module(name: str, path: str) -> ModuleType:
     spec = importlib.util.spec_from_file_location(name, ROOT / path)
     assert spec is not None
+    assert spec.loader is not None
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m
@@ -172,10 +173,10 @@ class GrafanaStorage(unittest.TestCase):
             "PGSSLROOTCERT": "/etc/grafana/pg-ca/ca.crt",
         }
         password = {"secretKeyRef": {"name": "grafana-postgres", "key": "password"}}
-        assert sorted(env, key=lambda item: item["name"]) == sorted(
+        assert sorted(env, key=lambda item: cast("str", item["name"])) == sorted(
             [{"name": name, "value": value} for name, value in expected.items()]
             + [{"name": "PGPASSWORD", "valueFrom": password}],
-            key=lambda item: item["name"],
+            key=lambda item: cast("str", item["name"]),
         )
         assert o["env"]["GF_DATABASE_TYPE"] == "postgres"
         assert o["env"]["GF_DATABASE_HOST"] == expected["PGHOST"] + ":5432"

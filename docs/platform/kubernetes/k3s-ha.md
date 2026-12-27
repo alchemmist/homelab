@@ -1,5 +1,10 @@
 # Socrat control plane and home ingress HA
 
+See the [controller lease rehearsal](controller-lease-rehearsal.md) for
+API process exits during datastore delays and the failover trade-off.
+
+[Check API to etcd request tails](etcd-request-tails.md) to distinguish slow LISTs from Lease operations.
+
 ## Current production topology (2026-12-07)
 
 | Node | Kubernetes role | Embedded etcd |
@@ -18,6 +23,10 @@ keep quorum but neither provides a local API. If 4 fails, 0 and 2 must
 communicate; peer interruptions on that link have been observed. This is
 not a guarantee of application, VPN or site-level failover. Client endpoint
 resilience is tracked in [issue #900](https://github.com/alchemmist/homelab/issues/900).
+
+See the [failure matrix](control-plane-failure-matrix.md) before maintenance:
+losing the entire host 4 can also remove the configured 0–2 transport relay.
+A process restart with the relay intact is not a host-loss test.
 
 On December 7, after verifying an off-node snapshot and transferring leadership
 to 0, only `k3s.service` on 4 was restarted with `disable-apiserver`,
@@ -442,7 +451,28 @@ source still reported three members. This is a **synthetic restore procedure
 receipt**, not an accepted production snapshot, recovery of PV contents or
 a rollback of live etcd membership. Never point this reset at a live datastore.
 
-### Production snapshot inventory and passive WAL sample
+### Current passive etcd window
+
+Run `tools/rehearsals/etcd-wal-window.py` with unprivileged Python on each
+current voter (0, 2 and 4) using the existing authorized SSH access. The helper
+reads only loopback metrics twice, 60 seconds apart. No Kubernetes API,
+Prometheus, service restart, active write or copy of cluster credentials is
+required. Do not substitute API-only node 1 when a voter is unreachable.
+
+Compare `start_unix` and `elapsed_s` before aligning observations. Report missing
+hosts as unknown. Compare the within-process `committed_delta` and `applied_delta`
+with the WAL bucket ceilings. Inspect `failed_delta` separately, even with a
+stable leader: it is the local increase in failed proposals, not a count of
+failed client requests. Missing or regressing failure counters invalidate the
+window. A zero delta cannot clear earlier failures in a longer recovery period.
+Positive commit and apply deltas show observed local progress,
+not that the node caught up, every client could write or the leader was present
+throughout. Zero progress alone cannot distinguish idle traffic from a stall.
+Reject changed processes or regressing counters. Do not combine independent
+windows into a cluster percentile. Verify API readiness separately from the
+client path and check service state even when local etcd is progressing.
+
+### Historical snapshot inventory and passive WAL sample (before voter migration)
 
 Read `EtcdSnapshotFile` metadata only: 24 Ready local-file records (0: 13,
 1: 6, 2: 5). Latest per node 2026-12-05 21:00:03/02/01 UTC, respectively
@@ -452,7 +482,7 @@ off-host backup. The Thanos query via API Service proxy returned 502; this
 is not an etcd verdict. Instead sampled each voter's loopback etcd metrics
 in parallel over strict SSH, read-only and unprivileged.
 
-| Current voter | Seconds | WAL fsync observations | p95 upper | p99 upper | Max upper |
+| Voter at capture | Seconds | WAL fsync observations | p95 upper | p99 upper | Max upper |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 0 | 60.4 | 758 | 16 ms | 64 ms | 64 ms |
 | 1 | 60.1 | 753 | 4 ms | 4 ms | 8 ms |
@@ -462,7 +492,7 @@ in parallel over strict SSH, read-only and unprivileged.
 not lifetime percentiles; figures are bucket ceilings, not exact latencies.
 Process birth times unchanged, leader present at both ends and zero recorded
 leader changes on all three. No induced writes. One minute cannot qualify WAN
-quorum or future load; no WAL evidence for 4 because it is not a voter. Do
+quorum or future load; no WAL evidence for 4 because it was not yet a voter. Do
 not add a voter to measure it or export live credentials to a lab VM.
 
 ### Embedded membership transition from an existing three-voter set
@@ -534,3 +564,41 @@ committed; API write on 4 read through 1. Pre-change snapshot on 0:
 Moscow worker role or enable its agent-oriented transit watchdog timer: both
 remain disabled; workload-only automation is a separate cutover. No HOME
 partition was performed in this operation.
+
+### NL memory stalls and first-start recovery (16 December 2026 UTC)
+
+The 1,966.9 MiB `socrat-2` host advertised its entire 2,014,132 KiB to the
+scheduler. In both incidents local one-minute sysstat records show paging
+before heartbeat loss. Disk reads briefly exceeded 100 MiB/s and then stayed
+near 40,000 KiB/s; this plateau is not proof of a provider limit. At 07:55
+and 14:02, full memory stall averaged 52% and 57%, CPU I/O wait 60% and 64%.
+The last leases were at 07:53:29 and 14:00:32. There was no observed rise
+in `node_vmstat_oom_kill` around either onset. Look at pressure and major
+faults, not just free RAM, CPU or container OOM terminations.
+
+* 07:41: 29 Running/Pending pods requested 1,380 MiB. The x-ui container's
+  working set grew from 167 MiB at 07:30 to 386 MiB at 07:50, still below
+  its 448 MiB request. This is not evidence of a specific process leak.
+* 13:25: 16 Running/Pending pods requested 1,052 MiB. Authentik started on
+  NL at 13:35:10 with a 768 MiB request. The server used 522 MiB at 14:00;
+  at 14:02 total requests were 1,820 MiB. Exclude completed Jobs from sums.
+  The gap in cluster telemetry during the buildup prevents precise attribution.
+* After reboot, available memory exceeded 1 GiB, but the first etcd snapshot
+  took 549 seconds. K3s exited before readiness twice after approximately
+  15 minutes each, reporting deadline exceeded while waiting for the server.
+  This is distinct from paging. Never reset a voter or reboot simply to repeat
+  catch-up. Keep both surviving voters available and verify VPN independently.
+
+Use `ansible/playbooks/socrat-2-memory-reserve.yml` only during healthy native
+fallback with K3s already inactive. It stages a kubelet drop-in for the next
+guarded start, without restart, swap changes or eviction overrides. Reserve
+512 MiB for Kubernetes and 384 MiB for system services; this is a scheduling
+budget, not a measured upper bound for native use. With the observed defaults
+approximately 1,071 MiB remains for pods, enough for the observed 1,052 MiB
+baseline but not either incident mix. Placement order still matters: the
+reserve is not a dedicated slot for VPN or an exclusion policy for Authentik.
+Do not force a return to test it. Verify the effective Node allocatable and
+workload admission after natural rejoin, then monitor pressure under load.
+Rollback only while fenced: verify the staged SHA-256 against the repository,
+remove only `85-homelab-memory-reserve.conf` from the kubelet drop-in directory
+and recheck on the next guarded start. Never edit `00-k3s-defaults.conf`.

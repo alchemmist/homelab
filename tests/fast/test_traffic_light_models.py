@@ -5,6 +5,7 @@ import json
 import runpy
 import unittest
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -19,6 +20,7 @@ RETIRED_AI_COMPACT_PANEL_ID = 930
 class Models(unittest.TestCase):
     """Tests for Models."""
 
+    @override
     def setUp(self) -> None:
         self.d = json.loads(
             (ROOT / "charts/monitoring-k3s/dashboards/traffic-light.json").read_text()
@@ -46,13 +48,13 @@ class Models(unittest.TestCase):
     def test_overlap_rejected(self) -> None:
         d = copy.deepcopy(self.d)
         next(p for p in d["panels"] if p["id"] == LLM_ACTIVITY_PANEL_ID)["gridPos"]["y"] = 10
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Overlap or Argo bottom boundary exceeded"):
             M["build"](d)
 
     def test_bottom_rejected(self) -> None:
         d = copy.deepcopy(self.d)
         next(p for p in d["panels"] if p["id"] == LLM_ACTIVITY_PANEL_ID)["gridPos"]["h"] = 7
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Overlap or Argo bottom boundary exceeded"):
             M["build"](d)
 
 

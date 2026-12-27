@@ -1,4 +1,8 @@
-"""Native private HTTP ingress checks; no telemetry body or credential logging."""
+"""Native private HTTP ingress checks; no telemetry body or credential logging.
+
+Needs cluster Service DNS. On qualified hosts use the unit-private resolver;
+see docs/observability/logging/logging-coverage-acceptance.md.
+"""
 
 import argparse
 import json
@@ -8,9 +12,23 @@ import subprocess
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import override
+
+INGRESS = "otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318"
+HTTP_OK = 200
+REROUTE_STATUS = 404
 
 
-def run(output) -> None:
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Keep the native client certificate scoped to the selected Service."""
+
+    @override
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
+        """Reject redirects, including POST-to-GET rewrites."""
+
+
+def run(output: Path) -> None:
+    """Probe both native ingress routes and record the verdict under a private umask."""
     os.umask(0o077)
     if os.geteuid() != 0:
         msg = "Protected native TLS files require root"
@@ -21,18 +39,24 @@ def run(output) -> None:
     positive.load_cert_chain(str(root / "client.crt"), str(root / "client.key"))
     negative = ssl.create_default_context(cafile=str(root / "ca.crt"))
 
-    def send(path, context) -> int:
+    def send(path: str, context: ssl.SSLContext) -> int:
+        """POST one empty telemetry request through one TLS context."""
         request = urllib.request.Request(
-            "https://10.250.0.3:44318" + path,
+            "https://" + INGRESS + path,
             data=b"",
             headers={"Content-Type": "application/x-protobuf"},
             method="POST",
         )
-        with urllib.request.urlopen(request, context=context, timeout=10) as response:
+        opener = urllib.request.build_opener(
+            NoRedirect(),
+            urllib.request.ProxyHandler({}),
+            urllib.request.HTTPSHandler(context=context),
+        )
+        with opener.open(request, timeout=10) as response:
             status: int = response.status
             return status
 
-    if send("/v1/traces", positive) != 200:
+    if send("/v1/traces", positive) != HTTP_OK:
         msg = "Authenticated native trace route is not ready"
         raise ValueError(msg)
     rejected = False
@@ -53,7 +77,7 @@ def run(output) -> None:
             other_signals[path] = send(path, positive)
         except urllib.error.HTTPError as error:
             other_signals[path] = error.code
-    if set(other_signals.values()) != {404}:
+    if set(other_signals.values()) != {REROUTE_STATUS}:
         msg = "New receiver unexpectedly serves a second metrics or logs owner"
         raise ValueError(msg)
     unit = subprocess.run(
@@ -78,6 +102,7 @@ def run(output) -> None:
         "anonymousCertificateAuthenticationRejected": True,
         "additionalMetricsOrLogsRouteCreated": False,
         "otherSignalStatusCodes": other_signals,
+        "probeDestination": INGRESS,
         "privateBindAddress": "10.250.0.3:44318",
         "singleGlobalSamplerRetained": True,
         "existingMetricLogAndGlobalSamplerOwnersRestarted": False,

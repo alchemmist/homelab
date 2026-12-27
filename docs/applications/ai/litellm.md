@@ -46,14 +46,24 @@ remove its admission binding and revoke active LiteLLM sessions/API keys; deleti
 an allowlist row alone is not complete offboarding. Do not blindly delete a user
 who has acquired data or keys. Earlier owner-only descriptions below describe the
 original rollout and are superseded only for this reviewed subject.
- gateway
 
-The official `oci://ghcr.io/berriai/litellm-helm` chart is pinned to 1.105.1. A single CPU-only proxy on socrat-0 forwards `qwen3.8-27b` directly to the vLLM Service. Open WebUI connects through a dedicated `open-webui` virtual key restricted to Qwen. The credential is stored in Secret `llm/open-webui-litellm`. A NetworkPolicy permits vLLM ingress only from LiteLLM pods; node traffic remains governed by Kubernetes host networking semantics.
+## Local inference gateway
+
+New clients should use `muse-glimmer-1.5-30b`. LiteLLM stores that route
+in its database. The Git-managed `qwen3.8-27b` compatibility route uses
+the same Muse upstream and backend credential. A response can echo the old
+name even though Muse handled it. Do not add a duplicate static Muse route.
+
+On 2026-12-26 all 12 virtual keys explicitly scoped to Qwen gained Muse
+access and a legacy alias without rotating their tokens or removing other
+model grants. This included Open WebUI, whose dedicated key remains in
+`llm/open-webui-litellm`. For new keys, grant only the names the client
+needs. See [model serving](model-switching.md) for recovery and verification.
 
 - Admin UI: https://llm.alchemmist.xyz/ui/
 - OpenAI API base: https://llm.alchemmist.xyz/v1
 - Internal API base: http://litellm.llm.svc.cluster.local:4000/v1
-- Models: `qwen3.8-27b`
+- Local model: `muse-glimmer-1.5-30b` (legacy alias: `qwen3.8-27b`)
 - Access: public HTTPS; normal human administration uses Authentik MFA + native Generic OIDC/PKCE. Machine API access continues to require a virtual key. Owner-only database password recovery is retained at `/fallback/login`.
 
 The sole regular account is `anton.ingrish@gmail.com`, with role `proxy_admin` (full administrative access). Passwords are stored in the database and can be changed through the UI. `disable_env_credential_login: true` disables the shared environment/master-key UI login; `UI_USERNAME` and `UI_PASSWORD` are absent. The master key remains an administrative API credential. Create client keys in Virtual Keys, choose their allowed models, and set RPM/TPM limits as needed. Do not distribute the master key. Model costs are zero for local inference, so monetary budgets do not limit GPU usage.
@@ -78,11 +88,36 @@ not inferred from the dated baseline below.
 
 ### Historical validation and capabilities
 
-Validation on 2026-10-15: migration completed, both pods Ready, unauthenticated models request rejected with 401, temporary restricted virtual key generated, model listing and real completion passed, temporary key revoked, HTTPS redirect and browser admin login passed, public route returned 404. The vLLM pod was not restarted. `scripts/check-litellm.py` repeats the API check from a controller with kubectl access without printing credentials.
+Validation on 2026-10-15: migration completed, both pods Ready, unauthenticated models request rejected with 401, temporary restricted virtual key generated, model listing and real completion passed, temporary key revoked, HTTPS redirect and browser admin login passed, public route returned 404. The vLLM pod was not restarted.
+
+### Current operator check
+
+On a trusted controller with Service read access, `dig`, and direct cluster
+connectivity, run `python3 -IB - < scripts/check-litellm.py`. It checks the
+absolute `litellm.llm.svc.cluster.local.` A answer against the current Service
+and TCP port, then requires anonymous `/v1/models` to return 401. It does not
+read Secrets or run inference. No proxy, redirects or fallback to a numeric
+Service obtained only from kubectl. A 401 is not model delivery evidence.
+
+Only with separate approval, `--inference` enables the historical key creation,
+model listing, real completion and revocation path. The internal transport
+remains HTTP; never run it from an untrusted network.
 
 Upstream reference: https://docs.litellm.ai/docs/proxy/deploy
 
-The local Qwen deployment uses 7200-second request and streaming timeouts to accommodate long single-GPU requests and queueing. vLLM still has one active sequence; queue saturation can still exceed that deadline.
+The local routes allow long requests, but client deadlines can expire while
+waiting for one of the three Muse slots. See [request budgets](local-llm.md).
+
+### Maintenance clients
+
+For `ansible/files/configure_litellm_branding.py` and
+`ansible/files/ensure_webui_litellm_key.py`, use `--check-route` **only** for
+DNS testing. Without that option they can change configuration or keys.
+Run from a trusted checkout or stage `scripts/controller_service.py` as a
+regular file beside each script (dereference the repository symlink).
+The probe checks the internal Service DNS answer and anonymous `/v1/models`
+401 before any Secret access; it does not fetch public assets or run inference.
+A mismatch stops administrative mode too. Public branding URLs are unchanged.
 
 ## Socrat branding
 

@@ -1,11 +1,4 @@
-"""Offline adversarial contracts for repository CI; no production commands.
-
-FROZEN_FILE_COUNT is pinned at zero: the 17 pinned compatibility inputs are
-minus the locally patched Homelab-owned modules (telegram_delivery,
-telegram_links, core, durable_wait, service, s3_evidence, dispatcher,
-integrations, telemetry, local_token_counter, card_correlation, grafana_links,
-storage_runtime, github_broker, queue_admin, evidence_bundle, provenance).
-"""
+"""Offline adversarial contracts for repository CI; no production commands."""
 
 import hashlib
 import importlib.util
@@ -14,17 +7,19 @@ import shutil
 import stat
 import subprocess
 import sys
+from io import BytesIO
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
+from zipfile import ZipFile
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
 import pytest
 
-from ci.quality import charts, common, contracts
+from ci.quality import charts, common, contracts, install_collections
 from ci.quality import lint_support as lint
 from ci.quality.closed_root_backend import entries, plain, view
 from ci.quality.common import command, failure, finding, report, unique
@@ -40,12 +35,12 @@ ROOT = Path(__file__).resolve().parents[2]
 DISTINCT_ID_COUNT = 2
 CHART_TARGET_MINIMUM = 58
 MISSING_BINARY_EXIT = 2
-# 17 pinned compatibility inputs minus the locally patched Homelab-owned
-# modules (telegram_delivery, telegram_links, core, durable_wait, service,
-# s3_evidence, dispatcher, integrations, telemetry, local_token_counter,
-# card_correlation, grafana_links, storage_runtime, github_broker,
-# queue_admin, evidence_bundle, provenance).
-FROZEN_FILE_COUNT = 0
+WALL_BUDGET_EXIT = 2
+"""Pinned compatibility inputs minus the locally patched Homelab-owned
+modules (telegram_delivery, telegram_links, core, durable_wait, service,
+s3_evidence, dispatcher, integrations, telemetry, local_token_counter,
+card_correlation, grafana_links, storage_runtime, github_broker,
+queue_admin, evidence_bundle, provenance)."""
 EXPECTED_LANGUAGE_FINDINGS = 5
 
 
@@ -265,7 +260,13 @@ def test_chart_registry_covers_all_local_roots_and_consumed_values() -> None:
     wishlist = next(v for v in values if v["id"] == "wishlist-0")
     assert wishlist["values"] == [ROOT / "deploy/wishlist/values.yaml"]
     postgres = next(v for v in values if v["id"] == "postgres-platform-0")
-    assert postgres["inline_values"] == {"enabled": True}
+    assert postgres["values"] == [ROOT / "deploy/platform/postgres-platform/database-access.yaml"]
+    assert postgres["inline_values"] == {
+        "enabled": True,
+        "kosmProvisioner": True,
+        "wishlistReader": True,
+        "wishlistReaderLogin": True,
+    }
     assert charts.arguments(postgres)[-2:] == ["--values", "-"]
     for value in values:
         assert value["chart"].is_relative_to(ROOT)
@@ -443,7 +444,13 @@ def test_network_namespace_preserves_locked_tool_path(
         "run",
         lambda argv, **kw: _record_subprocess(calls, argv, kw),
     )
-    assert runner.main() == 0
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    with patch.object(runner.install_collections, "main") as prepare:
+        assert runner.main() == 0
+        if suite == "medium":
+            prepare.assert_called_once_with()
+        else:
+            prepare.assert_not_called()
     argv, kw = calls[0]
     assert f"tests/{suite}" in argv
     env = view(kw["env"])
@@ -461,6 +468,26 @@ def test_network_namespace_preserves_locked_tool_path(
     else:
         assert argv[:2] == ["/usr/bin/sandbox-exec", "-p"]
         assert "(deny network*)" in argv[2]
+
+
+def test_wall_budget_timeout_exits_without_traceback_or_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A budgeted-out suite must surface a clean failure, never a traceback."""
+    runner = _system_test_runner()
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    monkeypatch.setattr(runner.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(sys, "argv", ["tests.py", "medium", "--isolate-network"])
+
+    def _explode(argv: object, **_kw: object) -> object:
+        raise subprocess.TimeoutExpired(str(argv), 0)
+
+    monkeypatch.setattr(runner.subprocess, "run", _explode)
+    with patch.object(runner.install_collections, "main"):
+        assert runner.main() == WALL_BUDGET_EXIT
+    captured = capsys.readouterr()
+    assert "wall budget" in captured.err
+    assert not (tmp_path / "reports/tests-medium.xml").exists()
 
 
 @pytest.mark.parametrize(
@@ -527,7 +554,9 @@ def test_nonsecret_tokenizer_exception_cannot_hide_other_values(
 def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     import yaml
 
-    graph = yaml.safe_load((ROOT / "qg.yaml").read_text())["nodes"]
+    declaration = yaml.safe_load((ROOT / "qg.yaml").read_text())
+    assert declaration["administration"] == {"roles": ["admin"]}
+    graph = declaration["nodes"]
     assert len({n["title"] for n in graph.values()}) == len(graph)
     needs = {
         "canary-decision": ["reconciliation-evidence"],
@@ -550,6 +579,7 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
         "observer-policy": ["graph"],
         "ingress-parity": ["graph"],
         "tests-cluster": ["graph"],
+        "python": ["graph"],
         "python-scopes": ["graph"],
         "scripts-q000": ["python-scopes"],
         "deploy-i001": ["python-scopes"],
@@ -578,7 +608,7 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     policy = graph["graph"]["policy"]
     assert policy == {
         "blocking": True,
-        "approvals": {"files": False, "findings": False, "node": False},
+        "approvals": {"files": True, "findings": True, "node": True},
     }
     for name, prerequisites in needs.items():
         assert graph[name]["needs"] == prerequisites
@@ -604,7 +634,9 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     )
     assert graph["ansible"]["policy"]["blocking"] is True
     local = json.loads((ROOT / "ci/quality/local-checks.json").read_text())
-    assert set(local) == {"python", "tests-fast", "manifests"}
+    assert set(local) == {"tests-fast", "manifests"}
+    assert graph["python"]["results"] == {"native": "reports/python.json"}
+    assert recipe("python") == "uv run --locked python -m ci.quality.check_python"
 
 
 def test_shell_policy_finds_extensionless_scripts_and_inline_steps(
@@ -1056,98 +1088,14 @@ def test_strict_configuration_contract_holds() -> None:
     strict_guard.verify_configuration()
 
 
-def _frozen_fixture(root: Path) -> Path:
-    """Copy only repository source/provenance needed for isolated ownership tests."""
-    policy = json.loads((ROOT / "ci/quality/strict-policy.json").read_text())
-    record = policy["frozenCompatibility"]
-    manifest = json.loads((ROOT / record["manifest"]).read_text())
-    names = [
-        "ci/quality/strict-policy.json",
-        "deploy/contracts/vendors.json",
-        record["manifest"],
+def test_spi_source_has_no_ownership_exemptions() -> None:
+    """The image sources and new chart neighbours are all first-party inputs."""
+    sources = [
+        "services/spi/backend/service.py",
+        "services/spi/frontend/queue_web.py",
+        "charts/spi-triage/new.py",
     ]
-    names.extend(record["directory"] + "/" + name for name in manifest["backend_sha256"])
-    for name in names:
-        path = root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes((ROOT / name).read_bytes())
-    return root
-
-
-def test_frozen_scope_excludes_exact_existing_files_not_new_neighbours(
-    tmp_path: Path,
-) -> None:
-    """A new neighbouring file remains owned; no whole-directory exemption exists."""
-    from ci.quality import common
-
-    root = _frozen_fixture(tmp_path)
-    neighbour = "charts/spi-triage/files/new_owned.py"
-    (root / neighbour).write_text('"""New owned source."""\n')
-    with patch.object(common, "ROOT", root):
-        frozen = common.frozen_source_files()
-        assert len(frozen) == FROZEN_FILE_COUNT
-        assert common.owned([*frozen, neighbour]) == [neighbour]
-        assert common.owned(["charts/spi-triage/ui/queue_web.py"]) == [
-            "charts/spi-triage/ui/queue_web.py"
-        ]
-
-
-@pytest.mark.parametrize("mutation", ["bytes", "missing", "symlink", "manifest", "new-entry"])
-def test_frozen_provenance_mutations_fail_before_ownership_exclusion(
-    tmp_path: Path, mutation: str
-) -> None:
-    """Never make drift disappear from lint by calling it third-party source."""
-    from ci.quality import common
-
-    root = _frozen_fixture(tmp_path)
-    record = json.loads((root / "ci/quality/strict-policy.json").read_text())["frozenCompatibility"]
-    manifest_path = root / record["manifest"]
-    manifest = json.loads(manifest_path.read_text())
-    name = next(iter(manifest["backend_sha256"]))
-    frozen_file = root / record["directory"] / name
-    if mutation == "bytes":
-        frozen_file.write_text(frozen_file.read_text() + "\n# byte drift\n")
-    elif mutation == "missing":
-        frozen_file.unlink()
-    elif mutation == "symlink":
-        copy = root / "substitute.py"
-        copy.write_bytes(frozen_file.read_bytes())
-        frozen_file.unlink()
-        frozen_file.symlink_to(copy)
-    elif mutation == "manifest":
-        manifest_path.write_bytes(manifest_path.read_bytes() + b"\n")
-    elif mutation == "new-entry":
-        manifest["backend_sha256"]["new_owned.py"] = "a" * 64
-        manifest_path.write_text(json.dumps(manifest))
-    with (
-        patch.object(common, "ROOT", root),
-        pytest.raises(ValueError, match=r"[Ff]rozen"),
-    ):
-        common.owned([record["directory"] + "/" + name])
-
-
-def test_frozen_path_escape_rejected_even_with_updated_fixture_digest(
-    tmp_path: Path,
-) -> None:
-    """A reviewed manifest digest is not permission to escape the owned tree."""
-    from ci.quality import common
-
-    root = _frozen_fixture(tmp_path)
-    policy_path = root / "ci/quality/strict-policy.json"
-    policy = json.loads(policy_path.read_text())
-    record = policy["frozenCompatibility"]
-    manifest_path = root / record["manifest"]
-    manifest = json.loads(manifest_path.read_text())
-    digest = manifest["backend_sha256"].pop(next(iter(manifest["backend_sha256"])))
-    manifest["backend_sha256"]["../escape.py"] = digest
-    manifest_path.write_text(json.dumps(manifest))
-    record["sha256"] = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
-    policy_path.write_text(json.dumps(policy))
-    with (
-        patch.object(common, "ROOT", root),
-        pytest.raises(ValueError, match="Unsafe frozen"),
-    ):
-        common.owned(["charts/spi-triage/files/anything.py"])
+    assert common.owned(sources) == sources
 
 
 @pytest.mark.parametrize(
@@ -1470,9 +1418,19 @@ def test_publisher_trigger_review_expires_on_change(
     target.write_bytes((ROOT / path).read_bytes())
     monkeypatch.setattr(common, "ROOT", tmp_path)
     item = common.finding("zizmor/dangerous-triggers", path, 4, "trigger")
-    assert not common.classify("workflow", [item])[0]
+    queue = common.finding(
+        "syntax-check",
+        path,
+        43,
+        'unexpected key "queue" for "concurrency" section. '
+        'expected one of "cancel-in-progress", "group"',
+    )
+    assert not common.classify("workflow", [item, queue])[0]
+    different = queue.copy()
+    different["message"] = "unexpected syntax"
+    assert common.classify("workflow", [different])[0]
     target.write_bytes(target.read_bytes() + b"\n")
-    assert common.classify("workflow", [item])[0]
+    assert len(common.classify("workflow", [item, queue])[0]) == 2
 
 
 @pytest.mark.parametrize(
@@ -1532,4 +1490,30 @@ def test_unwritable_report_preserves_missing_tool_diagnostic(
     monkeypatch.setattr(sys, "argv", ["charts"])
     assert charts.main() == MISSING_BINARY_EXIT
     diagnostic = capsys.readouterr().err
-    assert "missing required binary: helm" in diagnostic and "report not written" in diagnostic
+    assert "missing required binary: helm" in diagnostic
+    assert "report not written" in diagnostic
+
+
+def test_collection_fallback_checks_wheel_and_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reject tampering and drift before extracting only the requested collection."""
+    buffer = BytesIO()
+    prefix = "ansible_collections/ansible/posix/"
+    info = {"namespace": "ansible", "name": "posix", "version": "2.2.2"}
+    with ZipFile(buffer, "w") as archive:
+        archive.writestr(prefix + "MANIFEST.json", json.dumps({"collection_info": info}))
+        archive.writestr("ansible_collections/other/plugin.py", "")
+    data = buffer.getvalue()
+    monkeypatch.setattr(install_collections, "download", lambda _: data)
+    record = {"name": "ansible-posix", "version": "2.2.1"}
+    with pytest.raises(ValueError, match="wheel checksum"):
+        install_collections.install_bundled([record], tmp_path)
+    monkeypatch.setattr(install_collections, "WHEEL_SHA256", hashlib.sha256(data).hexdigest())
+    with pytest.raises(ValueError, match="does not match"):
+        install_collections.install_bundled([record], tmp_path)
+    assert not list(tmp_path.iterdir())
+    record["version"] = "2.2.2"
+    install_collections.install_bundled([record], tmp_path)
+    assert (tmp_path / prefix / "MANIFEST.json").is_file()
+    assert not (tmp_path / "ansible_collections/other").exists()

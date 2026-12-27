@@ -71,20 +71,25 @@ pathlib.Path('/home/openhands/workspace/the-loop-demo').mkdir(parents=True,exist
     code = """import json,sys,pathlib,urllib.request
 policy=json.load(sys.stdin)['policy'];key=pathlib.Path('/home/openhands/.openhands/agent-canvas/api-key.txt').read_text().strip()
 def api(path,body=None,method=None):
- r=urllib.request.Request('http://127.0.0.1:8000'+path,data=None if body is None else json.dumps(body).encode(),method=method,headers={'X-Session-API-Key':key,'Content-Type':'application/json'})
+ r=urllib.request.Request('http://127.0.0.1:8000'+path,
+  data=None if body is None else json.dumps(body).encode(),method=method,
+  headers={'X-Session-API-Key':key,'Content-Type':'application/json'})
  with urllib.request.urlopen(r,timeout=60) as response:return json.load(response)
 server={'command':'node','args':['/home/openhands/.openhands/tools/filesystem/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js','/home/openhands/workspace/the-loop-demo']}
 test=api('/api/mcp/test',{'name':'socrat-workspace','server':{'type':'stdio',**server},'timeout':20,'tool_call':{'name':'list_allowed_directories','arguments':{}}})
-assert test.get('ok') and not test.get('tool_result',{}).get('is_error'), 'MCP tools/list/read check failed'
+assert test.get('ok') and not test.get('tool_result',{}).get('is_error'), \
+ 'MCP tools/list/read check failed'
 # Negative check uses a benign file, never a credential filename.
 negative=api('/api/mcp/test',{'name':'socrat-workspace','server':{'type':'stdio',**server},'timeout':20,'tool_call':{'name':'read_text_file','arguments':{'path':'/etc/hostname'}}})
 assert negative.get('tool_result',{}).get('is_error'), 'MCP directory boundary not enforced'
-settings={**server,'transport':'stdio','enabled':True,'description':'Official filesystem MCP2.4.0; only the-loop-demo; no external credentials.'}
+settings={**server,'transport':'stdio','enabled':True,
+ 'description':'Official filesystem MCP2.4.0; only the-loop-demo; no external credentials.'}
 current=api('/api/settings')['agent_settings'].get('mcp_config') or {}
 # PATCH only this known owned entry; never adopt an unrelated server by name.
 if 'socrat-workspace' in current:
  old=current['socrat-workspace']
- assert old.get('command')==server['command'] and old.get('args')==server['args'], 'Owned MCP entry drift; stop'
+ assert old.get('command')==server['command'] and old.get('args')==server['args'], \
+  'Owned MCP entry drift; stop'
  api('/api/settings/mcp/socrat-workspace',settings,'PATCH')
 else:api('/api/settings/mcp/socrat-workspace',settings)
 api('/api/agent-profiles/socrat-the-loop',{'agent_kind':'openhands','llm_profile_ref':'socrat-deepseek','mcp_server_refs':['socrat-workspace'],'secret_refs':[],'integration_refs':[],'system_message_suffix':policy,'condenser':{'max_size':240,'max_tokens':24000}})

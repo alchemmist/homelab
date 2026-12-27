@@ -10,9 +10,13 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
     "mcp_credentials", Path(__file__).with_name("mcp-credential.py")
 )
+if spec is None or spec.loader is None:
+    failure = "mcp-credential.py loader unavailable"
+    raise RuntimeError(failure)
 creds = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(creds)
 BASE = Path.home() / ".local/share/homelab/mcp"
+EXPECTED_ARGC = 2
 
 
 def command(name: str) -> tuple[list[str], dict[str, str]]:
@@ -60,8 +64,8 @@ def command(name: str) -> tuple[list[str], dict[str, str]]:
 
 
 def main() -> None:
-    """Execute main."""
-    if len(sys.argv) != 2 or sys.argv[1] not in ("argocd", "metrics", "umami"):
+    """Exec the pinned official MCP server named on the command line."""
+    if len(sys.argv) != EXPECTED_ARGC or sys.argv[1] not in ("argocd", "metrics", "umami"):
         msg = "Usage: run-official-mcp.py {argocd|metrics|umami}"
         raise SystemExit(msg)
     try:

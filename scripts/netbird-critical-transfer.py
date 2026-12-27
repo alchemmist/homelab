@@ -133,7 +133,8 @@ def _copy_table(
             (t,),
         )
     )
-    names = [n for n, _ in cols]
+    pairs: list[tuple[str, str]] = [(cast("str", n), cast("str", k)) for n, k in cols]
+    names = [n for n, _ in pairs]
     if set(names) != {r[1] for r in src.execute("pragma table_info(" + q(t) + ")")}:
         msg = "Column mismatch: " + name + "/" + t
         raise RuntimeError(msg)
@@ -144,7 +145,7 @@ def _copy_table(
     for row in rows:
         values: list[object] = []
         digest: list[object] = []
-        for (n, k), v in zip(cols, row, strict=False):
+        for (n, k), v in zip(pairs, row, strict=False):
             try:
                 if k in ("json", "jsonb") and v is not None:
                     obj = json.loads(v)
@@ -163,36 +164,37 @@ def _copy_table(
                 + " ("
                 + colsql
                 + ") VALUES ("
-                + ",".join(["%s"] * len(cols))
+                + ",".join(["%s"] * len(pairs))
                 + ")",
                 values,
             )
         except psycopg.Error as ex:
             raise ValueError((name, t, ex.sqlstate, ex.diag.column_name)) from None
         expected.append(tuple(digest))
-    sel = ",".join(q(n) + ("::text" if k in ("json", "jsonb") else "") for n, k in cols)
+    sel = ",".join(q(n) + ("::text" if k in ("json", "jsonb") else "") for n, k in pairs)
     actual = [
         tuple(
             json.dumps(json.loads(cast("str", v)), sort_keys=True)
             if k in ("json", "jsonb") and v is not None
             else convert(v, k)
-            for (_, k), v in zip(cols, r, strict=False)
+            for (_, k), v in zip(pairs, r, strict=False)
         )
         for r in db.execute("SELECT " + sel + " FROM " + q(t))
     ]
     if collections.Counter(actual) != collections.Counter(expected):
         msg = "Values differ after transfer: " + name + "/" + t
         raise RuntimeError(msg)
-    for n, seq in db.execute(
+    for n_raw, seq_raw in db.execute(
         "select column_name,pg_get_serial_sequence(%s,column_name) "
         "from information_schema.columns where table_schema='public' and table_name=%s "
         "and (is_identity='YES' or column_default like 'nextval%%')",
         (q(t), t),
     ).fetchall():
-        if seq and rows:
+        if seq_raw and rows:
+            n = cast("str", n_raw)
             db.execute(
                 "select setval(%s,(select max(" + q(n) + ") from " + q(t) + "),true)",
-                (seq,),
+                (seq_raw,),
             )
     return len(rows)
 

@@ -3,10 +3,13 @@
 import http.client
 import json
 import socket
+import ssl
+import sys
 import time
+from typing import override
 
 HOST = "harbor.socrat.alchemmist.xyz"
-print(
+sys.stdout.write(
     json.dumps(
         {
             "dns_addresses": sorted(
@@ -14,17 +17,33 @@ print(
             )
         }
     )
+    + "\n"
 )
+
+
+class PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """TLS connection pinned to one reviewed address instead of DNS routing."""
+
+    def __init__(self, host: str, ip: str) -> None:
+        """Pin the probe to one reviewed address with a verified TLS context."""
+        super().__init__(host, 443, timeout=6)
+        self.ip = ip
+        self.tls = ssl.create_default_context()
+
+    @override
+    def connect(self) -> None:
+        """Dial the pinned address and finish the verified TLS handshake."""
+        sock = socket.create_connection((self.ip, 443), self.timeout)
+        self.sock = self.tls.wrap_socket(sock, server_hostname=self.host)
+
+
 for ip in ("109.173.40.247", "109.120.141.60"):
-    c = http.client.HTTPSConnection(HOST, 443, timeout=6)
-    c._create_connection = lambda address, timeout=None, source_address=None, ip=ip: (
-        socket.create_connection((ip, address[1]), timeout, source_address)
-    )
+    c: http.client.HTTPSConnection = PinnedHTTPSConnection(HOST, ip)
     start = time.monotonic()
     try:
         c.request("GET", "/v2/")
         with c.getresponse() as response:
-            print(
+            sys.stdout.write(
                 json.dumps(
                     {
                         "ip": ip,
@@ -33,9 +52,10 @@ for ip in ("109.173.40.247", "109.120.141.60"):
                         "seconds": round(time.monotonic() - start, 3),
                     }
                 )
+                + "\n"
             )
     except Exception as error:
-        print(
+        sys.stdout.write(
             json.dumps(
                 {
                     "ip": ip,
@@ -43,6 +63,7 @@ for ip in ("109.173.40.247", "109.120.141.60"):
                     "seconds": round(time.monotonic() - start, 3),
                 }
             )
+            + "\n"
         )
     finally:
         c.close()

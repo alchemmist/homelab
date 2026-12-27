@@ -176,7 +176,8 @@ def configure_project_files(project: Path, *, target: Path, folder: Path) -> Non
         or destination.parent.is_symlink()
         or destination.is_symlink()
     ):
-        raise ValueError("Refuse symlink project config")
+        msg = "Refuse symlink project config"
+        raise ValueError(msg)
     tracked = (
         subprocess.run(
             ["git", "-C", str(project), "ls-files", "--error-unmatch", relative],
@@ -213,7 +214,8 @@ def configure_project_files(project: Path, *, target: Path, folder: Path) -> Non
             ]
         for argv in server.get("headerCommands", {}).values():
             if argv[:2] != ["python3", "scripts/mcp-credential.py"]:
-                raise ValueError("Unrecognized credential helper")
+                msg = "Unrecognized credential helper"
+                raise ValueError(msg)
             argv[1] = str(target / "bin" / "mcp-credential.py")
     private_write(destination, (json.dumps(config, indent=2) + "\n").encode())
     print(

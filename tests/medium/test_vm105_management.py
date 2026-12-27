@@ -25,14 +25,14 @@ class ManagementMove(unittest.TestCase):
     """Keep controller placement, Rancher source, and upstream bytes unchanged."""
 
     def test_controller_only_placement(self) -> None:
-        """Pin the controller to socrat-5 and the rest of Argo CD to socrat-0."""
+        """Keep the controller and global Argo CD selector on socrat-0."""
         v = yaml.safe_load((ROOT / "deploy/platform/argo-cd/values.yaml").read_text())
-        assert v["controller"]["nodeSelector"]["kubernetes.io/hostname"] == "socrat-5"
+        assert v["controller"]["nodeSelector"]["kubernetes.io/hostname"] == "socrat-0"
         assert v["global"]["nodeSelector"]["kubernetes.io/hostname"] == "socrat-0"
         assert v["controller"]["replicas"] == 1
         assert v["controller"]["resources"]["limits"]["memory"] == "2Gi"
         app = yaml.safe_load((ROOT / "deploy/argocd/apps/argo-cd.yaml").read_text())
-        assert app["spec"]["sources"][0]["targetRevision"] == "10.11.6"
+        assert app["spec"]["sources"][0]["targetRevision"] == "10.20.14"
 
     def test_exact_rancher_source_native_route_and_security(self) -> None:
         """Require the pinned Rancher chart, native route, and verified TLS bundle."""
@@ -104,7 +104,7 @@ class ManagementMove(unittest.TestCase):
         """Keep the placement role on annotation, not a Helm upgrade or pod patch."""
         tasks = (ROOT / "ansible/roles/rancher_placement/tasks/main.yml").read_text()
         assert "--reuse-values" not in "\n".join(
-            l for l in tasks.splitlines() if not l.lstrip().startswith("#")
+            stripped for stripped in tasks.splitlines() if not stripped.lstrip().startswith("#")
         )
         assert "helm upgrade" not in tasks
         assert "get application rancher" in tasks

@@ -14,6 +14,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from ci.quality import install_collections
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -27,6 +29,13 @@ def main() -> int:
     sockets are local IPC only, so they are allowed unconditionally.
     On Linux the isolation removes external interfaces and routes,
     which prevents accidents, not hostile code with runner sudo.
+
+    The fast and medium suites get a 600s wall budget: the medium suite
+    measures around 240s on a cold laptop, and the previous 240s budget
+    turned ordinary scheduler jitter into a suite timeout instead of a
+    test result. A suite that still exceeds budget exits with the
+    harness-failure code 2 and a one-line reason, never a traceback;
+    the JUnit report stays unlinked, so a timeout admits no result.
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=("fast", "medium", "cluster"))
@@ -46,6 +55,10 @@ def main() -> int:
             env.pop(key)
     env["KUBECONFIG"] = "/dev/null"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    if args.suite == "medium":
+        if env.get("GITHUB_ACTIONS") == "true":
+            install_collections.main()
+        env["ANSIBLE_COLLECTIONS_PATH"] = str(ROOT / ".quality-tools/collections")
     argv = [
         sys.executable,
         "-m",
@@ -84,15 +97,28 @@ def main() -> int:
             "PATH=" + env["PATH"],
             "KUBECONFIG=/dev/null",
             "PYTHONDONTWRITEBYTECODE=1",
+            *(
+                ["ANSIBLE_COLLECTIONS_PATH=" + env["ANSIBLE_COLLECTIONS_PATH"]]
+                if args.suite == "medium"
+                else []
+            ),
             *(["QUALITY_SYNTHETIC_SPI_SORT=1"] if args.suite == "fast" else []),
             *argv,
         ]
     elif args.isolate_network:
         msg = "No loopback-only isolation available for this platform"
         raise ValueError(msg)
-    return subprocess.run(
-        argv, cwd=ROOT, env=env, check=False, timeout=840 if args.suite == "cluster" else 240
-    ).returncode
+    try:
+        return subprocess.run(
+            argv, cwd=ROOT, env=env, check=False, timeout=840 if args.suite == "cluster" else 600
+        ).returncode
+    except subprocess.TimeoutExpired:
+        print(
+            f"{args.suite}: suite exceeded its wall budget; the unlinked JUnit report "
+            "admits no result",
+            file=sys.stderr,
+        )
+        return 2
 
 
 if __name__ == "__main__":

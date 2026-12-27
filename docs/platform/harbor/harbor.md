@@ -467,3 +467,18 @@ The only running own-service GHCR image is LMS, intentionally retained there. Al
 Working existing break-glass admin access was supplied privately; no password/OIDC/robot-rights reset performed. Scan-on-push enabled and read back for homelab and library. Trivy v0.75.0 default scanner verified with Cats manual scan Success (53 vulnerabilities, 1 Critical/5 High) and actual Socrat Home push-triggered automatic scan Success (216 vulnerabilities, 3 Critical/60 High). The latter re-published identical bytes at an existing tag; no image or tag target changed. Pull blocking was not enabled.
 
 GC dry-run execution 13 succeeded with delete_untagged=false, delete_tag=false, workers=1, server safety window 2h: 0 purged blobs/manifests, 0 bytes freed; all 60 artifacts and 62 tags unchanged. Weekly schedule 3 configured for Sunday 03:00 UTC (cron `0 0 3 * * 0`, next 2026-11-08). No retention/deletion policy enabled. Conservative no-op GC when there are no unreferenced artifacts is expected. API-applied policy intent recorded in deploy/platform/harbor/maintenance-policy.json; Helm does not apply this JSON. Job log download API returns 500 because existing jobLoggers is stdout-only; job parameters/success were verified in stdout and GC history. No broader logging/storage change made.
+
+
+## Upload-path re-check — 2026-12-12
+
+Re-ran the failing `Publish verified SPI image` job on an unchanged commit and it
+published successfully, so the defect is the upload path rather than the build.
+The registry's own `client disconnected during blob PUT` log pins every failed upload at
+59.99 s while the bytes copied before the cut span 1.5 MB to 18.3 MB, which is a fixed
+60 s client-side deadline rather than uplink throughput. TLS terminates at Traefik and
+Traefik multiplexes upstream, so the `unexpected EOF` at `remoteaddr` of a Traefik pod means
+the downstream buildkit connection went away, not the registry closing. No server config in
+this repo sets a 60 s cap; both Traefik entrypoints already run `readTimeout=0s`.
+Full evidence, plus the claims from this investigation that turned out to be wrong,
+are in `docs/records/handoffs/registry-upload-throughput-20261212.md`. Nothing was
+changed in Traefik, ingress or network configuration.

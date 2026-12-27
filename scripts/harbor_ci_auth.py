@@ -17,8 +17,10 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import override
+from urllib.request import Request
 
 HOST = "harbor.socrat.alchemmist.xyz"
+MAX_TOKEN_BYTES = 65536
 
 
 def configure(repository: str) -> None:
@@ -51,20 +53,20 @@ def configure(repository: str) -> None:
 
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         @override
-        def redirect_request(self, *_args: object, **_kwargs: object) -> None:
+        def redirect_request(self, *_args: object, **_kwargs: object) -> Request | None:
             """Refuse redirects so the token exchange never follows them."""
             return None
 
     with urllib.request.build_opener(NoRedirect()).open(request, timeout=15) as response:
-        body = response.read(65537)
-        if len(body) > 65536:
+        body = response.read(MAX_TOKEN_BYTES + 1)
+        if len(body) > MAX_TOKEN_BYTES:
             msg = "TOKEN_RESPONSE_TOO_LARGE"
             raise ValueError(msg)
         result = json.loads(body)
     token = result.get("token") or result.get("access_token")
     if not isinstance(token, str):
         msg = "TOKEN_RESPONSE_INVALID"
-        raise ValueError(msg)
+        raise TypeError(msg)
     part = token.split(".")[1]
     claims = json.loads(base64.urlsafe_b64decode(part + "=" * ((-len(part)) % 4)))
     grants = [
@@ -81,7 +83,7 @@ def configure(repository: str) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as stream:
         json.dump({"auths": {HOST: {"auth": auth}}}, stream)
-    with open(os.environ["GITHUB_ENV"], "a") as stream:
+    with Path(os.environ["GITHUB_ENV"]).open("a") as stream:
         stream.write("DOCKER_CONFIG=" + str(directory) + "\n")
     print(
         "Verified existing scoped robot pull/push grant; "

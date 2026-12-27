@@ -37,7 +37,7 @@ Quote style on 33 other allocated YAML files:
   allocated here, so this file was not edited.
 - `ansible/roles/wireguard_admin_client/tasks/main.yml` lines 96, 106, and
   144 keep `mode: '0600'` because
-  `tests/test_wireguard_admin_client.py` pins that source token.
+  `tests/integration/vpn/test_wireguard_admin_client.py` pins that source token.
 - Sequence indentation, comments, empty values, the comma spacing finding,
   and the Harbor trailing-space finding are outside this quote/framing pass.
 
@@ -61,14 +61,14 @@ Inspected offline tests, all exit 0:
 
 - `tests.test_refactor_acceptance.GrafanaStorage.test_explicit_existing_data_and_retained_claims`
 - `tests.test_deployment_ownership.DeploymentOwnership.test_argocd_bootstrap_version_and_values_match_git_owner`
-- `tests.test_wireguard_admin_client` methods for the private-key pin, peer
+- `tests.integration.vpn.test_wireguard_admin_client` methods for the private-key pin, peer
   defaults, and direct endpoints (3 tests)
-- `tests/test_moscow_native_primary.py::test_retirement_requires_gitops_zero_and_uid_precondition`
-- `tests/test_k3s_overlay_marks.py::test_persistence_has_no_network_restart`
+- `tests/fast/watchdog/test_moscow_native_primary.py::test_retirement_requires_gitops_zero_and_uid_precondition`
+- `tests/fast/cluster/test_k3s_overlay_marks.py::test_persistence_has_no_network_restart`
 - `tests/test_recovery_20261109_contracts.py::test_vllm_chart_and_authoritative_admission_agree`
-- `tests/test_otel_loki_retention.py::RetentionTests::test_copies_and_defaults`
+- `tests/fast/otel/test_otel_loki_retention.py::RetentionTests::test_copies_and_defaults`
 
-`tests.test_wireguard_admin_client` also fails two methods on the unmodified
+`tests.integration.vpn.test_wireguard_admin_client` also fails two methods on the unmodified
 HEAD text: `become: true` occurs twice (the test expects at least four), and
 the unedited admin-client template contains `DNS`. Those failures are not
 caused by this lane.

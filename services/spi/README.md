@@ -2,30 +2,24 @@
 
 Edit `backend/` (worker, storage, broker) and `frontend/` (web UI and Python web server). `integrations/`, `build/`, `tests/` and `scripts/` accompany the same release. Initial import matches production source `d91f72f269030d620c2cc2b21a546cb017da01ce`. Build from the homelab root with `docker build --target release services/spi`.
 
-`legacy/` holds the different, pinned pre-bundle implementation referenced by the Helm compatibility mode. Do not edit it to change the production site. `tokenizer/` preserves its standalone build recipe.
+`tokenizer/` builds an offline smoke test for the same counter used by the backend, not a second service image.
 
-## Release ownership during consolidation
+## Production release ownership
 
-Make service changes here, not in two repositories. The standalone
-`alchemmist/spi-triage` publisher still owns production releases until a
-homelab-built image has been verified. A green homelab Quality Graph or a
-merged source change alone does not publish this service.
+`services/spi` in homelab owns the application. Pushes to `main` run
+`.github/workflows/spi-release.yml`: native image tests and PostgreSQL queue
+contracts precede publication. A successful build alone does not promote an
+image. Update both SPI values files with the verified immutable digest and
+verify the worker and queue UI image IDs after Argo reconciliation.
 
-Before deleting the old repository:
-
-- Port the relevant native image, PostgreSQL and frontend tests. The test image
-  currently copies a workflow from the standalone layout; its release contract
-  must exercise the actual monorepo workflow, not a stale fixture.
-- Reconcile standalone PR #1 with the existing homelab Quality Graph rather
-  than installing a second graph. Preserve or explicitly disposition open work.
-- Provision a protected publisher for this service, with project-scoped Harbor
-  access, main-only publication and an owner approval gate. Do not copy secret
-  values from the old repository. Build and verify an immutable amd64 digest.
-- Keep the existing SPI idle gate. Promote the digest by GitOps and verify the
-  live worker, UI and rollback digest before disabling the standalone publisher.
-- Preserve Git refs and export issues, reviews, release assets and operational
-  records separately. A Git bundle does not contain GitHub metadata. Update
-  active documentation links and verify no deployment depends on the old URL.
+First verified production promotion: homelab build `3fe608fb9`, release run
+`48764996026`, GitOps promotion `fac45cf2f`, HTTPS adapter fix `30bdf4839`.
+Both roles were Ready on digest
+`sha256:88357b7a74bb5075f906029e37264e4d90bd35f3e790569a079febf28dc35281`.
+The previous image remains a rollback reference in Harbor; it does not require
+a standalone source checkout. The retired standalone publisher is disabled.
+The historical PR #1 graph proposal is preserved for reference, not adopted
+as a second CI graph. Historical source and CI links below are not deploy inputs.
 
 ## Historical upstream notes
 
@@ -38,7 +32,9 @@ Public source does **not** make incident data, queue APIs or evidence public.
 
 ## Application code
 
-* `backend/`: durable SQLite queue and checkpoints; owner/fence/deadline handling;
+For Job diagnostics see [attempt identity and evidence gaps](docs/job-evidence.md).
+
+* `backend/`: PostgreSQL job ledger (SQLite fallback) and checkpoints; owner/fence/deadline handling;
   Match/Collect/Analyze/Publish; model/token admission and offline tokenizer;
   read-only evidence collection; immutable private S3 publication; GitHub intent
   reconciliation and scoped broker; Telegram receipt/link delivery; queue admin.
@@ -62,7 +58,7 @@ counter and broker dependencies. Existing isolated roles select an entrypoint:
 
 | Role | Command | State / credentials |
 | --- | --- | --- |
-| Worker/API | `python -B /app/service.py` | Existing `/data/spi.sqlite` PVC; existing worker/evidence credentials |
+| Worker/API | `python -B /app/service.py` | PostgreSQL and private `/data/graphs` checkpoints in production; existing worker/evidence credentials |
 | Web | `python -B /ui/queue_web.py` | No PVC, worker/model/GitHub/S3 secrets or service-account token; dedicated queue-control token only |
 | Token broker | `python -B /app/spi/github_broker.py` | Existing scoped App identity, one-hour repository token and exact Secret-patch RBAC |
 
@@ -79,10 +75,24 @@ for eligible pending jobs only; no active/Wait/terminal resurrection, force retr
 physical deletion or issue closure. Browser cookies go only to the fixed trusted
 TLS auth endpoint, never the worker API. Caller identity headers cannot authorize.
 Existing n8n workflow/node/credential IDs and same-execution Wait remain unchanged.
-Do not replace the queue with Redis/Postgres or recreate its PVC during packaging.
+Do not switch storage or recreate the PVC during packaging.
+
+### RabbitMQ alert dispatch (opt-in)
+
+The chart defaults to database-only dispatch. The production catalog requests RabbitMQ Common. `rabbitDispatchEnabled` requires an image containing the AMQP adapter, PostgreSQL, the durable v1 workflow and a boolean `dispatchEnabled` in `automation`. It projects only the dedicated user, password and CA into the worker and allows AMQPS to Common. It does not configure n8n as an AMQP client or touch n8n's own execution queue.
+
+The PostgreSQL ledger retains pending jobs, timing, priority, retries and audit history. Its singleton `dispatch` row doubles as a transactional outbox for the one runnable slot. Each reservation commits a random generation and event digest before publishing those two fields to `events` / `work`. No alert content or credentials enter messages. The dispatcher wakes n8n only after mandatory persistent publish confirmation. A timeout, including an ambiguous confirmation, leaves the reservation for the existing 30–300 second backoff and a new generation. Older deliveries are stale. A bounded cleanup before each publication frees capacity even under reject-publish pressure, verifying the reservation before settling stale work. A webhook response alone never settles work.
+
+Each broker handoff has a ten-second AMQP budget, including connection setup, confirmations, pulls, settlement and close. Pre-publish cleanup and publication share that budget. The adapter uses the pinned Pika 1.3.2 polling loop, not deferred blocking-client callbacks. Re-run stalled confirm, get and close tests before changing Pika. This timer does not interrupt a database transaction; after an owner commits, settlement failure must still return its receipt to n8n.
+
+A fresh `/claim` pulls from `work` without auto-ack. It rechecks generation and eligible job under the writer lock. A different eligible job cannot be substituted. A committed workflow owner takes responsibility for retries and stage completion before the broker ACK. Previously committed execution IDs replay without needing RabbitMQ. Stale generations are acknowledged, malformed tickets go to `dead`, and a competing replay releases its unclaimed delivery. Each callback checks at most 16 deliveries. The SPI UI, not the RabbitMQ ready count, shows the entire scheduled backlog. Business failures remain in the SPI ledger; `dead` is not a copy of every failed job.
+
+Apply the [cutover checks](../../docs/applications/spi/spi-incident-triage.md#rabbitmq-common-migration) before promoting the catalog. This transport does not migrate graph files, remove the PVC, enable parallel processing or change the workflow. To pause new reservations for rollback, keep `rabbitDispatchEnabled: true` and set `dispatchEnabled: false` through a reviewed release. Confirm `socrat_spi_dispatch_enabled` is zero and keep broker access for in-flight ticket-aware claims. Reconcile outstanding generations, queue counts and workflow owners before disabling RabbitMQ mode; retained messages must not be replayed manually.
 Actual model quota remains30000TPM/3RPM/parallel1; no inference probes in tests.
 
 ## Checks and build
+
+See [offline incident replay](docs/episode-replay.md) for historical attribution and the experimental admission policy.
 
 ```sh
 python3 scripts/test_all.py
@@ -132,7 +142,7 @@ The owner explicitly said backups are not a prerequisite for this extraction.
 Full-service image activation completed on2026-11-09 after natural drain and
 verified idle checkpoint. `PUBLISH_ENABLED=true`; canonical Harbor publication
 succeeded using existing credentials and bounded isolated BuildKit TLS
-compatibility. Homelab `bundleEnabled=true` uses source `b70462d` at immutable
+compatibility. The initial release used source `b70462d` at immutable
 digest `sha256:eb830c98ccd6d19ef8535fcb5be003d783cb4aeb98d18fe64e66c1f51a37f64a`.
 Worker/frontend/broker no longer mount legacy source ConfigMaps. Graph gateway
 and both consumers are enabled; native private2-PNG storage/Reader integrity
@@ -140,20 +150,11 @@ and natural Telegram photo receipts passed. Original workflow is active again
 with additive `GRAPH_CAPTURE_DEFERRED`, historical state retained. See
 `docs/alert-graphs.md` for proof and the explicit positive browser-SSO test limit.
 
-The following compatibility instructions remain relevant only for rollback:
-
-Homelab `bundleEnabled=false` is a transitional compatibility gate: its render
-must match every existing worker/frontend/broker/PVC/RBAC resource. Existing
-ConfigMap mounts stay active until a real full-service image is built and a safe
-activation window is available. They are temporary frozen legacy snapshots, NOT
-a second development source. Never activate without the pinned digest and pull
-Secret available in both `automation` and `pr-agent`.
-
-At activation set `bundleEnabled=true`, disable no queue API, reuse the same
-worker/PVC/Service/CronJob/SSO identities, and remove legacy ConfigMap mounts so
-`/app` and `/ui` come from the same release image. Remove legacy code mirrors only
-after image-backed acceptance; retain historical private artifacts. No second
-backend Deployment, new database or paid consumer is created.
+The worker, frontend and broker always share a release image. Roll back only to a
+reviewed compatible image by restoring its full source tag and immutable digest
+in both values files. Verify pull access in both namespaces, schema compatibility,
+queue drain and retained private artifacts before a reviewed GitOps promotion.
+Never recreate queue identities, replay work or reset spent allowances.
 
 The mistakenly bootstrapped `spi-queue-ui` Application was empty/disabled; its
 source is retired, not adopted as a separate service. The former repository URL
@@ -172,11 +173,11 @@ protocol, role/session limits and the honest runtime acceptance status.
 
 ### Homelab publisher cutover
 
-Dispatch `spi-release.yml` on `main` for the native tests. Publication is off
-unless the repository or organization Actions variable `SPI_RELEASE_ENABLED` is `true`. Before enabling it, configure the protected
-`spi-triage-production` environment with the scoped Harbor publisher username
-and password (`HARBOR_USERNAME`, `HARBOR_PASSWORD`). Do not reuse pull secrets.
+Every push to `main` triggers `spi-release.yml`. After native and PostgreSQL tests pass,
+the publisher pushes the commit-tagged image without a manual release approval. A manual
+dispatch on `main` can retry a release. Restrict `spi-triage-production` to `main` and
+provide scoped Harbor publisher credentials (`HARBOR_USERNAME`, `HARBOR_PASSWORD`).
+Do not reuse pull secrets.
 Use the digest in the successful publish job summary in a reviewed GitOps PR;
 never dispatch a stateful replacement directly from the image build. Verify the
-worker and UI image IDs after idle-gated promotion. The standalone publisher
-remains the fallback until this path succeeds end to end.
+worker and UI image IDs after idle-gated promotion. Roll back through the same GitOps values, not the standalone publisher.

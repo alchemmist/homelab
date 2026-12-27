@@ -1,7 +1,7 @@
 # Parallel 56 lane 45 checkpoint
 
 Lane kind `yaml-semantic`. Exclusive file:
-`tests/service-availability.test.yml`. Allocation source head `72419ef6`
+`tests/prometheus/service-availability.test.yml`. Allocation source head `72419ef6`
 recorded 2131 initial findings. Parent HEAD at task start was
 `03bb16146e5d23ddb083aa170bdce1cc18c779d6`. This worktree started at
 `40b8b53ab0fedd0442d06e214e1ad4531dc21007`.

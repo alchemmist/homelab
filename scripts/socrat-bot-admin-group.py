@@ -20,6 +20,9 @@ spec.loader.exec_module(ri)
 o = ri.oidc
 
 
+FRESH_BACKUP_MAX_AGE = 3600
+
+
 def main() -> None:
     """Approve the Socrat bot admin-group claim."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -62,7 +65,8 @@ def main() -> None:
         o.iam.private(backup)
         age = (datetime.now(UTC) - datetime.fromisoformat(data["observedAt"])).total_seconds()
         o.check(
-            0 <= age <= 3600 and hashlib.sha256(backup.read_bytes()).hexdigest() == data["sha256"],
+            0 <= age <= FRESH_BACKUP_MAX_AGE
+            and hashlib.sha256(backup.read_bytes()).hexdigest() == data["sha256"],
             "Fresh encrypted backup required",
         )
         o.write_private(marker, plan)

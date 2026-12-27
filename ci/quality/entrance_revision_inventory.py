@@ -128,12 +128,7 @@ def main() -> None:
 
     catalog = cast("dict[str, object]", yaml.safe_load(CATALOG.read_text()))
     hosts = cast("dict[str, dict[str, dict[str, object]]]", catalog["hosts"])
-    names = {
-        host
-        for rows in hosts.values()
-        for host, r in rows.items()
-        if r["dns"] == "managed"
-    }
+    names = {host for rows in hosts.values() for host, r in rows.items() if r["dns"] == "managed"}
     data = inventory(
         get("certificates.cert-manager.io"), get("certificaterequests.cert-manager.io"), names
     )

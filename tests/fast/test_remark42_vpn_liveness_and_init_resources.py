@@ -4,17 +4,21 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
-from typing import Any
 
 import yaml
 
+from ci.quality.closed_root_backend import Obj, entries, view, whole
 from ci.quality.common import command
 
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts" / "remark42"
 
+LIVENESS_FAILURE_THRESHOLD = 5
+LIVENESS_INITIAL_DELAY_SECONDS = 30
 
-def render() -> dict[str, Any]:
+
+def render() -> Obj:
+    """Render the remark42 pod spec with the public web overlay enabled."""
     assert shutil.which("helm"), "helm unavailable"
     output = command(
         [
@@ -31,35 +35,41 @@ def render() -> dict[str, Any]:
         ],
         timeout=180,
     )
-    return yaml.safe_load(output.stdout)["spec"]["template"]["spec"]
+    return view(yaml.safe_load(output.stdout)["spec"]["template"]["spec"])
 
 
-def _container(pod: dict, name: str) -> dict:
-    return next(c for c in pod["containers"] if c["name"] == name)
+def _container(pod: Obj, name: str) -> Obj:
+    """Return the named pod container view."""
+    return view(next(c for c in entries(pod["containers"]) if view(c)["name"] == name))
 
 
-def _init_container(pod: dict, name: str) -> dict:
-    return next(c for c in pod["initContainers"] if c["name"] == name)
+def _init_container(pod: Obj, name: str) -> Obj:
+    """Return the named pod init container view."""
+    return view(next(c for c in entries(pod["initContainers"]) if view(c)["name"] == name))
 
 
-def test_service_vpn_liveness_mirrors_readiness():
+def test_service_vpn_liveness_mirrors_readiness() -> None:
+    """Same socket command as readiness; no invented health endpoint."""
     pod = render()
     vpn = _container(pod, "service-vpn")
     assert "livenessProbe" in vpn
-    # Same socket command as readiness — no invented health endpoint.
-    assert vpn["livenessProbe"]["exec"] == vpn["readinessProbe"]["exec"]
+    liveness = view(vpn["livenessProbe"])
+    readiness = view(vpn["readinessProbe"])
+    assert liveness["exec"] == readiness["exec"]
 
 
-def test_service_vpn_liveness_has_graceful_threshold():
-    liveness = _container(render(), "service-vpn")["livenessProbe"]
-    assert liveness["failureThreshold"] >= 5
-    assert liveness["initialDelaySeconds"] >= 30
+def test_service_vpn_liveness_has_graceful_threshold() -> None:
+    liveness = view(_container(render(), "service-vpn")["livenessProbe"])
+    assert whole(liveness["failureThreshold"]) >= LIVENESS_FAILURE_THRESHOLD
+    assert whole(liveness["initialDelaySeconds"]) >= LIVENESS_INITIAL_DELAY_SECONDS
 
 
-def test_prepare_theme_has_cpu_and_memory_limits():
+def test_prepare_theme_has_cpu_and_memory_limits() -> None:
     theme = _init_container(render(), "prepare-theme")
-    resources = theme["resources"]
-    assert "cpu" in resources["requests"]
-    assert "memory" in resources["requests"]
-    assert "cpu" in resources["limits"]
-    assert "memory" in resources["limits"]
+    resources = view(theme["resources"])
+    requests = view(resources["requests"])
+    limits = view(resources["limits"])
+    assert "cpu" in requests
+    assert "memory" in requests
+    assert "cpu" in limits
+    assert "memory" in limits

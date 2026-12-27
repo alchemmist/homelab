@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Read-only preflight inside an externally fenced NL handoff; never grants ownership."""
 
+import json
+import subprocess
 import uuid
 from typing import TYPE_CHECKING, cast
 
@@ -56,12 +58,12 @@ def verify_window(
             require_idle()
 
 
-def local_inventory(kubeconfig, cri_config):
+def local_inventory(
+    kubeconfig: str, cri_config: str
+) -> tuple[dict[str, object], dict[str, object]]:
     """Read all API Pods and this node's running containers without a shell or cache."""
-    import json
-    import subprocess
 
-    def read(args):
+    def read(args: list[str]) -> dict[str, object]:
         proc = subprocess.run(
             ["/usr/local/bin/k3s", *args],
             capture_output=True,
@@ -69,8 +71,9 @@ def local_inventory(kubeconfig, cri_config):
             check=False,
         )
         if proc.returncode:
-            raise RuntimeError("Cannot establish current NL writer inventory")
-        return json.loads(proc.stdout)
+            message = "Cannot establish current NL writer inventory"
+            raise RuntimeError(message)
+        return cast("dict[str, object]", json.loads(proc.stdout))
 
     return read(
         [

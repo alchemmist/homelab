@@ -11,18 +11,17 @@ so the literal stays out of S108 matches.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-
 import hashlib
 import json
 import os
 import re
 from pathlib import Path
-from typing import Protocol, TypedDict, cast
+from typing import TYPE_CHECKING, Protocol, TypedDict, cast
 from urllib.parse import urlsplit
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
 
 NAME = "spi-rustfs-browser-private"
 HOST = "https://rustfs.socrat.alchemmist.xyz/"
@@ -39,7 +38,7 @@ TEMP_ROOT = "/" + "tmp"
 class MappingQuery(Protocol):
     """A Django values-list query result capable of iteration."""
 
-    def values_list(self, *args: object, **kwargs: object) -> Iterable[int]:
+    def values_list(self, *fields: object, flat: bool = ...) -> Iterable[object]:
         """Return the selected primary keys as a flat iterable."""
         ...
 
@@ -47,7 +46,7 @@ class MappingQuery(Protocol):
 class HandleProvider(Protocol):
     """Handle of an ORM-related manager with a values-list query."""
 
-    def values_list(self, *args: object, **kwargs: object) -> Iterable[int]:
+    def values_list(self, *fields: object, flat: bool = ...) -> Iterable[object]:
         """Return the selected primary keys as a flat iterable."""
         ...
 
@@ -102,7 +101,12 @@ class ProviderLike(Protocol):
     """Proxy/OAuth2 provider instance fields the contract check reads."""
 
     pk: object
-    property_mappings: HandleProvider
+
+    @property
+    def property_mappings(self) -> HandleProvider:
+        """Provider property-mapping relations the captured state reads."""
+        ...
+
     redirect_uris: object
     certificate_id: object
     client_id: object
@@ -176,7 +180,9 @@ def captured_state(
         "mode": app.policy_engine_mode,
         "bindings": bindings,
         "native_guard": native_guard,
-        "outpost_providers": sorted(outpost.providers.values_list("pk", flat=True)),
+        "outpost_providers": sorted(
+            cast("list[int]", outpost.providers.values_list("pk", flat=True))
+        ),
         "provider_outposts": sorted(
             str(x)
             for x in models["outpost"]
@@ -373,7 +379,7 @@ def run(action: str = "plan", nonce: str | None = None) -> None:
         )
         groups = [Group.objects.get(name=name) for name in GROUPS]
         require_default_flows()
-        original = sorted(outpost.providers.values_list("pk", flat=True))
+        original = sorted(cast("list[int]", outpost.providers.values_list("pk", flat=True)))
         settings: dict[str, object] = dict(
             name=NAME,
             mode="forward_single",
@@ -393,8 +399,8 @@ def run(action: str = "plan", nonce: str | None = None) -> None:
                 {
                     "settings": settings,
                     "native_guard": native_guard,
-                    "outpost": outpost,
-                    "models": {"bindings": PolicyBinding, "outpost": Outpost},
+                    "outpost": cast("OutpostLike", outpost),
+                    "models": cast("StateModels", {"bindings": PolicyBinding, "outpost": Outpost}),
                 },
             )
 
@@ -415,7 +421,7 @@ def run(action: str = "plan", nonce: str | None = None) -> None:
                 raise ValueError(msg)
             outpost.providers.remove(provider)
             if (
-                sorted(outpost.providers.values_list("pk", flat=True))
+                sorted(cast("list[int]", outpost.providers.values_list("pk", flat=True)))
                 != saved["original_outpost_providers"]
             ):
                 msg = "outpost restore mismatch"
@@ -431,7 +437,9 @@ def run(action: str = "plan", nonce: str | None = None) -> None:
         ):
             msg = "name already exists; no adoption/overwrite"
             raise ValueError(msg)
-        require_unique_origin(ProxyProvider.objects.values_list("external_host", flat=True))
+        require_unique_origin(
+            cast("list[str]", ProxyProvider.objects.values_list("external_host", flat=True))
+        )
         if action == "plan":
             print(
                 json.dumps(

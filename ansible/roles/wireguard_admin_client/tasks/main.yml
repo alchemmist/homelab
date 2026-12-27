@@ -11,14 +11,15 @@
 - name: Validate WireGuard client DNS settings
   ansible.builtin.assert:
     that:
-      - wireguard_admin_dns_mode in ['split', 'system']
+      - wireguard_admin_dns_mode in ['none', 'split', 'system']
       - wireguard_admin_dns_servers is sequence
       - wireguard_admin_dns_servers is not string
       - wireguard_admin_dns_servers | length > 0
       - >-
         wireguard_admin_dns_domain is
         match('^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$')
-    fail_msg: Choose split or system DNS, a nonempty server list, and a valid private DNS suffix.
+    fail_msg: >-
+      Choose none, split or system DNS, a nonempty server list, and a valid private DNS suffix.
   tags:
     - prepare
     - dns

@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+REQUIRED_INSTANCES = 3
 spec = importlib.util.spec_from_file_location(
     "verify", ROOT / "scripts/lms-observability-verify.py"
 )
@@ -25,11 +26,13 @@ spec.loader.exec_module(helper)
 
 
 def kube(*args: str) -> str:
+    """Run one kubectl verb on socrat-0 over the pinned SSH bastion."""
     r = subprocess.run(
         ["ssh", "-o", "BatchMode=yes", "socrat-0", shlex.join(["kubectl", *args])],
         capture_output=True,
         text=True,
         timeout=90,
+        check=False,
     )
     if r.returncode:
         raise RuntimeError("Failover verification Kubernetes operation failed: " + r.stderr[-500:])
@@ -46,7 +49,7 @@ if host not in {"lms-postgres", "lms-postgres.lms.svc.cluster.local"}:
     msg_0 = "Staging-only test refused: production is not on legacy endpoint"
     raise RuntimeError(msg_0)
 cluster = json.loads(kube("-n", "lms", "get", "cluster.postgresql.cnpg.io/lms-ha", "-o", "json"))
-if cluster["status"].get("readyInstances") != 3:
+if cluster["status"].get("readyInstances") != REQUIRED_INSTANCES:
     msg_0 = "Require three healthy instances"
     raise RuntimeError(msg_0)
 old = cluster["status"]["currentPrimary"]
@@ -67,7 +70,9 @@ kube(
     "-d",
     "lms",
     "-c",
-    "CREATE SCHEMA ha_probe; CREATE TABLE ha_probe.marker (id integer PRIMARY KEY); INSERT INTO ha_probe.marker VALUES (42);",
+    "CREATE SCHEMA ha_probe; "
+    "CREATE TABLE ha_probe.marker (id integer PRIMARY KEY); "
+    "INSERT INTO ha_probe.marker VALUES (42);",
 )
 began = time.monotonic()
 new = None

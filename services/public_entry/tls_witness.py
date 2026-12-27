@@ -8,7 +8,8 @@ import hashlib
 import re
 import socket
 import ssl
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from typing import cast
 
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 MAX_PORT = 65535
@@ -41,8 +42,11 @@ def observe(
         not isinstance(h, str)
         or len(h) > MAX_HOST_LENGTH
         or not all(_LABEL.fullmatch(s) for s in h.split("."))
-        for h in reviewed
-    ) or any(not isinstance(v, str) or not re.fullmatch("[0-9a-f]{64}", v) for v in pins.values()):
+        for h in cast("Iterable[object]", reviewed)
+    ) or any(
+        not isinstance(v, str) or not re.fullmatch("[0-9a-f]{64}", v)
+        for v in cast("Iterable[object]", pins.values())
+    ):
         msg = "invalid listener witness identity"
         raise ValueError(msg)
     ctx = trust if trust is not None else ssl.create_default_context()
@@ -56,7 +60,9 @@ def observe(
                 socket.create_connection(("127.0.0.1", port), timeout=3) as raw,
                 ctx.wrap_socket(raw, server_hostname=host) as conn,
             ):
-                fingerprint = hashlib.sha256(conn.getpeercert(binary_form=True)).hexdigest()
+                fingerprint = hashlib.sha256(
+                    cast("bytes", conn.getpeercert(binary_form=True))
+                ).hexdigest()
                 result[host] = (
                     "unexpected-leaf"
                     if host not in pins

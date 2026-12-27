@@ -21,7 +21,7 @@ FILES = (
 )
 
 
-def render(repository: Path) -> dict:
+def render(repository: Path) -> dict[str, object]:
     """Read only the reviewed blobs, regardless of the LMS working tree state."""
     data = {
         name: subprocess.check_output(

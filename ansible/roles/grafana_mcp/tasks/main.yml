@@ -5,6 +5,12 @@
     state: directory
     mode: "0700"
 
+- name: Stage the verified controller Service DNS transport
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../../../scripts/controller_service.py"
+    dest: "{{ grafana_mcp_directory }}/controller_service.py"
+    mode: "0600"
+
 - name: Stage credential bootstrap
   ansible.builtin.copy:
     src: bootstrap_credentials.py

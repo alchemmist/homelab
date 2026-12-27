@@ -55,7 +55,8 @@ def main() -> None:
     p.add_argument("--approve-plan-hash")
     a = p.parse_args()
     if a.apply:
-        raise SystemExit("Retired writer: use the commissioned CoreDNS role")
+        retired = "Retired writer: use the commissioned CoreDNS role"
+        raise SystemExit(retired)
     os.umask(0o077)
     proposed = ROOT / "proposed.py"
     for path in [CURRENT, proposed]:

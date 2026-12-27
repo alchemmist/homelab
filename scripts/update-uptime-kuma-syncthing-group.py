@@ -23,7 +23,9 @@ apps_group_id = cur.execute(
     ("Socrat apps", status_page_id),
 ).fetchone()[0]
 
-backup = DB + ".before-syncthing-apps-" + datetime.datetime.now().strftime("%Y%m%d%H%M%S")
+backup = (
+    DB + ".before-syncthing-apps-" + datetime.datetime.now(datetime.UTC).strftime("%Y%m%d%H%M%S")
+)
 shutil.copy2(DB, backup)
 
 syncthing_group = cur.execute(
@@ -71,8 +73,9 @@ for idx, (name, url) in enumerate(SYNC_MONITORS, 1):
     if row:
         mid = row[0]
         cur.execute(
-            """update monitor set active=:active,user_id=:user_id,interval=:interval,retry_interval=:retry_interval,
-            maxretries=:maxretries,url=:url,type=:type,hostname=:hostname,port=:port,maxredirects=:maxredirects,
+            """update monitor set active=:active,user_id=:user_id,interval=:interval,
+            retry_interval=:retry_interval,maxretries=:maxretries,url=:url,type=:type,
+            hostname=:hostname,port=:port,maxredirects=:maxredirects,
             accepted_statuscodes_json=:accepted_statuscodes_json,method=:method,upside_down=:upside_down,ignore_tls=:ignore_tls,
             expiry_notification=:expiry_notification,description=:description,timeout=:timeout,resend_interval=:resend_interval,weight=:weight
             where id=:id""",
@@ -80,10 +83,12 @@ for idx, (name, url) in enumerate(SYNC_MONITORS, 1):
         )
     else:
         cur.execute(
-            """insert into monitor(name,active,user_id,interval,retry_interval,maxretries,url,type,hostname,port,
-            maxredirects,accepted_statuscodes_json,method,upside_down,ignore_tls,expiry_notification,description,timeout,resend_interval,weight)
-            values(:name,:active,:user_id,:interval,:retry_interval,:maxretries,:url,:type,:hostname,:port,
-            :maxredirects,:accepted_statuscodes_json,:method,:upside_down,:ignore_tls,:expiry_notification,:description,:timeout,:resend_interval,:weight)""",
+            """insert into monitor(name,active,user_id,interval,retry_interval,maxretries,
+            url,type,hostname,port,maxredirects,accepted_statuscodes_json,method,upside_down,
+            ignore_tls,expiry_notification,description,timeout,resend_interval,weight)
+            values(:name,:active,:user_id,:interval,:retry_interval,:maxretries,:url,
+            :type,:hostname,:port,:maxredirects,:accepted_statuscodes_json,:method,:upside_down,
+            :ignore_tls,:expiry_notification,:description,:timeout,:resend_interval,:weight)""",
             vals,
         )
         mid = cur.lastrowid
@@ -96,7 +101,11 @@ for idx, (name, url) in enumerate(SYNC_MONITORS, 1):
 con.commit()
 print("Syncthing monitor moved to Socrat apps; backup:", backup)
 for row in cur.execute(
-    """select g.name, m.name, m.url from monitor_group mg join `group` g on g.id=mg.group_id join monitor m on m.id=mg.monitor_id where g.status_page_id=? and m.name like 'Syncthing%' order by g.name, m.name""",
+    """select g.name, m.name, m.url from monitor_group mg
+    join `group` g on g.id=mg.group_id
+    join monitor m on m.id=mg.monitor_id
+    where g.status_page_id=? and m.name like 'Syncthing%'
+    order by g.name, m.name""",
     (status_page_id,),
 ):
     print(row)

@@ -4,6 +4,30 @@ kind: Kustomization
 resources:
   - ../kosm
   - ../kosm-public
+  - postgres.yaml
+  - system-controller.yaml
+  - mcp-keys.yaml
+  - mcp.yaml
+  - mcp-ingress.yaml
+configMapGenerator:
+  - name: kosm-mcp-oauth
+    namespace: kosm-test
+    files: [mcp-connector.json, mcp-resource-clients.json]
+images:
+  - name: harbor.socrat.alchemmist.xyz/kosm/mcp
+    digest: sha256:ac912636d1ef65b8364fcc626ca07c2eb852e238694453c6806577d7474b286d
+replacements:
+  - source:
+      kind: Deployment
+      namespace: kosm-test
+      name: kosm-controller
+      fieldPath: spec.template.spec.containers.[name=controller].image
+    targets:
+      - select:
+          kind: Deployment
+          namespace: kosm-system
+          name: kosm-controller
+        fieldPaths: ["spec.template.spec.containers.[name=controller].image"]
 patches:
   - path: runtime.yaml
 ...

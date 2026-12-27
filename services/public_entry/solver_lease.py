@@ -8,6 +8,7 @@ Never serialize this object's state or treat a cached report as a new scan.
 import secrets
 import time
 from threading import Lock
+from typing import cast
 
 
 class SolverLease:
@@ -20,8 +21,8 @@ class SolverLease:
             raise ValueError(msg)
         self._window = window_ns
         self._lock = Lock()
-        self._pending = None
-        self._current = None
+        self._pending: tuple[str, int] | None = None
+        self._current: tuple[str, str, int] | None = None
 
     def begin(self) -> str:
         """Start one observation round, superseding any previous outstanding one."""
@@ -32,6 +33,7 @@ class SolverLease:
 
     def complete(self, ticket: str, uid: str | None) -> bool:
         """None means confirmed absence/denial, not read failure. No age on receipt."""
+        probe = cast("object", uid)
         with self._lock:
             if self._pending is None or self._pending[0] != ticket:
                 return False
@@ -40,7 +42,7 @@ class SolverLease:
             self._current = None
             if time.monotonic_ns() >= deadline or uid is None:
                 return False
-            if not isinstance(uid, str) or not uid:
+            if not isinstance(probe, str) or not uid:
                 msg = "invalid confirmed Challenge UID"
                 raise ValueError(msg)
             self._current = (ticket, uid, deadline)

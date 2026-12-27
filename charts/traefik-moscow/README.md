@@ -26,7 +26,13 @@ No status writes, published IP, NodePort, host socket or external LB.
    If either workload is unsafe for the available capacity, do not enable it.
 2. Enable both private renders only in a reviewed Git change. From an authorized
    probe Pod in `traefik-moscow` labeled `homelab.alchemmist.xyz/moscow-probe=true`,
-   target the private Service IP with the real hostname/SNI. Check blog content
+   run `python3 check-moscow-private-blog.py` using the
+   [private client](../../scripts/check-moscow-private-blog.py) with a trusted CA
+   bundle and a 30-second outer timeout. It resolves only the absolute
+   `traefik-moscow.traefik-moscow.svc.cluster.local.` name, requires one Service
+   CIDR address, and preserves both public blog names for Host and SNI. Pass the
+   current Service ClusterIP explicitly only for comparison or rollback; there
+   is no automatic IP or public fallback. Check blog content
    and trusted TLS; prove unauthorized Pods cannot use the Service. Keep production
    DNS, the legacy relay and watchdog untouched. Port-forward alone cannot test UDP.
 3. Verify real TCP and UDP profile traffic and the observed source identity at NL;

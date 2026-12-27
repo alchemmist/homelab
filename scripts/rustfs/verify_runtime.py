@@ -55,7 +55,7 @@ def main() -> None:
     if not a.apply_fixture:
         print("No requests: pass --apply-fixture only after foundation approval.")
         return
-    from defusedxml import ElementTree as defused
+    from defusedxml import ElementTree as SafeXML
 
     origin = "http://127.0.0.1:19000"
 
@@ -110,7 +110,7 @@ def main() -> None:
         ("writer", "GET", "/rustfs/admin/v3/info"),
         ("reader", "GET", "/rustfs/admin/v3/info"),
     ]
-    verify_denial_gates(request, cases, defused.fromstring)
+    verify_denial_gates(request, cases, SafeXML.fromstring)
     first_line = (
         "S3 fixture byte checks and eight explicit denial gates passed. "
         "Human SSO/download gates remain separate."

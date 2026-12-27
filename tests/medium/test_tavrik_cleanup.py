@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from tests.tavrik_runtime_smoke import Smoke, main
+from tests.support.tavrik_runtime_smoke import Smoke, main
 
 
 def smoke_resources() -> Smoke:
@@ -116,7 +116,7 @@ def test_main_fails_when_successful_checks_cannot_clean_up(
         return subprocess.CompletedProcess(arguments, 0, "", "")
 
     with (
-        patch("tests.tavrik_runtime_smoke.Smoke", return_value=smoke),
+        patch("tests.support.tavrik_runtime_smoke.Smoke", return_value=smoke),
         patch.object(smoke, "run", return_value={"result": "passed", "checks": ["fixture"]}),
         patch("sys.argv", ["smoke", "--docker-config", "/unused"]),
         patch("subprocess.run", side_effect=remove),
@@ -150,7 +150,7 @@ def test_main_reports_success_only_after_cleanup(
         return subprocess.CompletedProcess(arguments, 0, "", "")
 
     with (
-        patch("tests.tavrik_runtime_smoke.Smoke", return_value=smoke),
+        patch("tests.support.tavrik_runtime_smoke.Smoke", return_value=smoke),
         patch.object(smoke, "run", return_value=report),
         patch("sys.argv", ["smoke", "--docker-config", "/unused"]),
         patch("subprocess.run", side_effect=remove),
@@ -168,7 +168,7 @@ def test_main_preserves_check_failure_when_cleanup_also_fails(
     smoke = smoke_resources()
     original = ValueError("original smoke failure")
     with (
-        patch("tests.tavrik_runtime_smoke.Smoke", return_value=smoke),
+        patch("tests.support.tavrik_runtime_smoke.Smoke", return_value=smoke),
         patch.object(smoke, "run", side_effect=original),
         patch("sys.argv", ["smoke", "--docker-config", "/unused"]),
         patch(

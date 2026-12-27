@@ -59,9 +59,13 @@ def _sharing_contract(source: str) -> None:
     guard = guards[0]
     if ast.get_docstring(guard) is not None:
         guard.body.pop(0)
-    for arg in guard.args.args:
+    for arg in [*guard.args.args, *guard.args.kwonlyargs]:
         assert arg.annotation is None or isinstance(arg.annotation, (ast.Name, ast.Constant))
         arg.annotation = None
+    assert all(d is None for d in (*guard.args.defaults, *guard.args.kw_defaults))
+    guard.args.args.extend(guard.args.kwonlyargs)
+    guard.args.kwonlyargs = []
+    guard.args.kw_defaults = []
     assert guard.returns is None or isinstance(guard.returns, (ast.Name, ast.Constant))
     guard.returns = None
     _same_statement(
@@ -79,15 +83,15 @@ def _sharing_contract(source: str) -> None:
     )
     anonymous = _same_statement(
         body,
-        'need(code == 200 and anonymous.get("enabled") '
-        'in [False, "false"], "Organization anonymous access drift; refuse publication")',
+        'need(ok=code == HTTP_OK and anonymous.get("enabled") '
+        'in [False, "false"], msg="Organization anonymous access drift; refuse publication")',
     )
     content = _same_statement(
         body,
-        'need(live["panels"] == expected["panels"] '
+        'need(ok=live["panels"] == expected["panels"] '
         'and live["templating"] == {"list": []} '
         'and live["annotations"] == {"list": []} and live["links"] == [], '
-        '"Unexpected public content; refuse publication")',
+        'msg="Unexpected public content; refuse publication")',
     )
     desired = _same_statement(
         body,
@@ -104,12 +108,13 @@ def _sharing_contract(source: str) -> None:
     apply = applies[0]
     approval = _same_statement(
         apply.body,
-        'need(a.approve_plan_hash == digest, "Fresh exact plan approval required")',
+        'need(ok=a.approve_plan_hash == digest, msg="Fresh exact plan approval required")',
     )
     post = _same_statement(apply.body, 'code, after = api("POST", endpoint, desired)')
     echoed_dashboard = _same_statement(
         apply.body,
-        'need(after.get("dashboardUid") == UID, "Public share create echoed another dashboard")',
+        'need(ok=after.get("dashboardUid") == UID, '
+        'msg="Public share create echoed another dashboard")',
     )
     assert apply.body.index(post) < apply.body.index(echoed_dashboard)
     assert apply.body[0] is approval
@@ -149,7 +154,7 @@ def test_public_sharing_does_not_enable_org_anonymous() -> None:
         ('"timeSelectionEnabled": True', '"timeSelectionEnabled": False'),
         ("a.approve_plan_hash == digest", "True"),
         ('live["panels"] == expected["panels"]', "True"),
-        ("code == 200 and anonymous.get", "code == 200 or anonymous.get"),
+        ("code == HTTP_OK and anonymous.get", "code == HTTP_OK or anonymous.get"),
         ('settings.get("auth.anonymous", {})', '{"enabled": False}'),
         ("msg: str)", 'msg: str = "")'),
         ("ok: bool,", "ok: side_effect(),"),

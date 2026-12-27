@@ -9,7 +9,13 @@ MAX_RECORDS = 100000
 MAX_BYTES = 16 * 1024 * 1024
 
 
-def collect():
+def invalid_record(reason: str) -> TypeError:
+    """Describe one malformed journal record for the invalid-count tally."""
+    return TypeError(reason)
+
+
+def collect() -> dict[str, object]:
+    """Read the recent system journal and summarize it without persisting bodies."""
     process = subprocess.Popen(
         [
             "journalctl",
@@ -24,8 +30,12 @@ def collect():
     )
     records = serialized_bytes = message_bytes = invalid_records = 0
     truncated = False
+    stdout = process.stdout
+    if stdout is None:
+        error_message = "journalctl did not expose a stdout pipe"
+        raise RuntimeError(error_message)
     try:
-        while line := process.stdout.readline(MAX_BYTES - serialized_bytes + 1):
+        while line := stdout.readline(MAX_BYTES - serialized_bytes + 1):
             serialized_bytes += len(line)
             if serialized_bytes > MAX_BYTES:
                 truncated = True
@@ -35,7 +45,7 @@ def collect():
                 event = json.loads(line)
                 if not isinstance(event, dict):
                     error_message = "Journal record is not an object"
-                    raise ValueError(error_message)
+                    raise invalid_record(error_message)
                 message = event.get("MESSAGE", "")
                 if isinstance(message, str):
                     message_bytes += len(message.encode())
@@ -49,7 +59,7 @@ def collect():
                 process.terminate()
                 break
     finally:
-        process.stdout.close()
+        stdout.close()
         try:
             return_code = process.wait(timeout=30)
         except subprocess.TimeoutExpired:

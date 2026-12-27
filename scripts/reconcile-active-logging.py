@@ -6,9 +6,13 @@ Consumes metadata-only snapshots; never reads application logs.
 
 import argparse
 import collections
+import importlib.machinery
 import importlib.util
 import json
 import pathlib
+from typing import cast
+
+WINDOW_TOLERANCE_SECONDS = 0.001
 
 p = argparse.ArgumentParser()
 p.add_argument("--pods", required=True)
@@ -20,29 +24,32 @@ p.add_argument(
     help="Metadata-only aligned stdout counts; bodies must not be persisted",
 )
 a = p.parse_args()
-spec = importlib.util.spec_from_file_location(
-    "coverage", pathlib.Path(__file__).with_name("logging-coverage.py")
+spec = cast(
+    "importlib.machinery.ModuleSpec",
+    importlib.util.spec_from_file_location(
+        "coverage", pathlib.Path(__file__).with_name("logging-coverage.py")
+    ),
 )
 c = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(c)
-pods = json.load(open(a.pods))
-metadata = json.load(open(a.metadata))
+cast("importlib.abc.Loader", spec.loader).exec_module(c)
+pods = json.loads(pathlib.Path(a.pods).read_text())
+metadata = json.loads(pathlib.Path(a.metadata).read_text())
 if metadata.get("failedQueries"):
     msg = "STOP: incomplete metadata queries"
     raise SystemExit(msg)
 source_counts = {}
 if a.source_counts:
-    snapshot = json.load(open(a.source_counts))
+    snapshot = json.loads(pathlib.Path(a.source_counts).read_text())
     if (
         not metadata.get("evaluationTimeFixed")
-        or abs(snapshot["end"] - metadata["observedAtUnix"]) > 0.001
-        or abs(snapshot["end"] - snapshot["start"] - 600) > 0.001
+        or abs(snapshot["end"] - metadata["observedAtUnix"]) > WINDOW_TOLERANCE_SECONDS
+        or abs(snapshot["end"] - snapshot["start"] - 600) > WINDOW_TOLERANCE_SECONDS
     ):
         msg = "STOP: source/query windows not aligned"
         raise SystemExit(msg)
     source_counts = {(r["namespace"], r["pod"], r["container"]): r for r in snapshot["sources"]}
 sources = []
-excluded = collections.Counter()
+excluded: collections.Counter[str] = collections.Counter()
 for pod in pods["items"]:
     running = {
         s["name"]

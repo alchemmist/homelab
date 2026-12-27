@@ -24,7 +24,7 @@ No private keys, session cookies or student content are in that file.
 - Argo CD `lms` renders `charts/lms` with `deploy/lms/values.yaml`. A dashboard
   ConfigMap in namespace `lms` carries `grafana_dashboard=1`; the existing Grafana
   sidecar watches all namespaces and provisions it into the LMS folder.
-- LMS exports OTLP HTTP/protobuf to `https://10.250.0.3:44318/v1/traces` through the
+- LMS exports OTLP HTTP/protobuf to `https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces` through the
   existing private client-mTLS ingress and **single existing global sampler**.
   No second collector/sampler or public telemetry listener was introduced.
 - The SDK source rate is 1; the existing downstream policy retains errors/slow
@@ -135,7 +135,7 @@ failure. The evidence explicitly records that Authentik login was not tested.
 ```sh
 helm lint charts/lms -f deploy/lms/values.yaml
 uv run --python 3.13 --with pytest --with pyyaml --with jinja2 --with cryptography \
-  python -m pytest -q tests/test_otel_*.py tests/medium/test_lms_observability.py
+  python -m pytest -q tests/fast/otel/test_otel_*.py tests/medium/otel/test_otel_*.py tests/medium/test_lms_observability.py
 ```
 
 Verified: 259 tests and 15 subtests passed. Argo `lms` was `Synced/Healthy`, LMS

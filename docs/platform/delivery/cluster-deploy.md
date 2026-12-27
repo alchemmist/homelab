@@ -212,10 +212,34 @@ through the canonical Git source; native OIDC and the existing credentials are
 preserved. The accepted Argo acceptance after the move is described in the
 [management handoff](https://github.com/alchemmist/homelab/blob/2fd1179442b3c7b05c9049dfa4bbaa47bfbc3790/docs/vm105-management-20261116.md).
 
+## Monori production rollout observer
+
+`monori-observer` is an API-key-only local account. Its sole Argo CD grant is
+`applications, get, default/monori`. Keep the default role unassigned; do not bind
+it to `role:readonly` or permit sync. The caller checks the three expected image
+digests and Argo sync and health before marking a GitHub deployment successful.
+
+An authorized Argo CD administrator issues an expiring key with
+`argocd account generate-token --account monori-observer --expires-in 2160h`.
+Capture stdout privately, never in CI logs or Git. Verify `get` on `default/monori`
+and denial of `sync` and access to `default/monori-beta`. Supply the token as
+`ARGOCD_MONORI_TOKEN` in the Monori `production` and `production-auto` GitHub
+environments only. Renew before expiration, verify both consumers and revoke the
+superseded token by ID. Do not copy the existing MCP or administrator credential.
+Use the Monori Release workflow's `reconcile` operation to enroll a healthy
+revision without changing the running images. Review the current GitOps SHA and
+check for an active release before approval.
+
 ## How Argo CD is arranged
 
-Argo CD is placed separately: application-controller on `socrat-5`, the other
-components on `socrat-0`. UI: `https://argocd.socrat.alchemmist.xyz`, native
+Argo CD runs the application-controller on `socrat-0`, repo-server on `socrat-1`
+and the remaining components on `socrat-0`. The controller is a single replica.
+On `socrat-5` initial API lists repeatedly ended with HTTP/2 stream errors. This
+placement avoids that observed failure path; it does not establish a root cause.
+After a rollout, verify a fresh root comparison at the expected Git revision and
+check for cluster cache errors. Pod readiness alone is insufficient.
+The stateless repo-server trades CPU for a smaller Go heap with `GOGC=70`.
+Check repository refresh and manifest generation after a placement change. UI: `https://argocd.socrat.alchemmist.xyz`, native
 Authentik OIDC. Canonical values: `deploy/platform/argo-cd/values.yaml`; the
 old path is a compatibility symlink. `ansible/playbooks/argocd.yml` permits
 only an explicit empty-cluster bootstrap and refuses when workloads already
@@ -563,11 +587,7 @@ paid/inflight/processing and n8n pending readback); never force idle or kill wor
 Approval is not a drain proof. Owner explicitly waived the backup prerequisite
 for this extraction; do not reconstruct it from earlier dated runbooks.
 
-Current gate `bundleEnabled=false` keeps the legacy image/ConfigMap-backed runtime
-and preserves all20SPI resource specs under the compatibility render proof.
-`PUBLISH_ENABLED=false`; CI42585299451 built/tested the complete image but skipped
-publishing. Activation, two namespace pull Secrets and live/browser proof remain
-pending approved private cluster/Harbor reachability. On activation all three roles
-use the same image digest with no ConfigMap shadowing. Do not manually seed image
-versions, start a second backend/PVC, restore budgets or call the migration done.
+SPI uses one verified image digest across the worker, frontend and broker.
+Keep both namespace pull Secrets available. Roll back only to a reviewed compatible
+release after drain; never start a second backend/PVC or reset budgets.
 See [authoritative SPI checkpoint](../../applications/spi/spi-incident-triage.md#current-source-extraction--9-november-2026).

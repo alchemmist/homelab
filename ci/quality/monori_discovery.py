@@ -4,9 +4,14 @@ This validates supplied evidence only, not its provenance or current reachabilit
 No endpoint is fetched, followed, or used to initiate login.
 """
 
+import json
+from collections.abc import Sequence
+
 HOST = "https://auth.socrat.alchemmist.xyz"
 ISSUER = HOST + "/application/o/monori/"
 DISCOVERY_URL = ISSUER + ".well-known/openid-configuration"
+HTTP_OK = 200
+MAX_DISCOVERY_BYTES = 65536
 ENDPOINTS = {
     "issuer": ISSUER,
     "authorization_endpoint": HOST + "/application/o/authorize/",
@@ -26,14 +31,24 @@ def valid_discovery(document: object, metadata: object) -> bool:
     return (
         metadata.get("url") == DISCOVERY_URL
         and type(metadata.get("status")) is int
-        and metadata["status"] == 200
+        and metadata["status"] == HTTP_OK
         and metadata.get("tls_verified") is True
         and metadata.get("redirects_followed") is False
         and isinstance(metadata.get("content_type"), str)
-        and metadata["content_type"].split(";", 1)[0].strip().lower()
-        == "application/json"
+        and metadata["content_type"].split(";", 1)[0].strip().lower() == "application/json"
         and all(document.get(key) == value for key, value in ENDPOINTS.items())
     )
+
+
+def unique_object(pairs: Sequence[tuple[str, object]]) -> dict[str, object]:
+    """Build an object literal, refusing duplicated discovery fields."""
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            message = "Duplicate discovery field"
+            raise ValueError(message)
+        result[key] = value
+    return result
 
 
 def valid_discovery_response(body: object, metadata: object) -> bool:
@@ -42,17 +57,7 @@ def valid_discovery_response(body: object, metadata: object) -> bool:
     Reject duplicate fields before converting to dictionaries. Collector metadata
     is separate trusted input; this does not establish live readiness.
     """
-    import json
-
-    def unique_object(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError("Duplicate discovery field")
-            result[key] = value
-        return result
-
-    if not isinstance(body, bytes) or len(body) > 65536:
+    if not isinstance(body, bytes) or len(body) > MAX_DISCOVERY_BYTES:
         return False
     try:
         document = json.loads(body.decode("utf-8"), object_pairs_hook=unique_object)

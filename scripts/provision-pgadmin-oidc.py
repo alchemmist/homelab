@@ -214,20 +214,20 @@ def pgadmin_reader_binding(api: IamClient, app: object) -> "dict[str, object]":
     if not isinstance(app, dict):
         reason = "pgAdmin application identity required"
         raise TypeError(reason)
-    reader = iam.one(api, "core/groups/", "name", "pgadmin-reader")
-    if not isinstance(reader, dict):
-        return {}
-    check(
-        reader["is_superuser"] is False
-        and all(not reader[k] for k in ("roles", "parents", "children")),
-        "Unexpected privileged pgAdmin reader group",
-    )
     bindings = api.rows("policies/bindings/?target=" + str(app["pk"]))
-    return (
-        {"pgadmin-reader": reader["pk"]}
-        if any(b.get("group") == reader["pk"] for b in bindings)
-        else {}
-    )
+    result: dict[str, object] = {}
+    for name in ("pgadmin-reader", "pgadmin-reader-wishlist"):
+        reader = iam.one(api, "core/groups/", "name", name)
+        if not isinstance(reader, dict):
+            continue
+        check(
+            reader["is_superuser"] is False
+            and all(not reader[k] for k in ("roles", "parents", "children")),
+            "Unexpected privileged pgAdmin reader group",
+        )
+        if any(b.get("group") == reader["pk"] for b in bindings):
+            result[name] = reader["pk"]
+    return result
 
 
 def main(

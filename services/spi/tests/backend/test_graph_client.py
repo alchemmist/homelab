@@ -1,7 +1,7 @@
 """Graph renderer client transport contracts over synthetic responses."""
 
 import unittest
-from typing import cast, override
+from typing import override
 
 import pytest
 from graph_client import GraphClient
@@ -36,7 +36,7 @@ class GraphClientTests(unittest.TestCase):
         """A valid render returns the exact bytes and matching digest."""
         data, meta = self.client((200, self.headers, self.body)).render(self.request)
         assert data == self.body
-        assert cast("dict[str, object]", meta)["render_digest"] == self.request["digest"]
+        assert meta["render_digest"] == self.request["digest"]
 
     def test_integrity_and_login_fail_closed(self) -> None:
         """Integrity violations and login pages fail closed."""

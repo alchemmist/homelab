@@ -10,11 +10,12 @@
       "strict_equality_for_none"
     ],
     "mypyPath": [
-      "charts/spi-triage/files",
-      "tests/spi_triage",
       "services/spi/frontend",
       "services/authwall/src",
-      "ci/quality/stubs"
+      "services/spi/integrations/n8n",
+      "ci/quality/stubs",
+      "charts/thanos/files",
+      "deploy/storage/thanos-warm-drill"
     ],
     "errorCodes": [
       "explicit-override",
@@ -180,7 +181,7 @@
     "trusted": false,
     "waiver": false,
     "publisher": ".github/workflows/quality-graph-publish.yml",
-    "compiler": "quality-graph-github 0.2.7 (58ca63b00c07e55ae4c7de0aac4669327269b2be) event-driven publisher",
+    "compiler": "quality-graph-github 0.2.13 (16acf2f73af9e1c89d61e20758efe26c7fd74c1e) event-driven publisher",
     "triggers": {
       "workflow_run": {
         "workflows": [
@@ -188,6 +189,7 @@
         ],
         "types": [
           "requested",
+          "in_progress",
           "completed"
         ]
       },
@@ -226,12 +228,5 @@
     "charts/rancher",
     "deploy/wiki-runtime/chart"
   ],
-  "reviewedExceptionDigest": "bf4fcca1154e3d6735f57cefe47487ae2863e4dab4565496df429adbfec745ce",
-  "frozenCompatibility": {
-    "manifest": "charts/spi-triage/LEGACY-SOURCE-MANIFEST.json",
-    "sha256": "064f06b684d6529053a56c454316d6afcd7180e8fc264076ebf94c2eedf28e68",
-    "canonicalRepository": "https://github.com/alchemmist/spi-triage",
-    "directory": "charts/spi-triage/files",
-    "count": 17
-  }
+  "reviewedExceptionDigest": "d645a811e98c6d46f94138044d15429907493ed8023a31498f0a7cbf293a5e7c"
 }

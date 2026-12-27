@@ -15,9 +15,14 @@ import os
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Final
+
+HTTP_OK = 200
+SYNTHETIC_SPAN_FLAG: Final = True
 
 
 def run() -> None:
+    """Issue one synthetic SDK request and emit a forced-flush W3C trace."""
     logging.disable(logging.CRITICAL)
     with (
         contextlib.redirect_stdout(io.StringIO()),
@@ -37,7 +42,7 @@ def run() -> None:
         provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
         tracer = provider.get_tracer("homelab.synthetic.production-sdk-validation")
         with tracer.start_as_current_span("homelab.synthetic.live-sdk-validation") as parent:
-            parent.set_attribute("homelab.synthetic", True)
+            parent.set_attribute("homelab.synthetic", SYNTHETIC_SPAN_FLAG)
             parent.set_status(
                 Status(
                     StatusCode.ERROR,

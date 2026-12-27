@@ -10,6 +10,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts/monitoring-k3s"
 spec = importlib.util.spec_from_file_location("paths", CHART / "files/service_paths.py")
+assert spec is not None
+assert spec.loader is not None
 probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)
 
@@ -97,7 +99,9 @@ def test_prometheus_rules(tmp_path: Path) -> None:
         ]:
             series.append({"series": f'{metric}{{source="{source}"}}', "values": vals})
 
-    def case(name, labels, annotations=None):
+    def case(
+        name: str, labels: dict[str, str], annotations: dict[str, str] | None = None
+    ) -> dict[str, object]:
         return {
             "eval_time": "3m",
             "alertname": name,

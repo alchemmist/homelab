@@ -1,0 +1,69 @@
+{{- $active := include "rabbitmq.active" . | fromJson }}
+{{- $tiers := $active.tiers }}
+{{- range $tier, $cfg := $tiers }}
+{{- if $cfg.ui }}
+{{- if and $cfg.publicUI $.Values.privateCIDRs }}{{ fail "public UI cannot use private CIDRs" }}{{ end }}
+{{- if and (not $cfg.publicUI) (empty $.Values.privateCIDRs) }}{{ fail "private operator CIDRs required" }}{{ end }}
+{{- $name := printf "rabbitmq-%s" $tier }}
+{{- $host := include "rabbitmq.uiHost" $tier }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $name }}-ui
+  annotations: {argocd.argoproj.io/sync-wave: "-2"}
+spec:
+  dnsNames: [{{ $host }}]
+  secretName: {{ $name }}-ui
+  issuerRef: {name: letsencrypt-http01, kind: ClusterIssuer}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+{{- if $cfg.publicUI }}
+metadata: {name: {{ $name }}-bootstrap}
+spec:
+  headers:
+    customRequestHeaders: {Authorization: ""}
+{{- else }}
+metadata: {name: {{ $name }}-private}
+spec:
+  ipAllowList:
+    sourceRange: {{ required "private operator CIDRs required" $.Values.privateCIDRs | toJson }}
+{{- end }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata: {name: {{ $name }}}
+spec:
+  serverName: {{ $name }}.rabbitmq.svc.cluster.local
+  rootCAsSecrets: [socrat-rabbitmq-broker-ca]
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ $name }}
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+spec:
+  entryPoints: [websecure]
+  tls: {secretName: {{ $name }}-ui}
+  routes:
+    {{- if $cfg.publicUI }}
+    - kind: Rule
+      match: >-
+        Host(`{{ $host }}`) && Method(`GET`) &&
+        (Path(`/`) || Path(`/index.html`) || Path(`/favicon.ico`) || PathPrefix(`/js/`) ||
+        PathPrefix(`/css/`) || PathPrefix(`/img/`) || Path(`/api/version`))
+      middlewares: [{name: {{ $name }}-bootstrap}]
+      services: [{name: {{ $name }}, port: 15671, scheme: https, serversTransport: {{ $name }}}]
+    - kind: Rule
+      match: >-
+        Host(`{{ $host }}`) && PathPrefix(`/api/`) && !Path(`/api/login`) &&
+        HeaderRegexp(`Authorization`, `^Bearer [A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+$`)
+    {{- else }}
+    - kind: Rule
+      match: Host(`{{ $host }}`)
+      middlewares: [{name: {{ $name }}-private}]
+    {{- end }}
+      services: [{name: {{ $name }}, port: 15671, scheme: https, serversTransport: {{ $name }}}]
+{{- end }}
+{{- end }}

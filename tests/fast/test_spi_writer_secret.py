@@ -2,20 +2,25 @@
 
 import base64
 import hashlib
+import importlib.machinery
 import importlib.util
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 
 import pytest
 
-spec = importlib.util.spec_from_file_location(
-    "writer_helper",
-    Path(__file__).resolve().parents[2] / "scripts/rustfs/spi_writer_secret.py",
+spec = cast(
+    "importlib.machinery.ModuleSpec",
+    importlib.util.spec_from_file_location(
+        "writer_helper",
+        Path(__file__).resolve().parents[2] / "scripts/rustfs/spi_writer_secret.py",
+    ),
 )
 helper = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(helper)
+cast("importlib.abc.Loader", spec.loader).exec_module(helper)
 
 WRITER_SECRET_FILE_MODE = 0o600
 
@@ -28,17 +33,20 @@ class WriterSecret(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
             source = d / "storage.json"
-            for malformed in (
+            malformed_cases: list[object] = [
                 [],
                 {},
                 {"root": []},
                 {"root": {}},
                 {"root": {"access": []}},
-            ):
+            ]
+            for malformed in malformed_cases:
                 with self.subTest(storage=malformed):
                     source.write_text(json.dumps(malformed))
                     source.chmod(0o600)
-                    with pytest.raises(ValueError, match="^SPI_WRITER_SECRET_PREPARATION_REFUSED$"):
+                    with pytest.raises(
+                        ValueError, match=r"^SPI_WRITER_SECRET_PREPARATION_REFUSED$"
+                    ):
                         helper.render(d)
                     assert not (d / "spi-evidence-writer.secret.json").exists()
 
@@ -51,16 +59,16 @@ class WriterSecret(unittest.TestCase):
                 for r in ("root", "reader", "writer")
             }
 
-            def put(name, obj) -> None:
+            def put(name: str, obj: object) -> None:
                 p = d / name
                 p.write_text(json.dumps(obj))
                 p.chmod(0o600)
 
             put("storage.json", storage)
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match=r"^SPI_WRITER_SECRET_PREPARATION_REFUSED$"):
                 helper.render(d)
             journal = {
-                storage[r]["access"]: hashlib.sha256(storage[r]["secret"].encode()).hexdigest()
+                storage[r]["access"]: hashlib.sha256(str(storage[r]["secret"]).encode()).hexdigest()
                 for r in ("reader", "writer")
             }
             put("bootstrap-journal.json", journal)
@@ -77,13 +85,13 @@ class WriterSecret(unittest.TestCase):
                 json.loads(base64.b64decode(doc["data"]["credentials.json"])) == storage["writer"]
             )
             put("bootstrap-journal.json", {})
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match=r"^SPI_WRITER_SECRET_PREPARATION_REFUSED$"):
                 helper.render(d)
             put("bootstrap-journal.json", journal)
             put(p.name, {})
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match=r"^SPI_WRITER_SECRET_PREPARATION_REFUSED$"):
                 helper.render(d)
             storage["writer"] = storage["root"]
             put("storage.json", storage)
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match=r"^SPI_WRITER_SECRET_PREPARATION_REFUSED$"):
                 helper.render(d)

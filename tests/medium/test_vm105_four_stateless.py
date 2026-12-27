@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING, cast
 
 import yaml
 
-from tests.portable_placement import home_affinity
+from tests.support.portable_placement import home_affinity
 
 if TYPE_CHECKING:
-    from tests.vm105_contract import Node
+    from tests.support.vm105_contract import Node
 
 R = Path(__file__).resolve().parents[2]
 

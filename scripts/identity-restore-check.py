@@ -7,6 +7,8 @@ import json
 import shlex
 import subprocess
 import tarfile
+import tempfile
+import time
 import uuid
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -35,7 +37,6 @@ def _restore_webui_database(tar: tarfile.TarFile) -> None:
     WAL sidecars for an in-memory DB.
     """
     import sqlite3
-    import tempfile
 
     temporary = tempfile.TemporaryDirectory(prefix="identity-sqlite-restore-")
     __import__("atexit").register(temporary.cleanup)
@@ -97,6 +98,38 @@ def _verify_database_dump(tar: tarfile.TarFile, service: str) -> tuple[bytes, in
         msg = "No registry blobs in snapshot"
         raise RuntimeError(msg)
     return _sqlite_member(tar, "database.dump"), blobs
+
+
+AUTHENTIK_GROUP_CHECK = """
+WITH required(name, elevated) AS (VALUES
+    ('homelab-owner', true),
+    ('homelab-platform-operator', false),
+    ('homelab-project-maintainer', false),
+    ('homelab-observer', false),
+    ('homelab-machine-owner', false),
+    ('homelab-chat-user', false),
+    ('lms-students', false),
+    ('lms-teachers', false)
+), matches AS (
+    SELECT r.name FROM required r JOIN authentik_core_group g ON g.name = r.name
+    GROUP BY r.name
+    HAVING count(*) = 1 AND sum(CASE WHEN g.is_superuser = r.elevated THEN 1 ELSE 0 END) = 1
+)
+SELECT count(*) FROM matches
+"""
+
+
+def _check_identity_rows(service: str, count: int) -> dict[str, object]:
+    """Verify required rows only, not membership or other privilege grants."""
+    if count != {"authentik": 8, "harbor": 1}[service]:
+        msg = "Required identities missing, duplicated or inconsistent"
+        raise RuntimeError(msg)
+    result: dict[str, object] = {"verifiedIdentityRows": count}
+    if service == "authentik":
+        result.update(
+            identityScope="legacyGroupNamesAndSuperuserFlags", effectiveAccessVerified=False
+        )
+    return result
 
 
 def _run_restore_pod(service: str, dump: bytes, blobs: int) -> None:
@@ -172,7 +205,7 @@ def _run_restore_pod(service: str, dump: bytes, blobs: int) -> None:
             dump,
         )
         query = (
-            "SELECT count(*) FROM authentik_core_group WHERE name LIKE 'homelab-%'"
+            AUTHENTIK_GROUP_CHECK
             if service == "authentik"
             else "SELECT count(*) FROM harbor_user WHERE username='admin' AND deleted=false"
         )
@@ -194,16 +227,12 @@ def _run_restore_pod(service: str, dump: bytes, blobs: int) -> None:
             .decode()
             .strip()
         )
-        expected_count = 5 if service == "authentik" else 1
-        if count != expected_count:
-            msg = "Expected restored identities missing"
-            raise RuntimeError(msg)
         print(
             json.dumps(
                 {
                     "databaseRestore": "passed",
                     "service": service,
-                    "verifiedIdentityRows": count,
+                    **_check_identity_rows(service, count),
                     "verifiedBlobs": blobs if service == "harbor" else None,
                     "fullApplicationRecoveryTested": False,
                 }
@@ -222,13 +251,142 @@ def _run_restore_pod(service: str, dump: bytes, blobs: int) -> None:
         )
 
 
+LITELLM_CHECK = """
+SELECT EXISTS (SELECT FROM public."LiteLLM_UserTable")
+   AND EXISTS (SELECT FROM public."LiteLLM_VerificationToken")
+   AND EXISTS (SELECT FROM public._prisma_migrations)
+"""
+
+DUMP_MEMBER_MISSING = "Missing or ambiguous LiteLLM archive member"
+DUMP_FORMAT_UNEXPECTED = "Expected PostgreSQL custom dump"
+LOCAL_TOOL_FAILED = "Local {tool} failed (details suppressed)"
+POSTGRES_VERSION_UNSUPPORTED = "PostgreSQL 18 required"
+PRIVATE_SOCKET_UNAVAILABLE = "Private PostgreSQL socket unavailable"
+LITELLM_TABLES_EMPTY = "Required LiteLLM tables empty"
+
+
+def _litellm_dump(tar: tarfile.TarFile) -> bytes:
+    """Accept only a single regular dump accompanied by the snapshot metadata."""
+    for name in ("database.dump", "deployment.json", "config.json", "secrets.json"):
+        members = [m for m in tar if m.name == name]
+        if len(members) != 1 or not members[0].isfile() or not members[0].size:
+            raise ValueError(DUMP_MEMBER_MISSING)
+    dump = _sqlite_member(tar, "database.dump")
+    if not dump.startswith(b"PGDMP"):
+        raise ValueError(DUMP_FORMAT_UNEXPECTED)
+    return dump
+
+
+def _local_litellm(dump: bytes, binaries: Path) -> None:
+    """Rehearse a trusted dump as a non-superuser on a private PG18 socket."""
+    binaries = binaries.resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix="litellm-pg-", dir="/tmp") as work:
+        env = {"PATH": f"{binaries}:/usr/bin:/bin", "HOME": work, "LC_ALL": "C"}
+        data = str(Path(work) / "data")
+
+        def run(tool: str, *args: str, payload: bytes = b"") -> bytes:
+            result = subprocess.run(
+                [str(binaries / tool), *args],
+                input=payload,
+                cwd=work,
+                env=env,
+                capture_output=True,
+                timeout=300,
+                check=False,
+            )
+            if result.returncode:
+                raise RuntimeError(LOCAL_TOOL_FAILED.format(tool=tool))
+            return result.stdout.strip()
+
+        if b"(PostgreSQL) 18." not in run("postgres", "--version"):
+            raise ValueError(POSTGRES_VERSION_UNSUPPORTED)
+        run(
+            "initdb",
+            "-D",
+            data,
+            "-U",
+            "restore_admin",
+            "--auth-local=trust",
+            "--auth-host=reject",
+            "--locale=C",
+            "--encoding=UTF8",
+        )
+        connection = ["-h", work, "-p", "25432", "-d", "postgres"]
+        admin = [*connection, "-U", "restore_admin"]
+        owner = [*connection, "-U", "restore_user"]
+        with subprocess.Popen(
+            [
+                str(binaries / "postgres"),
+                "-D",
+                data,
+                "-k",
+                work,
+                "-p",
+                "25432",
+                "-c",
+                "listen_addresses=",
+                "-c",
+                "unix_socket_permissions=0700",
+            ],
+            cwd=work,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ) as server:
+            try:
+                deadline = time.monotonic() + 30
+                while server.poll() is None and time.monotonic() < deadline:
+                    try:
+                        if run("psql", *admin, "-XAtc", "SHOW listen_addresses") == b"":
+                            break
+                    except RuntimeError:
+                        time.sleep(0.1)
+                else:
+                    raise RuntimeError(PRIVATE_SOCKET_UNAVAILABLE)
+                run(
+                    "psql",
+                    *admin,
+                    "-XAt",
+                    "-v",
+                    "ON_ERROR_STOP=1",
+                    "-c",
+                    "CREATE ROLE restore_user LOGIN; GRANT CREATE ON SCHEMA public TO restore_user",
+                )
+                run("pg_restore", *owner, "--no-owner", "--no-acl", "--exit-on-error", payload=dump)
+                if run("psql", *owner, "-XAtc", LITELLM_CHECK) != b"t":
+                    raise RuntimeError(LITELLM_TABLES_EMPTY)
+            finally:
+                if server.poll() is None:
+                    server.terminate()
+                server.wait(timeout=30)
+    print(
+        json.dumps(
+            {
+                "service": "litellm",
+                "databaseRestore": "passed",
+                "nonemptyTables": 3,
+                "fullApplicationRecoveryTested": False,
+                "ownersAndACLsVerified": False,
+            }
+        )
+    )
+
+
 def main() -> None:
     """Run the command-line entry point."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--backup", type=Path, required=True)
-    p.add_argument("--service", choices=["authentik", "harbor", "open-webui"], default="authentik")
+    p.add_argument(
+        "--service", choices=["authentik", "harbor", "open-webui", "litellm"], default="authentik"
+    )
     p.add_argument("--key", type=Path, default=Path.home() / ".config/homelab/identity-backup.key")
+    p.add_argument(
+        "--local-pg-bin", type=Path, help="Trusted local PostgreSQL 18 bin directory (LiteLLM only)"
+    )
     args = p.parse_args()
+    if (args.service == "litellm") != (args.local_pg_bin is not None):
+        p.error("--local-pg-bin is required for LiteLLM and forbidden for other services")
     encrypted = args.backup.read_bytes()
     if not encrypted.startswith(b.HEADER):
         msg = "Invalid backup format"
@@ -238,6 +396,9 @@ def main() -> None:
         encrypted[offset : offset + 12], encrypted[offset + 12 :], b.HEADER
     )
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        if args.service == "litellm":
+            _local_litellm(_litellm_dump(tar), args.local_pg_bin)
+            return
         if args.service == "open-webui":
             _restore_webui_database(tar)
             return

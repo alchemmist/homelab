@@ -14,8 +14,9 @@ grant.
 """
 
 import argparse
+from typing import cast
 
-from playwright.sync_api import Route, sync_playwright
+from playwright.sync_api import Response, Route, sync_playwright
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--run", action="store_true")
@@ -40,12 +41,16 @@ with sync_playwright() as p:
         args=["--host-resolver-rules=MAP auth.socrat.alchemmist.xyz " + args.public_edge]
     )
     page = b.new_page(viewport={"width": 1440, "height": 960})
-    errors = []
-    statuses = []
+    errors: list[str] = []
+    statuses: list[int] = []
     page.on("pageerror", lambda e: errors.append(type(e).__name__))
     page.on(
         "response",
-        lambda r: statuses.append(r.status) if "/flows/inspector/" in r.url else None,
+        lambda r: (
+            statuses.append(cast("Response", r).status)
+            if "/flows/inspector/" in cast("Response", r).url
+            else None
+        ),
     )
     page.goto(BASE + "/if/flow/default-authentication-flow/?inspector=available")
     page.locator("input[name=uidField]").wait_for()
@@ -62,27 +67,37 @@ with sync_playwright() as p:
         page.set_viewport_size({"width": width, "height": 960})
         page.wait_for_timeout(250)
         box = toggle.bounding_box()
-        if not (abs(box["y"] - offset) < 1):
+        if box is None:
+            msg = "Inspector toggle must be laid out before box measurement"
+            raise RuntimeError(msg)
+        bounds = cast("dict[str, float]", box)
+        if not (abs(bounds["y"] - offset) < 1):
             msg = "Inspector toggle must sit at the reviewed vertical offset"
             raise RuntimeError(msg)
-        if not (abs(width - box["x"] - box["width"] - offset) < 1):
+        if not (abs(width - bounds["x"] - bounds["width"] - offset) < 1):
             msg = "Inspector toggle must sit at the reviewed horizontal offset"
             raise RuntimeError(msg)
-        if box["width"] != TARGET_PX or box["height"] != TARGET_PX:
+        if bounds["width"] != TARGET_PX or bounds["height"] != TARGET_PX:
             msg = "Inspector hit target must be a reviewed square"
             raise RuntimeError(msg)
         icon = page.locator("ak-flow-inspector-button i")
         ic = icon.bounding_box()
-        if ic["width"] != ICON_PX or ic["height"] != ICON_PX:
+        if ic is None:
+            msg = "Inspector icon must be laid out before box measurement"
+            raise RuntimeError(msg)
+        icon_bounds = cast("dict[str, float]", ic)
+        if icon_bounds["width"] != ICON_PX or icon_bounds["height"] != ICON_PX:
             msg = "Inspector icon must be the reviewed square glyph"
             raise RuntimeError(msg)
-        if not (abs(ic["x"] + 9 - box["x"] - 19.5) < 1):
+        if not (abs(icon_bounds["x"] + 9 - bounds["x"] - 19.5) < 1):
             msg = "Inspector icon must be horizontally centered"
             raise RuntimeError(msg)
-        if not (abs(ic["y"] + 9 - box["y"] - 19.5) < 1):
+        if not (abs(icon_bounds["y"] + 9 - bounds["y"] - 19.5) < 1):
             msg = "Inspector icon must be vertically centered"
             raise RuntimeError(msg)
-        if "data:image/svg+xml" not in icon.evaluate("e=>getComputedStyle(e).maskImage"):
+        if "data:image/svg+xml" not in cast(
+            "str", icon.evaluate("e=>getComputedStyle(e).maskImage")
+        ):
             msg = "Inspector icon must render via the reviewed SVG mask"
             raise RuntimeError(msg)
         print(
@@ -101,14 +116,17 @@ with sync_playwright() as p:
         raise RuntimeError(msg)
     for width in [1440, 390]:
         page.set_viewport_size({"width": width, "height": 960})
-        result = page.locator("ak-flow-inspector").evaluate("""e=>{
+        result = cast(
+            "dict[str, object]",
+            page.locator("ak-flow-inspector").evaluate("""e=>{
    const box=document.createElement('ol');box.className='pf-c-progress-stepper';
    box.style.height='1000px';
    e.shadowRoot.append(box);
    try{const s=getComputedStyle(box);return {max:s.maxBlockSize,overflow:s.overflowY,
    height:box.getBoundingClientRect().height}}
    finally{box.remove()}
-  }""")
+  }"""),
+        )
         if result["max"] != "none":
             msg = "Plan History must allow natural block height"
             raise RuntimeError(msg)
@@ -137,10 +155,13 @@ with sync_playwright() as p:
     )
     a = page.locator("ak-stage-redirect a.pf-m-primary")
     a.wait_for()
-    result = a.evaluate(
-        "e=>{const s=getComputedStyle(e);return {bg:s.backgroundColor,color:s.color,"
-        "height:e.getBoundingClientRect().height,decoration:s.textDecorationLine,"
-        'arrow:getComputedStyle(e,"::after").content,font:s.fontFamily}}'
+    result = cast(
+        "dict[str, object]",
+        a.evaluate(
+            "e=>{const s=getComputedStyle(e);return {bg:s.backgroundColor,color:s.color,"
+            "height:e.getBoundingClientRect().height,decoration:s.textDecorationLine,"
+            'arrow:getComputedStyle(e,"::after").content,font:s.fontFamily}}'
+        ),
     )
     print("Native redirect anchor style:", result)
     if result["bg"] != "rgba(0, 0, 0, 0)":
@@ -158,16 +179,16 @@ with sync_playwright() as p:
     if result["arrow"] != '"→"':
         msg = "Native Follow anchor must keep its arrow glyph"
         raise RuntimeError(msg)
-    if "QuietMono" not in result["font"]:
+    if "QuietMono" not in str(result["font"]):
         msg = "Native Follow anchor must use the QuietMono typeface"
         raise RuntimeError(msg)
     a.focus()
-    if not a.evaluate("e=>e.getRootNode().activeElement===e"):
+    if not cast("bool", a.evaluate("e=>e.getRootNode().activeElement===e")):
         msg = "Native Follow anchor must be the active element on focus"
         raise RuntimeError(msg)
     a.hover()
     page.wait_for_timeout(220)
-    hover = a.evaluate("e=>getComputedStyle(e).backgroundColor")
+    hover = cast("str", a.evaluate("e=>getComputedStyle(e).backgroundColor"))
     print("Native anchor hover:", hover)
     if not hover.startswith("rgba(21, 34, 60,"):
         msg = "Native Follow hover must use the ink overlay"
@@ -176,7 +197,9 @@ with sync_playwright() as p:
     if not HOVER_ALPHA_MIN < hover_alpha < HOVER_ALPHA_MAX:
         msg = "Native Follow hover alpha must stay within the reviewed range"
         raise RuntimeError(msg)
-    if a.evaluate('e=>getComputedStyle(e,"::after").transform') != "matrix(1, 0, 0, 1, 3, 0)":
+    if cast("str", a.evaluate('e=>getComputedStyle(e,"::after").transform')) != (
+        "matrix(1, 0, 0, 1, 3, 0)"
+    ):
         msg = "Native Follow arrow must keep its reviewed transform"
         raise RuntimeError(msg)
     page.emulate_media(reduced_motion="reduce")

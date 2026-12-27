@@ -34,9 +34,11 @@ if spec is None or spec.loader is None:
 helper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(helper)
 PROFILE = "process_cpu:cpu:nanoseconds:cpu:nanoseconds"
+PROFILE_LOOKBACK_MS = 20000
 
 
 def post(grafana: str, method: str, body: dict[str, object]) -> dict[str, object]:
+    """POST one Pyroscope querier request through the Grafana datasource proxy."""
     req = urllib.request.Request(
         grafana.rstrip("/")
         + "/api/datasources/proxy/uid/pyroscope/querier.v1.QuerierService/"
@@ -67,7 +69,8 @@ import json, time
 store = Store(Settings.from_env().database_url)
 cookie = store.create_session({issuer!r}, {subject!r}, 'CPU profile canary', '', role='teacher')
 with store.connect() as db:
-    db.execute('UPDATE sessions SET expires_at=%s WHERE token_hash=%s', (int(time.time())+300, digest(cookie)))
+    db.execute('UPDATE sessions SET expires_at=%s WHERE token_hash=%s',
+               (int(time.time())+300, digest(cookie)))
 print(json.dumps(dict(cookie=cookie)))
 """)
         url = args.lms_url.rstrip("/") + "/basics/znakomstvo-so-sredoi/textbook/"
@@ -85,10 +88,12 @@ print(json.dumps(dict(cookie=cookie)))
                 },
             )
             with urllib.request.urlopen(req, timeout=10) as response:
-                if response.status != 200 or response.geturl() != url:
+                http_ok = 200
+                if response.status != http_ok or response.geturl() != url:
                     msg_0 = "Canary failed to open real lesson; response suppressed"
                     raise RuntimeError(msg_0)
-                if len(response.read()) < 1000:
+                lesson_response_min_bytes = 1000
+                if len(response.read()) < lesson_response_min_bytes:
                     msg_0 = "Unexpected lesson response"
                     raise RuntimeError(msg_0)
             durations.append((time.monotonic() - began) * 1000)
@@ -102,7 +107,7 @@ print(json.dumps(dict(cookie=cookie)))
                 {
                     "profileTypeID": PROFILE,
                     "labelSelector": '{service_name="lms-backend"}',
-                    "start": start_ms - 20000,
+                    "start": start_ms - PROFILE_LOOKBACK_MS,
                     "end": end_ms,
                     "maxNodes": 8192,
                 },
@@ -140,13 +145,17 @@ print(json.dumps(dict(cookie=cookie)))
             "realLessonRequests": count,
             "requestLatencyMedianMs": round(sorted(durations)[len(durations) // 2], 2),
             "dashboardUrl": args.grafana_url.rstrip("/") + "/d/service-cpu-profiling",
-            "selectedIntervalUrl": args.grafana_url.rstrip("/")
-            + "/d/service-cpu-profiling?var-service=lms-backend&from="
-            + str(start_ms - 20000)
-            + "&to="
-            + str(end_ms),
+            "selectedIntervalUrl": (
+                args.grafana_url.rstrip("/")
+                + "/d/service-cpu-profiling?var-service=lms-backend&from="
+                + str(start_ms - PROFILE_LOOKBACK_MS)
+                + "&to="
+                + str(end_ms)
+            ),
             "sampling": "49 Hz GIL-held on-CPU Python stacks",
-            "boundedCanary": "20 seconds, at most 10 requests/second, sequential, no retries on HTTP errors",
+            "boundedCanary": (
+                "20 seconds, at most 10 requests/second, sequential, no retries on HTTP errors"
+            ),
             "secretsSaved": False,
             "rawProfilesSaved": False,
             "authentikLoginTested": False,
@@ -158,8 +167,10 @@ from app.store import Store
 import json
 store=Store(Settings.from_env().database_url)
 with store.connect() as db:
-    db.execute('DELETE FROM users WHERE issuer=%s AND subject=%s', ({issuer!r}, {subject!r}))
-    remaining=db.execute('SELECT count(*) AS n FROM users WHERE issuer=%s AND subject=%s', ({issuer!r}, {subject!r})).fetchone()['n']
+    db.execute('DELETE FROM users WHERE issuer=%s AND subject=%s',
+               ({issuer!r}, {subject!r}))
+    count_query = 'SELECT count(*) AS n FROM users WHERE issuer=%s AND subject=%s'
+    remaining=db.execute(count_query, ({issuer!r}, {subject!r})).fetchone()['n']
 print(json.dumps(dict(deleted=remaining==0)))
 """)
         if not cleanup["deleted"]:

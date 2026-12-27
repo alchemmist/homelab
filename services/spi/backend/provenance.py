@@ -3,15 +3,20 @@
 import base64
 import json
 import re
+import socket
 import ssl
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
-from typing import Protocol, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
-from core import Failure
+if TYPE_CHECKING:
+    from services.spi.backend.core import Failure
+else:
+    from core import Failure
 
 SAFE = re.compile(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?\Z")
 ROOT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
@@ -151,7 +156,7 @@ def _copy_state_blocks(status: dict[str, object]) -> dict[str, dict[str, object]
     blocks: dict[str, dict[str, object]] = {}
     for phase, details in status.items():
         if isinstance(details, dict):
-            blocks[cast("str", phase)] = {
+            blocks[phase] = {
                 key: value
                 for key, value in cast("dict[str, object]", details).items()
                 if key in COPIED_STATE_KEYS
@@ -196,6 +201,49 @@ def _require_fragment_payload(data: dict[str, object]) -> None:
         or cast("int", data.get("size", 0)) > FRAGMENT_MAX_FILE_BYTES
     ):
         raise Failure(CODE_SOURCE_FILE_BUDGET_EXCEEDED)
+
+
+def _read_error(error: OSError) -> str:
+    """Report a bounded transport class without returning endpoint or exception text."""
+    reason = error.reason if isinstance(error, urllib.error.URLError) else error
+    if isinstance(reason, TimeoutError):
+        return "KUBERNETES_READ_TIMEOUT"
+    if isinstance(reason, socket.gaierror):
+        return "KUBERNETES_READ_DNS"
+    if isinstance(reason, ssl.SSLError):
+        return "KUBERNETES_READ_TLS"
+    if isinstance(reason, ConnectionError):
+        return "KUBERNETES_READ_CONNECTION"
+    return CODE_READ_FAILED
+
+
+def _controller(meta: dict[str, object]) -> dict[str, object]:
+    """Only a single controller reference can establish ownership."""
+    refs = cast("list[dict[str, object]]", meta.get("ownerReferences", []))
+    active = [ref for ref in refs if ref.get("controller") is True]
+    return active[0] if len(active) == 1 else {}
+
+
+def _observed_by(created: object, started: object) -> bool:
+    """Reject a same-name Job created after the firing episode started."""
+    try:
+        return datetime.fromisoformat(str(created)) <= datetime.fromisoformat(str(started))
+    except (TypeError, ValueError):
+        return False
+
+
+def _owned_attempt(meta: dict[str, object], namespace: str, job: str, uid: str) -> bool:
+    """Require a controller UID match, not just a matching selector."""
+    owner = _controller(meta)
+    return bool(
+        meta.get("namespace") == namespace
+        and SAFE.fullmatch(str(meta.get("name", "")))
+        and re.fullmatch(HEX37_PATTERN, str(meta.get("uid", "")))
+        and owner.get("apiVersion") == "batch/v1"
+        and owner.get("kind") == "Job"
+        and owner.get("name") == job
+        and owner.get("uid") == uid
+    )
 
 
 class DeploymentCollector:
@@ -244,8 +292,11 @@ class DeploymentCollector:
                 return json.loads(raw)
         except urllib.error.HTTPError as exc:
             raise Failure(CODE_KUBERNETES_HTTP_PREFIX + str(exc.code)) from None
-        except (OSError, ValueError):
-            raise Failure(CODE_READ_FAILED) from None
+        except OSError as exc:
+            raise Failure(_read_error(exc)) from None
+        except ValueError:
+            msg = "KUBERNETES_READ_INVALID_JSON"
+            raise Failure(msg) from None
 
     def _pods_for(
         self,
@@ -279,11 +330,88 @@ class DeploymentCollector:
         missing.append({"source": "deployed_source", "reason": REASON_AFFECTED_POD_UNKNOWN})
         return None
 
+    def _job_records(
+        self, namespace: str, job: str, event: dict[str, object], result: dict[str, object]
+    ) -> list[dict[str, object]]:
+        """Read the Job once and retain only attempts bound to that exact incarnation."""
+        path = "/apis/batch/v1/namespaces/" + namespace + "/jobs/" + job
+        raw = cast("dict[str, object]", self.get(path))
+        meta = cast("dict[str, object]", raw.get("metadata", {}))
+        labels = cast("dict[str, object]", event["labels"])
+        uid = str(meta.get("uid", ""))
+        if (
+            raw.get("kind") != "Job"
+            or meta.get("namespace") != namespace
+            or meta.get("name") != job
+            or not re.fullmatch(HEX37_PATTERN, uid)
+            or labels.get("job_uid", uid) != uid
+            or not _observed_by(meta.get("creationTimestamp"), event.get("startsAt"))
+        ):
+            msg = "JOB_IDENTITY_NOT_VERIFIED"
+            raise Failure(msg)
+        root = "/api/v1/namespaces/" + namespace
+        pods = self._pods_for(root, None, job, result) or []
+        return self._attempt_records(raw, pods, result)
+
+    def _attempt_records(
+        self, raw: dict[str, object], pods: list[object], result: dict[str, object]
+    ) -> list[dict[str, object]]:
+        """Preserve all verified attempts; prioritize the newest failure for telemetry."""
+        meta = cast("dict[str, object]", raw["metadata"])
+        namespace = str(meta["namespace"])
+        missing = cast("list[dict[str, object]]", result["missing"])
+        records: list[dict[str, object]] = []
+        chain = [self.project(raw)]
+        for item in pods:
+            pod = cast("dict[str, object]", item)
+            info = cast("dict[str, object]", pod.get("metadata", {}))
+            if not _owned_attempt(info, namespace, str(meta["name"]), str(meta["uid"])):
+                missing.append({"source": "job_attempt", "reason": "JOB_POD_OWNER_MISMATCH"})
+                continue
+            record = self.project(pod)
+            record["owner_chain"] = chain
+            records.append(record)
+        if pods and not records:
+            msg = "JOB_NO_VERIFIED_ATTEMPTS"
+            raise Failure(msg)
+        if records:
+            self._cronjob_owner(namespace, meta, chain, missing)
+        return sorted(records, key=lambda x: (str(x["created_at"]), str(x["name"])), reverse=True)
+
+    def _cronjob_owner(
+        self,
+        namespace: str,
+        meta: dict[str, object],
+        chain: list[dict[str, object]],
+        missing: list[dict[str, object]],
+    ) -> None:
+        """Keep verified pod evidence even when its optional ancestor expired."""
+        owner = _controller(meta)
+        name = str(owner.get("name", ""))
+        if owner.get("kind") != "CronJob" or not SAFE.fullmatch(name):
+            return
+        path = "/apis/batch/v1/namespaces/" + namespace + "/cronjobs/" + name
+        try:
+            raw = cast("dict[str, object]", self.get(path))
+        except Failure as exc:
+            missing.append({"source": "cronjob_owner", "reason": exc.code})
+            return
+        identity = cast("dict[str, object]", raw.get("metadata", {}))
+        if (
+            identity.get("namespace") == namespace
+            and identity.get("name") == name
+            and identity.get("uid")
+            and identity.get("uid") == owner.get("uid")
+        ):
+            chain.append(self.project(raw))
+        else:
+            missing.append({"source": "cronjob_owner", "reason": "CRONJOB_UID_MISMATCH"})
+
     def _owner_records(self, namespace: str, pods: list[object]) -> list[dict[str, object]]:
         """Project each pod and walk up to three reviewed owner references."""
         records: list[dict[str, object]] = []
         for raw in pods:
-            record = cast("dict[str, object]", DeploymentCollector.project(raw))
+            record = DeploymentCollector.project(raw)
             objects = cast("dict[str, object]", raw)
             metadata = cast("dict[str, object]", objects.get("metadata", {}))
             owners = cast("list[dict[str, object]]", metadata.get("ownerReferences", []))[:1]
@@ -303,7 +431,7 @@ class DeploymentCollector:
                         "/apis/" + group + "/namespaces/" + namespace + "/" + resource + "/" + name
                     ),
                 )
-                chain.append(cast("dict[str, object]", DeploymentCollector.project(obj)))
+                chain.append(DeploymentCollector.project(obj))
                 obj_metadata = cast("dict[str, object]", obj.get("metadata", {}))
                 obj_owners = cast(
                     "list[dict[str, object]]", obj_metadata.get("ownerReferences", [])
@@ -391,10 +519,13 @@ class DeploymentCollector:
             return result
         try:
             root = "/api/v1/namespaces/" + namespace_name
-            pods = self._pods_for(root, cast("str | None", pod), cast("str | None", job), result)
-            if pods is None:
-                return result
-            records = self._owner_records(namespace_name, pods)
+            if job:
+                records = self._job_records(namespace_name, cast("str", job), event_map, result)
+            else:
+                pods = self._pods_for(root, cast("str | None", pod), None, result)
+                if pods is None:
+                    return result
+                records = self._owner_records(namespace_name, pods)
             artifacts.append(
                 {
                     "id": "deployment",
@@ -409,7 +540,7 @@ class DeploymentCollector:
                     "source": {
                         "kind": "Kubernetes read-only API",
                         "namespace": namespace_name,
-                        "pod": pod,
+                        "pod": None if job else pod,
                         "job_name": job,
                     },
                 }
@@ -455,7 +586,13 @@ class DeploymentCollector:
         }
 
     def image_source(self, container: dict[str, object]) -> dict[str, object] | None:
-        """Derive the reviewed OCI source proof for one container image."""
+        """Derive the reviewed OCI source proof for one container image.
+
+        The Harbor flow uses an anonymous pull token only and never fetches
+        Kubernetes imagePullSecrets; registry JSON reserialization is not
+        byte-identical, so the recorded fields are the registry's own claim,
+        not cryptographic binary/source equivalence.
+        """
         if not self.http:
             return None
         http = cast("_HttpHost", self.http)
@@ -468,7 +605,6 @@ class DeploymentCollector:
         repository = cast("str", match[1])
         source: dict[str, object] = {"imageID": identity, "repository": repository}
         try:
-            # Anonymous pull token only: never fetch Kubernetes imagePullSecrets.
             from urllib.parse import urlencode
 
             grant = http.request(
@@ -514,14 +650,12 @@ class DeploymentCollector:
             config = _require_config_digest(config)
             raw = http.request(
                 "GET",
-                HARBOR_ORIGIN + "/v2/" + repository + "/blobs/" + cast("str", config),
+                HARBOR_ORIGIN + "/v2/" + repository + "/blobs/" + config,
                 headers,
                 timeout=10,
                 limit=200000,
             )
 
-            # Registry JSON reserialization is not byte-identical: record registry claim,
-            # not cryptographic binary/source equivalence.
             raw_config = cast("dict[str, object]", raw.get("config", {}))
             labels = cast("dict[str, object]", raw_config.get("Labels") or {})
             revision = cast("str", labels.get("org.opencontainers.image.revision", ""))
@@ -597,9 +731,12 @@ class DeploymentCollector:
     def gitops_source(
         self, repository: str, container: dict[str, object]
     ) -> dict[str, object] | None:
-        """Map the observed image digest to the immutable GitOps release manifest."""
-        # Release CI records full source SHA and immutable image digest together.
-        # Match the observed pod SPEC digest, not a mutable tag or current main alone.
+        """Map the observed image digest to the immutable GitOps release manifest.
+
+        Release CI records the full source SHA and the immutable image digest
+        together; the match is against the observed pod SPEC digest, not a
+        mutable tag or current main alone.
+        """
         if not self.github or repository not in GITOPS_MAPPINGS:
             return None
         github = cast("_GitHost", self.github)
@@ -618,17 +755,14 @@ class DeploymentCollector:
             picture = self._release_fields(repository, github, path, ref, observed)
             if picture is None:
                 continue
-            revision = cast("str", picture.get("tag", ""))
+            revision = picture.get("tag", "")
             if not re.fullmatch(SHORT_SHA_PATTERN, revision):
                 return None
-            verified = cast(
-                "dict[str, object]",
-                cast("_HttpHost", self.http).request(
-                    "GET",
-                    "https://api.github.com/repos/" + source_repo + "/git/commits/" + revision,
-                    timeout=15,
-                    limit=100000,
-                ),
+            verified = cast("_HttpHost", self.http).request(
+                "GET",
+                "https://api.github.com/repos/" + source_repo + "/git/commits/" + revision,
+                timeout=15,
+                limit=100000,
             )
             if verified.get("sha") != revision:
                 raise Failure(CODE_SOURCE_COMMIT_NOT_VERIFIED)
@@ -659,7 +793,11 @@ class DeploymentCollector:
     def source_fragments(
         self, deployed: dict[str, object], telemetry: dict[str, object]
     ) -> dict[str, object]:
-        """Fetch bounded source excerpts at the verified release revision."""
+        """Fetch bounded source excerpts at the verified release revision.
+
+        A stack reference can name a target line; the excerpt preserves the
+        surrounding numbered code around it.
+        """
         output: dict[str, object] = {"artifacts": [], "missing": []}
         deployed_artifacts = cast("list[dict[str, object]]", deployed.get("artifacts", []))
         proof = next(
@@ -696,22 +834,18 @@ class DeploymentCollector:
 
         for path in paths[:FRAGMENT_MAX_FILES]:
             try:
-                data = cast(
-                    "dict[str, object]",
-                    cast("_HttpHost", self.http).request(
-                        "GET",
-                        "https://api.github.com/repos/alchemmist/socrat-bot/contents/"
-                        + quote(path, safe="/")
-                        + "?ref="
-                        + ref,
-                        timeout=15,
-                        limit=100000,
-                    ),
+                data = cast("_HttpHost", self.http).request(
+                    "GET",
+                    "https://api.github.com/repos/alchemmist/socrat-bot/contents/"
+                    + quote(path, safe="/")
+                    + "?ref="
+                    + ref,
+                    timeout=15,
+                    limit=100000,
                 )
                 _require_fragment_payload(data)
                 raw = base64.b64decode(cast("str", data["content"])).decode()
                 lines = raw.splitlines()
-                # Stack references can contain a target line; preserve surrounding numbered code.
                 target = re.search(re.escape(path) + r"[^0-9]{0,20}([0-9]{1,6})", text)
                 center = int(target[1]) if target else 1
                 lo = max(0, center - FRAGMENT_CONTEXT_LINES)

@@ -137,6 +137,17 @@ def observe(revision: str, read: Read = named) -> str:
     app = read("argocd", "application.argoproj.io")
     if app is None:
         return "child-absent"
+    mismatch = _contract_mismatch(app, revision)
+    if mismatch is not None:
+        return mismatch
+    route = read(NS, "ingressroute.traefik.io")
+    if route is None:
+        return "route-absent"
+    return _route_verdict(route)
+
+
+def _contract_mismatch(app: JsonObject, revision: str) -> str | None:
+    """Report the first contract breach in the child application, if any."""
     meta = object_row(app["metadata"])
     if (
         meta.get("name") != NAME
@@ -172,9 +183,11 @@ def observe(revision: str, read: Read = named) -> str:
         or {(r.get("group", ""), r["kind"], r["name"]) for r in rows} != RESOURCES
     ):
         return "inventory-mismatch"
-    route = read(NS, "ingressroute.traefik.io")
-    if route is None:
-        return "route-absent"
+    return None
+
+
+def _route_verdict(route: JsonObject) -> str:
+    """Classify the published route metadata and its reviewed off-spec share."""
     meta = object_row(route["metadata"])
     if (
         meta.get("deletionTimestamp")

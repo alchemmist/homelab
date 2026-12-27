@@ -120,7 +120,7 @@ def test_same_summary_but_different_candidate_bytes_is_ambiguous(
     digest = hashlib.sha256(old.encode()).hexdigest()
 
     def render(
-        serial: int,
+        _serial: int,
         *,
         home_up: bool,
         vps_up: bool,

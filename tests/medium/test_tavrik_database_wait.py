@@ -9,12 +9,12 @@ from unittest.mock import patch
 
 import pytest
 
-from tests.tavrik_runtime_smoke import Smoke
+from tests.support.tavrik_runtime_smoke import Smoke
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.tavrik_contract import Node
+    from tests.support.tavrik_contract import Node
 
 RECOVERY_PROBE_COUNT = 3
 
@@ -160,7 +160,7 @@ def test_recreated_database_waits_before_http_readiness() -> None:
 
 @pytest.mark.parametrize("name", ["backend", "migrate"])
 def test_client_database_name_survives_fixture_server_stop(name: str, tmp_path: Path) -> None:
-    from tests.tavrik_mariadb_fixture import HOST, WRONG_HOST
+    from tests.support.tavrik_mariadb_fixture import HOST, WRONG_HOST
 
     smoke = orchestration_smoke()
     smoke.private = tmp_path

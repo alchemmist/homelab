@@ -42,7 +42,7 @@ def image(name: str) -> str:
     if name == "edge_forwarder":
         return lock["reference"]
     require(
-        lock["repository"] == "netbirdio/netbird" and lock["tag"] == "0.82.0",
+        lock["repository"] == "netbirdio/netbird" and lock["tag"] == "0.83.2",
         "client version drift",
     )
     require(re.fullmatch(r"sha256:[0-9a-f]{64}", lock["digest"]), "client digest missing")

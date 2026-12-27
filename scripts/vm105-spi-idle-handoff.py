@@ -26,6 +26,7 @@ def call(args: list[str], timeout: int = 40) -> str:
         capture_output=True,
         text=True,
         timeout=timeout,
+        check=False,
     )
     if r.returncode:
         msg = "Kubernetes operation failed; inspect private controller context"
@@ -76,13 +77,17 @@ def idle_state() -> dict[str, object]:
     code = """import json,os,psycopg
 with psycopg.connect(os.environ['SPI_POSTGRES_URL'],connect_timeout=5) as db:
     db.execute('SET TRANSACTION READ ONLY')
-    name,jobs,owners,links,budgets=db.execute(\"\"\"SELECT current_database(),
+    sql = \"\"\"SELECT current_database(),
       (SELECT count(*) FROM public.jobs WHERE state IN ('queued','retry','processing')),
-      (SELECT count(*) FROM public.workflow_wait_owner WHERE phase IN ('ready','waiting','running')),
+      (SELECT count(*) FROM public.workflow_wait_owner
+        WHERE phase IN ('ready','waiting','running')),
       (SELECT count(*) FROM public.spi_links WHERE lease>extract(epoch FROM now())),
-      (SELECT count(*) FROM public.llm_admission WHERE active=1 AND expires>extract(epoch FROM now()))\"\"\").fetchone()
+      (SELECT count(*) FROM public.llm_admission
+        WHERE active=1 AND expires>extract(epoch FROM now()))\"\"\"
+    name,jobs,owners,links,budgets=db.execute(sql).fetchone()
     if name!='spi_triage': raise RuntimeError('Unexpected database')
-    print(json.dumps(dict(activeOrQueuedJobs=jobs,liveOwners=owners,liveLinkLeases=links,liveAdmissions=budgets)))
+    print(json.dumps(dict(activeOrQueuedJobs=jobs,liveOwners=owners,
+      liveLinkLeases=links,liveAdmissions=budgets)))
 """
     return cast(
         "dict[str, object]",

@@ -9,10 +9,13 @@ import json
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 from sync import CONFIG, api
 
-REMOTE = r"""
+REMOTE = (
+    (Path(__file__).resolve().parents[1] / "controller_service.py").read_text()
+    + r"""
 import base64,json,secrets,subprocess,urllib.request
 k=['kubectl','--kubeconfig','/etc/rancher/k3s/k3s.yaml']
 def get(ns,name,optional=False):
@@ -24,28 +27,40 @@ def get(ns,name,optional=False):
 def put(ns,name,data):
  obj={'apiVersion':'v1','kind':'Secret','metadata':{'name':name,'namespace':ns},'type':'Opaque','stringData':data}
  subprocess.run(k+['apply','-f','-'],input=json.dumps(obj),capture_output=True,text=True,check=True)
+worker=get('automation','spi-triage',True)
+if worker is None:
+ origin,opener=litellm_transport(k)
 ingress=get('cattle-monitoring-system','spi-alert-ingress',True)
 if ingress is None:
  ingress={'token':secrets.token_urlsafe(40)};put('cattle-monitoring-system','spi-alert-ingress',ingress)
-worker=get('automation','spi-triage',True)
 if worker is None:
  master=get('llm','litellm-env')['LITELLM_MASTER_KEY']
- svc=json.loads(subprocess.check_output(k+['-n','llm','get','svc','litellm','-o','json'],stderr=subprocess.DEVNULL))['spec']
- url='http://'+svc['clusterIP']+':'+str(svc['ports'][0]['port'])+'/key/generate'
- body={'key_alias':'socrat-spi-triage','models':['qwen3.8-27b','v-deepseek-uc'],'rpm_limit':3,'tpm_limit':30000,'max_parallel_requests':1,'metadata':{'purpose':'read-only incident triage'}}
- with urllib.request.urlopen(urllib.request.Request(url,data=json.dumps(body).encode(),headers={'Authorization':'Bearer '+master,'Content-Type':'application/json'}),timeout=30)as r:key=json.load(r)['key']
- worker={'WORKER_TOKEN':secrets.token_urlsafe(40),'LITELLM_KEY':key,'GRAFANA_TOKEN':get('cattle-monitoring-system','grafana-mcp-credentials')['grafana-token']}
+ url=origin+'/key/generate'
+ body={'key_alias':'socrat-spi-triage','rpm_limit':3,'tpm_limit':30000,'max_parallel_requests':1}
+ body['models']=['v-deepseek-uc','muse-glimmer-1.5-30b']
+ body['aliases']={'qwen3.8-27b':body['models'][1]}
+ body['metadata']={'purpose':'read-only incident triage'}
+ req=urllib.request.Request(url,data=json.dumps(body).encode())
+ req.add_header('Host',LITELLM_HOST)
+ req.add_header('Authorization','Bearer '+master)
+ req.add_header('Content-Type','application/json')
+ with opener.open(req,timeout=30)as r:key=json.load(r)['key']
+ worker={'WORKER_TOKEN':secrets.token_urlsafe(40),'LITELLM_KEY':key}
+ worker['GRAFANA_TOKEN']=get('cattle-monitoring-system','grafana-mcp-credentials')['grafana-token']
  put('automation','spi-triage',worker)
 # Reuse only the native internal bot API token, never its Telegram token/DB URL.
 if 'BOT_INTERNAL_TOKEN' not in worker:
  worker['BOT_INTERNAL_TOKEN']=get('socrat-bot','socrat-bot-env')['INTERNAL_TOKEN']
  put('automation','spi-triage',worker)
-if get('automation','spi-github-installation',True)is None:put('automation','spi-github-installation',{'token':''})
+if get('automation','spi-github-installation',True)is None:
+ put('automation','spi-github-installation',{'token':''})
 print(json.dumps({'worker':worker['WORKER_TOKEN'],'ingress':ingress['token']}))
 """
+)
 
 
 def main() -> None:
+    """Provision the SPI triage runtime secrets over SSH, deferring native rollout."""
     r = subprocess.run(
         ["ssh", "socrat-0", "python3 -c " + shlex.quote(REMOTE)],
         text=True,

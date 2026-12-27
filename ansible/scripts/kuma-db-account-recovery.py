@@ -18,6 +18,8 @@ from pathlib import Path
 USER = "homelab_kuma_app"
 SCHEMA = "uptime_kuma"
 STATE = Path("/var/lib/homelab-kuma-account-recovery")
+HEX_CREDENTIAL_LENGTH = 48
+EXPECTED_GRANT_ROW_COUNT = 2
 
 
 def need(ok: object, message: object) -> None:
@@ -74,7 +76,8 @@ def main() -> None:
             candidate.write_text(json.dumps({"password": secrets.token_hex(24)}))
         password = json.loads(candidate.read_text())["password"]
         need(
-            len(password) == 48 and all(x in "0123456789abcdef" for x in password),
+            len(password) == HEX_CREDENTIAL_LENGTH
+            and all(x in "0123456789abcdef" for x in password),
             "Invalid recovery credential",
         )
         secret = json.loads(k("get", "secret", "uptime-kuma-db", "-o", "json"))
@@ -87,7 +90,7 @@ def main() -> None:
         original = sql("SHOW GRANTS FOR 'uptime_kuma'@'%';")
         rows = original.splitlines()
         need(
-            len(rows) == 2
+            len(rows) == EXPECTED_GRANT_ROW_COUNT
             and any("GRANT USAGE ON *.*" in x for x in rows)
             and any(
                 x == "GRANT ALL PRIVILEGES ON `uptime\\_kuma`.* TO `uptime_kuma`@`%`" for x in rows
@@ -122,7 +125,7 @@ def main() -> None:
             )
             own = sql("SHOW GRANTS FOR '" + USER + "'@'%';").splitlines()
             need(
-                len(own) == 2
+                len(own) == EXPECTED_GRANT_ROW_COUNT
                 and expected in own
                 and any(x.startswith("GRANT USAGE ON *.*") for x in own)
                 and not any("WITH GRANT OPTION" in x for x in own),

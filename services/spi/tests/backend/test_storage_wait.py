@@ -10,12 +10,21 @@ from unittest.mock import Mock, patch
 
 import pytest
 import test_s3_engine as fixture
-from core import Failure, Store
-from s3_evidence import S3Evidence, StorageConflict, StoragePermanent, StorageTransient
 
 if TYPE_CHECKING:
     import test_s3_engine
-    from service import Engine
+
+    from services.spi.backend.core import Failure, Store
+    from services.spi.backend.s3_evidence import (
+        S3Evidence,
+        StorageConflict,
+        StoragePermanent,
+        StorageTransient,
+    )
+    from services.spi.backend.service import Engine
+else:
+    from core import Failure, Store
+    from s3_evidence import S3Evidence, StorageConflict, StoragePermanent, StorageTransient
 
 
 class StorageWaitTests(unittest.TestCase):

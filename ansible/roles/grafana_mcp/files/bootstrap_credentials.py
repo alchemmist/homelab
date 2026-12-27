@@ -11,6 +11,8 @@ import urllib.request
 from collections.abc import Callable
 from typing import cast
 
+from controller_service import GRAFANA_HOST, grafana_transport
+
 NAMESPACE = "cattle-monitoring-system"
 MCP_CREDENTIALS_RESOURCE = "grafana-mcp-credentials"
 ACCOUNT_NAME = "socrat-mcp"
@@ -41,9 +43,12 @@ def kubectl(arguments: list[str], payload: object | None = None) -> dict[str, ob
 class Grafana:
     """Minimal Grafana HTTP API client."""
 
-    def __init__(self, url: str, username: str, password: str) -> None:
+    def __init__(
+        self, url: str, opener: urllib.request.OpenerDirector, username: str, password: str
+    ) -> None:
         """Initialize the Grafana client."""
         self.url = url
+        self.opener = opener
         encoded = base64.b64encode((username + ":" + password).encode()).decode()
         self.authorization = "Basic " + encoded
 
@@ -59,13 +64,14 @@ class Grafana:
             self.url + path,
             data=json.dumps(payload).encode() if payload is not None else None,
             headers={
+                "Host": GRAFANA_HOST,
                 "Authorization": "Bearer " + token if token else self.authorization,
                 "Content-Type": "application/json",
             },
             method=method,
         )
         try:
-            with urllib.request.urlopen(request, timeout=20) as response:
+            with self.opener.open(request, timeout=20) as response:
                 return cast("dict[str, object]", json.load(response))
         except urllib.error.HTTPError as error:
             raise BootstrapError("Grafana returned HTTP " + str(error.code)) from None
@@ -187,19 +193,12 @@ def _issue_credentials(
 def main() -> int:
     """Document the main operation."""
     try:
+        os.environ["K3S_CONFIG_FILE"] = "/dev/null"
+        origin, opener = grafana_transport([*KUBECTL, "-n", NAMESPACE], port_name="http-web")
         credentials = json.load(sys.stdin)
-        service = kubectl(
-            ["-n", NAMESPACE, "get", "service", "kube-prometheus-stack-grafana", "-o", "json"]
-        )
-        spec = cast("dict[str, object]", service["spec"]) if service else {}
-        address = cast("str", spec["clusterIP"])
-        port = next(
-            cast("dict[str, object]", entry)["port"]
-            for entry in cast("list[object]", spec["ports"])
-            if cast("dict[str, object]", entry).get("name") == "http-web"
-        )
         grafana = Grafana(
-            "http://" + address + ":" + str(port),
+            origin,
+            opener,
             credentials.get("admin_user", ""),
             credentials.get("admin_password", ""),
         )

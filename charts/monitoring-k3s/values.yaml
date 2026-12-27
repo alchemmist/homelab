@@ -111,8 +111,8 @@ serviceProbes:
       module: http_2xx
       alertName: SocratServiceSearxngUnavailable
     - id: vllm
-      title: vLLM
-      url: http://vllm.llm.svc.cluster.local:8000/health
+      title: Muse Glimmer
+      url: http://muse.llm.svc.cluster.local:8000/health
       module: http_2xx
       alertName: SocratServiceVllmUnavailable
     - id: rancher
@@ -181,14 +181,14 @@ serviceProbes:
       alertName: SocratServiceLitellmBrandingUnavailable
     - id: syncthing-0
       title: Syncthing 0
-      url: http://10.250.0.1:18444/healthz
+      url: http://private-gateway-health-socrat-0.syncthing.svc.cluster.local:18444/healthz
       module: http_2xx
       alertName: SocratServiceSyncthingUnavailable
       group: syncthing
       node: socrat-0
     - id: nfs
       title: NFS storage
-      url: 192.168.0.23:2049
+      url: nfs-server.storage.svc.cluster.local:2049
       module: tcp_connect
       alertName: SocratServiceNfsUnavailable
     - id: n8n

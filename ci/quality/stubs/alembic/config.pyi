@@ -1,0 +1,6 @@
+# Typed surface of the alembic configuration object the transfer gate builds.
+
+
+class Config:
+    def __init__(self, file: str = ...) -> None: ...
+    def set_main_option(self, name: str, value: str) -> None: ...

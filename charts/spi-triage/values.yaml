@@ -1,9 +1,6 @@
 ---
 serviceClusterIP: ""
-# Full-service image is activated only after a protected, naturally drained release.
 tokenAccountingMode: byte-bound-v1
-brokerImage:
-  pragent/pr-agent:0.49.0-github_app@sha256:b57649785c4366eed39aab698f6d0fe944fa21cb7c2312ddc9bc8e4db2192a60
 nodeName: socrat-1
 writeEnabled: true
 storageSize: 2Gi
@@ -12,6 +9,7 @@ appSecretName: pr-agent
 brokerNamespace: pr-agent
 grafanaUrl: http://kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local
 dispatchEnabled: true
+rabbitDispatchEnabled: false
 telegramLinksEnabled: true
 s3Evidence:
   publicOrigin: https://spi-evidence.socrat.alchemmist.xyz
@@ -26,16 +24,12 @@ queueUI:
   nodeName: socrat-3
   authEgressCIDRs: []
   oidc:
-    enabled: false
+    enabled: true
     existingSecret: spi-queue-oidc
-legacyImage:
-  python:3.13-alpine@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8
-legacyImagePullSecrets: []
-bundleEnabled: false
 image:
   repository: harbor.socrat.alchemmist.xyz/homelab/spi-triage
-  tag: 30004397bf5b8ec9fffc207d1996f2aaa28fd09a
-  digest: sha256:27701a24d3dafb8c90367e9b0c7367f41d966abaaaee8aefb20ed2aab62714fc
+  tag: 022580e342667ee0f90d5231b42d52d30d31d674
+  digest: sha256:5639c57de93f7dcc492258b45c2ae6317d1463d0e3a8cada66d9e103e1e03758
 imagePullSecrets:
   - name: spi-triage-harbor-pull
 

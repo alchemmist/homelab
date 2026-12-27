@@ -8,9 +8,12 @@ import yaml
 
 from ci.quality import public_dns_single_name as audit
 
+DISTINCT_DIGESTS = 2
+
 
 @pytest.mark.parametrize("site", ["home", "nl", "moscow"])
-def test_summary_retains_exact_baseline_identity(site):
+def test_summary_retains_exact_baseline_identity(site: str) -> None:
+    """Keep serial, digest and candidate identity across rehearsal states."""
     catalog = yaml.safe_load(audit.CATALOG.read_text())
     render = runpy.run_path(str(audit.ROOT / "ansible/scripts/public_dns_zone.py"))["render"]
     digests = set()
@@ -22,4 +25,4 @@ def test_summary_retains_exact_baseline_identity(site):
         assert result["candidate"] == [catalog["replicas"][site]["publicIP"]]
         with pytest.raises(ValueError, match="does not match"):
             audit.rehearse(catalog, site, 43, digest)
-    assert len(digests) == 2
+    assert len(digests) == DISTINCT_DIGESTS

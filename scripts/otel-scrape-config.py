@@ -187,6 +187,19 @@ def retire_switcher_probe(scrape: _JSON) -> _JSON:
     return result
 
 
+def refresh_http_probe(
+    job: _JSON, targets: list[_JSON], service: str, previous: str, label: str
+) -> None:
+    """Accept only the previous or current HTTP probe before refreshing its target."""
+    (target,) = (t for t in targets if t["id"] == service)
+    desired = {"module": ["http_2xx"], "target": [target["url"]]}
+    legacy = {"module": ["http_2xx"], "target": [previous]}
+    if target["module"] != "http_2xx" or job.get("params") not in (legacy, desired):
+        msg = f"Unrecognized {label} probe"
+        raise ValueError(msg)
+    job["params"] = desired
+
+
 def refresh_public_edge_probe(scrape: _JSON) -> _JSON:
     """Keep captured native scrape bundles aligned with the owned VPS probe."""
     targets = cast(
@@ -211,6 +224,23 @@ def refresh_public_edge_probe(scrape: _JSON) -> _JSON:
             for rule in cast("list[_JSON]", job.get("relabel_configs", []))
             if rule.get("target_label") == "service_id"
         ]
+        if identity == ["vllm"]:
+            refresh_http_probe(
+                job, targets, "vllm", "http://vllm.llm.svc.cluster.local:8000/health", "Muse"
+            )
+            continue
+        if identity == ["syncthing-0"]:
+            refresh_http_probe(
+                job, targets, "syncthing-0", "http://10.250.0.1:18444/healthz", "socrat-0 gateway"
+            )
+        if identity == ["nfs"]:
+            target = next(t for t in targets if t["id"] == "nfs")
+            desired = {"module": ["tcp_connect"], "target": [target["url"]]}
+            legacy = {"module": ["tcp_connect"], "target": ["192.168.0.23:2049"]}
+            if job.get("params") not in (legacy, desired):
+                msg = "Unrecognized NFS probe"
+                raise ValueError(msg)
+            job["params"] = desired
         if identity == ["lms"]:
             target = next(t for t in targets if t["id"] == "lms")
             params = job["params"]
@@ -474,6 +504,8 @@ def distribute_source_pools(
             if reference not in cast("list[object]", contract["requiredSecretKeys"]):
                 cast("list[object]", contract["requiredSecretKeys"]).append(reference)
         translated.update(scrape_interval="5s", scrape_timeout="4s")
+        if jobs and jobs <= {"apiserver", "kubelet"}:
+            translated.update(scrape_interval="30s", scrape_timeout="25s")
         references: set[str] = assets(translated)
         mounts.update(references)
         record = {

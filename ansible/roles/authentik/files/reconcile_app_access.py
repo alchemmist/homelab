@@ -57,14 +57,14 @@ def require(ok: object, message: str) -> None:
 def mapping_view(value: object, message: str) -> Row:
     """Return a reviewed document section, refusing anything but a mapping."""
     if not isinstance(value, dict):
-        raise RuntimeError(message)
+        raise TypeError(message)
     return typing.cast("Row", value)
 
 
 def text_view(value: object, message: str) -> str:
     """Return a reviewed document field, refusing anything but text."""
     if not isinstance(value, str):
-        raise RuntimeError(message)
+        raise TypeError(message)
     return value
 
 
@@ -447,8 +447,8 @@ def execute(
             now = rows(reader, "policies/bindings/?target=" + target)
             expected_bindings = [b for b in current["policies/bindings/"] if b["target"] == target]
             require(
-                sorted(now, key=lambda b: b["pk"])
-                == sorted(expected_bindings, key=lambda b: b["pk"]),
+                sorted(now, key=lambda b: str(b["pk"]))
+                == sorted(expected_bindings, key=lambda b: str(b["pk"])),
                 "Binding CAS drift",
             )
             made = created(
@@ -585,8 +585,9 @@ def main() -> None:
         args.public_edge if h == "auth.socrat.alchemmist.xyz" else h, *a, **kw
     )
     api = api_for(args.root)
-    with open(args.root / "app-access.lock", "a") as lock:
-        os.chmod(lock.name, 0o600)
+    lock_path = args.root / "app-access.lock"
+    with lock_path.open("a") as lock:
+        lock_path.chmod(0o600)
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         services = json.loads((args.root / "services.json").read_text())
         state = inventory(cast("Reader", api))
@@ -613,7 +614,7 @@ def main() -> None:
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(value, indent=2))
             tmp.chmod(0o600)
-            os.replace(tmp, path)
+            tmp.replace(path)
             require(json.loads(path.read_text()) == value, "Receipt verification failed")
 
         print("PRIVATE_RECEIPT", directory, flush=True)

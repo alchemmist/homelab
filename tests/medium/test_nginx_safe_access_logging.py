@@ -4,11 +4,13 @@ import re
 import subprocess
 import unittest
 from pathlib import Path
+from typing import cast
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 CHARTS = ("private-gateway", "img-proxy", "litellm-infra", "socrat-home")
+GATEWAY_HTTPS_PORT = 18443
 
 
 class SafeNginxLoggingTests(unittest.TestCase):
@@ -69,13 +71,19 @@ class SafeNginxLoggingTests(unittest.TestCase):
         gateway = next(
             doc for doc in self.render("private-gateway") if doc and doc.get("kind") == "DaemonSet"
         )
-        container = gateway["spec"]["template"]["spec"]["containers"][0]
+        spec = cast("dict[str, object]", gateway["spec"])
+        template = cast("dict[str, object]", spec["template"])
+        pod_spec = cast("dict[str, object]", template["spec"])
+        containers = cast("list[object]", pod_spec["containers"])
+        container = cast("dict[str, object]", containers[0])
         assert container["resources"] == {
             "requests": {"cpu": "50m", "memory": "128Mi"},
             "limits": {"memory": "512Mi"},
         }
-        assert gateway["spec"]["template"]["spec"]["hostNetwork"] is True
-        assert container["ports"][0]["containerPort"] == 18443
+        assert pod_spec["hostNetwork"] is True
+        ports = cast("list[object]", container["ports"])
+        port = cast("dict[str, object]", ports[0])
+        assert port["containerPort"] == GATEWAY_HTTPS_PORT
 
     def test_real_nginx_http_syntax(self) -> None:
         """The rendered logging directives pass real nginx syntax checks.
@@ -123,6 +131,7 @@ class SafeNginxLoggingTests(unittest.TestCase):
                     input=candidate,
                     text=True,
                     capture_output=True,
+                    check=True,
                 )
                 assert result.returncode == 0, f"{chart}: nginx syntax rejected"
 

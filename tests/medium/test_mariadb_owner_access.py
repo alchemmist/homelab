@@ -27,7 +27,8 @@ def test_owner_read_covers_exactly_the_managed_databases() -> None:
             if doc["kind"] == "Grant" and spec.get("username") == "pma_alchemmist":
                 if spec["privileges"] == ["SHOW DATABASES"]:
                     continue
-                assert spec["privileges"] == ["SELECT"] and not spec.get("grantOption")
+                assert spec["privileges"] == ["SELECT"]
+                assert not spec.get("grantOption")
                 assert spec["table"] == "*"
                 readable.add(spec["database"])
     assert readable == databases

@@ -11,35 +11,65 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 GENERATED = {"quality-graph.yml", "quality-graph-push.yml", "quality-graph-publish.yml"}
+RELEASE_PUSH = {
+    "spi-release.yml": {"branches": ["main"]},
+    "moex-release.yml": {
+        "branches": ["main"],
+        "paths": ["services/moex/**", ".github/workflows/moex-release.yml"],
+    },
+}
 LEGACY = {
     "entrance-renewal-wire.yml",
     "issued-entrance-wire.yml",
     "public-route-witness.yml",
     "runner-entrance-loss.yml",
     "syncthing-browser-wire.yml",
-    "spi-release.yml",
+    *RELEASE_PUSH,
 }
 
 
+def workflow_events(path: Path) -> object:
+    """Keep plain keys such as `on` as text, without permitting unsafe constructors."""
+    loader = yaml.SafeLoader(path.read_text())
+    loader.yaml_implicit_resolvers = {}
+    try:
+        document = loader.get_single_data()
+    finally:
+        loader.dispose()
+    return document["on"]
+
+
 def main() -> None:
-    """Keep grandfathered operational triggers out of PR and push CI."""
+    """Validate operational triggers independently of generated CI."""
     seen = {
         p.name
         for p in (ROOT / ".github/workflows").iterdir()
         if p.suffix.lower() in {".yaml", ".yml"}
     }
     if diff := seen ^ (GENERATED | LEGACY):
-        raise SystemExit(f"Workflow inventory drift: {sorted(diff)}; declare CI in qg.yaml")
+        msg = f"Workflow inventory drift: {sorted(diff)}; declare CI in qg.yaml"
+        raise SystemExit(msg)
 
     for name in LEGACY:
-        data = yaml.load((ROOT / ".github/workflows" / name).read_text(), Loader=yaml.BaseLoader)
-        triggers = data["on"]
-        events = {triggers} if isinstance(triggers, str) else set(triggers)
+        triggers = workflow_events(ROOT / ".github/workflows" / name)
+        if isinstance(triggers, str):
+            events = {triggers}
+        elif isinstance(triggers, (dict, list)):
+            events = set(triggers)
+        else:
+            msg = f"Invalid workflow trigger declaration in {name}"
+            raise SystemExit(msg)
         expected = {"workflow_dispatch"}
         if name == "entrance-renewal-wire.yml":
             expected.add("schedule")
+        if name in RELEASE_PUSH:
+            expected.add("push")
+            if not isinstance(triggers, dict) or triggers.get("push") != RELEASE_PUSH[name]:
+                msg = f"Release push trigger drift in {name}"
+                raise SystemExit(msg)
         if events != expected:
-            raise SystemExit(f"Non-QG event trigger drift in {name}: {sorted(events)}")
+            msg = f"Non-QG event trigger drift in {name}: {sorted(events)}"
+            raise SystemExit(msg)
 
 
 if __name__ == "__main__":

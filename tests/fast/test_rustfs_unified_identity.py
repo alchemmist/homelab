@@ -46,14 +46,13 @@ class IdentityGuards(unittest.TestCase):
             assert guard in source
         tree = ast.parse(source)
         for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-                if isinstance(node.func.value, ast.Name) and node.func.value.id in (
-                    "human",
-                    "native",
-                    "scope",
-                    "app_native",
-                ):
-                    assert node.func.attr not in ("save", "delete", "update")
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id in ("human", "native", "scope", "app_native")
+            ):
+                assert node.func.attr not in ("save", "delete", "update")
         assert "if __name__" not in source
         assert "hashlib.sha256(provider.client_secret.encode()).hexdigest()" in source
         assert "cookie_secret" not in source
@@ -67,6 +66,8 @@ class IdentityGuards(unittest.TestCase):
         spec = importlib.util.spec_from_file_location(
             "unified_identity", ROOT / "scripts/rustfs/unified_identity.py"
         )
+        assert spec is not None
+        assert spec.loader is not None
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         expected = module.authority(module.HOST)
@@ -81,7 +82,7 @@ class IdentityGuards(unittest.TestCase):
             "//rustfs.socrat.alchemmist.xyz",
             "https://user:secret@rustfs.socrat.alchemmist.xyz",
         ):
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="invalid provider origin"):
                 module.authority(url)
         assert "actual['client_id']" in ast.unparse(
             ast.parse((ROOT / "scripts/rustfs/unified_identity.py").read_text())

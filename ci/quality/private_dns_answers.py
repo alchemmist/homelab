@@ -169,7 +169,8 @@ def check_case(
 ) -> None:
     """Run one dig batch inside the approved Pod and verify its answers."""
     if transport not in {"udp", "tcp"}:
-        raise ValueError("unsupported DNS transport")
+        message = "unsupported DNS transport"
+        raise ValueError(message)
     svc = json.loads(
         common.command(
             [*KUBE, "get", "service", f"authority-{label}-probe", "-o", "json"], timeout=15

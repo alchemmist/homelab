@@ -6,7 +6,6 @@ from pathlib import Path
 NAME = "moscow-private-direct-pair-check"
 NS = "traefik-moscow"
 MESH = "10.250.0.40"
-# No low ports, wildcard, or public IP. No CAP_NET_BIND_SERVICE needed.
 PORTS = {
     "web": ("tcp", 49580, 80),
     "sharedweb": ("tcp", 49543, 443),
@@ -19,14 +18,19 @@ PORTS = {
 }
 
 
-def render():
+def render() -> dict[str, object]:
+    """Render the ConfigMap and Pod pair with mesh-only, high-port entrypoints.
+
+    No low ports, wildcards or public IPs appear, so no
+    CAP_NET_BIND_SERVICE is ever needed.
+    """
     import yaml
 
     root = Path(__file__).resolve().parents[3]
-    image = yaml.safe_load((root / "charts/traefik-moscow/values.yaml").read_text())[
-        "image"
-    ]
-    dynamic = {p: {"routers": {}, "services": {}} for p in ("tcp", "udp")}
+    image = yaml.safe_load((root / "charts/traefik-moscow/values.yaml").read_text())["image"]
+    dynamic: dict[str, dict[str, dict[str, object]]] = {
+        proto: {"routers": {}, "services": {}} for proto in ("tcp", "udp")
+    }
     args = [
         "--global.checknewversion=false",
         "--global.sendanonymoususage=false",
@@ -90,9 +94,7 @@ def render():
                             {
                                 "configMap": {
                                     "name": "moscow-local-sni",
-                                    "items": [
-                                        {"key": "monori.yaml", "path": "web.yaml"}
-                                    ],
+                                    "items": [{"key": "monori.yaml", "path": "web.yaml"}],
                                 }
                             },
                             {
@@ -116,9 +118,7 @@ def render():
                     "image": image,
                     "imagePullPolicy": "Never",
                     "args": args,
-                    "volumeMounts": [
-                        {"name": "config", "mountPath": "/entry", "readOnly": True}
-                    ],
+                    "volumeMounts": [{"name": "config", "mountPath": "/entry", "readOnly": True}],
                     "resources": {
                         "requests": {"cpu": "30m", "memory": "48Mi"},
                         "limits": {"memory": "192Mi"},

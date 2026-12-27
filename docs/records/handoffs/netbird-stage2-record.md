@@ -62,7 +62,7 @@ never retries a mutation, uses loopback forwarding, and restores PAT issuance of
 The already-completed bootstrap **must not be rerun**. Its separate configure-idp
 operation is gated on an already-reconciled dedicated Authentik journal.
 
-Offline checks: `tests/test_netbird_private_stage2.py`,
-`tests/test_netbird_control_plane.py` and `tests/test_netbird_oidc.py`:
+Offline checks: `tests/fast/netbird/test_netbird_private_stage2.py`,
+`tests/medium/netbird/test_netbird_control_plane.py` and `tests/medium/netbird/test_netbird_oidc.py`:
 **29 passed, 4 subtests passed**. Private final readback is stored at
 remote `~/.local/state/netbird-internal-stage/journal/stage2-readback.json`.

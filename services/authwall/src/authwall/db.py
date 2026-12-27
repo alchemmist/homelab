@@ -48,7 +48,7 @@ class Database:
         """Record the processing outcome (status, dimensions, or error) for a row."""
         raise NotImplementedError
 
-    def set_active(self, wallpaper_id: str, active: bool) -> None:
+    def set_active(self, wallpaper_id: str, *, active: bool) -> None:
         """Mark one wallpaper as the active (or inactive) selection."""
         raise NotImplementedError
 
@@ -128,7 +128,7 @@ class SQLiteDB(Database):
             )
 
     @override
-    def set_active(self, wallpaper_id: str, active: bool) -> None:
+    def set_active(self, wallpaper_id: str, *, active: bool) -> None:
         """Mark one wallpaper as the active (or inactive) selection."""
         with self._conn() as conn:
             conn.execute("UPDATE wallpaper SET active=? WHERE id=?", (int(active), wallpaper_id))
@@ -182,6 +182,33 @@ class PostgresDB(Database):
     def _conn(self) -> psycopg.Connection[tuple[object, ...]]:
         """Open a fresh autocommit connection to the Postgres database."""
         return psycopg.connect(self.url, autocommit=True)
+
+    def enqueue(self, wallpaper_id: str, filename: str) -> None:
+        """Use the row itself as the durable outbox, distinct from legacy uploads."""
+        with self._conn() as conn:
+            conn.execute(
+                "INSERT INTO wallpaper (id, filename, status) VALUES (%s, %s, 'queued')",
+                (wallpaper_id, filename),
+            )
+
+    def next_ticket(self) -> str | None:
+        """Select only unclaimed new uploads, never old processing rows."""
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT id FROM wallpaper WHERE status='queued' ORDER BY created_at,id LIMIT 1"
+            ).fetchone()
+            return str(row[0]) if row else None
+
+    def claim_ticket(self, wallpaper_id: str) -> bool:
+        """Commit ownership before settlement even across concurrent consumers."""
+        with self._conn() as conn:
+            return (
+                conn.execute(
+                    "UPDATE wallpaper SET status='processing' WHERE id=%s AND status='queued'",
+                    (wallpaper_id,),
+                ).rowcount
+                == 1
+            )
 
     @override
     def insert(self, wallpaper_id: str, filename: str) -> None:
@@ -260,7 +287,7 @@ class PostgresDB(Database):
             )
 
     @override
-    def set_active(self, wallpaper_id: str, active: bool) -> None:
+    def set_active(self, wallpaper_id: str, *, active: bool) -> None:
         """Mark one wallpaper as the active (or inactive) selection."""
         with self._conn() as conn:
             conn.execute("UPDATE wallpaper SET active=%s WHERE id=%s", (active, wallpaper_id))
@@ -287,12 +314,15 @@ class PostgresDB(Database):
             return [str(row[0]) for row in cur.fetchall()]
 
 
+DEFAULT_SQLITE = "/tmp/authwall.sqlite"
+
+
 def open_db() -> Database:
     """Return the configured backend: Postgres when DATABASE_URL points there."""
     url = os.environ.get("DATABASE_URL", "")
     if url.startswith("postgres"):
         return PostgresDB(url)
-    return SQLiteDB(os.environ.get("WALLPAPER_SQLITE", "/tmp/authwall.sqlite"))
+    return SQLiteDB(os.environ.get("WALLPAPER_SQLITE", DEFAULT_SQLITE))
 
 
 def new_id() -> str:

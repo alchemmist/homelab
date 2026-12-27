@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import json
+import sys
 from typing import cast
 from urllib.parse import urlencode
 
@@ -40,16 +41,17 @@ def sync(relative: str) -> dict[str, object]:
     template = json.loads((BASE / relative).read_text())
     w = render(template, mapping)
     matches: list[dict[str, object]] = []
-    cursor = None
-    seen = set()
+    cursor: object | None = None
+    seen: set[object] = set()
     while True:
-        query = {"limit": 250}
-        if cursor:
+        query: dict[str, object] = {"limit": 250}
+        if cursor is not None:
             query["cursor"] = cursor
         page = api("GET", "workflows?" + urlencode(query))
-        matches.extend(x for x in page["data"] if x["name"] == w["name"])
+        data = cast("list[dict[str, object]]", page["data"])
+        matches.extend(x for x in data if x["name"] == w["name"])
         cursor = page.get("nextCursor")
-        if not cursor:
+        if not isinstance(cursor, str) or not cursor:
             break
         if cursor in seen:
             msg = "Repeated workflow pagination cursor"
@@ -64,15 +66,12 @@ def sync(relative: str) -> dict[str, object]:
     if matches and matches[0]["active"]:
         msg = "Deactivate explicitly before syncing"
         raise RuntimeError(msg)
-    result = cast(
-        "dict[str, object]",
-        api(
-            "PUT" if matches else "POST",
-            "workflows/" + cast("str", matches[0]["id"]) if matches else "workflows",
-            {k: w[k] for k in ["name", "nodes", "connections", "settings"]},
-        ),
+    result = api(
+        "PUT" if matches else "POST",
+        "workflows/" + cast("str", matches[0]["id"]) if matches else "workflows",
+        {k: w[k] for k in ["name", "nodes", "connections", "settings"]},
     )
-    print("Workflow synced inactive:", result["id"], result["name"])
+    sys.stdout.write(f"Workflow synced inactive: {result['id']} {result['name']}\n")
     return result
 
 

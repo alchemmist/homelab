@@ -7,6 +7,13 @@ import shutil
 import subprocess
 from pathlib import Path
 
+FULL_PERCENT = 100
+
+
+def invalid_utilization() -> ValueError:
+    """Describe one out-of-range utilization reading."""
+    return ValueError("invalid GPU utilization")
+
 
 def sample() -> dict[str, object]:
     """Return the current GPU sample as a waybar JSON object."""
@@ -27,9 +34,8 @@ def sample() -> dict[str, object]:
             row = next(csv.reader(result.stdout.splitlines(), skipinitialspace=True))
             name, usage, temperature, used, total = (value.strip() for value in row)
             percentage = float(usage)
-            if not 0 <= percentage <= 100:
-                msg = "invalid GPU utilization"
-                raise ValueError(msg)
+            if not 0 <= percentage <= FULL_PERCENT:
+                raise invalid_utilization()
             return {
                 "text": f"GPU {percentage:.0f}%",
                 "percentage": round(percentage),
@@ -43,11 +49,11 @@ def sample() -> dict[str, object]:
             pass
     for path in sorted(Path("/sys/class/drm").glob("card*/device/gpu_busy_percent")):
         try:
-            usage = int(path.read_text().strip())
-            if 0 <= usage <= 100:
+            load = int(path.read_text().strip())
+            if 0 <= load <= FULL_PERCENT:
                 return {
-                    "text": f"GPU {usage}%",
-                    "percentage": usage,
+                    "text": f"GPU {load}%",
+                    "percentage": load,
                     "tooltip": "GPU load",
                     "class": "active",
                 }

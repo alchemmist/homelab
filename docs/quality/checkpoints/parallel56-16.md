@@ -1,6 +1,6 @@
 # Lane 16 checkpoint
 
-Parent base `03bb16146e5d23ddb083aa170bdce1cc18c779d6`. First committed repair is `tests/test_otel_socrat4_cpu_tuning.py`.
+Parent base `03bb16146e5d23ddb083aa170bdce1cc18c779d6`. First committed repair is `tests/fast/otel/test_otel_socrat4_cpu_tuning.py`.
 
 ## Pinned checks
 

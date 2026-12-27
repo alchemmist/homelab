@@ -174,7 +174,7 @@ this is not a claim that the boot log contains no warnings.
 6. Only after successful validation enable wireless autoconnect and plan
    normal boot persistence. Until then, the kernel safety guard stays in place.
 
-`tests/test_alx_tx_guard.py` extracts the actual TX-cleanup function from
+`tests/medium/hosts/test_alx_tx_guard.py` extracts the actual TX-cleanup function from
 `ALX_SOURCE` and compiles a C harness. The old implementation times out for
 indices256 and65535; the patched Debian source passes those and valid wrap,
 empty, and budget cases. This test does not validate the complete hardware.

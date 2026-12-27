@@ -101,9 +101,7 @@ def serve() -> None:
 
 def cmd(*a: str) -> str:
     """Run one fixture command and return its stripped stdout."""
-    return subprocess.check_output(
-        a, text=True, stderr=subprocess.PIPE, timeout=20
-    ).strip()
+    return subprocess.check_output(a, text=True, stderr=subprocess.PIPE, timeout=20).strip()
 
 
 def observe(
@@ -218,9 +216,7 @@ def start_fixture() -> contextlib.ExitStack:
     for ip in (UP, PUBLIC, "10.250.0.40"):
         cmd("ip", "-n", NS, "addr", "add", ip + "/32", "dev", "lo")
     cmd("ip", "-n", NS, "link", "set", "lo", "up")
-    proc = subprocess.Popen(
-        ["ip", "netns", "exec", NS, sys.executable, __file__, "serve"]
-    )
+    proc = subprocess.Popen(["ip", "netns", "exec", NS, sys.executable, __file__, "serve"])
     stack.callback(proc.wait, 5)
     stack.callback(proc.terminate)
 
@@ -266,8 +262,7 @@ def run() -> None:
         diagnosis = field_map(s["failure_diagnosis"])
         require(
             s["direct_refusals"] == SEEDED_FAILURES
-            and field_map(diagnosis["upstream_probe"]).get("http_status")
-            == SWITCHING_PROTOCOLS,
+            and field_map(diagnosis["upstream_probe"]).get("http_status") == SWITCHING_PROTOCOLS,
             "four refusals with a healthy upstream should defer on owner proof",
         )
         (LAB / "bad").unlink()

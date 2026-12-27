@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import override
 
 RUNNER = Path(__file__).resolve().parents[2] / "charts/open-terminal/files/browser_test_runner.py"
 
@@ -19,6 +20,7 @@ RUNNER = Path(__file__).resolve().parents[2] / "charts/open-terminal/files/brows
 class BrowserTestRunnerTests(unittest.TestCase):
     """Exercise the browser test runner's process and lifecycle handling."""
 
+    @override
     def setUp(self) -> None:
         """Create a scratch directory, pidfile and process registries."""
         self.directory = tempfile.TemporaryDirectory()
@@ -26,6 +28,7 @@ class BrowserTestRunnerTests(unittest.TestCase):
         self.runners: list[subprocess.Popen[bytes]] = []
         self.children: list[subprocess.Popen[bytes]] = []
 
+    @override
     def tearDown(self) -> None:
         """Kill and reap every spawned runner and child process."""
         for process in self.runners + self.children:
@@ -37,7 +40,7 @@ class BrowserTestRunnerTests(unittest.TestCase):
                 os.kill(int(self.pidfile.read_text()), signal.SIGKILL)
         self.directory.cleanup()
 
-    def launch(self, body, timeout=5) -> subprocess.Popen[bytes]:
+    def launch(self, body: str, timeout: float = 5) -> subprocess.Popen[bytes]:
         """Start the runner wrapping a python -c body and register it."""
         process = subprocess.Popen(
             [
@@ -56,13 +59,21 @@ class BrowserTestRunnerTests(unittest.TestCase):
 
     def child_code(self) -> str:
         """Return child code that ignores SIGTERM and records its pid."""
-        return f'import os,signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); open({str(self.pidfile)!r}, "w").write(str(os.getpid())); time.sleep(60)'
+        return (
+            "import os,signal,time; "
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+            f"open({str(self.pidfile)!r}, "
+            f'"w").write(str(os.getpid())); time.sleep(60)'
+        )
 
     def parent_code(self, tail: str) -> str:
         """Return parent code spawning the detached child then the tail."""
         return (
-            "import subprocess,sys,time,pathlib; "
-            f'subprocess.Popen([sys.executable,"-c",{self.child_code()!r}],start_new_session=True); '
+            "import subprocess, "
+            "sys,time,pathlib; "
+            f"subprocess.Popen("
+            f'[sys.executable,"-c",{self.child_code()!r}],'
+            "start_new_session=True); "
             f"p=pathlib.Path({str(self.pidfile)!r}); "
             "\nwhile not p.exists(): time.sleep(.01)\n" + tail
         )

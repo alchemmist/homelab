@@ -17,7 +17,6 @@ import yaml
 from ci.quality.common import (
     ROOT,
     command,
-    frozen_source_files,
     owned,
     tracked,
     use_project_tools,
@@ -509,7 +508,6 @@ def verify_historical_debt() -> None:
 
 def verify_configuration() -> None:
     """Fail if any part of the pinned strict policy does not hold."""
-    frozen_source_files()
     use_project_tools()
     data = policy()
     verify_ruff_policy()

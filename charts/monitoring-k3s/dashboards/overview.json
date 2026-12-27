@@ -8,7 +8,7 @@
   "timezone": "browser",
   "schemaVersion": 39,
   "version": 4,
-  "refresh": "5s",
+  "refresh": "30s",
   "time": {
     "from": "now-3h",
     "to": "now"
@@ -334,7 +334,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Non-idle logical CPU cores and total logical cores observed by node-exporter. CPU usage is averaged over the rate interval; capacity is host CPU capacity, not Kubernetes allocatable CPU. Duplicate exporter identities are averaged per node and CPU. Missing measurements are not replaced with zero. Offline nodes can remain visible until their last series becomes stale.",
+      "description": "Non-idle logical CPU cores and total logical cores observed by node-exporter. CPU usage is averaged over the rate interval; capacity is host CPU capacity, not Kubernetes allocatable CPU. Duplicate exporter identities are averaged per node and CPU. Missing measurements are not replaced with zero. Offline nodes can remain visible until their last series becomes stale. The cluster percentage includes only cores with a measurable idle rate. Newly observed cores can appear in capacity before their second sample.",
       "id": 27,
       "title": "CPU utilization",
       "type": "gauge",
@@ -347,13 +347,15 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "label_replace((100 * (sum(1 - avg by(instance,cpu)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))) / (count(avg by(instance,cpu)(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"})))), \"resource\", \"CPU\", \"\", \"\")",
+          "interval": "15s",
+          "expr": "label_replace((100 * avg(1 - avg by(instance,cpu)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))), \"resource\", \"CPU\", \"\", \"\")",
           "instant": true,
           "format": "table",
           "legendFormat": "Percent"
         },
         {
           "refId": "B",
+          "interval": "15s",
           "expr": "round((sum(1 - avg by(instance,cpu)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))) / 1 * 10) / 10",
           "instant": true,
           "format": "table",
@@ -823,7 +825,7 @@
         "w": 8,
         "h": 8
       },
-      "description": "Non-idle CPU time as a percentage of all logical CPU capacity on each node, averaged over the automatic rate interval. Includes I/O wait. Near 100% means little idle CPU time remains; it does not distinguish computation from waiting for I/O. Cluster is weighted by logical CPU count or total physical memory rather than giving equally weighted nodes.",
+      "description": "Non-idle CPU time as a percentage of all logical CPU capacity on each node, averaged over the automatic rate interval. Includes I/O wait. Near 100% means little idle CPU time remains; it does not distinguish computation from waiting for I/O. Cluster is weighted by logical CPU count or total physical memory rather than giving equally weighted nodes. The cluster percentage includes only cores with a measurable idle rate. Newly observed cores can appear in capacity before their second sample.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -831,6 +833,7 @@
       "targets": [
         {
           "refId": "A",
+          "interval": "15s",
           "expr": "avg by (nodename) ((100 * (1 - avg by(instance)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))) * on(instance) group_left(nodename) max by (instance, nodename) (node_uname_info{job=\"node-exporter\"}))",
           "legendFormat": "{{nodename}}",
           "instant": false,
@@ -838,7 +841,8 @@
         },
         {
           "refId": "B",
-          "expr": "100 * (sum(1 - avg by(instance,cpu)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))) / (count(avg by(instance,cpu)(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"})))",
+          "interval": "15s",
+          "expr": "100 * avg(1 - avg by(instance,cpu)(rate(node_cpu_seconds_total{job=\"node-exporter\",mode=\"idle\"}[$__rate_interval])))",
           "instant": false,
           "format": "time_series",
           "legendFormat": "Cluster"
@@ -3889,7 +3893,7 @@
       "id": 333,
       "title": "",
       "type": "stat",
-      "description": "NFS storage: tcp_connect probe of 192.168.0.23:2049 every 30 seconds, with an 8-second timeout. Firing after 2 minutes of failed probes. Green means successful check, orange means a failed check awaiting the firing duration, red means Firing, and gray means no fresh probe or rule evaluation. Click to open this service alert. Checks run inside the cluster; TCP confirms a listening port only, and these checks do not verify public DNS, external ingress or an authenticated VPN tunnel.",
+      "description": "NFS storage: tcp_connect probe of nfs-server.storage.svc.cluster.local:2049 every 5 seconds, with a 3-second probe timeout. Firing after 2 minutes of failed probes. Green means successful check, orange means a failed check awaiting the firing duration, red means Firing, and gray means no fresh probe or rule evaluation. Click to open this service alert. Checks run inside the cluster; TCP confirms a listening port only, and these checks do not verify public DNS, external ingress or an authenticated VPN tunnel.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -4174,7 +4178,9 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "maxDataPoints": 480,
+      "interval": "30s"
     },
     {
       "id": 23,
@@ -4275,6 +4281,7 @@
       "targets": [
         {
           "refId": "A",
+          "interval": "30s",
           "expr": "sum by(code)(rate(apiserver_request_total{job=\"apiserver\"}[$__rate_interval]))",
           "legendFormat": "HTTP {{code}}",
           "instant": false,
@@ -4310,7 +4317,324 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "maxDataPoints": 480,
+      "interval": "30s"
+    },
+    {
+      "id": 334,
+      "type": "row",
+      "title": "Pod phases and API responses · percentage breakdown",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 335,
+      "title": "Pods · phase share",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 45,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Share of pods excluding Succeeded. Running does not imply Ready. Failed includes retained pods from previous jobs. See Pods by phase for counts.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "panelId": 22,
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 100,
+            "spanNulls": false,
+            "showPoints": "never",
+            "gradientMode": "none",
+            "stacking": {
+              "mode": "percent",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Running"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#397C25"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pending"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F6CB51"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Unknown"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#EF762E"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Failed"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#DA3429"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "mode": "outer",
+            "byField": "Time"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "Time": 0,
+              "Running": 1,
+              "Pending": 2,
+              "Unknown": 3,
+              "Failed": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 336,
+      "title": "Kubernetes API · response share",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 45,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Share of the request rate by HTTP status class over the automatic rate interval. Gaps indicate no measured traffic or missing data. See Kubernetes API requests for rates by code.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "interval": "30s",
+          "expr": "sum by (class) (label_replace(rate(apiserver_request_total{job=\"apiserver\",code=~\"[1-5][0-9]{2}\"}[$__rate_interval]), \"class\", \"$1\", \"code\", \"([1-5])[0-9]{2}\"))",
+          "legendFormat": "{{class}}xx",
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 100,
+            "spanNulls": false,
+            "showPoints": "never",
+            "gradientMode": "none",
+            "stacking": {
+              "mode": "percent",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "2xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#397C25"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "1xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#83AF40"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "3xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F6CB51"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "4xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#EF762E"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "5xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#DA3429"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "maxDataPoints": 480,
+      "interval": "30s",
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "mode": "outer",
+            "byField": "Time"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "Time": 0,
+              "2xx": 1,
+              "1xx": 2,
+              "3xx": 3,
+              "4xx": 4,
+              "5xx": 5
+            }
+          }
+        }
+      ]
     }
   ],
   "links": [
@@ -4352,6 +4676,12 @@
       "url": "/d/socrat-traffic-light",
       "type": "link",
       "keepTime": true
+    },
+    {
+      "title": "Live · Pods and API (3h)",
+      "url": "/d/socrat-live-breakdown",
+      "type": "link",
+      "keepTime": false
     }
   ],
   "templating": {

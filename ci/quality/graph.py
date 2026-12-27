@@ -43,6 +43,11 @@ def workflow_style(source: str) -> str:
                 replacement = json.dumps(value, ensure_ascii=False)
         result = result[:start] + replacement + result[end:]
     result = result.rstrip("\n") + "\n...\n"
+    if "operation: approval-gate" in result:
+        result = result.replace(
+            "      pull-requests: read\n",
+            "      pull-requests: read  # Read the PR approval ledger before running this check.\n",
+        )
     if json.dumps(yaml.safe_load(source)) != json.dumps(yaml.safe_load(result)):
         msg = "Formatting changed the generated workflow"
         raise ValueError(msg)
@@ -82,8 +87,11 @@ def workflow_shell_policy(source: str) -> str:
         for line in script.splitlines(keepends=True):
             if marker in line:
                 indent = line[: len(line) - len(line.lstrip())]
-                line = line.replace(marker, '" \\\n' + indent + '"${GITHUB_API_URL:?}/${api}"')
-            lines.append(line)
+                lines.append(
+                    line.replace(marker, '" \\\n' + indent + '"${GITHUB_API_URL:?}/${api}"')
+                )
+            else:
+                lines.append(line)
         result = result[:start] + "".join(lines) + result[end:]
     return result
 

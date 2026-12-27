@@ -1,0 +1,9 @@
+---
+exporters:
+  otlp_http/loki:
+    sending_queue:
+      batch:
+        sizer: items
+        min_size: 16
+        max_size: 32
+        flush_timeout: 300ms

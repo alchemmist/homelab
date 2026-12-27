@@ -114,5 +114,24 @@ const pointer = (target,y) => ({target,button:0,buttons:1,isPrimary:true,pointer
     await h.run('loadMore()');h.events.visibilitychange();h.events.interval();assert.equal(posted.length,count);
     assert.equal(h.get('retry-load').hidden,false);
   }
+  {
+    const h=setup(), posted=[];
+    const after={sort:'created',direction:'asc',values:[10,item(10).id]};
+    h.context.fetch=async(url,options)=>{
+      posted.push(JSON.parse(options.body));
+      return response(posted.length===1 ? data(Array.from({length:10},(_,i)=>item(i+1)),after) : data([item(11)]));
+    };
+    await h.run('refresh()');
+    assert.equal(posted[0].limit,10); assert.equal(h.timers.size,0);
+    h.get('loaded').getBoundingClientRect=()=>({top:950});
+    h.events.scroll();h.events.scroll();assert.equal(h.timers.size,1);
+    await [...h.timers.values()][0]();
+    assert.deepEqual(posted[1].after,after);assert.equal(h.run('items.length'),11);
+    h.events.scroll();assert.equal(h.timers.size,0);
+    h.context.fetch=async()=>response({code:'QUEUE_UNAVAILABLE'},503);
+    await h.run('refresh()');
+    assert.match(h.get('items').children[0].children[0].textContent,/Could not load jobs/);
+    assert.equal(h.get('retry-load').hidden,false);
+  }
   console.log('UI interactions: sorting, cursor/dedup, pointer/keyboard selection, frozen bulk scope, partial failure, auth stop, stale response and loading failure passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

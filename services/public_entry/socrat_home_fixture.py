@@ -1,4 +1,4 @@
-"""Private combined portal and public object reader; never route to S3 directly."""
+"""Shared portal, fund quotes and public object reader; never route to S3 directly."""
 
 import hashlib
 import json
@@ -14,7 +14,7 @@ DRIFT = "unreviewed portal/reader composition"
 
 
 def render() -> "dict[str, object]":
-    """Both owners must pass before emitting either prefix on this shared host."""
+    """Keep the quote and reader prefixes separate from the portal fallback."""
     verify_rustfs_owner()
     hosts = yaml.safe_load(CATALOG.read_text())["hosts"]
     if hosts["socrat-home"].get(HOST) != {
@@ -22,9 +22,7 @@ def render() -> "dict[str, object]":
         "tlsSourceName": "socrat-home-tls",
     } or hosts["identity"].get(HOST) != {"dns": "managed"}:
         raise ValueError(DRIFT)
-    spec = yaml.safe_load((ROOT / "deploy/argocd/apps/socrat-home.yaml").read_text())[
-        "spec"
-    ]
+    spec = yaml.safe_load((ROOT / "deploy/argocd/apps/socrat-home.yaml").read_text())["spec"]
     if (
         "sources" in spec
         or spec["destination"]
@@ -59,15 +57,14 @@ def render() -> "dict[str, object]":
         )
     )
     if (
-        hashlib.sha256(
-            json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()
-        ).hexdigest()
+        hashlib.sha256(json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         != "69a25fbba50dd96a2c18bbff6018e514ec36dbb8062bd6ff13f729abda7a2f07"
     ):
         raise ValueError(DRIFT)
     routers = {}
     services = {}
     for name, path, url in [
+        ("moex", "/quotes/", "http://moex.automation.svc.cluster.local:80"),
         ("portal", "/", "http://socrat-home.socrat-home.svc.cluster.local:8080"),
         (
             "reader",
@@ -84,7 +81,5 @@ def render() -> "dict[str, object]":
             "rule": rule,
             "service": key,
         }
-        services[key] = {
-            "loadBalancer": {"passHostHeader": True, "servers": [{"url": url}]}
-        }
+        services[key] = {"loadBalancer": {"passHostHeader": True, "servers": [{"url": url}]}}
     return {"http": {"routers": routers, "services": services}}

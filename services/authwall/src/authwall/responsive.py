@@ -110,7 +110,7 @@ def variants(store: MediaStore, wallpaper_id: str) -> list[list[object]]:
     try:
         loaded = json.loads(store.get(index_key(wallpaper_id)))
         return cast("list[list[object]]", loaded)
-    except Exception:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError):
         return []
 
 
@@ -121,32 +121,29 @@ def rules(wallpaper_id: str, manifest: list[list[object]]) -> str:
     the newest square is the one flagged native, since it is the sharpest crop of the
     set. A tag names an entry, and only the square ones depend on orientation.
     """
-    out = []
-    for tag, w, h in reversed(manifest):
-        if str(tag).startswith(SQUARE_TAG):
-            continue
-        out.append(rule(wallpaper_id, tag, w, h, NO_PREFIX))
-    for tag, w, h in reversed(manifest):
-        if str(tag).startswith(SQUARE_TAG):
-            out.append(
-                rule(
-                    wallpaper_id,
-                    tag,
-                    w,
-                    h,
-                    PORTRAIT_PREFIX,
-                    native=(tag == manifest[-1][0]),
-                )
-            )
+    out: list[str] = [
+        rule(wallpaper_id, entry, NO_PREFIX)
+        for entry in reversed(manifest)
+        if not str(entry[0]).startswith(SQUARE_TAG)
+    ]
+    out.extend(
+        rule(
+            wallpaper_id,
+            entry,
+            PORTRAIT_PREFIX,
+            native=(entry[0] == manifest[-1][0]),
+        )
+        for entry in reversed(manifest)
+        if str(entry[0]).startswith(SQUARE_TAG)
+    )
     return "".join(out)
 
 
 def rule(
     wallpaper_id: str,
-    tag: object,
-    w: object,
-    h: object,
+    entry: list[object],
     prefix: object,
+    *,
     native: bool = False,
 ) -> str:
     """Return the one @media block that selects this size.
@@ -155,8 +152,9 @@ def rule(
     and a 4x phone without always asking for the largest render. A native square crop
     needs no box at all: the browser crop is already the right one.
     """
-    w = cast("float", w)
-    h = cast("float", h)
+    tag = entry[0]
+    w = cast("float", entry[1])
+    h = cast("float", entry[2])
     query = (
         PORTRAIT
         if native
@@ -167,4 +165,5 @@ def rule(
             for d in RESOLUTION_STEPS
         )
     )
-    return f'@media {query}{{body::before{{--wp-photo:url("/wallpapers/media/{wallpaper_id}-{tag}.webp")}}}}\n'
+    media = f"/wallpapers/media/{wallpaper_id}-{tag}.webp"
+    return f'@media {query}{{body::before{{--wp-photo:url("{media}")}}}}\n'

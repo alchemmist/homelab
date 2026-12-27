@@ -10,7 +10,8 @@ from ci.quality.public_blog_transfer import LIMIT, MARKER
 HOST = "alchemmist.xyz"
 
 
-def main():
+def main() -> int:
+    """Probe the hosted transfer page from a ladder of locally fixed source ports."""
     good = True
     for port in range(48951, 48957):
         host = HOST if port % 2 else "www." + HOST
@@ -38,11 +39,13 @@ def main():
                 "Accept-Encoding: identity",
                 "--silent",
                 "-w",
-                "%{stderr}%{http_code} %{http_version} %{size_download} %{time_starttransfer} %{time_total}",
+                "%{stderr}%{http_code} %{http_version} %{size_download} "
+                "%{time_starttransfer} %{time_total}",
                 f"https://{host}/",
             ],
             capture_output=True,
             timeout=15,
+            check=False,
         )
         stats = p.stderr.decode("ascii").split()
         ok = p.returncode == 0 and stats[:2] == ["200", "2"] and MARKER in p.stdout

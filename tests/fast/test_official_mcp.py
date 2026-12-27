@@ -17,6 +17,8 @@ def module(name: str) -> types.ModuleType:
     spec = importlib.util.spec_from_file_location(
         name, ROOT / (".agents" if name == "setup-official-mcp" else "scripts") / f"{name}.py"
     )
+    assert spec is not None
+    assert spec.loader is not None
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m
@@ -66,7 +68,8 @@ def test_agent_opt_in_only_writes_ignored_private_config(tmp_path: Path) -> None
     assert servers["socrat-grafana"]["headerCommands"]["Authorization"][1] == str(
         runtime / "bin/mcp-credential.py"
     )
-    assert local.stat().st_mode & 0o777 == 0o600
+    private_mode = 0o600
+    assert local.stat().st_mode & 0o777 == private_mode
     subprocess.run(["git", "-C", str(project), "add", "-f", ".agents/local/mcp.json"], check=True)
     with pytest.raises(ValueError, match="tracked"):
         setup.configure_project_files(project, target=runtime, folder=private)
@@ -78,7 +81,8 @@ def test_all_current_applications_are_audited_with_reason() -> None:
     declared = {p.stem for p in (ROOT / "deploy/argocd/apps").glob("*.yaml")} | {"root"}
     assert {r["application"] for r in audit["applications"]} == declared
     assert all(r["decision"] and r["reason"] for r in audit["applications"])
-    assert len(audit["workloads"]) >= 100
+    audited_workloads_floor = 100
+    assert len(audit["workloads"]) >= audited_workloads_floor
     assert set(audit["hostRunningUnits"]) == {
         "socrat-0",
         "socrat-1",
@@ -92,7 +96,7 @@ def test_official_launchers_pin_read_only_and_do_not_override_tool_allowlist(
 ) -> None:
     """Pin read-only launcher args and reject an unknown server name."""
     m = module("run-official-mcp")
-    monkeypatch.setattr(m.creds, "read_private", lambda p: "unit-test-token")
+    monkeypatch.setattr(m.creds, "read_private", lambda _: "unit-test-token")
     args, env = m.command("argocd")
     assert env["MCP_READ_ONLY"] == "true"
     assert "stdio" in args
@@ -102,7 +106,7 @@ def test_official_launchers_pin_read_only_and_do_not_override_tool_allowlist(
     assert "--web.listen-address=127.0.0.1:0" in args
     assert any("datasources/proxy/uid/prometheus" in a for a in args)
     assert "--mcp.tools=all" not in args
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Unknown official MCP server"):
         m.command("unknown")
 
 
@@ -114,15 +118,15 @@ def test_secret_reader_rejects_symlink_and_unsafe_mode(tmp_path: Path) -> None:
     p.chmod(0o600)
     assert m.read_private(p) == "unit-test-token"
     p.chmod(0o644)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="mode 0600"):
         m.read_private(p)
     p.chmod(0o600)
     link = tmp_path / "link"
     link.symlink_to(p)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match=r"Too many levels|Symbolic link"):
         m.read_private(link)
     p.write_text("bad\nmultiple\nlines")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid credential file format"):
         m.read_private(p)
 
 
@@ -141,7 +145,8 @@ def test_package_lock_and_release_checksums_are_pinned() -> None:
     )
     m = module("setup-official-mcp")
     assert m.VERSION == "0.18.0"
-    assert all(len(v[1]) == 64 for v in m.ARTIFACTS.values())
+    checksum_length = 64
+    assert all(len(v[1]) == checksum_length for v in m.ARTIFACTS.values())
 
 
 def test_native_n8n_mcp_is_exact_service_owned_without_bypassing_ui() -> None:

@@ -22,6 +22,7 @@ The [public wiki](../wiki/README.md) has a separate audience and publication pro
 | --- | --- |
 | VM105 / socrat-5: MOS watchdog, K3s restart and guest reboot | [VM105 recovery runbook](platform/kubernetes/vm105-watchdog.md) |
 | Authentik login wallpapers, image quality and RustFS media delivery | [Gallery architecture and runbook](applications/authwall/README.md) |
+| Diagnose a request that behaves differently from a phone, VPN exit, pod or node | [Trace the actual network path](network/path-diagnosis.md) |
 | Network onboarding, devices, JWT policies and node agents | [NetBird](network/netbird/README.md), [DNS](network/public-entry/public-dns.md) |
 | Foreign egress for applications on Russian nodes | [Service VPN: dedicated 3x-ui client and subscription](network/vpn-egress/service-vpn-egress.md) |
 | VPN watchdog modes, fencing, witness and coordinated return | [Watchdog operations](network/vpn-egress/watchdog.md) |
@@ -30,6 +31,7 @@ The [public wiki](../wiki/README.md) has a separate audience and publication pro
 | Observer group onboarding, Danila and revocation | [Native observer](auth/roles/observer/native-observer.md), [acceptance checks](records/handoffs/observer-acceptance-20261108.md) |
 | Check which services enforce Authentik, native sign-in or public access | [Browser authentication audit](records/handoffs/browser-auth-audit.md) |
 | Authentication, access and routine administration | [Authentication and access](auth/README.md), [operations](auth/authentik/operations/identity-operations.md) |
+| PostgreSQL and pgAdmin: request, provision, verify or revoke scoped access | [pgAdmin runbook](data/postgresql/pgadmin.md), [project database catalog](data/postgresql/pgadmin-catalog.md) |
 | B2C app groups, automatic provisioning and native roles | [Access contract](auth/applications/application-access.md), [technical runbook](auth/applications/app-access-groups.md) |
 | Public External registration, Wishlist membership and username validation | [Public signup](auth/authentik/operations/public-signup.md) |
 | External users changing passwords without internal dashboard access | [Password self-service](auth/authentik/operations/password-self-service.md) |
@@ -46,7 +48,7 @@ The [public wiki](../wiki/README.md) has a separate audience and publication pro
 | SWE Mini retirement | [Removal scope and verification](applications/ai/swe-mini.md) |
 | OpenHands Canvas (installed; public sign-in and the full PR lifecycle not yet accepted) | [Verified behavior and blockers](applications/ai/openhands.md) |
 | Venice browser bridge, Google session and LiteLLM model | [Current state and limitations](applications/ai/venice-api.md) |
-| Dedicated DeepSeek web-session bridge, LiteLLM `o-deepseek` and rate limits to avoid a ban | [Status and limitations](applications/ai/deeperseeker.md) |
+| RabbitMQ tiers, tenant access, alerts and staged rollout | [Messaging runbook](data/rabbitmq/README.md) |
 | Request or operate MariaDB; phpMyAdmin OIDC access | [MariaDB common runbook](data/mariadb/common.md), [tenant guide](../wiki/content/platform/mariadb.md) |
 | Other subsystems | [RustFS](data/object-storage/rustfs-foundation.md), [smart home](applications/smart-home/smart-home-automation.md), [inference reliability](applications/ai/inference-client-reliability.md) |
 

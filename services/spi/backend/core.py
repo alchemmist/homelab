@@ -290,8 +290,8 @@ def _validate_object(value: object, schema: dict[str, object]) -> None:
 
 def _validate_array(value: object, schema: dict[str, object]) -> None:
     items = schema["items"]
-    limit = min(MAX_SCHEMA_ARRAY_ITEMS, schema.get("maxItems", MAX_SCHEMA_ARRAY_ITEMS))
-    if not isinstance(value, list) or len(value) > cast("int", limit):
+    limit = min(MAX_SCHEMA_ARRAY_ITEMS, cast("int", schema.get("maxItems", MAX_SCHEMA_ARRAY_ITEMS)))
+    if not isinstance(value, list) or len(value) > limit:
         msg = "INVALID_MODEL_SCHEMA"
         raise Failure(msg)
     if not isinstance(items, dict):
@@ -307,8 +307,8 @@ def _validate_string(value: object, schema: dict[str, object]) -> None:
     A non-English script fails closed as ``NON_ENGLISH_MODEL_OUTPUT`` rather
     than publishing untranslated prose.
     """
-    limit = min(MAX_SCHEMA_STRING, schema.get("maxLength", MAX_SCHEMA_STRING))
-    if not isinstance(value, str) or not value.strip() or len(value) > cast("int", limit):
+    limit = min(MAX_SCHEMA_STRING, cast("int", schema.get("maxLength", MAX_SCHEMA_STRING)))
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
         msg = "INVALID_MODEL_SCHEMA"
         raise Failure(msg)
     pattern = schema.get("pattern")
@@ -434,7 +434,7 @@ FIELD_UPDATES = {
 
 
 class Store:
-    """SQLite-backed durable job ledger with one worker slot per store file.
+    """Durable PostgreSQL or SQLite job ledger with one execution slot.
 
     The context/work bound (``LLM_REQUEST_TOKEN_LIMIT``) and the minute
     throughput bound are deliberately independent; the legacy store default is
@@ -442,7 +442,13 @@ class Store:
     60000 at the reviewed cutover).
     """
 
-    def __init__(self, path: object, minute_token_limit: int = LLM_MINUTE_TOKEN_LIMIT) -> None:
+    def __init__(
+        self,
+        path: object,
+        minute_token_limit: int = LLM_MINUTE_TOKEN_LIMIT,
+        *,
+        rabbit_dispatch: bool = False,
+    ) -> None:
         """Open (or create) the store file and mount the durable wait owners."""
         if type(minute_token_limit) is not int or minute_token_limit not in (
             30000,
@@ -453,6 +459,7 @@ class Store:
         self.minute_token_limit = minute_token_limit
         self.path = str(path)
         self.pg_url = os.environ.get("SPI_POSTGRES_URL")
+        self.rabbit_dispatch = rabbit_dispatch
         if not self.pg_url:
             with closing(sqlite3.connect(self.path)) as c:
                 c.execute("PRAGMA temp_store=MEMORY")
@@ -489,18 +496,29 @@ class Store:
             CREATE INDEX IF NOT EXISTS runnable ON jobs(state,available,lease);
             CREATE INDEX IF NOT EXISTS episode ON jobs(episode);
             """)
-        from durable_wait import WaitOwners
+        if TYPE_CHECKING:
+            from services.spi.backend.durable_wait import WaitOwners
+        else:
+            from durable_wait import WaitOwners
 
         self.owners: WaitOwners = WaitOwners(self)
 
     @contextmanager
     def read_db(self) -> Iterator[sqlite3.Connection]:
-        """Yield one read-only connection for status and reporting queries."""
-        if self.pg_url:
-            from pg_store import connection
+        """Yield one read-only connection for status and reporting queries.
 
-            with connection(self.pg_url, read_only=True) as c:
-                yield c
+        The PostgreSQL branch yields the reviewed SQLite-shaped driver
+        wrapper, certified at this seam; its statement surface answers the
+        same execute/executemany/executescript contract callers rely on.
+        """
+        if self.pg_url:
+            if TYPE_CHECKING:
+                from services.spi.backend.pg_store import connection
+            else:
+                from pg_store import connection
+
+            with connection(self.pg_url, read_only=True) as pg:
+                yield cast("sqlite3.Connection", pg)
             return
         with closing(sqlite3.connect(self.path, timeout=15)) as c:
             c.row_factory = sqlite3.Row
@@ -512,10 +530,13 @@ class Store:
     def db(self, *, intake: bool = False) -> Iterator[sqlite3.Connection]:
         """Yield one immediate-transaction connection with commit/rollback."""
         if self.pg_url:
-            from pg_store import connection
+            if TYPE_CHECKING:
+                from services.spi.backend.pg_store import connection
+            else:
+                from pg_store import connection
 
-            with connection(self.pg_url, intake=intake) as c:
-                yield c
+            with connection(self.pg_url, intake=intake) as pg:
+                yield cast("sqlite3.Connection", pg)
             return
         c = sqlite3.connect(self.path, timeout=15)
         c.row_factory = sqlite3.Row
@@ -631,6 +652,16 @@ class Store:
     def reserve_llm(
         self, tokens: int, timeout: float = 600, now: float | None = None
     ) -> int | None:
+        """Reserve tokens on the primary route without moving the route cursor."""
+        return self._reserve_route(tokens, timeout, now, None)[0]
+
+    def reserve_routed_llm(self, tokens: int, peer_tokens: int, timeout: float) -> tuple[int, bool]:
+        """Select and charge the transport together, only after admission succeeds."""
+        return self._reserve_route(tokens, timeout, None, peer_tokens)
+
+    def _reserve_route(
+        self, tokens: int, timeout: float, now: float | None, peer_tokens: int | None
+    ) -> tuple[int, bool]:
         """Admit one bounded token reservation on the shared PVC ledger.
 
         A deferred admission reports the earliest ledger change as its retry
@@ -644,6 +675,14 @@ class Store:
             binding = getattr(OWNER_CONTEXT, "binding", None)
             if binding:
                 self._guard_owner(c, binding[0])
+            peer = False
+            if peer_tokens is not None:
+                row = c.execute(
+                    "SELECT metadata FROM llm_rate_metadata WHERE job_id=?", ("route-cursor",)
+                ).fetchone()
+                peer = bool(row and row[0] == "peer" and 0 < peer_tokens <= LLM_REQUEST_TOKEN_LIMIT)
+                if peer:
+                    tokens = peer_tokens
             c.execute("DELETE FROM llm_admission WHERE expires<=?", (now,))
             rows = c.execute("SELECT * FROM llm_admission ORDER BY expires").fetchall()
             if (
@@ -656,11 +695,16 @@ class Store:
                     msg,
                     retry_after=max(1, min(r["expires"] for r in rows) - now),
                 )
-            reservation: int | None = c.execute(
+            reservation: int = c.execute(
                 "INSERT INTO llm_admission(tokens,expires,active) VALUES(?,?,1) RETURNING id",
                 (tokens, now + timeout + EXPIRY_TAIL_SECONDS),
             ).fetchone()[0]
-            return reservation
+            if peer_tokens is not None:
+                c.execute(
+                    "INSERT OR REPLACE INTO llm_rate_metadata VALUES(?,?)",
+                    ("route-cursor", "primary" if peer else "peer"),
+                )
+            return reservation, peer
 
     def finish_llm(self, reservation: int, actual: object = None, now: float | None = None) -> None:
         """Settle one reservation; never refund an estimate.
@@ -724,6 +768,20 @@ class Store:
         """
         now = time.time()
         with self.db() as c:
+            interrupted = c.execute(
+                "SELECT o.job_id,o.execution_id FROM workflow_wait_owner o "
+                "JOIN jobs j ON j.id=o.job_id WHERE o.phase='running' AND o.stage='collect' "
+                "AND j.stage=1 AND j.state='processing' AND j.intent IS NULL"
+            ).fetchall()
+            for owner in interrupted:
+                c.execute(
+                    "INSERT OR IGNORE INTO workflow_execution_tombstone VALUES(?)",
+                    (owner["execution_id"],),
+                )
+                c.execute(
+                    "UPDATE workflow_wait_owner SET phase='revoked',expires=0 WHERE job_id=?",
+                    (owner["job_id"],),
+                )
             return c.execute(
                 "UPDATE jobs SET state='retry',lease=0,available=?,updated=? WHERE "
                 "state='processing' AND id NOT IN (SELECT job_id FROM workflow_wait_owner WHERE "
@@ -896,6 +954,9 @@ class Store:
 
     def claim(self) -> dict[str, object]:
         """Claim the next runnable job for the legacy non-durable wake."""
+        if self.rabbit_dispatch:
+            msg = "DURABLE_CLAIM_REQUIRED"
+            raise Failure(msg)
         now = time.time()
         with self.db() as c:
             self._reconcile_owners(c, now)
@@ -1013,15 +1074,8 @@ class Store:
         now = time.time()
         with self.db() as c:
             self._guard_owner(c, key)
-            if rate_metadata or code in MODEL_RETRY:
-                row = c.execute(
-                    "SELECT metadata FROM llm_rate_metadata WHERE job_id=?", (key,)
-                ).fetchone()
-                alternate = (
-                    bool(json.loads(row["metadata"]).get("alternate", False)) if row else False
-                )
+            if rate_metadata:
                 safe = Failure(code, rate_metadata=rate_metadata).rate_metadata
-                safe["alternate"] = not alternate if code in MODEL_RETRY else alternate
                 c.execute(
                     "INSERT OR REPLACE INTO llm_rate_metadata VALUES(?,?)",
                     (key, json.dumps(safe)),
@@ -1109,7 +1163,7 @@ class Store:
             if active:
                 busy: float | None = active
                 return None, busy
-            _, due = self._schedule(c, now)
+            selected, due = self._schedule(c, now)
             if due is None:
                 return None, None
             r = c.execute("SELECT * FROM dispatch WHERE singleton=1").fetchone()
@@ -1120,6 +1174,10 @@ class Store:
             import uuid
 
             token = uuid.uuid4().hex
+            if self.rabbit_dispatch:
+                if selected is None:
+                    return None, now + 30
+                token += ":" + selected["id"]
             attempts = (r["attempts"] if r else 0) + 1
             deadline = now + min(300, 30 * 2 ** min(attempts - 1, 4))
             c.execute(
@@ -1128,6 +1186,12 @@ class Store:
             )
             reserved: float | None = deadline
             return token, reserved
+
+    def dispatch_current(self, reservation: str) -> bool:
+        """Check the live generation after pulling a potentially superseded delivery."""
+        with self.read_db() as c:
+            row = c.execute("SELECT token FROM dispatch WHERE singleton=1").fetchone()
+            return bool(row and row[0] == reservation)
 
     def dispatch_status(self) -> dict[str, object]:
         """Return the durable dispatcher wake state for liveness checks."""

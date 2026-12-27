@@ -4,45 +4,60 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 import pytest
-from core import Store
+
+if TYPE_CHECKING:
+    from services.spi.backend.core import Store
+    from services.spi.backend.queue_admin import QueueAdmin
+else:
+    from core import Store
+    from queue_admin import QueueAdmin
+
+DUPLICATE_RECEIPTS = 2
 
 
 class PostgresQueueReads(unittest.TestCase):
-    def test_webhook_ack_does_not_wait_for_dispatch_lock(self) -> None:
-        from unittest.mock import patch
+    """Queue reads against the disposable PostgreSQL instance stay lock-free."""
 
+    def test_webhook_ack_does_not_wait_for_dispatch_lock(self) -> None:
+        """Enqueue acks must not queue behind an open dispatch writer."""
         url = "host=" + os.environ["SPI_TEST_PG_SOCKET"] + " dbname=spi_queue_test"
-        event = {"event_key": "lock-test", "episode": "lock-test"}
+        event: dict[str, object] = {"event_key": "lock-test", "episode": "lock-test"}
         with patch.dict(os.environ, SPI_POSTGRES_URL=url):
             store = Store(":memory:")
+            admin = QueueAdmin(store)
             with store.db():
                 receipts = store.enqueue_many([event, event])
                 assert [receipt["duplicate"] for receipt in receipts] == [False, True]
             with store.db() as writer:
+                assert admin.list({"limit": 10})["total"] == 1
+                assert admin.list({"sort": "alert"})["total"] == 1
                 assert (
                     writer.execute(
                         "SELECT deliveries FROM jobs WHERE id=?", ("lock-test",)
                     ).fetchone()[0]
-                    == 2
+                    == DUPLICATE_RECEIPTS
                 )
                 writer.execute("DELETE FROM jobs WHERE id=?", ("lock-test",))
 
     def test_postgres_reader_does_not_wait_for_writer(self) -> None:
-        from unittest.mock import patch
-
+        """A read-only reader must fail fast instead of waiting for the writer."""
         import psycopg
-        from pg_store import SqlTransactionError
+
+        if TYPE_CHECKING:
+            from services.spi.backend.pg_store import SqlTransactionError
+        else:
+            from pg_store import SqlTransactionError
 
         url = "host=" + os.environ["SPI_TEST_PG_SOCKET"] + " dbname=spi_queue_test"
         with patch.dict(os.environ, SPI_POSTGRES_URL=url):
             store = Store(":memory:")
             with store.db() as writer:
-                writer.execute(
-                    "INSERT INTO dispatch VALUES(1,?,?,?)", ("reserved", 42, 1)
-                )
+                writer.execute("INSERT INTO dispatch VALUES(1,?,?,?)", ("reserved", 42, 1))
                 assert store.health()["counts"] == {}
                 assert store.dispatch_status()["attempts"] == 0
                 with (

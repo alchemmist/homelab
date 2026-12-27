@@ -26,18 +26,19 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
 
-def credential(result, user_id) -> dict[str, object]:
+def credential(result: object, user_id: object) -> dict[str, object]:
     """Extract the token fields of the created personal access credential."""
-    metadata = result["personal_access_token"]
+    record = cast("dict[str, object]", result)
+    metadata = cast("dict[str, object]", record["personal_access_token"])
     return {
         "user_id": user_id,
         "token_id": metadata["id"],
-        "token": result["plain_token"],
+        "token": record["plain_token"],
         "expiration_date": metadata["expiration_date"],
     }
 
 
-def renew(folder, config, bootstrap=None) -> bool:
+def renew(folder: Path, config: object, bootstrap: Path | None = None) -> bool:
     """Atomically renew and persist the node credential in the state folder.
 
     The temporary runtime object never persists the bootstrap token.
@@ -54,7 +55,11 @@ def renew(folder, config, bootstrap=None) -> bool:
             "initial credential needs explicit trusted bootstrap-token-file",
         )
         runtime = object.__new__(mod.Runtime)
-        runtime.auth = {"token": json.loads(bootstrap.read_text())["personal_access_token"]}
+        bootstrap_text = bootstrap.read_text() if bootstrap is not None else None
+        if bootstrap_text is None:
+            msg = "initial credential needs explicit trusted bootstrap-token-file"
+            raise RuntimeError(msg)
+        runtime.auth = {"token": json.loads(bootstrap_text)["personal_access_token"]}
         users = runtime.api("GET", "users")
         mod.require(
             not any(u.get("name") == mod.SERVICE for u in users),

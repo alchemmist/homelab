@@ -34,4 +34,4 @@ Configure split DNS for the **exact hostname** `wiki.socrat.alchemmist.xyz` on t
 - WG disconnect removes the managed resolver and restores public resolution; reconnect restores the private route.
 - Existing private virtual hosts and Syncthing remain functional.
 
-`tests/test_wiki_editor_resolver.py` exercises private routing, disconnect/public fallback and unmanaged-file preservation without changing live networking. Do not use the gateway flag as a data rollback: it changes routing, not the content accepted by the runtime.
+`tests/medium/apps/test_wiki_editor_resolver.py` exercises private routing, disconnect/public fallback and unmanaged-file preservation without changing live networking. Do not use the gateway flag as a data rollback: it changes routing, not the content accepted by the runtime.

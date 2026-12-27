@@ -41,8 +41,10 @@ def container(
     command: list[str],
     args: list[str],
     mount: Mapping[str, object] | None = None,
+    *,
     sidecar: bool = False,
 ) -> Container:
+    """Build one reviewed drill container, optionally as a restarted sidecar."""
     result: Container = {
         "name": name,
         "image": image,
@@ -79,7 +81,8 @@ p.mkdir()  # Never reuse an existing bucket.
 start = 1702512000  # fixed historical fixture; no live data
 with open('/tmp/samples.om','w') as f:
     f.write('# TYPE warm_drill gauge\\n')
-    for t in range(start,start+28*86400,60): f.write(f'warm_drill 7 {t}\\n')
+    for t in range(start,start+28*86400,60):
+        f.write(f'warm_drill 7 {t}\\n')
     f.write('# EOF\\n')
 """
 project = """
@@ -106,8 +109,10 @@ from pathlib import Path
 for res,port,maximum in ((300000,12002,'5m'),(3600000,13002,'1h')):
     def read(limit):
         q=urllib.parse.urlencode(dict(query='avg_over_time(warm_drill{fixture="s1-canary"}[4h])',time=Path('/tmp/t'+str(res)).read_text(),max_source_resolution=limit,partial_response='false'))
-        with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/v1/query?'+q,timeout=5) as r: data=json.load(r)
-        assert data['status']=='success' and not data.get('warnings'),data
+        q=f'http://127.0.0.1:{port}/api/v1/query?'+q
+        with urllib.request.urlopen(q,timeout=5) as r: data=json.load(r)
+        assert data['status']=='success',data
+        assert not data.get('warnings'),data
         return [float(x['value'][1]) for x in data['data']['result']]
     for _ in range(45):
         try:
@@ -121,6 +126,7 @@ for res,port,maximum in ((300000,12002,'5m'),(3600000,13002,'1h')):
 
 
 def obj(path: str) -> str:
+    """Serialize one filesystem objstore config argument for the Thanos tools."""
     return "--objstore.config=" + json.dumps(
         {"type": "FILESYSTEM", "config": {"directory": "/candidate/" + path}}
     )
@@ -178,7 +184,7 @@ for resolution, port in [(300000, 12000), (3600000, 13000)]:
                 f"--http-address=127.0.0.1:{port + 1}",
             ],
             {**BUCKET, "readOnly": True},
-            True,
+            sidecar=True,
         )
     )
     init.append(

@@ -294,7 +294,7 @@ def _assert_owner_canvas_extensions(documents: list[dict[str, object]]) -> None:
         "Database CA mount boundary changed"
     )
     assert mounts[1:3] == overlay, "SDK overlay mount boundary changed"
-    required = {
+    required: dict[str, dict[str, object]] = {
         "AUTOMATION_DB_URL": {
             "valueFrom": {"secretKeyRef": {"name": "automations-postgres", "key": "url"}}
         },
@@ -306,6 +306,9 @@ def _assert_owner_canvas_extensions(documents: list[dict[str, object]]) -> None:
     env = [_mapping(entry) for entry in _list(containers[0]["env"])]
     for name, source in required.items():
         assert [v for v in env if v["name"] == name] == [{"name": name, **source}], name
+
+
+OPENHANDS_FSGROUP = 65532
 
 
 def _assert_owner_publisher_extensions(documents: list[dict[str, object]]) -> None:
@@ -369,7 +372,7 @@ def _assert_owner_oidc_extensions(documents: list[dict[str, object]]) -> None:
         for a in args
     ), "OIDC authorization weakened"
     pod = _mapping(_get(gateway, "spec", "template", "spec"))
-    assert _get(pod, "securityContext", "fsGroup") == 65532
+    assert _get(pod, "securityContext", "fsGroup") == OPENHANDS_FSGROUP
     keys = ["client-secret", "cookie-secret"]
     assert oauth["volumeMounts"] == [
         {"name": "oauth-keys", "subPath": k, "mountPath": "/run/oidc-" + k, "readOnly": True}

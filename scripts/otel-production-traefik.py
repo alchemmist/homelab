@@ -14,6 +14,9 @@ args = parser.parse_args()
 s = importlib.util.spec_from_file_location(
     "b", Path(__file__).with_name("otel-production-bootstrap.py")
 )
+if s is None or s.loader is None:
+    msg = "missing script loader for the production bootstrap merge"
+    raise ValueError(msg)
 b = importlib.util.module_from_spec(s)
 s.loader.exec_module(b)
 ns = b.NS

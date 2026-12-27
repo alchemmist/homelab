@@ -113,10 +113,7 @@ def desired(values: _JSON, inventory: _JSON, image: str) -> list[str]:
         kernel_only = cast(
             "bool", child(hostvars, host).get("netbird_kernel_wireguard_only", False)
         )
-        docs = [
-            cast("_JSON", doc)
-            for doc in node.manifests(host, image, kernel_only=kernel_only)
-        ]
+        docs = [cast("_JSON", doc) for doc in node.manifests(host, image, kernel_only=kernel_only)]
         child(docs[0], "metadata")["annotations"] = {
             "argocd.argoproj.io/sync-options": "Prune=false,Delete=false"
         }

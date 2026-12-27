@@ -9,11 +9,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from http import HTTPStatus
+from typing import cast
 
 URL = "https://grafana-mcp.socrat.alchemmist.xyz/mcp"
 
 
-def load_token(ssh_host):
+def load_token(ssh_host: str) -> str:
     """Perform the load token operation."""
     result = subprocess.run(
         [
@@ -21,7 +22,9 @@ def load_token(ssh_host):
             "-o",
             "BatchMode=yes",
             ssh_host,
-            "env K3S_CONFIG_FILE=/dev/null k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n cattle-monitoring-system get secret grafana-mcp-credentials -o json",
+            "env K3S_CONFIG_FILE=/dev/null k3s kubectl "
+            "--kubeconfig /etc/rancher/k3s/k3s.yaml "
+            "-n cattle-monitoring-system get secret grafana-mcp-credentials -o json",
         ],
         capture_output=True,
         text=True,
@@ -47,10 +50,13 @@ class Client:
 
     def request(
         self, method: str, params: dict[str, object], *, notify: bool = False
-    ) -> dict[str, object]:
-        """Send one JSON-RPC request to the MCP server."""
+    ) -> dict[str, object] | None:
+        """Send one JSON-RPC request to the MCP server.
+
+        Notifications deliver no response payload and therefore read back as None.
+        """
         self.sequence += 1
-        body = {"jsonrpc": "2.0", "method": method, "params": params}
+        body: dict[str, object] = {"jsonrpc": "2.0", "method": method, "params": params}
         if not notify:
             body["id"] = self.sequence
         request = urllib.request.Request(
@@ -62,6 +68,7 @@ class Client:
             raw = response.read().decode()
         if notify:
             return None
+        result: dict[str, object]
         if raw.lstrip().startswith("{"):
             result = json.loads(raw)
         else:
@@ -74,14 +81,20 @@ class Client:
         if "error" in result:
             message = "MCP protocol error"
             raise RuntimeError(message)
-        return result["result"]
+        return cast("dict[str, object]", result["result"])
 
     def tool(self, name: str, arguments: dict[str, object]) -> str:
         """Call one MCP tool and fail loudly on tool errors."""
-        result = self.request("tools/call", {"name": name, "arguments": arguments})
+        result = cast(
+            "dict[str, object]",
+            self.request("tools/call", {"name": name, "arguments": arguments}),
+        )
         if result.get("isError"):
             raise RuntimeError("MCP tool failed: " + name)
-        return "\n".join(block.get("text", "") for block in result.get("content", []))
+        return "\n".join(
+            str(cast("dict[str, object]", block).get("text", ""))
+            for block in cast("list[object]", result.get("content", []))
+        )
 
 
 def _rejection_checks(client: Client, url: str) -> None:
@@ -152,18 +165,30 @@ def main() -> None:
     client = Client(args.url, load_token(args.ssh_host))
     _rejection_checks(client, args.url)
     print("PASS: trusted HTTPS and both authentication rejection checks")
-    initialized = client.request(
-        "initialize",
-        {
-            "protocolVersion": "2025-03-26",
-            "capabilities": {},
-            "clientInfo": {"name": "homelab-check", "version": "1"},
-        },
+    initialized = cast(
+        "dict[str, object]",
+        client.request(
+            "initialize",
+            {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": {"name": "homelab-check", "version": "1"},
+            },
+        ),
     )
-    client.headers["MCP-Protocol-Version"] = initialized["protocolVersion"]
+    client.headers["MCP-Protocol-Version"] = cast("str", initialized["protocolVersion"])
     client.request("notifications/initialized", {}, notify=True)
-    tools = client.request("tools/list", {})["tools"]
-    if not tools or any(not tool.get("annotations", {}).get("readOnlyHint") for tool in tools):
+    tools = [
+        cast("dict[str, object]", tool)
+        for tool in cast(
+            "list[object]",
+            cast("dict[str, object]", client.request("tools/list", {}))["tools"],
+        )
+    ]
+    if not tools or any(
+        not cast("dict[str, object]", tool.get("annotations", {})).get("readOnlyHint")
+        for tool in tools
+    ):
         message = "Unexpected non-read-only tool"
         raise RuntimeError(message)
     print(f"PASS: MCP initialized with {len(tools)} read-only tools")
@@ -188,4 +213,4 @@ if __name__ == "__main__":
             if isinstance(error, RuntimeError)
             else "Connection or protocol check failed",
         )
-        raise SystemExit(1)
+        raise SystemExit(1) from None

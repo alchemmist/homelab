@@ -8,6 +8,9 @@ compared by equality, not by hash. _Span/_Report/_Record
 name a decoded OTLP span, the mutable verification report
 each summarizer emits, and the (span, enclosing resource
 service.name) pairs accumulated per trace.
+
+Needs cluster Service DNS. On qualified hosts use the unit-private resolver;
+see docs/observability/logging/logging-coverage-acceptance.md.
 """
 
 import argparse
@@ -16,15 +19,24 @@ import json
 import os
 import re
 import ssl
+import sys
 import urllib.request
 from pathlib import Path
-from typing import cast
+from typing import cast, override
 
 SERVER_SPAN_KINDS: tuple[object, ...] = (2, "SPAN_KIND_SERVER", "SERVER")
 
 type _Span = dict[str, object]
 type _Report = dict[str, object]
 type _Record = tuple[_Span, str | None]
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Keep the native client certificate scoped to the selected Service."""
+
+    @override
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
+        """Reject redirects, including POST-to-GET rewrites."""
 
 
 def identifier(value: str) -> str:
@@ -295,6 +307,29 @@ def summarize_production_open_webui(document: object, trace_id: str, parent_id: 
     return report
 
 
+def fetch_trace(trace_id: str) -> dict[str, object]:
+    """Fetch only an exact trace ID over verified native client TLS."""
+    if os.geteuid() != 0 or not re.fullmatch("[0-9a-f]{32}", trace_id):
+        msg = "Protected valid trace ID required"
+        raise ValueError(msg)
+    tls = Path("/var/lib/homelab-otel/tls")
+    context = ssl.create_default_context(cafile=str(tls / "ca.crt"))
+    context.load_cert_chain(str(tls / "client.crt"), str(tls / "client.key"))
+    request = urllib.request.Request(
+        "https://otel-tempo.cattle-monitoring-system.svc.cluster.local:3200/api/traces/" + trace_id,
+        headers={"Accept": "application/json"},
+    )
+    opener = urllib.request.build_opener(
+        NoRedirect(), urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
+    )
+    with opener.open(request, timeout=20) as response:
+        body = response.read(8 * 1024**2 + 1)
+    if len(body) > 8 * 1024**2:
+        msg = "SDK canary trace exceeds bounded inspection budget"
+        raise ValueError(msg)
+    return cast("dict[str, object]", json.loads(body))
+
+
 def run(
     trace_id: str,
     parent_id: str,
@@ -317,19 +352,7 @@ def run(
         msg = "Protected valid SDK canary identity required"
         raise ValueError(msg)
     output.mkdir(mode=0o700)
-    tls = Path("/var/lib/homelab-otel/tls")
-    context = ssl.create_default_context(cafile=str(tls / "ca.crt"))
-    context.load_cert_chain(str(tls / "client.crt"), str(tls / "client.key"))
-    request = urllib.request.Request(
-        "https://10.250.0.3:3200/api/traces/" + trace_id,
-        headers={"Accept": "application/json"},
-    )
-    with urllib.request.urlopen(request, context=context, timeout=20) as response:
-        body = response.read(8 * 1024**2 + 1)
-    if len(body) > 8 * 1024**2:
-        msg = "SDK canary trace exceeds bounded inspection budget"
-        raise ValueError(msg)
-    document = json.loads(body)
+    document = fetch_trace(trace_id)
     (output / "trace-private.json").write_text(json.dumps(document))
     report: _Report
     if production_litellm_inference:
@@ -376,7 +399,7 @@ def run(
     else:
         report = summarize(document, trace_id, parent_id)
     (output / "result.json").write_text(json.dumps(report, indent=2) + "\n")
-    print(json.dumps(report))
+    sys.stdout.write(json.dumps(report) + "\n")
     if not report["success"]:
         msg = "Internal SDK child or negative privacy proof did not pass"
         raise ValueError(msg)

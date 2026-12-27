@@ -36,11 +36,14 @@ for rel,(kind,n,*_) in before.items():
     manifest[rel]={'bytes':n,'sha256':h.hexdigest()}
 assert before==scan(), 'source changed; do not accept this seed'
 encoded=json.dumps(manifest,sort_keys=True).encode(); (dest/'files.json').write_bytes(encoded)
-print('seed',dest.name,'verified files',len(manifest),'bytes',written,'manifest sha256',hashlib.sha256(encoded).hexdigest(),flush=True)
+digest=hashlib.sha256(encoded).hexdigest()
+print('seed',dest.name,'verified files',len(manifest),'bytes',written)
+print('manifest sha256',digest,flush=True)
 """
 
 
 def render() -> dict[str, object]:
+    """Render the one-shot verified-content seed Job, never listing live data."""
     c = container("seed", PYTHON, ["python3", "-Bc"], [COPY])
     c["volumeMounts"] = [
         {

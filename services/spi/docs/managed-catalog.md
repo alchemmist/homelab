@@ -78,3 +78,145 @@ execution, historical replay, terminal retry, quota reset or alert muting is use
 - #146 Image proxy upstream network and IPv6 failures
 - #174 Cluster observer membership reconciliation
 - #176 Kubernetes aggregated Metrics API availability
+
+## Capacity and controlled rotation (#959)
+
+Treat 2,500 comments as a **local safety ceiling**, not evidence that every
+HTTP 403 is a capacity failure. Check all registered targets, not just review.
+Run the independent [capacity check](../../../scripts/spi_anchor_capacity.py)
+from the repository root using an authorized `gh` session. It makes one fixed
+GraphQL read of the registered issues on github.com. No comment bodies, SPI
+worker, database, write token from the worker or model are needed. Issue titles
+and bodies are checked in memory; do not enable HTTP debugging or print raw
+responses. Run only from a reviewed checkout matching the deployed catalog.
+
+```bash
+PYTHONPATH=services/spi/backend python3 scripts/spi_anchor_capacity.py
+```
+
+Capture JSON and the exit status separately. `observed_at` is the probe clock,
+not the last successful publication. Status 0 means all targets below 2,000;
+1 means at least one requires rotation planning; 2 means blocked or unknown
+(including full, locked, closed, missing, wrong marker or API failure). The worst
+status wins. `coverage` is `unavailable` for a failed read or unusable envelope,
+`partial` if any target fails validation, and `complete` for validated rows
+(including locked or full anchors). Complete does not mean writable.
+An empty list, non-JSON output, missing run, stale timestamp or
+fewer than 20 rows is a coverage failure, never an empty catalog. A positive
+remaining count on a locked target does not make it writable. Escalate via an
+independent operator channel, not the affected anchor. Plan earlier if recent
+traffic leaves less time than a reviewed cutover. No automatic rotation.
+
+This preflight is not a continuous monitor or a write permission test. Compare
+worker `queue_health`, `stage_failed` and `publication_ok` timestamps with the
+last accepted marker. Check broker permissions and throttling separately. Never
+copy evidence or credential-bearing error bodies into an issue.
+
+1. Record a private reconciliation ledger by event marker, original target,
+   stage, intent and outcome. Separate never attempted, definitive rejection,
+   ambiguous, primary confirmed and complete. Stop if any rows are unaccounted
+   for. Do not retry dead jobs as a batch.
+2. Before changing the catalog, drain or fence old writers under an approved
+   maintenance plan. Preserve intake, receipts and the database. A config
+   change does not fence another running process. Confirm a free slot first:
+   **do not create a 21st anchor**. If archival approval is pending, leave the
+   old issue open and escalate the blocked route out of band.
+3. After human approval, validate the successor title and exact topic marker.
+   Require one `socrat-spi-catalog:` occurrence in the raw body and the exact
+   declaration on its own line (LF or CRLF). A substring check alone is not
+   sufficient. Inspect the rendered context separately: a standalone line in
+   a fenced example is not proof of ownership.
+   Change `issue` in the same topic and retain both numbers in `members`.
+   Review the registry, fixture expectations and image together. Never deploy
+   a guessed issue number. Confirm all 20 targets and the active revision.
+4. Without a write intent, the next stage refreshes the destination using
+   same-topic aliases, including pending resolutions, without rewriting match
+   evidence or the paid report. With an intent, reconcile the original marker
+   on the **original** issue, even after closure. An absent marker on an
+   ambiguous write requires review; never send a second POST to the successor.
+5. Verify the first natural publication and late recovery, reconcile all ledger
+   rows and monitor age and errors. A route change does not requeue dead jobs.
+   On mismatched markers, unexpected writes or rising backlog, fence publication
+   again. Roll back only to a validated writable target retaining both aliases;
+   otherwise hold the route for review. Never roll back the database or erase
+   evidence to make counters match.
+
+## Offline transition check
+
+Before promotion, compare the policy from the verified deployed revision with
+its proposed replacement and a **separately reviewed** JSON plan. Key the plan
+by changed topic only; each value must contain exactly `from` (current issue)
+and `to` (verified replacement), both positive integer issue numbers. Never
+infer the plan from the proposed diff. Keep all inputs private.
+
+```bash
+PYTHONPATH=services/spi/backend python3 scripts/spi_catalog_transition.py \
+  "$DEPLOYED_POLICY" "$CANDIDATE_POLICY" "$REVIEWED_PLAN"
+```
+
+Require exit 0 and the expected changed-topic count. A structural match allows
+only planned target changes and appending each new number to its own members.
+On rollback, reverse the plan against the actual deployed policy and retain
+**both** aliases; a plain revert can strand pending recoveries. A historical
+alias is not necessarily writable. Never revert to a full or closed anchor.
+
+This offline comparison cannot verify issue identity, available slots, live
+metadata, writer fencing, intent reconciliation or approval. Repeat those gates
+at cutover. Stop on any drift, invalid input or nonzero exit. The tool does not
+write the candidate, create issues, move traffic or retry jobs.
+
+## Offline reconciliation before rollover
+
+Use [publication_audit.py](../scripts/publication_audit.py) locally, never in the
+worker. It does not open a database, read credentials, contact GitHub, invoke a
+provider, retry or authorize a write. Keep projections and findings private
+(0700 directory, 0600 files). A snapshot without a job export verifies only
+receipt uniqueness, **not** queue coverage.
+
+1. Record the repository, database generation, deployed digest, catalog
+   revision, observation window and authorized snapshot boundaries privately.
+   Use an approved consistent read-only projection of `jobs`. Construct
+   `project_job(id, state, stage, issue, intent)` per distinct row using the
+   original nullable intent **text**, not a JSONB cast or reserialized object
+   (either can erase duplicate keys). Keep the result private.
+   Only SQL NULL intent maps to `None, False`. Otherwise require a JSON object
+   with a positive integer `number` and optional boolean `primary_done` (default
+   false). Stop on malformed or duplicate fields or legacy create intents.
+   Never export payloads, result bodies, error text, execution IDs or tokens.
+2. Include original targets, closed aliases and successors. Independently
+   verify full pagination, object identity, repository and the worker's
+   `trusted_comment` author check. Require one exact primary marker per primary
+   object, not an evidence part, quote or substring. Stop on ambiguous objects.
+   Construct `Receipt(key, issue_number, kind, object_id)` using `issue` or
+   `comment` and the GitHub object ID, not a page index or issue number as ID.
+   For selected primary comment candidates, set `PYTHONPATH=services/spi/backend`
+   from the repository root and use `project_comment(raw, original_issue)` from
+   `services.spi.scripts.comment_receipt`. Supply the original REST comment
+   JSON text and the independently established issue number, never a successor
+   substituted for the original. Verify the local `GITHUB_APP_ID` and
+   `GITHUB_BOT_USER_ID` settings or defaults match the deployed identity first.
+   The helper checks canonical REST URLs, object ID, worker author policy and
+   a single standalone primary marker. A fence before the marker requires
+   manual inspection even if closed. Any rejection is a hold, not an absent
+   receipt. It cannot authenticate the export, interpret arbitrary Markdown,
+   verify pagination or cover issue bodies; inspect those independently.
+3. Run `audit(jobs, receipts)` from `services.spi.scripts.publication_audit`.
+   Compare the returned distinct keys with the union of both input sets and
+   the receipt total with the sum of finding receipt counts. Overlapping pages
+   and duplicate job IDs invalidate the projection. Refresh both sides after
+   concurrent changes. Empty inputs do not establish an empty queue.
+
+| Finding | Interpretation and hold point |
+| --- | --- |
+| `complete_confirmed` | Complete row plus one matching original primary. Does not verify artifacts, notification or recovery. |
+| `primary_pending_artifacts` | Persisted primary completion and matching receipt. Check artifact progress; do not repost the primary. |
+| `primary_found_for_intent` | Ambiguous local intent has a unique matching receipt. Preserve original target and review completion. |
+| `ambiguous_write`, `missing_confirmation` | No receipt seen. Check coverage and original target, including closed issues. Absence never permits another POST. |
+| `no_persisted_intent` | No primary observed. Could be pre-publication or a cleared rejection; distinguish only with independent attempt evidence. |
+| `verify_cancellation` | Terminal cancellation without observed primary. Check operator audit and absence of a retained publication; not proof of no write. |
+| `verify_no_publication` | Complete with issue zero and no observed primary. Verify the resolved-without-open-issue path separately; never count as confirmed delivery. |
+| `multiple_primaries`, `target_conflict`, `unexpected_primary` | Stop and reconcile all objects. Do not select one by recency or alias. |
+| `outside_job_snapshot`, `inconsistent_job` | Resolve history coverage or invalid local state before sign-off. |
+
+A dead job can have a published primary. Count job states separately from
+findings. No finding mutates the source, clears an intent or permits analysis.

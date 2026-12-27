@@ -18,6 +18,7 @@ from ci.quality.lint_support import LintToolError, workflow_script_findings
 from ci.quality.runner import run
 
 MYPY_COMPLETE_EXIT_CODES = (0, 1)
+CODING_ROW_LIMIT = 2
 MYPY_SYNTAX_EXIT = 2
 
 MYPY_ERROR = re.compile(
@@ -212,7 +213,9 @@ def comment_findings(files: list[str]) -> list[Finding]:
                     row, col = token.start
                     if row == 1 and col == 0 and token.string.startswith("#!"):
                         continue
-                    if row <= 2 and re.match(r"^\s*#.*?coding[:=][ \t]*[-\w.]+", token.line):
+                    if row <= CODING_ROW_LIMIT and re.match(
+                        r"^\s*#.*?coding[:=][ \t]*[-\w.]+", token.line
+                    ):
                         continue
                     result.append(
                         finding(

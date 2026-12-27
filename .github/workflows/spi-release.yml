@@ -1,6 +1,8 @@
 ---
 name: Publish homelab SPI image
 on:
+  push:
+    branches: [main]
   workflow_dispatch: {}
 permissions: {contents: read}
 concurrency:
@@ -41,7 +43,7 @@ jobs:
   publish:
     name: Publish verified SPI image
     needs: test-and-build
-    if: github.ref == 'refs/heads/main' && vars.SPI_RELEASE_ENABLED == 'true'
+    if: github.ref == 'refs/heads/main'
     environment: spi-triage-production
     runs-on: ubuntu-24.04
     timeout-minutes: 30

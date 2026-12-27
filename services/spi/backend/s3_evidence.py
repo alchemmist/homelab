@@ -24,7 +24,7 @@ import time
 import urllib.parse
 from collections.abc import Callable
 from email.utils import parsedate_to_datetime
-from typing import Any, cast
+from typing import cast, override
 
 ORIGIN = "http://rustfs.rustfs.svc.cluster.local:9000"
 BUCKET = "spi-evidence"
@@ -53,8 +53,8 @@ type _Transport = Callable[
     [str, str, dict[str, str], bytes, float], tuple[int, dict[str, str], bytes]
 ]
 
-type _AddressList = list[tuple[int, int, int, str | None, tuple[Any, ...]]]
-type _CreateConnection = Callable[..., socket.socket]
+type _AddressList = list[tuple[int, int, int, str | None, tuple[object, ...]]]
+type _CreateConnection = Callable[[object, float, tuple[str, int]], socket.socket]
 
 
 class StoragePermanent(Exception):
@@ -118,6 +118,7 @@ class DeadlineResponse(http.client.HTTPResponse):
 
     deadline_timer: threading.Timer | None = None
 
+    @override
     def close(self) -> None:
         """Release the body and the deadline timer it owns."""
         try:
@@ -131,7 +132,7 @@ class DeadlineResponse(http.client.HTTPResponse):
 class DeadlineConnection(http.client.HTTPConnection):
     """Connection whose whole lifetime is bounded by one owner-set budget."""
 
-    response_class = DeadlineResponse
+    response_class: type[http.client.HTTPResponse] = DeadlineResponse
     budget: float
     deadline_timer: threading.Timer
     deadline_expired: bool
@@ -139,8 +140,14 @@ class DeadlineConnection(http.client.HTTPConnection):
     transferring_response: bool
     _create_connection: _CreateConnection
 
+    @override
     def connect(self) -> None:
-        """Connect within the budget and expire the socket past the deadline."""
+        """Connect within the budget and expire the socket past the deadline.
+
+        The response_class attribute keeps the base class's declared type so
+        the covariant response subclass stays assignable without weakening the
+        HTTPConnection contract.
+        """
         start = time.monotonic()
         self.deadline_expired = False
         self.response_owns_deadline = False
@@ -173,6 +180,7 @@ class DeadlineConnection(http.client.HTTPConnection):
             expire(cast("socket.socket", self.sock))
             raise TimeoutError(_UPSTREAM_DEADLINE_MESSAGE)
 
+    @override
     def getresponse(self) -> DeadlineResponse:
         """Return the bounded response and hand its deadline to the body.
 
@@ -193,6 +201,7 @@ class DeadlineConnection(http.client.HTTPConnection):
         finally:
             self.transferring_response = False
 
+    @override
     def close(self) -> None:
         """Close the connection unless a response still owns the deadline."""
         timer = getattr(self, "deadline_timer", None)
@@ -207,6 +216,7 @@ class DeadlineConnection(http.client.HTTPConnection):
 class HTTPConnection(DeadlineConnection):
     """HTTPConnection with shared admission and DNS resolution deadline."""
 
+    @override
     def connect(self) -> None:
         """Admit through the shared resolver bound and connect locally.
 
@@ -343,8 +353,10 @@ def retry_after(value: object) -> float | None:
         return None
 
 
-class S3Evidence:
+class ImmutableStore:
     """SigV4 client for the one fixed evidence origin, verify after every write."""
+
+    _limit = MAX_BYTES
 
     def __init__(
         self,
@@ -361,13 +373,14 @@ class S3Evidence:
             and 0 < operation_seconds <= _OPERATION_SECONDS_MAX
         ):
             raise StoragePermanent
-        if any(
-            not isinstance(x, str) or not re.fullmatch(r"[A-Za-z0-9/+=_.-]{1,256}", x)
-            for x in (access, secret)
-        ):
+        if any(not re.fullmatch(r"[A-Za-z0-9/+=_.-]{1,256}", x) for x in (access, secret)):
             raise StoragePermanent
         self._access, self._secret = access, secret
         self._seconds, self._transport = operation_seconds, transport
+
+    def _connection(self, timeout: float) -> HTTPConnection:
+        """Dial only the in-cluster endpoint for service clients."""
+        return HTTPConnection("rustfs.rustfs.svc.cluster.local", 9000, timeout=timeout)
 
     def _wire(
         self,
@@ -378,7 +391,7 @@ class S3Evidence:
         remaining: float,
     ) -> tuple[int, dict[str, str], bytes]:
         """Perform one request/response round trip on the in-cluster socket."""
-        conn = HTTPConnection("rustfs.rustfs.svc.cluster.local", 9000, timeout=min(5, remaining))
+        conn = self._connection(min(5, remaining))
         conn.budget = remaining
         response = None
         try:
@@ -390,11 +403,11 @@ class S3Evidence:
                     raise StoragePermanent
                 length = response.getheader("Content-Length")
                 if length is not None and (
-                    not length.isascii() or not length.isdigit() or int(length) > MAX_BYTES
+                    not length.isascii() or not length.isdigit() or int(length) > self._limit
                 ):
                     raise StoragePermanent
-                body = response.read(MAX_BYTES + 1)
-                if len(body) > MAX_BYTES:
+                body = response.read(self._limit + 1)
+                if len(body) > self._limit:
                     raise StoragePermanent
                 if length is not None and len(body) != int(length):
                     raise StorageTransient
@@ -428,8 +441,6 @@ class S3Evidence:
         if time.monotonic() >= deadline:
             raise StorageTransient(reason="OPERATION_DEADLINE")
         status, response_headers, body = result
-        if not isinstance(body, bytes) or len(body) > MAX_BYTES:
-            raise StoragePermanent
         if status in (408, 429) or _HTTP_SERVER_ERROR_MIN <= status <= _HTTP_SERVER_ERROR_MAX:
             raise StorageTransient(
                 retry_after(
@@ -440,21 +451,16 @@ class S3Evidence:
                 ),
                 reason="HTTP_5XX" if status >= _HTTP_SERVER_ERROR_MIN else "HTTP_" + str(status),
             )
+        if len(body) > self._limit:
+            raise StoragePermanent
         if status not in (200, 201, 204, 404, 409, 412):
             raise StoragePermanent
         return status, body
 
-    def ensure_object(self, key: object, exact_bytes: object) -> dict[str, object]:
-        """Store or fetch one object and return its verified receipt."""
-        if (
-            not isinstance(key, str)
-            or not KEY.fullmatch(key)
-            or ".." in key
-            or type(exact_bytes) is not bytes
-            or len(exact_bytes) > MAX_BYTES
-        ):
+    def _ensure(self, key: str, exact_bytes: bytes, deadline: float) -> dict[str, object]:
+        """Conditionally create a caller-validated object and verify its exact contents."""
+        if len(exact_bytes) > self._limit:
             raise StoragePermanent
-        deadline = time.monotonic() + self._seconds
         digest = hashlib.sha256(exact_bytes).hexdigest()
 
         def verify(status: int, body: bytes) -> dict[str, object]:
@@ -482,3 +488,20 @@ class S3Evidence:
         except StorageTransient:
             return verify(*self._request("GET", key, b"", deadline))
         return verify(*self._request("GET", key, b"", deadline))
+
+
+class S3Evidence(ImmutableStore):
+    """Accept only published evidence paths, never private graph checkpoints."""
+
+    def ensure_object(self, key: object, exact_bytes: object) -> dict[str, object]:
+        """Store or fetch one object and return its verified receipt."""
+        if (
+            not isinstance(key, str)
+            or not KEY.fullmatch(key)
+            or ".." in key
+            or type(exact_bytes) is not bytes
+            or len(exact_bytes) > self._limit
+        ):
+            raise StoragePermanent
+        deadline = time.monotonic() + self._seconds
+        return self._ensure(key, exact_bytes, deadline)

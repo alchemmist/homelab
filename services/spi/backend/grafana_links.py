@@ -21,14 +21,17 @@ def require_explore_login(url: str) -> str:
         for key, value in parse_qsl(parts.query, keep_blank_values=True)
         if key != "forceLogin"
     ]
-    # Last is intentional: Grafana removes this parameter from the return URL.
     pairs.append(("forceLogin", "true"))
     return urlunsplit(parts._replace(query=urlencode(pairs)))
 
 
 def repair_markdown_links(body: str) -> str:
-    """Rewrite rendered Markdown Explore links; never touch checksummed JSON."""
-    # Only rendered Markdown links; never rewrite checksummed artifact JSON.
+    """Rewrite rendered Markdown Explore links; never touch checksummed JSON.
+
+    Only rendered Markdown links are rewritten; checksummed artifact JSON
+    stays untouched, and forceLogin must be the last parameter because
+    Grafana removes it from the return URL.
+    """
     return re.sub(
         r"\]\((https://grafana\.socrat\.alchemmist\.xyz/explore\?[^\s)]+)\)",
         lambda match: "](" + require_explore_login(str(match.group(1))) + ")",

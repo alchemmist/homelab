@@ -1,5 +1,6 @@
 """Private compiler pins full owner renders; a valid single path cannot admit drift."""
 
+import json
 from copy import deepcopy
 from pathlib import Path
 from typing import cast
@@ -57,9 +58,7 @@ def test_exact_owner_and_alias_set(owner: str) -> None:
         assert route["tls"] == {}
         assert route["entryPoints"] == ["websecure"]
         path = (
-            "(Path(`/mcp`) || PathPrefix(`/mcp/`))"
-            if owner == "grafana-mcp"
-            else "PathPrefix(`/`)"
+            "(Path(`/mcp`) || PathPrefix(`/mcp/`))" if owner == "grafana-mcp" else "PathPrefix(`/`)"
         )
         assert route["rule"] == f"Host(`{host}`) && {path}"
         if owner in {"grafana", "rancher"}:
@@ -205,6 +204,25 @@ def test_portal_and_public_reader_cannot_fall_back_to_direct_object_store(
         owner.render()
 
 
+def test_quotes_override_only_the_portal_quote_prefix() -> None:
+    owner = socrat_home_fixture
+    http = _g(owner.render()["http"])
+    graph = Path(__file__).resolve().parents[2] / "deploy/public-web/shared-candidate/routes.json"
+    deployed = json.loads(graph.read_text())["http"]
+    routers = _g(http["routers"])
+    key = "socrat-home-moex"
+    route = _g(routers[key])
+    assert route == deployed["routers"][key]
+    assert route["rule"] == f"Host(`{owner.HOST}`) && PathPrefix(`/quotes/`)"
+    portal = _g(routers["socrat-home-portal"])
+    assert cast("int", route["priority"]) > cast("int", portal["priority"])
+    service = _g(_g(http["services"])[str(route["service"])])
+    assert service == deployed["services"][key]
+    assert _g(service["loadBalancer"])["servers"] == [
+        {"url": "http://moex.automation.svc.cluster.local:80"}
+    ]
+
+
 def test_netbird_preserves_h2c_and_exact_relay_priority() -> None:
     owner = netbird_fixture
     http = _g(owner.render()["http"])
@@ -260,9 +278,7 @@ def test_observed_idp_does_not_promote_pending_wall_or_shadow_password_owner() -
     routers = _g(http["routers"])
     assert len(routers) == IDP_ROUTER_COUNT
     assert str(_g(routers["idp-wall"])["rule"]).endswith("PathPrefix(`/authwall`)")
-    assert str(_g(routers["idp-theme"])["rule"]).endswith(
-        "PathPrefix(`/-/quiet-mono/v1/`)"
-    )
+    assert str(_g(routers["idp-theme"])["rule"]).endswith("PathPrefix(`/-/quiet-mono/v1/`)")
     assert _g(routers["idp-root"])["service"] == "idp-authentik-server"
     for key, path in [
         ("signup", "/signup"),

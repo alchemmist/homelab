@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(
     "otel_registry", ROOT / "scripts/otel-source-registry.py"
 )
+assert SPEC is not None
+assert SPEC.loader is not None
 REGISTRY = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(REGISTRY)
 
@@ -218,7 +220,7 @@ class SourceRegistryTests(unittest.TestCase):
         ]
         for selector, attributes, expected in cases:
             assert REGISTRY.selected(selector, attributes) == expected
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Unsupported label selector operator"):
             REGISTRY.selected({"matchExpressions": [{"key": "x", "operator": "unsupported"}]}, {})
 
     def test_unhealthy_or_missing_targets_block_inventory(self) -> None:
@@ -277,7 +279,7 @@ class SourceRegistryTests(unittest.TestCase):
         """Duplicate dashboard uid is rejected."""
         args = fixtures()
         args[-1]["items"].append(copy.deepcopy(args[-1]["items"][0]))
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="provisioned more than once"):
             REGISTRY.build(*args)
 
     def test_known_producers_complete_the_registry_not_cutover(self) -> None:

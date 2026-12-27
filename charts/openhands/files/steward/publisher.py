@@ -13,11 +13,6 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 REPO = "alchemmist/monori"
 
-# GitHub answers every REST and GraphQL endpoint with a JSON object. The publisher
-# reads a reviewed subset of each answer, so one shape covers them all and the
-# helpers below turn one field into a typed value exactly where it gets read.
-# GitHub answers every endpoint with a JSON object; the publisher reads a
-# reviewed subset of each answer, so one shape covers them all.
 type Doc = dict[str, object]
 
 
@@ -59,24 +54,19 @@ def check(condition: object) -> None:
 
 
 QA = "openhands/qa-issue-"
-
-# Shapes a payload has to satisfy. Each literal is read out of the reviewed source,
-# so a request still has to match exactly the bytes it matched before: one QA
-# evidence key, one GraphQL review thread id, one QA issue body marker.
 PUBLISHER_KEY = "[a-z0-9][a-z0-9-]{4,64}"
 PUBLISHER_THREAD = "PRRT_[A-Za-z0-9_-]{4,150}"
 PUBLISHER_MARKER = "<!-- socrat-qa:[a-z0-9-]+ -->"
 
 
-# One pull-request head block, read the same way in three places.
 def head_ref(pull: Doc) -> str:
-    """Return one pull request head ref, refusing an answer whose shape drifted."""
+    """Return one pull-request head block's ref, read the same way in three places.
+
+    Refuses an answer whose shape drifted.
+    """
     return text(one(pull, "head")["ref"])
 
 
-# Bounds the reviewed payload policy pins: one base64 PNG body, the pixel count of
-# one decoded evidence image, how many images one QA issue may carry, and the size
-# of one request body. Each is compared against a value the request already carries.
 MAX_ENCODED_PNG = 1100000
 MAX_IMAGE_PIXELS = 3000000
 MAX_PNGS = 4
@@ -85,6 +75,11 @@ MAX_BODY_BYTES = 20000000
 MAX_ACTION_BYTES = 250000
 MAX_OUTSTANDING_PRS = 5
 MAX_PAGE_ITEMS = 100
+MIN_TITLE_CHARS = 4
+MAX_TITLE_CHARS = 110
+MIN_REASON_CHARS = 30
+MAX_REASON_CHARS = 2000
+HTTP_NOT_FOUND = 404
 
 
 def one(row: Doc, name: str) -> Doc:
@@ -135,8 +130,31 @@ def clean_text(t: object, lo: int, hi: int) -> str:
     return value
 
 
+def existing_issue(marker: str) -> Doc | None:
+    """Scan open AND closed issues for the marker; fail closed on pagination."""
+    for page in range(1, 21):
+        items = many(api(f"issues?state=all&sort=created&direction=desc&per_page=100&page={page}"))
+        for entry in items:
+            item = cast("Doc", entry)
+            if (
+                "pull_request" not in item
+                and text(one(item, "user")["login"]) == "alchemmist"
+                and marker in text(item.get("body") or "")
+            ):
+                return {"issue": item["number"], "url": item["html_url"], "existing": True}
+        if len(items) < MAX_PAGE_ITEMS:
+            return None
+    msg = "Incomplete duplicate scan"
+    raise ValueError(msg)
+
+
 def qa_issue(x: Doc) -> Doc:
-    """File one reviewed synthetic QA issue, or return the one its marker filed."""
+    """File one reviewed synthetic QA issue, or return the one its marker filed.
+
+    The marker is the stable identity: the existing-issue scan checks open
+    AND closed issues before writing and fails closed on the pagination
+    ceiling.
+    """
     import io
 
     from PIL import Image
@@ -187,33 +205,16 @@ def qa_issue(x: Doc) -> Doc:
         from qa_video import encode
 
         video = encode(x["frames"])
-    # Stable marker; check open AND closed issues before writing. Fail closed on pagination ceiling.
-    for page in range(1, 21):
-        items = many(api(f"issues?state=all&sort=created&direction=desc&per_page=100&page={page}"))
-        for entry in items:
-            item = cast("Doc", entry)
-            if (
-                "pull_request" not in item
-                and text(one(item, "user")["login"]) == "alchemmist"
-                and marker in text(item.get("body") or "")
-            ):
-                return {
-                    "issue": item["number"],
-                    "url": item["html_url"],
-                    "existing": True,
-                }
-        if len(items) < MAX_PAGE_ITEMS:
-            break
-    else:
-        msg = "Incomplete duplicate scan"
-        raise ValueError(msg)
+    found = existing_issue(marker)
+    if found is not None:
+        return found
     check(text(api("git/commits/" + sha)["sha"]) == sha)
     digest = hashlib.sha256(b"".join(images) + (video or b"")).hexdigest()[:24]
     branch = "openhands/qa-evidence/" + key + "-" + digest
     try:
         oid = text(one(one(api("git/ref/heads/" + branch), "object"), "sha"))
     except HTTPError as exc:
-        if exc.code != 404:
+        if exc.code != HTTP_NOT_FOUND:
             raise
         entries: list[Doc] = []
         for i, image in enumerate(images, 1):
@@ -258,16 +259,22 @@ def qa_issue(x: Doc) -> Doc:
         f"https://raw.githubusercontent.com/{REPO}/{oid}/{i}.png" for i in range(1, len(images) + 1)
     ]
     body = (
-        f"{marker}\nTested revision: `{sha}` (local synthetic data).\n\n## Steps\n{fields[0]}\n\n## Expected\n{fields[1]}\n\n## Actual\n{fields[2]}\n\n## Evidence\n"
+        f"{marker}\nTested revision: `{sha}` (local synthetic data).\n\n"
+        f"## Steps\n{fields[0]}\n\n## Expected\n{fields[1]}\n\n"
+        f"## Actual\n{fields[2]}\n\n## Evidence\n"
         + "\n".join(f"![Reproduction step {i}]({u})" for i, u in enumerate(links, 1))
     )
     if video:
-        body += f"\n\n[Play the browser recording (MP4)](https://github.com/{REPO}/blob/{oid}/repro.mp4) · [Download MP4](https://raw.githubusercontent.com/{REPO}/{oid}/repro.mp4)"
+        body += (
+            "\n\n[Play the browser recording (MP4)]"
+            f"(https://github.com/{REPO}/blob/{oid}/repro.mp4)"
+            f" · [Download MP4](https://raw.githubusercontent.com/{REPO}/{oid}/repro.mp4)"
+        )
     issue = api("issues", {"title": "[QA " + text(x["kind"]) + "] " + title, "body": body})
     return {"issue": issue["number"], "url": text(issue["html_url"]), "evidence": links}
 
 
-def changes(files: object, qa: bool = False) -> list[Doc]:
+def changes(files: object, *, qa: bool = False) -> list[Doc]:
     """Encode allow-listed repository paths into GitHub commit additions."""
     check(isinstance(files, dict) and 1 <= len(files) <= MAX_CHANGES)
     allowed = cast("dict[str, object]", files)
@@ -294,11 +301,13 @@ def changes(files: object, qa: bool = False) -> list[Doc]:
 
 
 def owned_pr(n: object, sha: object) -> Doc:
-    """Return the pull request only when its head, base, owner and branch are ours."""
+    """Return the pull request only when its head, base, owner and branch are ours.
+
+    Each helper refuses an answer that lost one of these blocks, so the
+    single check underneath reads as the provenance gate it is.
+    """
     check(type(n) is int and n > 0 and isinstance(sha, str) and re.fullmatch("[a-f0-9]{40}", sha))
     p = api("pulls/" + str(n))
-    # Each helper below refuses an answer that lost one of these blocks, so the
-    # single check underneath reads as the provenance gate it is.
     base = one(p, "base")
     head = one(p, "head")
     head_repo = one(head, "repo")
@@ -324,7 +333,12 @@ def review(x: Doc) -> Doc:
     sha = x["head"]
     if a == "threads":
         check(set(x) == {"action", "pr", "head"})
-        q = 'query($n:Int!,$c:String){repository(owner:"alchemmist",name:"monori"){pullRequest(number:$n){reviewThreads(first:50,after:$c){pageInfo{hasNextPage endCursor} nodes{id isResolved path line comments(first:1){nodes{body author{login} url}}}}}}}'
+        q = (
+            'query($n:Int!,$c:String){repository(owner:"alchemmist",'
+            'name:"monori"){pullRequest(number:$n){reviewThreads(first:50,'
+            "after:$c){pageInfo{hasNextPage endCursor} nodes{id isResolved"
+            " path line comments(first:1){nodes{body author{login} url}}}}}}}"
+        )
         rows: list[object] = []
         cursor: object = None
         for _ in range(10):
@@ -349,7 +363,10 @@ def review(x: Doc) -> Doc:
         res = api(
             f"issues/{target}/comments",
             {
-                "body": f"OpenHands: QA PR #{p['number']}, head `{sha}`. Review/CI status is tracked on the PR."
+                "body": (
+                    f"OpenHands: QA PR #{p['number']}, head `{sha}`."
+                    " Review/CI status is tracked on the PR."
+                )
             },
         )
         return {"url": text(res["html_url"])}
@@ -359,7 +376,7 @@ def review(x: Doc) -> Doc:
     check(re.fullmatch(PUBLISHER_THREAD, t))
     check(
         x["decision"] in ("fixed", "declined")
-        and 30 <= len(reason) <= 2000
+        and MIN_REASON_CHARS <= len(reason) <= MAX_REASON_CHARS
         and all(character.isprintable() for character in reason)
         and "@" not in reason
         and not any(character in reason for character in "<>")
@@ -396,7 +413,11 @@ def review(x: Doc) -> Doc:
 
 
 def dispatch(x: object) -> Doc:
-    """Route one reviewed payload to the single operation its action names."""
+    """Route one reviewed payload to the single operation its action names.
+
+    Outstanding work is capped through a bounded open-PR list that fails
+    closed when incomplete.
+    """
     check(isinstance(x, dict))
     payload = cast("Doc", x)
     action = payload.get("action")
@@ -427,7 +448,7 @@ def dispatch(x: object) -> Doc:
     check(re.fullmatch("[a-f0-9]{40}", sha))
     title = text(payload["title"])
     check(
-        4 <= len(title) <= 110
+        MIN_TITLE_CHARS <= len(title) <= MAX_TITLE_CHARS
         and all(character.isprintable() for character in title)
         and "@" not in title
     )
@@ -443,9 +464,8 @@ def dispatch(x: object) -> Doc:
         )
         prefix = QA + str(target) + "/"
     if action != "update":
-        files = changes(payload["files"], True)
+        files = changes(payload["files"], qa=True)
         check(text(one(one(api("git/ref/heads/main"), "object"), "sha")) == sha)
-        # cap outstanding work; use a bounded list fail-closed if incomplete.
         prs = [cast("Doc", row) for row in many(api("pulls?state=open&per_page=100"))]
         check(len(prs) < MAX_PAGE_ITEMS)
         check(action != "qa_create" or not any(head_ref(p).startswith(prefix) for p in prs))
@@ -455,7 +475,7 @@ def dispatch(x: object) -> Doc:
     else:
         p = owned_pr(payload["pr"], sha)
         branch = text(one(p, "head")["ref"])
-        files = changes(payload["files"], True)
+        files = changes(payload["files"], qa=True)
     mutation = (
         "mutation($i:CreateCommitOnBranchInput!){createCommitOnBranch(input:$i){commit{oid}}}"
     )
@@ -482,7 +502,11 @@ def dispatch(x: object) -> Doc:
                 "base": "main",
                 "draft": False,
                 "title": title,
-                "body": f"Follow-up for #{target}. Published via the scoped OpenHands publisher. Human review and merge required.",
+                "body": (
+                    f"Follow-up for #{target}."
+                    " Published via the scoped OpenHands publisher."
+                    " Human review and merge required."
+                ),
             },
         )
     return {"pr": p["number"], "head": oid, "url": text(p["html_url"])}
@@ -532,5 +556,4 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    # Loopback-only publisher port; the bearer secret gates every request.
     HTTPServer(("0.0.0.0", 8081), Handler).serve_forever()

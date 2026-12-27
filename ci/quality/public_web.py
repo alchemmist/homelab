@@ -34,7 +34,9 @@ def replica_values(
 
     The traefik-edge values path is read for the legacy controller
     migration checks only, and the baseline is pure offline: the
-    live Knot publisher is never probed, written or invoked.
+    live Knot publisher is never probed, written or invoked. The
+    rendered zone below replaces managed web A records only, through
+    the same offline rehearsal renderer.
     """
     if set(instance) != REPLICA_FIELDS:
         raise ValueError(MSG_REPLICA_INVENTORY_FIELDS)
@@ -62,7 +64,6 @@ def replica_values(
     if any(host != ZONE and not host.endswith("." + ZONE) for host in managed):
         raise ValueError(MSG_MANAGED_OUTSIDE_ZONE)
     owners = {"@" if host == ZONE else host.removesuffix("." + ZONE) for host in managed}
-    # Pure offline baseline. Never probe, write or invoke the live CoreDNS publisher.
     home_up = True
     vps_up = True
     zone = runpy.run_path(str(ROOT / "ansible/scripts/public_dns_zone.py"))["render"](

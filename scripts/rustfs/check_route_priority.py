@@ -16,7 +16,7 @@ def priorities(document: object) -> dict[tuple[str, str], int]:
     """Index explicit priorities, rejecting incomplete or ambiguous snapshots."""
     if not isinstance(document, dict):
         message = "snapshot must be an object"
-        raise ValueError(message)
+        raise TypeError(message)
     items = document.get("items") if document.get("kind") == "List" else [document]
     if not isinstance(items, list) or not items:
         message = "empty or invalid ingress snapshot"
@@ -42,14 +42,19 @@ def priorities(document: object) -> dict[tuple[str, str], int]:
 def check(desired: object, observed: object) -> list[str]:
     """Return bounded identity-only diagnostics; extra routes block acceptance."""
     expected, actual = priorities(desired), priorities(observed)
-    return [f"{namespace}/{name}: priority mismatch or missing route"
-            for namespace, name in sorted(expected.keys() | actual.keys())
-            if expected.get((namespace, name)) != actual.get((namespace, name))]
+    return [
+        f"{namespace}/{name}: priority mismatch or missing route"
+        for namespace, name in sorted(expected.keys() | actual.keys())
+        if expected.get((namespace, name)) != actual.get((namespace, name))
+    ]
+
+
+SNAPSHOT_ARGC = 3
 
 
 def main() -> int:
     """Read local files only and fail closed on malformed input."""
-    if len(sys.argv) != 3:
+    if len(sys.argv) != SNAPSHOT_ARGC:
         print(__doc__, file=sys.stderr)
         return 2
     try:

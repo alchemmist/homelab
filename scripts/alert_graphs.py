@@ -316,6 +316,10 @@ def build(
     The WireGuard mesh probes panel drops its horizontal thresholds: directions
     and fresh sources are distinct counts with different limits, so a shared
     threshold would misrepresent both series.
+
+    The Authentik redundancy panel reads promotion state through equality
+    comparisons without bool: matching replica counts, including zero,
+    are preserved.
     """
     if panel_ids is None:
         panel_ids = {}
@@ -386,7 +390,6 @@ def build(
             },
         }
         if (owner, name) == ("monitoring-k3s", "SocratAuthentikRedundancyLost"):
-            # Comparisons without bool preserve matching replica counts, including zero.
             defaults = cast(
                 "dict[str, object]", cast("dict[str, object]", panel["fieldConfig"])["defaults"]
             )

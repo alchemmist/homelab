@@ -249,15 +249,17 @@ def test_local_pv_retains_identity_after_claim_deletion(
     name, _, _, kube = cluster
     ns = "storage-contract"
     kube("create", "namespace", ns)
-    run(
-        [
-            "docker",
-            "exec",
-            name + "-control-plane",
-            "mkdir",
-            "-p",
-            "/var/local/qg-retain",
-        ]
+    kube(
+        "debug",
+        "node/" + name + "-control-plane",
+        "--image=" + NODE_IMAGE,
+        "--profile=sysadmin",
+        "--",
+        "chroot",
+        "/host",
+        "mkdir",
+        "-p",
+        "/var/local/qg-retain",
     )
     pv = {
         "apiVersion": "v1",

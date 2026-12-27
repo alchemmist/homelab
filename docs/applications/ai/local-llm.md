@@ -1,3 +1,5 @@
+# Local inference on socrat-0
+
 > **Current maintenance boundary (16 November 2026):** the dated bring-up below
 > is incident/history context, not a deployment recipe. WebUI is Git-owned and
 > runs on socrat-5 with native authentication and authoritative migrated data.
@@ -7,9 +9,32 @@
 > See [current WebUI ownership](open-webui-upgrades.md) and
 > [current context](../../platform/system-overview.md).
 
-## Current model selection (2026-10-16)
+## Current model selection (2026-12-26)
 
-Qwen3.8-27B INT4 is the only installed model. LiteLLM routes through the internal serialized gateway to one vLLM engine, with vision, 112K context and a 95% GPU-memory target. See [model serving](model-switching.md). Earlier configuration snapshots below are retained as history.
+Use `muse-glimmer-1.5-30b` through [LiteLLM](litellm.md). The RTX 3090
+runs one llama.cpp server with Q4_K_M weights, DFlash and a vision projector.
+The name `qwen3.8-27b` reaches the same server for older clients. It does not
+provide a second inference pool. Qwen weights are retained for rollback only.
+
+| Limit | Tokens |
+| --- | ---: |
+| Context per request, including output | 131072 |
+| Input budget, including history, tools and images | 114688 |
+| Reserved output | 16384 |
+
+Three requests can generate concurrently. The 393216-token allocation is
+split across the three slots, not available to one conversation. When all
+slots are busy, additional requests queue. Check queue depth before retrying
+an apparent hang: retries can add more work to the same GPU.
+
+In Pi, run `/reload` and select `/model litellm/muse-glimmer-1.5-30b`.
+Compact older sessions that exceed the new input budget before continuing.
+See [model serving and rollback](model-switching.md) for deployment checks.
+
+## Historical notes (October 2026)
+
+The following sections describe the former Qwen deployment. Do not use the
+old deployment commands, addresses or limits for Muse.
 
 ## Public gateway migration (2026-10-15)
 
@@ -19,13 +44,11 @@ Open WebUI authentication is enabled, signups disabled, secure cookies enabled, 
 
 Open WebUI uses only `http://litellm.llm.svc.cluster.local:4000/v1` with the dedicated `open-webui` virtual key. NetworkPolicy `vllm-gateway-only` blocks direct access from other pods. There is no vLLM public ingress. See [LiteLLM](litellm.md) for deployment and account management.
 
-# Local inference on socrat-0
-
-## Current state: Qwen3.8-27B with vision and 112K context
+## Historical Qwen3.8-27B with vision and 112K context
 
 On 2026-10-15 the user authorized restarting inference with monitoring and continuing the vLLM/API setup if the reboot did not recur. The Ansible playbook completed successfully, Helm reports a deployed release, and vLLM is running with one replica. Open WebUI was subsequently deployed as described below; LiteLLM remains deferred.
 
-The current model is RedHatAI/Qwen3.8-27B-INT4, served as qwen3.8-27b, with a 114688-token context, FP8 KV cache and one active request. It accepts text and up to 64 images per request, including history. Images are resized to at most 1048576 pixels. Open WebUI uses max_tokens=16384, leaving up to 98304 tokens for input when the full output allowance is reserved. Text, image tokens, generated reasoning and the final answer share the context budget. See [vision configuration](llm-vision.md).
+The model was RedHatAI/Qwen3.8-27B-INT4, served as qwen3.8-27b, with a 114688-token context, FP8 KV cache and one active request. It accepts text and up to 64 images per request, including history. Images are resized to at most 1048576 pixels. Open WebUI uses max_tokens=16384, leaving up to 98304 tokens for input when the full output allowance is reserved. Text, image tokens, generated reasoning and the final answer share the context budget. See [vision configuration](llm-vision.md).
 
 The initial successful retry disabled Kubernetes service-link environment injection, used the standard CUDA 13 vLLM image, and retained the Qwen3-8B BF16 model, 8K context, 85% GPU-memory target and two-sequence limit. The subsequent 95% configuration is described below. NVIDIA device plugin is v0.20.1. The host kernel and NVIDIA driver were not changed.
 

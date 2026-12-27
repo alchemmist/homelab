@@ -36,10 +36,11 @@ spec:
               - matchExpressions:
                   - key: kubernetes.io/hostname
                     operator: In
-                    values: [socrat-0, socrat-1]
+                    values: [socrat-0, socrat-5]
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
+          nodeAffinityPolicy: Honor
           whenUnsatisfiable: DoNotSchedule
           matchLabelKeys: [pod-template-hash]
           labelSelector:
@@ -119,6 +120,9 @@ metadata:
     app: {{ $name }}
     app.kubernetes.io/part-of: thanos
 spec:
+  {{- if $component.spreadQuery }}
+  trafficDistribution: PreferSameNode
+  {{- end }}
   selector:
     app: {{ $name }}
   ports:

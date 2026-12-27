@@ -1,4 +1,5 @@
 ---
+rabbitmqTiers: [common]
 kube-prometheus-stack:
   grafana:
     enabled: false
@@ -8,7 +9,7 @@ kube-prometheus-stack:
       enableOTLPReceiver: true
       evaluationInterval: 30s
       nodeSelector:
-        kubernetes.io/hostname: socrat-0
+        kubernetes.io/hostname: socrat-5
       podMonitorNamespaceSelector:
         matchExpressions:
           - key: kubernetes.io/metadata.name
@@ -32,7 +33,7 @@ kube-prometheus-stack:
         requests:
           cpu: 500m
           memory: 4Gi
-      retention: 12h
+      retention: 48h
       ruleNamespaceSelector:
         matchLabels:
           kubernetes.io/metadata.name: cattle-monitoring-system
@@ -55,6 +56,8 @@ kube-prometheus-stack:
           homelab.alchemmist.xyz/scrape-owner: retired-legacy-prometheus
       storageSpec:
         volumeClaimTemplate:
+          metadata:
+            name: metrics-s5-tsdb
           spec:
             accessModes:
               - ReadWriteOnce
@@ -201,7 +204,7 @@ kube-prometheus-stack:
               name: otel-source-tls
               readOnly: true
             - mountPath: /var/lib/otel-data
-              name: prometheus-kube-prometheus-stack-prometheus-db
+              name: metrics-s5-tsdb
               subPath: prometheus-db
             - name: software-update-otel
               mountPath: /etc/otel/software-updates
@@ -336,16 +339,66 @@ kube-prometheus-stack:
                 kube_job_owner{job="kube-state-metrics",namespace="cattle-monitoring-system",owner_kind="CronJob",owner_name="thanos-cascade"}
                 unless on(namespace, job_name)
                 kube_job_owner{job="kube-state-metrics",namespace="pr-agent",owner_kind="CronJob",owner_name="pr-agent-webhook-redelivery"}
-                unless on(namespace, job_name)
-                (
-                  kube_job_owner{job="kube-state-metrics",namespace="pr-agent",owner_kind="CronJob",owner_name="spi-github-broker"}
-                  and on(namespace, job_name)
-                  (kube_job_status_succeeded{job="kube-state-metrics",namespace="pr-agent"} == 1)
-                  and on(namespace, job_name) (
-                    kube_job_status_start_time{job="kube-state-metrics",namespace="pr-agent"}
-                    < on(namespace) group_left() max by(namespace) (
-                      kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="pr-agent",cronjob="spi-github-broker"}
+                unless on(namespace, job_name) (
+                  (
+                    kube_job_status_start_time{job="kube-state-metrics"}
+                    * on(namespace, job_name) group_left(owner_name) (
+                      kube_job_owner{
+                        job="kube-state-metrics",
+                        namespace="pr-agent",
+                        owner_kind="CronJob",
+                        owner_name=~"spi-github-broker|wiki-openapi-broker"
+                      }
+                      or kube_job_owner{
+                        job="kube-state-metrics",
+                        namespace="rabbitmq",
+                        owner_kind="CronJob",
+                        owner_name=~"deliver-socrat-rabbitmq-(authwall|blog-updates-worker|broker-ca|ca|probe-common|spi-triage|wiki-openapi-worker|wishlist)"
+                      }
+                      or kube_job_owner{
+                        job="kube-state-metrics",
+                        namespace="wishlist-beta",
+                        owner_kind="CronJob",
+                        owner_name="beta-reconciler"
+                      }
+                      or kube_job_owner{
+                        job="kube-state-metrics",
+                        namespace="cattle-monitoring-system",
+                        owner_kind="CronJob",
+                        owner_name="metrics-evidence-canary-v1"
+                      }
                     )
+                  ) < on(namespace, owner_name) group_left() max by(namespace, owner_name) (
+                    (
+                      kube_job_status_start_time{job="kube-state-metrics"}
+                      * on(namespace, job_name) group_left(owner_name) (
+                        kube_job_owner{
+                          job="kube-state-metrics",
+                          namespace="pr-agent",
+                          owner_kind="CronJob",
+                          owner_name=~"spi-github-broker|wiki-openapi-broker"
+                        }
+                        or kube_job_owner{
+                          job="kube-state-metrics",
+                          namespace="rabbitmq",
+                          owner_kind="CronJob",
+                          owner_name=~"deliver-socrat-rabbitmq-(authwall|blog-updates-worker|broker-ca|ca|probe-common|spi-triage|wiki-openapi-worker|wishlist)"
+                        }
+                        or kube_job_owner{
+                          job="kube-state-metrics",
+                          namespace="wishlist-beta",
+                          owner_kind="CronJob",
+                          owner_name="beta-reconciler"
+                        }
+                        or kube_job_owner{
+                          job="kube-state-metrics",
+                          namespace="cattle-monitoring-system",
+                          owner_kind="CronJob",
+                          owner_name="metrics-evidence-canary-v1"
+                        }
+                      )
+                    ) and on(namespace, job_name)
+                    (kube_job_status_succeeded{job="kube-state-metrics"} == 1)
                   )
                 )
               for: 15m

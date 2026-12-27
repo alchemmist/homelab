@@ -59,7 +59,7 @@ ownership:
 	  tests/medium/test_alert_graphs_chart.py \
 	  tests/fast/test_infrastructure_contracts.py \
 	  tests/fast/test_n8n_failure_alert_policy.py \
-	  tests/test_n8n_failure_alerts.py \
+	  tests/medium/n8n/test_n8n_failure_alerts.py \
 	  tests/fast/test_operational_entrypoints.py \
 	  tests/fast/test_source_pointers.py \
 	  tests/fast/test_vendor_contracts.py
@@ -94,6 +94,7 @@ shell:
 	uv run --locked pytest -q tests/fast/test_quality_graph_shell_policy.py
 
 docker:
+	cd services/moex && go test -race ./...
 	uv run --locked pytest -q tests/fast/test_quality_source_admission.py -k docker
 	uv run --locked python -m ci.quality.check_docker
 

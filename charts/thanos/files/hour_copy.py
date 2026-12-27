@@ -173,6 +173,17 @@ class Bucket:
         finally:
             conn.close()
 
+    def _listing_page(self, query: dict[str, str]) -> bytes | None:
+        """Retry only refused initial bucket listings during pod network startup."""
+        if not query["prefix"] and "continuation-token" not in query:
+            for delay in (1, 2, 4, 8, 15, 30, 30):
+                try:
+                    return self.read(query=query)
+                except ConnectionRefusedError:
+                    print(f"Initial inventory connection refused; retrying in {delay}s", flush=True)
+                    time.sleep(delay)
+        return self.read(query=query)
+
     def listing(self, prefix: str = "", *, groups: bool = False) -> dict[str, int]:
         """List all keys with sizes, or all common prefixes with zero sizes in group mode."""
         q = {"list-type": "2", "prefix": prefix}
@@ -180,7 +191,7 @@ class Bucket:
         if groups:
             q["delimiter"] = "/"
         while True:
-            body = self.read(query=q)
+            body = self._listing_page(q)
             if not isinstance(body, bytes):
                 message = "listing must return bytes"
                 raise TypeError(message)
@@ -204,17 +215,13 @@ def parse_listing(body: bytes) -> ET.Element:
     """Parse the signed endpoint's listing document with entity features disabled."""
 
     class ListingBuilder(ET.TreeBuilder):
-        def doctype(self, name: str, pubid: str | None, system: str | None) -> None:
+        def doctype(self, _name: str, _pubid: str | None, _system: str | None) -> None:
             msg = "listing document types are forbidden"
             raise ValueError(msg)
 
     parser = ET.XMLParser(target=ListingBuilder())
     parser.feed(body)
-    root = parser.close()
-    if root is None:
-        message = "empty listing document"
-        raise ValueError(message)
-    return root
+    return parser.close()
 
 
 def ca_file(tls: dict[str, object]) -> str:
@@ -322,11 +329,10 @@ def eligible(bucket: Bucket, prefix: str, dest: Path) -> tuple[str, bytes, Block
     if m["ulid"] != uid:
         msg = "ULID mismatch"
         raise ValueError(msg)
-    if row_int(m, "maxTime") < (time.time() - RETENTION_SECONDS) * 1000:
-        return None
     thanos = m.get("thanos")
     section = None if thanos is None else row_map(thanos).get("downsample")
-    if section is None or row_map(section).get("resolution") != HOUR:
+    stale = row_int(m, "maxTime") < (time.time() - RETENTION_SECONDS) * 1000
+    if stale or section is None or row_map(section).get("resolution") != HOUR:
         return None
     marked = bucket.read(prefix + "deletion-mark.json", method="HEAD", absent=True)
     if marked is not None or (dest / uid / "deletion-mark.json").exists():

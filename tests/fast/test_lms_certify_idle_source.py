@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const sample = (name, value='0', instance='fixture') => ({
-  metric: {__name__: 'vllm:num_requests_'+name, model_name: 'qwen3.8-27b', instance},
+  metric: {__name__: 'vllm:num_requests_'+name, model_name: 'muse-glimmer-1.5-30b', instance},
   value: [1700000000, value]
 });
 const payload = rows => ({status:'success', data:{resultType:'vector', result:rows}});
@@ -124,7 +124,7 @@ def test_queue_selector_preserves_both_metric_names_without_or_collision(
             {
                 "name": "query",
                 "value": (
-                    '{__name__=~"vllm:num_requests_(running|waiting)",model_name="qwen3.8-27b"}'
+                    '{__name__=~"vllm:num_requests_(running|waiting)",model_name="muse-glimmer-1.5-30b"}'
                 ),
             }
         ]
@@ -133,7 +133,7 @@ def test_queue_selector_preserves_both_metric_names_without_or_collision(
     expected = " or ".join(
         "label_replace(timestamp(vllm:num_requests_"
         + metric
-        + '{model_name="qwen3.8-27b"}), "queue_metric", "'
+        + '{model_name="muse-glimmer-1.5-30b"}), "queue_metric", "'
         + metric
         + '", "model_name", ".*")'
         for metric in ("running", "waiting")

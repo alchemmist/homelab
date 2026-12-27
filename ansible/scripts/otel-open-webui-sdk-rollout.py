@@ -22,7 +22,9 @@ if SPEC is None or SPEC.loader is None:
     raise ValueError(msg)
 BOOTSTRAP = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BOOTSTRAP)
-ENDPOINT = "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces"
+ENDPOINT = (
+    "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces"
+)
 RENEWAL_BACKEND_GATES = 2
 DRAIN_GRACE_SECONDS = 7200
 

@@ -10,9 +10,10 @@ import subprocess
 import urllib.parse
 from http import HTTPStatus
 from pathlib import Path
+from typing import cast
 
 
-def addresses(explicit=None):
+def addresses(explicit: list[str] | None = None) -> list[str]:
     """Perform the addresses operation.
 
     Without an explicit inventory, the existing migration-owned
@@ -43,11 +44,15 @@ def addresses(explicit=None):
     return values
 
 
-def probe(case):
+def probe(case: tuple[object, ...]) -> dict[str, object]:
     """Perform the probe operation."""
-    host, ip, path, expected, *options = case
-    method = options[0] if options else "GET"
-    auth = options[1] if len(options) > 1 else "Bearer intentionally-invalid"
+    host = cast("str", case[0])
+    ip = cast("str", case[1])
+    path = cast("str", case[2])
+    expected = case[3]
+    options = case[4:]
+    method = cast("str", options[0]) if options else "GET"
+    auth = cast("str | None", options[1]) if len(options) > 1 else "Bearer intentionally-invalid"
     args = [
         "curl",
         "-sS",
@@ -137,7 +142,7 @@ def main() -> None:
         help="Repeat twice when running outside the repository",
     )
     ips = addresses(parser.parse_args().address)
-    cases = [
+    cases: list[tuple[object, ...]] = [
         (host, ip, path, code, method, None)
         for ip in ips
         for host, path, code, method in [

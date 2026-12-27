@@ -14,9 +14,12 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def load(name, relative) -> ModuleType:
+def load(name: str, relative: str) -> ModuleType:
+    """Import one chart-deployed module by dotted-free file location."""
     source = ROOT / relative
     spec = importlib.util.spec_from_file_location(name, source)
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -50,7 +53,8 @@ class ShelfTransferTest(unittest.TestCase):
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
-                base = "http://127.0.0.1:%d" % server.server_address[1]
+                port = server.server_address[1]
+                base = f"http://127.0.0.1:{port}"
                 CASCADE.upload_block(base, "token", str(Path(tmp) / "raw"), ULID)
                 listed, ok = CASCADE.fetch_shelf(base, "token")
                 assert ok
@@ -61,7 +65,7 @@ class ShelfTransferTest(unittest.TestCase):
                 listed, ok = CASCADE.fetch_shelf(base, "token")
                 assert listed[0]["deletionMark"]
                 assert (shelf_dir / ULID / "chunks" / "000001").read_bytes() == b"abc"
-                with pytest.raises(ValueError):
+                with pytest.raises(ValueError, match="bad path"):
                     SHELF.write_file(str(shelf_dir), ULID, "../escape", [b"no"])
             finally:
                 server.shutdown()

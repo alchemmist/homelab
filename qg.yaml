@@ -1,13 +1,15 @@
 ---
 version: 0
+administration:
+  roles: [admin]
 provider:
   name: github
   configuration:
     default-branch: main
     runtime:
-      action: alchemmist/quality-graph@58ca63b00c07e55ae4c7de0aac4669327269b2be
+      action: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
       publication: workflow-run
-      publisher-action: alchemmist/quality-graph@58ca63b00c07e55ae4c7de0aac4669327269b2be
+      publisher-action: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
       upload-artifact-action: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
 profiles:
   default:
@@ -101,6 +103,7 @@ profiles:
         with:
           node-version: 24.11.1
       - run: uv run python -m ci.quality.install_tools --tools promtool
+      - run: uv run python -m ci.quality.install_collections
       - run: |
           set -euo pipefail
           read -r image < ci/quality/nginx-syntax-image.txt
@@ -115,9 +118,9 @@ nodes:
     policy: &id001
       blocking: true
       approvals:
-        findings: false
-        files: false
-        node: false
+        findings: true
+        files: true
+        node: true
   public-https:
     title: Public HTTPS coverage
     profile: quality-helm
@@ -169,6 +172,15 @@ nodes:
       - graph
     results:
       native: reports/yaml.json
+  python:
+    title: Python correctness
+    profile: default
+    needs:
+      - graph
+    policy: *id001
+    run: make python
+    results:
+      native: reports/python.json
   python-scopes:
     title: Scoped Python rules
     profile: default

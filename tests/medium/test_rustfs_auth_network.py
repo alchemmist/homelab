@@ -38,7 +38,7 @@ class _NetworkPolicy(TypedDict):
     spec: _PolicySpec
 
 
-def render(enabled) -> dict[tuple[str, str, str], _NetworkPolicy]:
+def render(*, enabled: bool) -> dict[tuple[str, str, str], _NetworkPolicy]:
     raw = subprocess.check_output(
         [
             "helm",
@@ -65,7 +65,7 @@ class AuthNetworkTests(unittest.TestCase):
     """Check RustFS auth network policies change narrowly."""
 
     def test_only_two_policies_change_no_pod_or_stateful_resource(self) -> None:
-        before, after = render(False), render(True)
+        before, after = render(enabled=False), render(enabled=True)
         assert set(before) == set(after)
         changed = {k for k in before if before[k] != after[k]}
         assert changed == {
@@ -74,7 +74,7 @@ class AuthNetworkTests(unittest.TestCase):
         }
 
     def test_both_real_https_dnat_hops_are_narrowly_selected(self) -> None:
-        for key, obj in render(True).items():
+        for key, obj in render(enabled=True).items():
             if key[0] != "NetworkPolicy" or key[2] not in (
                 "rustfs-isolation",
                 "rustfs-gateway-isolation",

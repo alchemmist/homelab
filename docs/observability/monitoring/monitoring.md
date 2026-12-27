@@ -2,7 +2,29 @@
 
 The first phase installs `kube-prometheus-stack` in `cattle-monitoring-system`: Prometheus, Grafana, Alertmanager, kube-state-metrics and node-exporter. It collects metrics from every current cluster node, including socrat-3. Loki, Alloy, Telegram delivery and telephone alerts are separate phases.
 
-Prometheus runs on socrat-0 and scrapes every 5 seconds. Grafana, Alertmanager and their supporting controllers stay on socrat-1. Node-exporter runs on every node. Dashboards keep the datasource uid `prometheus`, and that datasource reads Thanos Query. Alerts are still evaluated by the local Prometheus. Rancher integration and the private Grafana gateway share this stack; they do not create a second Prometheus.
+After the December 12 relocation, Prometheus and its cluster OTel collector run on socrat-5. The Prometheus CR specifies a 5-second scrape interval and 30-second evaluation interval. Grafana was on socrat-5; the two Alertmanager replicas were on socrat-1 and socrat-0. Recheck actual pod placement before node operations. Node-exporter runs on every node. Dashboards keep the datasource uid `prometheus`, and that datasource reads Thanos Query. Alerts are still evaluated by the local Prometheus. Rancher integration and the private Grafana gateway share this stack; they do not create a second Prometheus.
+
+## Control plane during a latency incident
+
+In Grafana **Nodes → Control plane · all API servers and voters**, select a
+short absolute UTC interval. These panels intentionally ignore the node selector.
+Compare the leader reported by each voter with pending proposals, slow ReadIndex
+rates and each API's request-weighted mean etcd time and request volume. Check
+API process ages for drops. The charts use the Prometheus datasource; they are
+not an independent witness during a monitoring outage.
+
+- A zero leader series means that voter does not report itself as the leader.
+  Missing, multiple or conflicting observations require native checks. A leader
+  change alone is not an incident and must not trigger automatic transfers.
+- Mean latency combines operation types; compare volumes and request mix before
+  attributing a change. Zero traffic suppresses the mean. Scrape gaps, a failed
+  target or stale `up` do not demonstrate fast requests. Two-minute peaks and
+  rates describe the preceding window, not current reachability.
+- Correlate with authenticated API readiness, fresh controller leases and
+  advancing voter indices using the [HA runbook](../../platform/kubernetes/k3s-ha.md).
+  Keep [controller exits](../../platform/kubernetes/controller-lease-rehearsal.md)
+  distinct from Raft elections and inspect the first affected host. Do not
+  restart a voter or tune deadlines from these panels alone.
 
 ## OpenTelemetry migration
 
@@ -18,20 +40,20 @@ Existing Pods change only through an explicitly enabled serial reconciliation (`
 
 ## Storage and availability
 
-Grafana and Alertmanager stay on socrat-1 and explicitly select `local-path`, because this cluster also has an NFS storage class. Prometheus runs on socrat-0. Its local TSDB is a 12-hour scratch copy. The long archive is Thanos. socrat-2 is not part of the cascade.
+Prometheus uses the `metrics-s5-tsdb` claim template and a local PV pinned to socrat-5. The old socrat-0 PV is not the active TSDB. Do not select or delete it by prefix. Local retention is 12 hours. The long archive is Thanos. socrat-2 is not part of the cascade.
 
 | Workload | Where | What is kept |
 | --- | --- | --- |
-| Prometheus | socrat-0, 10 GiB local-path PVC | 12 hours of 5-second samples, no size quota, compaction disabled |
+| Prometheus | socrat-5, 10 GiB local-path PVC | 12 hours of 5-second samples, no size quota, compaction disabled |
 | Thanos workshop | socrat-1, TLS S3 on retained local storage | Raw, 5m and resulting 1h blocks. Compactor computes on socrat-0. Pre-cutover raw directory on socrat-0 released after verified cold restore. |
 | Thanos 5-minute shelf | workload on socrat-1, shared NFS storage on socrat-0 | Separate pre-cutover history, outside warm-tier pruning |
 | Thanos hourly shelf | socrat-3, `/var/lib/socrat-thanos-1h` | hourly blocks for 730 days |
-| Grafana | socrat-1, 1 GiB | Persistent database and settings |
-| Alertmanager | socrat-1, 1 GiB | Persistent silences and notification state |
+| Grafana | socrat-5 at inspection, no PVC mounted by the Grafana pod | Application database on the pg-common PostgreSQL Service |
+| Alertmanager | Two replicas, each with its own `alert-state-nfs` claim | Persistent silences and notification state |
 
 Local-path PVC sizes do not enforce filesystem quotas. The hourly Job on socrat-3 reads from S3, verifies bytes and publishes without overwriting an existing block. The cascade marks raw after 5 days with verified 5m coverage, 5m after 90 days with verified hourly coverage on 3, and hourly sources after verified transfer. Physical S3 removal waits for the 48h compactor delay. Hourly shelf retention is 730 days. The legacy raw directory was emptied after a verified cold restore; rollback seeds are not new writes. See [release evidence](../../../deploy/storage/thanos-retire/README.md). See [warm cutover gates and recovery cautions](../../../deploy/storage/thanos-warm-seed/README.md#production-switch-2026-11-21-1818-utc).
 
-The Grafana datasource uid `prometheus` points at Thanos Query on socrat-1. Dashboard JSON is not rewritten. Alerts are evaluated by Prometheus on socrat-0 and sent to Alertmanager on socrat-1. If socrat-0 is down, fresh samples and alert evaluation stop with it; Grafana stays up. If socrat-3 is offline, graphs lose only hourly blocks that have already moved there. Alertmanager's receiver discards notifications intentionally; delivery is not configured yet.
+The Grafana datasource UID `prometheus` points at Thanos Query (replicas observed on socrat-1 and socrat-0). Prometheus evaluates local rules and sends alerts via the Alertmanager Service. Loss of socrat-5 affects both the active Prometheus TSDB/collector and the observed Grafana placement; do not assume Grafana remains available. A healthy read from Thanos does not prove new data is being written. See the [service DNS register](../../platform/service-dns-register.md) for verified paths and rollback gates. Alertmanager's default receiver is named `socrat-bot`, but its configured first hop is an authenticated HTTPS webhook at `n8n.socrat.alchemmist.xyz`, not a discard receiver or a direct Telegram call. See `charts/alertmanager/values.yaml`. Do not send a test notification to verify DNS.
 
 Prometheus relocation is refused even with the legacy `monitoring_prometheus_relocate=true` flag. Monitoring playbooks never delete its PVC to relocate storage. Use a separately verified backup/restore procedure; Grafana, Alertmanager and Thanos history are preserved. Retired Thanos directories and secrets are not automatically deleted by routine deployments.
 
@@ -118,7 +140,7 @@ Deploy from `ansible/`:
 ansible-playbook playbooks/monitoring.yml --ask-become-pass
 ```
 
-Kubernetes deployment uses the existing administration access on socrat-0. The private DNS play uses sudo on the DNS nodes. Tags `monitoring_thanos`, `monitoring_base`, `monitoring_k3s`, `monitoring_rancher`, `monitoring_access` and `monitoring_dns` allow scoped updates. `monitoring_base` also installs Thanos. Retargeting Prometheus from socrat-1 to socrat-0 additionally requires `-e monitoring_prometheus_relocate=true`. The private gateway role preserves existing Syncthing Helm values and authentication, adding only the Grafana virtual host and its certificate.
+Kubernetes deployment uses the existing administration access on socrat-0. The private DNS play uses sudo on the DNS nodes. Tags `monitoring_thanos`, `monitoring_base`, `monitoring_k3s`, `monitoring_rancher`, `monitoring_access` and `monitoring_dns` allow scoped updates. `monitoring_base` also installs Thanos. The legacy relocation flag does not authorize moving the TSDB: verify the current claim, PV affinity, consuming pod and a separate recovery plan. The private gateway role preserves existing Syncthing Helm values and authentication, adding only the Grafana virtual host and its certificate.
 
 After the external-quorum rebalance, etcd metrics are collected from socrat-0/2/3 and API metrics from socrat-0/1/3. During a known node outage, `-e '{"monitoring_wait_for_daemonsets":false,"monitoring_k3s_wait":false}'` allows configuration updates without waiting for DaemonSet pods on that unavailable node. Deployment and StatefulSet rollout checks remain enabled. Verify the online targets separately; these options do not make missing targets healthy, and the full monitoring checker still requires all nodes to recover.
 
@@ -149,7 +171,7 @@ KubeNodeNotReady (15m) and KubeNodePressure (5m) are owned by monitoring-k3s and
 
 Kubernetes workload panels show Running and Unready pods, selected-period container restarts, and the top CPU/memory pods with direct Rancher links. Resource reservations compare container usage, declared regular-container requests and limits, and Kubernetes allocatable capacity. Effective scheduler requests (including init-container maxima and overhead) are not currently exported, so the panels explicitly label the available container-level totals. Bottleneck panels show CPU iowait/steal and Linux PSI for CPU, memory and I/O. PSI is time spent stalled, not resource utilization; absent PSI measurements are not replaced with zero.
 
-Promtool synthetic cases in tests/node-health.test.yml exercise the alert thresholds without changing node state or interrupting connectivity. Replace its rule_files placeholder with the rendered socrat.nodes.health rule file when running promtool test rules.
+Promtool synthetic cases in tests/prometheus/node-health.test.yml exercise the alert thresholds without changing node state or interrupting connectivity. Replace its rule_files placeholder with the rendered socrat.nodes.health rule file when running promtool test rules.
 
 
 ### Hardware and performance alerts
@@ -165,7 +187,7 @@ New rules live only in socrat.nodes.hardware:
 
 No new disk-space, inode or container-quota rules are created. Their cards reuse NodeFilesystemSpaceFillingUp/NodeFilesystemAlmostOutOfSpace, NodeFilesystemFilesFillingUp/NodeFilesystemAlmostOutOfFiles, and CPUThrottlingHigh. Filesystem instances are matched to the selected node by exporter instance; container-throttling instances by kubelet_node_name, retaining the worst state across all affected containers. Rule groups are checked for freshness before a healthy state is displayed. CPUThrottlingHigh remains informational and displays blue when firing.
 
-Synthetic tests in tests/node-hardware.test.yml cover thresholds, pending durations, recovery, absent sensors, exporter duplication, CPU-sensor filtering, critical-limit precedence and package-only thermal events. They run offline in a disposable Promtool pod without changing real node conditions.
+Synthetic tests in tests/prometheus/node-hardware.test.yml cover thresholds, pending durations, recovery, absent sensors, exporter duplication, CPU-sensor filtering, critical-limit precedence and package-only thermal events. They run offline in a disposable Promtool pod without changing real node conditions.
 
 
 ### Node alert coverage
@@ -174,7 +196,7 @@ Nodes groups supported checks into 30 alert tiles. The Systemd collector and ser
 
 The additional groups cover node/kubelet reachability, readiness flapping, pod capacity, evictions, kubelet latency and certificates, CPU/memory load, disk I/O, network errors/interface flapping/conntrack, clock synchronization, file descriptors, textfile collector and systemd. Their descriptions enumerate the original rule names. Per-node alert groups exclude KubeletDown (all kubelets missing), TargetDown (service-level aggregation), and operator-level lookup errors because those are not individual-node conditions.
 
-The new groups retain exporter and kubelet instance-to-node mappings for 24h. Active alerts are evaluated before the healthy-source fallback so losing a scrape does not hide an unreachable-node alert. Mixed CPU-load groups preserve informational firing in blue and warning firing in red. A group shows Clear only when its supporting metrics and sources are present; partial unsupported coverage is N/A, and failed collectors or previously present metrics disappearing are No telemetry. Evictions is the deliberate exception: Kubernetes creates its counter only after an event, so a healthy fresh kubelet with no counter is Clear. Certificate coverage uses actual K3s expiry telemetry. Tests in `tests/node-kubelet-telemetry.test.yml` cover expiry thresholds, recovery, lazy event counters, missing sources and active-alert precedence.
+The new groups retain exporter and kubelet instance-to-node mappings for 24h. Active alerts are evaluated before the healthy-source fallback so losing a scrape does not hide an unreachable-node alert. Mixed CPU-load groups preserve informational firing in blue and warning firing in red. A group shows Clear only when its supporting metrics and sources are present; partial unsupported coverage is N/A, and failed collectors or previously present metrics disappearing are No telemetry. Evictions is the deliberate exception: Kubernetes creates its counter only after an event, so a healthy fresh kubelet with no counter is Clear. Certificate coverage uses actual K3s expiry telemetry. Tests in `tests/prometheus/node-kubelet-telemetry.test.yml` cover expiry thresholds, recovery, lazy event counters, missing sources and active-alert precedence.
 
 
 ## Grafana memory headroom
@@ -192,7 +214,7 @@ SocratContainerRestartsFrequent checks at least3 estimated restarts over30m for1
 
 Nodes includes compact OOM and Restarts cards linked to their native Grafana alert rules. No notification receiver is configured by this change.
 
-Ten synthetic cases in tests/container-health.test.yml cover first-observed/recovered OOM, stale and non-OOM terminations, future timestamps, restart bursts despite Ready, low counts, counter resets, init-container restarts and duplicate scrapes. The OOM expression was also checked against historical Grafana metrics from2026-10-19 before the memory fix.
+Ten synthetic cases in tests/prometheus/container-health.test.yml cover first-observed/recovered OOM, stale and non-OOM terminations, future timestamps, restart bursts despite Ready, low counts, counter resets, init-container restarts and duplicate scrapes. The OOM expression was also checked against historical Grafana metrics from2026-10-19 before the memory fix.
 
 
 ## Node alert navigation
@@ -221,6 +243,14 @@ against the tracked JSON before publishing; backups/ownership receipts and URL
 are operator-private (0700) in `~/.local/state/homelab-grafana-llm-public/`. Time selection is
 allowed; annotations are disabled. The public URL is shareable read-only access.
 Do not publish the existing full LLM dashboard or relax datasource/API gates.
+
+Keep `scripts/controller_service.py` beside the publisher. Both this client and
+`scripts/n8n/provision_yandex_alerts.py` (helper bundled over SSH) require `dig`
+on socrat-0. Before reading admin credentials they check the single private
+`kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local.`
+A answer against the current Service and TCP port 80. No proxy, redirects or
+fallback to Kubernetes metadata alone. This is still trusted internal HTTP;
+a successful `/api/health` check does not attest admin access or publication.
 
 ### socrat-4 contention exception — 2026-11-17
 

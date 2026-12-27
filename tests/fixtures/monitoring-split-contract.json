@@ -132,12 +132,12 @@
     "normalizedSha256": "b1eab39dc781a9df0d05156859aa83a89f3724988a7575bc6ef7b472400bc914"
   },
   "Deployment/cattle-monitoring-system/kube-prometheus-stack-grafana": {
-    "normalizedSha256": "95befe4b67a20bdf2b2c4e47529ff069601256b23d37b6768e472c25a16da9e8",
+    "normalizedSha256": "180d8678b3fbdb54e9fe5fa77a72ef1b12b173a7bf1c171ebf8f3e675a58bda1",
     "owner": "grafana"
   },
   "Deployment/cattle-monitoring-system/kube-prometheus-stack-kube-state-metrics": {
     "owner": "kube-state-metrics",
-    "normalizedSha256": "a3d339af08c315bde59d36a834106b70fe6c9af407802c0bfa203ab21b89d3e6"
+    "normalizedSha256": "d5ea175be2dfc47dff56d70f8ad0de77e84747ccf2e049588b909ddd6c0bf39c"
   },
   "Deployment/cattle-monitoring-system/kube-prometheus-stack-operator": {
     "owner": "prometheus-operator",
@@ -182,7 +182,7 @@
   },
   "Prometheus/cattle-monitoring-system/kube-prometheus-stack-prometheus": {
     "owner": "prometheus",
-    "normalizedSha256": "586e406e57703e0edf6d958c7dbc9984fa62cacdca4e7e9860145c14d85c9928"
+    "normalizedSha256": "6acb928ceff2fdd52d8958c1e998276d9d6e0845009d107bf4c6385ff2592de2"
   },
   "PrometheusRule/cattle-monitoring-system/kube-prometheus-stack-alertmanager.rules": {
     "owner": "alertmanager",
@@ -462,8 +462,8 @@
   },
   "ServiceMonitor/cattle-monitoring-system/kube-prometheus-stack-kubelet": {
     "owner": "prometheus",
-    "sha256": "8fa2c9501ef8d767af2722ea37cae0c4986f6e65c5204d1b33b8c68fcd382b7d",
-    "normalizedSha256": "8fa2c9501ef8d767af2722ea37cae0c4986f6e65c5204d1b33b8c68fcd382b7d"
+    "sha256": "edcc06307525c4ef6d62bf9de2fe6506bc3a08dffc26b9116aa29f7171d9682c",
+    "normalizedSha256": "edcc06307525c4ef6d62bf9de2fe6506bc3a08dffc26b9116aa29f7171d9682c"
   },
   "ServiceMonitor/cattle-monitoring-system/kube-prometheus-stack-operator": {
     "owner": "prometheus-operator",

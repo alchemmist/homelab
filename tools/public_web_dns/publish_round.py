@@ -21,7 +21,8 @@ if __name__ == "__main__":
             else:
                 print(f"{owner}: no matched entrance", flush=True)
     if set(previous) != set(owners):
-        raise SystemExit("Incomplete baseline; not publishing")
+        msg = "Incomplete baseline; not publishing"
+        raise SystemExit(msg)
     tmp = out.with_suffix(".tmp")
     tmp.write_text(json.dumps(previous, sort_keys=True))
     tmp.replace(out)

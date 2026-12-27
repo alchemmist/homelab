@@ -163,7 +163,7 @@ def atomic(path: Path, value: object) -> None:
 def validate_config(c: Doc) -> Doc:
     """Enforce the reviewed image pin and other config invariants."""
     require(
-        re.fullmatch(r"netbirdio/netbird:0\.82\.0@sha256:[a-f0-9]{64}", str(c["image"])),
+        re.fullmatch(r"netbirdio/netbird:0\.83\.2@sha256:[a-f0-9]{64}", str(c["image"])),
         "pinned client required",
     )
     require(isinstance(c["nodes"], dict) and c["nodes"], "inventory nodes required")
