@@ -130,3 +130,7 @@ and changed from Recreate to RollingUpdate with maxSurge 1/maxUnavailable 0.
 Ingress paths, Service routing and application containers were unchanged relative
 to the previously pinned source `32127f7c4`. The exact render pin was refreshed;
 a negative fixture still rejects unreviewed witness placement drift.
+
+## Stale CI runs
+
+Quality Graph concurrency supersedes earlier runs on the same ref. [CI cleanup](../../.github/workflows/ci-cleanup.yml) also checks closed PRs and sweeps every 15 minutes or on manual dispatch. It cancels only obsolete PR executions and superseded `main` push executions. Publishers, releases, manual checks and operational workflows are excluded. If GitHub omits a PR link, cleanup requires matching same-repository branch history and preserves the current head of any open PR.
