@@ -15,7 +15,7 @@ operations:
     compute-probe:
         title: Socrat fixed mutation probe
         profile: default
-        uses: alchemmist/socrat-compute@184dd290ec48dc020a51ab2b7a10a5e5e01e5310
+        uses: alchemmist/homelab/services/socrat-compute@865c10ec4b9eb22177a5338a4a4597dc89db2eae
         with:
             token: ${{ secrets.SOCRAT_COMPUTE_TOKEN }}
             template: mutation

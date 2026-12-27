@@ -17,7 +17,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: alchemmist/socrat-compute@184dd290ec48dc020a51ab2b7a10a5e5e01e5310
+      - uses: alchemmist/homelab/services/socrat-compute@865c10ec4b9eb22177a5338a4a4597dc89db2eae
         with:
           token: ${{ secrets.SOCRAT_COMPUTE_TOKEN }}
           template: mutation
@@ -37,7 +37,7 @@ jobs:
           adapter: native
           report-path: reports/compute.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 9cd0374525cfe1845a4485c6a79edb6d36f8b1118da30142b98d408cab4e993f
+          graph-digest: 7c850f03a6c956be86f6e6a17366d2ae33ee5be54bc488fb1fcb1703162b9094
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -63,5 +63,5 @@ jobs:
       QG_OPERATION_ID: compute-probe
       QG_NODE_ID: compute-probe
       QG_NODE_TITLE: Socrat fixed mutation probe
-      QG_GRAPH_DIGEST: 9cd0374525cfe1845a4485c6a79edb6d36f8b1118da30142b98d408cab4e993f
+      QG_GRAPH_DIGEST: 7c850f03a6c956be86f6e6a17366d2ae33ee5be54bc488fb1fcb1703162b9094
     timeout-minutes: 5
