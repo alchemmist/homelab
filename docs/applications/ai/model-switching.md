@@ -21,8 +21,8 @@ revision `4d7120d7c9272fb8b6a99856c30d1a551dcbc2aa` for target and projector,
 and `unsloth/Muse-Glimmer-1.5-30B-GGUF` revision
 `3fd47b689ebdc2e160b537717cae869a85e1811a` for the drafter. Verify SHA-256
 against the pinned LFS metadata before mounting files. Check `n_ctx_slot` on
-each restart: the 393216-token context is divided into three independent slots
-of 131072 tokens each, including 16384 reserved for output. Lower client and proxy limits if the available GPU memory changes.
+each restart: the three slots share one 131072-token KV pool. Turbo reserves
+exclusive access, including up to 16384 output tokens within this pool.
 
 PR Agent assigns new reviews to a free primary slot (two Venice, three Muse),
 using a capacity-weighted stable hash to break ties. Venice still generates
