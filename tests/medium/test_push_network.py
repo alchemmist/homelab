@@ -14,6 +14,7 @@ def test_runtime_boundary(app: str) -> None:
     """A Pod needs both rollout labels and may only receive n8n handoffs."""
     spec = json.loads(json.dumps(policy(app)))["spec"]
     patch = json.loads(json.dumps(patches(app, IMAGE)))[0]["spec"]["template"]
+    assert spec["podSelector"]["matchLabels"] == {"app": app, "socrat.io/push-ledger": app}
     assert spec["podSelector"] == {"matchLabels": {"app": app, **patch["metadata"]["labels"]}}
     assert spec["policyTypes"] == ["Ingress", "Egress"]
     assert spec["ingress"] == [
