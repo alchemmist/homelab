@@ -37,6 +37,7 @@ def test_voter_memory_stalls(tmp_path: Path) -> None:
     ) -> dict[str, object]:
         """Use separate scrape instances so cross-host attribution would fail."""
         host = f"socrat-{node}"
+        other = 0 if node == 4 else 4
         series = [
             {
                 "series": "node_pressure_memory_stalled_seconds_total"
@@ -48,7 +49,7 @@ def test_voter_memory_stalls(tmp_path: Path) -> None:
                 "values": identity,
             },
             {
-                "series": 'node_uname_info{job="node-exporter",instance="b",nodename="socrat-4"}',
+                "series": f'node_uname_info{{job="node-exporter",instance="b",nodename="socrat-{other}"}}',
                 "values": FRESH,
             },
         ]
