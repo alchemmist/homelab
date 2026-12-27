@@ -85,6 +85,9 @@ ACCEPT_MANIFESTS = (
     "application/vnd.docker.distribution.manifest.v2+json"
 )
 GITHUB_PAGE_SIZE = 100
+ANONYMOUS_CLEANUP_LIMIT = 1
+GITHUB_FORBIDDEN = 403
+GITHUB_THROTTLED = 429
 HTTP_NOT_FOUND = 404
 OPEN_PR_NAME = re.compile(r"monori-pr-[1-9][0-9]*")
 HEAD_SHA_HEX = re.compile("[0-9a-f]{40}")
@@ -244,7 +247,24 @@ def reconcile() -> None:
         if len(prs) < GITHUB_PAGE_SIZE:
             break
         page += 1
-    cleanup_previews(existing, opened)
+    try:
+        cleanup_previews(existing, opened)
+    except HTTPError as error:
+        if not cleanup_rate_limited(error):
+            raise
+        print(
+            "GitHub rate limit exhausted during cleanup; retained previews for next sweep",
+            flush=True,
+        )
+
+
+def cleanup_rate_limited(error: HTTPError) -> bool:
+    """Never mask a failed open-PR query, Kubernetes deletion or permission error."""
+    if not error.url.startswith(f"https://api.github.com/repos/{REPO}/pulls"):
+        return False
+    return error.code == GITHUB_THROTTLED or (
+        error.code == GITHUB_FORBIDDEN and error.headers.get("X-RateLimit-Remaining") == "0"
+    )
 
 
 def cleanup_previews(existing: dict[str, KubeItem], opened: set[str]) -> None:
@@ -259,7 +279,13 @@ def cleanup_previews(existing: dict[str, KubeItem], opened: set[str]) -> None:
         for summary in recent:
             if not cleanup_due(summary, now):
                 candidates.discard(f"monori-pr-{summary['number']}")
-    for name in candidates:
+    ordered = sorted(candidates, key=lambda name: int(name.removeprefix("monori-pr-")))
+    if ordered and not GITHUB_TOKEN_FILE.is_file():
+        # Rotate across records older than the summary page, even if a retained PR is first.
+        tick = int(datetime.now(UTC).timestamp()) // 600
+        start = tick % len(ordered)
+        ordered = ordered[start : start + ANONYMOUS_CLEANUP_LIMIT]
+    for name in ordered:
         record = cast(
             "ClosedPull",
             github_pulls(f"/{name.split('-')[-1]}"),

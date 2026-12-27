@@ -187,6 +187,11 @@ spec:
         - { name: OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY, value: /etc/otel-client/tls.key }
         {{- end }}
         - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
+        {{- if .Values.releaseStage }}
+        - { name: MONORI_SYNC_BACKGROUND, value: "0" }
+        - { name: MONORI_SYNC_SCHEDULES, value: "0" }
+        - { name: MONORI_VERIFIED_REFRESH, value: "0" }
+        {{- end }}
         - { name: MONORI_SYNC_URL, value: "http://monori-sync:{{ $.Values.syncHealthPort }}" }
         {{- with .Values.adminEmails }}
         - name: MONORI_ADMIN_EMAILS

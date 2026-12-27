@@ -1,52 +1,41 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { prepare, build } = require("./workflows.cjs");
-const config = {
-  workspace: "/isolated",
-  chat: 1,
-  profile: "muse-turbo",
-  github: {},
-  ingress: {},
-  bot: {},
-  station: {},
-  canvas: {},
-};
+const config = { chat: 1, child: "child", control: {}, bot: {}, station: {} };
 const input = {
   phase: "fix",
   run: 52156580618,
   started: "2026-12-27T19:02:16Z",
 };
-test("one Telegram identity and distinct repeatable conversations", () => {
-  const first = prepare(input, config);
-  const review = prepare({ ...input, phase: "review", pr: 91 }, config);
-  assert.equal(
-    first.message.alert.fingerprint,
-    review.message.alert.fingerprint,
-  );
-  assert.match(first.message.alert.annotations.summary, /🔴/);
-  assert.match(review.message.alert.annotations.description, /pull\/91/);
+test("PR updates the same red Telegram alert, separate runs have separate keys", () => {
+  const alert = prepare(input, config).message.alert;
+  const review = prepare({ ...input, phase: "review", pr: 91 }, config).message
+    .alert;
+  assert.equal(alert.fingerprint, review.fingerprint);
+  assert.deepEqual(alert.labels, review.labels);
   assert.notEqual(
-    first.conversation.conversation_id,
-    review.conversation.conversation_id,
+    alert.labels.alertname,
+    prepare({ ...input, run: 13 }, config).message.alert.labels.alertname,
   );
-  assert.deepEqual(prepare(input, config), first);
+  assert.match(alert.annotations.summary, /🔴/);
+  assert.match(review.annotations.summary, /pull\/91/);
   assert.throws(() => prepare({ ...input, run: "not a number" }, config));
 });
-test("five minute clock and guarded voice and agent branches", () => {
+test("clock and guarded voice branch", () => {
   const [clock, child] = build(config);
   assert.equal(clock.nodes[0].parameters.rule.interval[0].minutesInterval, 5);
-  assert.equal(child.connections.Acknowledge.main[0].length, 2);
-  for (const node of child.nodes.filter((n) => n.type.endsWith(".code"))) {
-    const execute = Function("$json", "$", node.parameters.jsCode);
-    for (const phase of ["fix", "review", "link"]) {
-      const body = phase === "fix" ? input : { ...input, phase, pr: 91 };
-      const result = execute({ body }, () => ({
-        first: () => ({ json: { phase } }),
-      }));
-      if (node.name === "First failure only")
-        assert.equal(result.length, Number(phase === "fix"));
-      if (node.name === "New session")
-        assert.equal(result.length, Number(phase !== "link"));
-    }
-  }
+  assert.equal(clock.nodes[3].parameters.workflowId, "child");
+  assert.equal(child.connections["Notify or update"].main[0].length, 2);
+  const run = (i, data) =>
+    Function(
+      "$input",
+      "$",
+      child.nodes[i].parameters.jsCode,
+    )({ first: () => ({ json: data }), all: () => [{ json: data }] }, () => ({
+      first: () => ({ json: data }),
+    }));
+  assert.equal(run(1, input)[0].json.run, input.run);
+  for (const phase of ["fix", "review", "link"])
+    assert.equal(run(3, { phase }).length, Number(phase === "fix"));
+  assert.equal(run(5, { announce: false }).length, 0);
 });

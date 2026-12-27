@@ -62,6 +62,7 @@ oidc:
 
 # QA-only publisher. Mutation reports and issue-509 writes are retired.
 monoriPublisher: true
+releaseBridge: true
 
 # Owner explicitly requested no iteration-count stop for main agents, task workers or goals.
 unlimitedIterations: true

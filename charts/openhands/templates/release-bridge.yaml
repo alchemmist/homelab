@@ -1,0 +1,88 @@
+{{- if .Values.releaseBridge }}
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: release-bridge, namespace: {{ .Release.Namespace }}}
+data:
+  release_bridge.py: |
+{{ .Files.Get "files/steward/release_bridge.py" | indent 4 }}
+  publisher.py: |
+{{ .Files.Get "files/steward/publisher.py" | indent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: release-bridge, namespace: {{ .Release.Namespace }}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: release-bridge}}
+  template:
+    metadata:
+      labels: {app: release-bridge}
+      annotations:
+        code-sha: {{ print (.Files.Get "files/steward/release_bridge.py") (.Files.Get "files/steward/publisher.py") | sha256sum | quote }}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector: {kubernetes.io/hostname: socrat-5}
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: bridge
+          image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+          command: [python, -IB, -c, "import sys,runpy;sys.path.insert(0,'/code');runpy.run_module('release_bridge',run_name='__main__')"]
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          resources:
+            requests: {cpu: 20m, memory: 48Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+          ports: [{containerPort: 8091}, {containerPort: 8092}]
+          readinessProbe: {tcpSocket: {port: 8091}}
+          volumeMounts:
+            - {name: code, mountPath: /code, readOnly: true}
+            - {name: credential, mountPath: /credential, readOnly: true}
+            - {name: control, mountPath: /control, readOnly: true}
+            - {name: canvas, mountPath: /canvas/key, subPath: openhands/agent-canvas/api-key.txt, readOnly: true}
+      volumes:
+        - {name: code, configMap: {name: release-bridge}}
+        - {name: credential, secret: {secretName: monori-publisher-user}}
+        - {name: control, secret: {secretName: monori-release-control}}
+        - {name: canvas, persistentVolumeClaim: {claimName: data-openhands-0, readOnly: true}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: release-bridge, namespace: {{ .Release.Namespace }}}
+spec:
+  selector: {app: release-bridge}
+  ports:
+    - {name: control, port: 8091, targetPort: 8091}
+    - {name: publisher, port: 8092, targetPort: 8092}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: release-bridge, namespace: {{ .Release.Namespace }}}
+spec:
+  podSelector: {matchLabels: {app: release-bridge}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: automation}}
+          podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [n8n-worker, n8n]}
+      ports: [{port: 8091, protocol: TCP}]
+    - from: [{podSelector: {matchLabels: {statefulset.kubernetes.io/pod-name: openhands-0}}}]
+      ports: [{port: 8092, protocol: TCP}]
+  egress:
+    - to: [{podSelector: {matchLabels: {statefulset.kubernetes.io/pod-name: openhands-0}}}]
+      ports: [{port: 8000, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: release-bridge-canvas, namespace: {{ .Release.Namespace }}}
+spec:
+  podSelector: {matchLabels: {statefulset.kubernetes.io/pod-name: openhands-0}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: release-bridge}}}]
+      ports: [{port: 8000, protocol: TCP}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: release-bridge}}}]
+      ports: [{port: 8092, protocol: TCP}]
+{{- end }}
