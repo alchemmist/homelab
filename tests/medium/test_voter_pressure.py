@@ -13,11 +13,13 @@ FRESH = "1x25"
 
 
 @pytest.mark.skipif(
-    not shutil.which("helm") or not shutil.which("promtool"), reason="Native Helm/promtool required"
+    not shutil.which("helm") or not shutil.which("promtool"),
+    reason="Native Helm/promtool required",
 )
 def test_voter_memory_stalls(tmp_path: Path) -> None:
     rendered = subprocess.check_output(
-        ["helm", "template", "monitoring", str(ROOT / "charts/monitoring-k3s")], text=True
+        ["helm", "template", "monitoring", str(ROOT / "charts/monitoring-k3s")],
+        text=True,
     )
     spec = next(
         doc["spec"]
@@ -69,16 +71,31 @@ def test_voter_memory_stalls(tmp_path: Path) -> None:
         }
 
     tests = [
-        *(scenario(f"voter {node}", node, {3, 6, 12, 20, 21, 22}) for node in (0, 2, 4)),
+        *(
+            scenario(f"voter {node}", node, {3, 6, 12, 20, 21, 22})
+            for node in (0, 2, 4)
+        ),
         scenario("non-voter API", 1, set()),
         scenario("below threshold", 2, set(), psi="0+5x25"),
         scenario("old PSI cannot finish pending", 2, set(), psi="1000 1036 _x23"),
         scenario("old identity cannot finish pending", 2, set(), identity="1 1 _x23"),
         scenario("identity loss after firing", 2, {3, 6, 12, 20}, identity="1x4 _x20"),
-        scenario("both scrapes lost", 2, {3, 6, 12, 20}, psi="1000+36x4 _x20", identity="1x4 _x20"),
-        scenario("hold then expire on scrape loss", 2, {3, 6, 12, 20}, psi="1000+36x4 _x20"),
+        scenario(
+            "both scrapes lost",
+            2,
+            {3, 6, 12, 20},
+            psi="1000+36x4 _x20",
+            identity="1x4 _x20",
+        ),
+        scenario(
+            "hold then expire on scrape loss", 2, {3, 6, 12, 20}, psi="1000+36x4 _x20"
+        ),
     ]
     (tmp_path / "tests.yaml").write_text(
-        yaml.safe_dump({"rule_files": ["rules.yaml"], "evaluation_interval": "1m", "tests": tests})
+        yaml.safe_dump(
+            {"rule_files": ["rules.yaml"], "evaluation_interval": "1m", "tests": tests}
+        )
     )
-    subprocess.run(["promtool", "test", "rules", "tests.yaml"], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["promtool", "test", "rules", "tests.yaml"], cwd=tmp_path, check=True
+    )
