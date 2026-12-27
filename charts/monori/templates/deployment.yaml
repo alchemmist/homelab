@@ -47,7 +47,7 @@ spec:
         {{- if .Values.manualPeriodPilots }}
         - { name: MONORI_TBANK_RANGE_PILOT, value: "1" }
         - { name: MONORI_YANDEX_HISTORY_PILOT, value: "1" }
-        {{- else }}
+        {{- else if not .Values.releaseStage }}
         - { name: MONORI_CONNECTOR_DEBUG, value: "1" }
         {{- end }}
         {{- if .Values.bankLinks }}
@@ -148,6 +148,10 @@ spec:
             p=pathlib.Path('/app/data')
             assert all((p/k).stat().st_size for k in ('.auth_secret','.encryption_key'))
             with psycopg.connect(os.environ['MONORI_DATABASE_URL'],connect_timeout=6) as c:
+                {{- if eq .Values.releaseStage "dev" }}
+                if c.execute('SELECT current_database()').fetchone()!=('monori_dev',):
+                    raise RuntimeError('Dev requires monori_dev')
+                {{- end }}
                 marker=pathlib.Path('/app/server/postgres/revision')
                 target=marker.read_text().strip() if marker.exists() else '0022'
                 assert c.execute("SELECT version_num FROM alembic_version").fetchall()==[(target,)]
