@@ -38,7 +38,7 @@ else:
         guided_report_schema,
         validate_generated_report,
     )
-ANALYSIS_MAX_TOKENS = 2500
+ANALYSIS_MAX_TOKENS = 4096
 MATCH_MAX_TOKENS = 768
 WORST_CASE_BYTE_CAP = 2200
 

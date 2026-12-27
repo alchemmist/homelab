@@ -118,7 +118,7 @@ class AdmissionTests(unittest.TestCase):
         """Byte accounting counts serialized payload sizes, not their dumps."""
         h = Mock()
         m = Model(h, "fake", store=self.store)
-        for schema, output in ((MATCH_SCHEMA, 768), (REPORT_SCHEMA, 2500)):
+        for schema, output in ((MATCH_SCHEMA, 768), (REPORT_SCHEMA, 4096)):
             body = m.payload("task", {"text": '😀"\\' * 100}, schema)
             messages = cast("list[dict[str, object]]", body["messages"])
             expected = sum(
@@ -416,7 +416,7 @@ class AdmissionTests(unittest.TestCase):
                 for x in cast("list[dict[str, object]]", body["messages"])
             )
             // 4
-            + 2500
+            + 4096
         )
         assert cost >= proxy
         r = cast("int", self.store.reserve_llm(cost, now=200))
