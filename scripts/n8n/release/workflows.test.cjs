@@ -39,4 +39,15 @@ test("clock and guarded voice branch", () => {
   for (const phase of ["fix", "review", "link"])
     assert.equal(run(3, { phase }).length, Number(phase === "fix"));
   assert.equal(run(5, { announce: false }).length, 0);
+  for (const [code, request] of [
+    [3, 4],
+    [8, 7],
+  ]) {
+    const item = run(code, input)[0].json;
+    assert.deepEqual(item.command, { run: input.run, phase: "fix" });
+    assert.equal(
+      child.nodes[request].parameters.jsonBody,
+      "={{ JSON.stringify($json.command) }}",
+    );
+  }
 });

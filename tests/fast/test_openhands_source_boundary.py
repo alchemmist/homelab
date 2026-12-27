@@ -147,6 +147,17 @@ def _assert_owner_inventory(documents: list[dict[str, object]]) -> None:
     """Check the explicit owner inventory without executing its source."""
     expected = {
         ("Namespace", "", "openhands"),
+        ("PersistentVolume", "", "monori-mutation-spool"),
+        ("PersistentVolumeClaim", "openhands", "mutation-spool"),
+        ("ConfigMap", "openhands", "mutation-upload"),
+        ("Deployment", "openhands", "mutation-upload"),
+        ("NetworkPolicy", "openhands", "mutation-upload"),
+        ("NetworkPolicy", "rustfs", "mutation-upload"),
+        ("ConfigMap", "openhands", "release-bridge"),
+        ("Deployment", "openhands", "release-bridge"),
+        ("Service", "openhands", "release-bridge"),
+        ("NetworkPolicy", "openhands", "release-bridge"),
+        ("NetworkPolicy", "openhands", "release-bridge-canvas"),
         ("NetworkPolicy", "openhands", "automation-postgres-egress"),
         ("ResourceQuota", "openhands", "openhands-budget"),
         ("ServiceAccount", "openhands", "openhands"),
@@ -181,7 +192,9 @@ def _assert_owner_inventory(documents: list[dict[str, object]]) -> None:
         assert isinstance(document.get("metadata"), dict), "Unexpected OpenHands resource kind"
         metadata = _mapping(document["metadata"])
         name = metadata.get("name")
-        namespace = metadata.get("namespace", "" if kind == "Namespace" else "openhands")
+        namespace = metadata.get(
+            "namespace", "" if kind in {"Namespace", "PersistentVolume"} else "openhands"
+        )
         assert isinstance(name, str), "Unexpected OpenHands resource kind"
         assert isinstance(namespace, str), "Unexpected OpenHands resource kind"
         identity = (kind, namespace, name)
@@ -189,6 +202,24 @@ def _assert_owner_inventory(documents: list[dict[str, object]]) -> None:
         assert identity not in identities, "Unexpected OpenHands resource kind or identity"
         identities.add(identity)
     assert identities == expected, "Missing owner resource"
+    spool = _named(documents, "PersistentVolume", "monori-mutation-spool")
+    assert _get(spool, "spec", "local") == {"path": "/home/alchemmist/mutation-851/spool"}
+    assert _get(spool, "spec", "persistentVolumeReclaimPolicy") == "Retain"
+    assert _get(spool, "spec", "claimRef") == {"name": "mutation-spool", "namespace": "openhands"}
+    uploader = _named(documents, "Deployment", "mutation-upload")
+    pod = _mapping(_get(uploader, "spec", "template", "spec"))
+    assert pod["volumes"] == [
+        {"name": "code", "configMap": {"name": "mutation-upload"}},
+        {"name": "writer", "secret": {"secretName": "mutation-writer"}},
+        {"name": "spool", "persistentVolumeClaim": {"claimName": "mutation-spool"}},
+        {"name": "tmp", "emptyDir": {"sizeLimit": "40Mi"}},
+    ]
+    assert _get(
+        _named(documents, "ConfigMap", "mutation-upload"), "data", "upload.py"
+    ) == _embedded("files/steward/mutation_upload.py")
+    assert _get(
+        _named(documents, "ConfigMap", "release-bridge"), "data", "mutation_bridge.py"
+    ) == _embedded("files/steward/mutation_bridge.py")
 
 
 def _assert_owner_pods(documents: list[dict[str, object]]) -> None:
@@ -204,7 +235,8 @@ def _assert_owner_pods(documents: list[dict[str, object]]) -> None:
         )
         assert _get(pod, "securityContext", "runAsNonRoot") is True
         assert _get(pod, "securityContext", "seccompProfile") == {"type": "RuntimeDefault"}
-        assert pod["nodeSelector"] == {"kubernetes.io/hostname": "socrat-5"}
+        node = "socrat-1" if _get(document, "metadata", "name") == "mutation-upload" else "socrat-5"
+        assert pod["nodeSelector"] == {"kubernetes.io/hostname": node}
         for volume in _list(pod.get("volumes", [])):
             v = _mapping(volume)
             assert len(v) == VOLUME_FIELD_COUNT, "Host or extra mounts enabled"
@@ -220,6 +252,8 @@ def _assert_owner_pods(documents: list[dict[str, object]]) -> None:
         names = {
             "openhands": ["agent-canvas"],
             "monori-publisher": ["publisher"],
+            "release-bridge": ["bridge"],
+            "mutation-upload": ["upload"],
             "openhands-oidc": ["oauth2-proxy"],
             "openhands-oidc-sessions": ["redis"],
         }

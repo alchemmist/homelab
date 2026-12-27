@@ -12,7 +12,7 @@ baseline, not proof of a release. Update all three from one verified manifest.
 
 Provision `monori-dev` and dedicated retained `monori-dev-back` and
 `monori-dev-sync` claims with fresh application keys. Set up a dedicated
-`monori_dev` database on pg-internal with synthetic data, the existing owner,
+`monori_dev` database on ledger-dev with synthetic data, the existing owner,
 migrator, application and console privilege model, verified TLS and an explicit
 inbound policy for the Dev API and schema job only. Verify the roles cannot
 connect to any real ledger. Do not copy production credentials. Bootstrap a

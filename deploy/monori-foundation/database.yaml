@@ -1,0 +1,49 @@
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: ledger-dev
+  namespace: monori-dev-db
+  annotations: {argocd.argoproj.io/sync-options: Prune=false}
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:13f5dc1b42c5d96233724be976740df031136ca013f98a56a2877a62b362b453
+  enableSuperuserAccess: false
+  affinity:
+    nodeSelector: {kubernetes.io/hostname: socrat-5}
+  storage: {size: 5Gi, storageClass: pg-local-retain}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "1", memory: 1Gi}
+  postgresql:
+    parameters:
+      max_connections: "60"
+      shared_buffers: 128MB
+      work_mem: 2MB
+    pg_hba:
+      - hostssl monori_dev monori_app,monori_console,monori_owner all scram-sha-256
+      - host all monori_app,monori_console,monori_owner all reject
+  bootstrap:
+    initdb:
+      database: monori_dev
+      owner: monori_owner
+      postInitApplicationSQL:
+        - REVOKE ALL ON DATABASE monori_dev FROM PUBLIC
+        - REVOKE CREATE ON SCHEMA public FROM PUBLIC
+        - CREATE ROLE monori_app LOGIN CONNECTION LIMIT 32
+        - CREATE ROLE monori_console LOGIN CONNECTION LIMIT 3
+        - GRANT CONNECT ON DATABASE monori_dev TO monori_app, monori_console
+        - GRANT USAGE ON SCHEMA public TO monori_app, monori_console
+  managed:
+    roles:
+      - name: monori_app
+        ensure: present
+        login: true
+        connectionLimit: 32
+        passwordSecret: {name: dev-runtime}
+      - name: monori_console
+        ensure: present
+        login: true
+        connectionLimit: 3
+        passwordSecret: {name: dev-console}
+...

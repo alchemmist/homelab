@@ -99,8 +99,8 @@ spec:
   policyTypes: [Egress]
   egress:
     - to:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: postgres}}
-          podSelector: {matchLabels: {cnpg.io/cluster: pg-internal}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monori-dev-db}}
+          podSelector: {matchLabels: {cnpg.io/cluster: ledger-dev}}
       ports: [{protocol: TCP, port: 5432}]
 {{- end }}
 {{- end }}

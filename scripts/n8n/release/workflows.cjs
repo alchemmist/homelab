@@ -95,7 +95,7 @@ function build(config) {
       "http://release-bridge.openhands.svc.cluster.local:8091/" + route,
       ["tick", "health"].includes(route)
         ? "{}"
-        : `={{ JSON.stringify({run:$('Prepare').first().json.run,phase:$('Prepare').first().json.phase}) }}`,
+        : "={{ JSON.stringify($json.command) }}",
       "control",
     );
     node.parameters.options.timeout = 90000;
@@ -137,7 +137,10 @@ function build(config) {
     "={{ JSON.stringify($json.message) }}",
     "bot",
   );
+  // Telegram keeps its own durable retry queue; its outage must not suppress speech or repair.
   bot.alwaysOutputData = true;
+  bot.onError = "continueRegularOutput";
+  bot.parameters.options.timeout = 45000;
   const child = workflow(
     "Monori release incident",
     [
@@ -147,7 +150,7 @@ function build(config) {
       }),
       bot,
       make("First failure only", "code", 2, {
-        jsCode: `const item=$('Prepare').first();return item.json.phase==='fix' ? [item] : [];`,
+        jsCode: `const {run,phase}=$('Prepare').first().json;return phase==='fix' ? [{json:{command:{run,phase}}}] : [];`,
       }),
       control("Reserve voice", "voice"),
       make("Announce once", "code", 2, {
@@ -166,13 +169,22 @@ function build(config) {
       [5, 6],
     ],
   );
+  child.nodes.push({
+    ...make("Bind session command", "code", 2, {
+      jsCode: `const {run,phase}=$('Prepare').first().json;return [{json:{command:{run,phase}}}];`,
+    }),
+    position: [720, 180],
+  });
   child.nodes[3].position = [720, -180];
-  child.nodes[7].position = [720, 180];
+  child.nodes[7].position = [960, 180];
   child.connections["Notify or update"].main[0].push({
-    node: "Launch or confirm OpenHands",
+    node: "Bind session command",
     type: "main",
     index: 0,
   });
+  child.connections["Bind session command"] = {
+    main: [[{ node: "Launch or confirm OpenHands", type: "main", index: 0 }]],
+  };
   child.nodes.push(
     {
       ...make("Check integration every 30 minutes", "scheduleTrigger", 1.2, {
@@ -206,6 +218,8 @@ function build(config) {
       [{ node: "Verify Canvas profile and journal", type: "main", index: 0 }],
     ],
   };
+  child.settings.saveDataSuccessExecution = "all";
+  child.settings.saveDataErrorExecution = "all";
   tick.settings.saveDataErrorExecution = "all";
   tick.settings.saveDataSuccessExecution = "all";
   return [tick, child];

@@ -54,7 +54,7 @@ def test_stage_boundaries(stage: str) -> None:
         else "MONORI_OIDC" not in result
     )
     if stage == "dev":
-        assert "pg-internal" in result
+        assert "ledger-dev" in result
         assert "monori_dev" in result
         assert "monori-pg-migrator" in result
         assert "Wrong Dev migration target" in result

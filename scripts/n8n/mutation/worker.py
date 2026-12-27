@@ -157,9 +157,17 @@ def tick():
     if not match:
         return
     state = json.loads(match[1])
+    expire()
+    if state["phase"] != "sweep":
+        return
+    run(state)
+
+
+def expire():
+    """Retain smoke and production objects for the same thirty days."""
     for marker in ROOT.glob("*.done"):
         if time.time() - marker.stat().st_mtime > 2592000 and re.fullmatch(
-            r"\d{8}-[a-f0-9]{40}", marker.stem
+            r"(?:test851|\d{8}-[a-f0-9]{40})", marker.stem
         ):
             for name in [
                 "front.html",
@@ -172,8 +180,10 @@ def tick():
                 upload(marker.stem + "/" + name)
             marker.unlink()
             (ROOT / (marker.stem + ".state")).unlink(missing_ok=True)
-    if state["phase"] != "sweep":
-        return
+
+
+def run(state):
+    """Resume the last incomplete stage, backing off on persistent tool failures."""
     key = f"{state['run']}-{state['sha']}"
     if not re.fullmatch(r"\d{8}-[a-f0-9]{40}", key):
         raise ValueError("Invalid journal")
@@ -186,6 +196,13 @@ def tick():
     for scope in ["front", "back"]:
         if scope in stages:
             continue
+        failures = ROOT / (key + "." + scope + ".failures")
+        if (
+            failures.exists()
+            and int(failures.read_text()) >= 3
+            and time.time() - failures.stat().st_mtime < 7200
+        ):
+            return
         upload(
             key + "/heartbeat.json",
             json.dumps({"stage": scope, "time": int(time.time()), "bytes": 0}).encode(),
@@ -194,7 +211,13 @@ def tick():
         if cache.exists():
             result = json.loads(cache.read_text())
         else:
-            result = execute(state["sha"], scope, key)
+            count = int(failures.read_text()) if failures.exists() else 0
+            try:
+                result = execute(state["sha"], scope, key)
+            except (OSError, ValueError, RuntimeError):
+                failures.write_text(str(count + 1))
+                raise
+            failures.unlink(missing_ok=True)
             temp = cache.with_suffix(".pending")
             temp.write_text(json.dumps(result))
             temp.replace(cache)

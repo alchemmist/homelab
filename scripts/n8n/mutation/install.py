@@ -44,7 +44,12 @@ def build(control, bot, probe):
             name,
             "httpRequest",
             4.2,
-            dict(template["nodes"][-1]["parameters"], url=url, jsonBody=body),
+            dict(
+                template["nodes"][-1]["parameters"],
+                url=url,
+                jsonBody=body,
+                options={"timeout": 90000, "redirect": {"redirect": {"followRedirects": False}}},
+            ),
             auth,
         )
 
@@ -81,10 +86,16 @@ def build(control, bot, probe):
             "={{ JSON.stringify($json.message) }}",
             bot,
         )
+        add(
+            "Bind receipt",
+            "code",
+            2,
+            {"jsCode": "const {run}=$('Prepare').first().json;return [{json:{command:{run}}}];"},
+        )
         post(
             "Confirm delivery",
             URL + "ack",
-            "={{ JSON.stringify({run:$('Prepare').first().json.run}) }}",
+            "={{ JSON.stringify($json.command) }}",
             control,
         )
     edges = {
