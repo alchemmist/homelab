@@ -2,11 +2,12 @@
 
 import json
 import subprocess
-import tomllib
 import unittest
 from pathlib import Path
 
 import yaml
+
+from ci.quality.native_values import harbor_values
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -28,9 +29,7 @@ class HarborGitopsRuntimeTests(unittest.TestCase):
                 "-",
             ],
             cwd=ROOT,
-            input=json.dumps(
-                tomllib.loads((ROOT / "kosm.toml").read_text())["harbor"]["settings"]
-            ),
+            input=json.dumps(harbor_values(ROOT)),
             text=True,
         )
 
@@ -76,7 +75,7 @@ class HarborGitopsRuntimeTests(unittest.TestCase):
 
     def test_oidc_config_uses_existing_secret(self) -> None:
         """Source the Authentik OIDC overwrite from the existing secret."""
-        values = tomllib.loads((ROOT / "kosm.toml").read_text())["harbor"]["settings"]
+        values = harbor_values(ROOT)
         env = next(
             e
             for e in values["core"]["extraEnvVars"]

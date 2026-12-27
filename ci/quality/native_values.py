@@ -1,0 +1,147 @@
+"""Render the production Harbor and Rancher chart inputs for offline checks."""
+
+import tomllib
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+
+def harbor_values(root: Path) -> dict[str, Any]:
+    """Build the same Harbor deployment inputs as the Kosm platform."""
+    config = tomllib.loads((root / "kosm.toml").read_text())["harbor"]
+    db = config["database"]
+    storage = config["storage"]
+    values: dict[str, Any] = {
+        "externallyManagedRuntimeSecrets": True,
+        "existingSecretAdminPassword": config["bootstrap_secret"],
+        "existingSecretSecretKey": config["bootstrap_secret"],
+        "externalURL": "https://" + config["host"],
+        "metrics": {"enabled": False},
+        "updateStrategy": {"type": "Recreate"},
+        "database": {
+            "type": "external",
+            "maxOpenConns": db["max_open"],
+            "maxIdleConns": db["max_idle"],
+            "external": {
+                "host": db["host"],
+                "port": "5432",
+                "username": "harbor",
+                "coreDatabase": "registry",
+                "existingSecret": db["secret"],
+                "sslmode": "verify-full",
+                "caConfigMap": db["ca"],
+            },
+        },
+        "persistence": {
+            "enabled": True,
+            "resourcePolicy": "keep",
+            "persistentVolumeClaim": {
+                name: {"size": storage[name], "storageClass": storage["class"]}
+                for name in ("database", "redis", "registry")
+            },
+        },
+        "expose": {
+            "type": "ingress",
+            "ingress": {
+                "className": "traefik",
+                "hosts": {"core": config["host"]},
+                "labels": config["ingress_labels"],
+                "annotations": {
+                    "cert-manager.io/cluster-issuer": config["tls_issuer"],
+                    "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
+                    "traefik.ingress.kubernetes.io/router.tls": "true",
+                },
+            },
+            "tls": {
+                "certSource": "secret",
+                "enabled": True,
+                "secret": {"secretName": "harbor-tls"},
+            },
+        },
+    }
+    for name, workload in config["workloads"].items():
+        requests = {"cpu": workload["cpu"], "memory": workload["memory"]}
+        limits = {"memory": workload["memory_limit"]}
+        if name != "trivy":
+            requests["ephemeral-storage"] = "64Mi"
+            limits["ephemeral-storage"] = "1Gi"
+        if "cpu_limit" in workload:
+            limits["cpu"] = workload["cpu_limit"]
+        component = {
+            "image": {"tag": f"v{config['version']}@{workload['digest']}"},
+            "resources": {"requests": requests, "limits": limits},
+            "nodeSelector": {"kubernetes.io/hostname": workload.get("node", config["node"])},
+        }
+        if name == "redis":
+            values[name] = {"internal": component}
+        elif name in {"registry", "registry-controller"}:
+            component.pop("nodeSelector")
+            registry = values.setdefault("registry", {})
+            registry["registry" if name == "registry" else "controller"] = component
+            registry["nodeSelector"] = {"kubernetes.io/hostname": config["node"]}
+        else:
+            values[name] = component
+    values["core"]["extraEnvVars"] = [
+        {
+            "name": "CONFIG_OVERWRITE_JSON",
+            "valueFrom": {"secretKeyRef": {"name": config["oidc_secret"], "key": "config-json"}},
+        }
+    ]
+    values["jobservice"].update(jobLoggers=["stdout"], maxJobWorkers=2)
+    values["trivy"]["enabled"] = True
+    return values
+
+
+def rancher_values(root: Path) -> dict[str, Any]:
+    """Build the Rancher control-plane chart inputs."""
+    config = tomllib.loads((root / "kosm.toml").read_text())["rancher"]
+    hooks = {"image": {"tag": config["helper_image"]}}
+    return {
+        "features": "continuous-delivery=false",
+        "antiAffinity": "preferred",
+        "hostname": config["host"],
+        "replicas": 1,
+        "image": {"tag": config["image"]},
+        "preUpgrade": hooks,
+        "postDelete": hooks,
+        "extraNodeSelectorTerms": [
+            {"key": "kubernetes.io/hostname", "operator": "In", "values": [config["node"]]}
+        ],
+        "ingress": {"enabled": False, "tls": {"source": "letsEncrypt"}},
+        "letsEncrypt": {"email": config["acme_email"], "ingress": {"class": "traefik"}},
+        "startupProbe": {"failureThreshold": 60, "periodSeconds": 10, "timeoutSeconds": 5},
+        "resources": {
+            "requests": {"cpu": config["cpu"], "memory": config["memory"]},
+            "limits": {"memory": config["memory_limit"]},
+        },
+        "extraEnv": [{"name": "SSL_CERT_FILE", "value": "/var/lib/ca-certificates/ca-bundle.pem"}],
+    }
+
+
+def rancher_public_values(root: Path) -> dict[str, Any]:
+    """Build the Rancher public entry chart inputs and linked alert graphs."""
+    config = tomllib.loads((root / "kosm.toml").read_text())["rancher"]
+    chart = root / "deploy/platform/rancher/public-entry"
+    generated = yaml.safe_load((chart / "alert-graphs.values.yaml").read_text())
+    return {
+        **generated,
+        "issuer": config["tls_issuer"],
+        "routes": [
+            {
+                "name": "rancher",
+                "host": config["host"],
+                "namespace": "cattle-system",
+                "service": "public-web-rancher-proxy",
+                "port": 80,
+                "authorization": "rancher-native",
+            }
+        ],
+        "rancherPolicyProxy": {"enabled": True, "image": config["proxy_image"]},
+        "observerAccess": {
+            "enabled": bool(config["observer_group"]),
+            "privateEntranceServiceIP": config["private_entrance_ip"],
+            "group": config["observer_group"],
+            "cluster": "local",
+        },
+    }

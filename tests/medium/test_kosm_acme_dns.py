@@ -1,7 +1,6 @@
 """Check the worker budget at the Kosm Argo CD render boundary."""
 
 import subprocess
-import tomllib
 from pathlib import Path
 
 import yaml
@@ -11,8 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_kosm_challenge_worker_budget() -> None:
     """Keep BIND concurrency independent of the number of CPUs visible on the host."""
-    stack = tomllib.loads((ROOT / "kosm.toml").read_text())
-    path = ROOT / stack["kosm"]["path"]
+    path = ROOT / "deploy/kosm-active"
     rendered = subprocess.check_output(["kubectl", "kustomize", str(path)], text=True)
     (authority,) = (
         doc
