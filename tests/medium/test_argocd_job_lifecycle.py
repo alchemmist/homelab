@@ -10,12 +10,20 @@ from ci.quality.closed_root_backend import entries, view
 from ci.quality.common import ROOT
 
 ARGO_PHASES = {"PreSync", "Sync", "PostSync", "SyncFail", "PostDelete"}
-HELM_PHASES = {"pre-install", "pre-upgrade", "post-install", "post-upgrade", "post-delete"}
+HELM_PHASES = {
+    "pre-install",
+    "pre-upgrade",
+    "post-install",
+    "post-upgrade",
+    "post-delete",
+}
 
 
 def _recognized(value: object, phases: set[str]) -> bool:
     """Reject empty, mixed or misspelled lifecycle annotations."""
-    return isinstance(value, str) and all(part.strip() in phases for part in value.split(","))
+    return isinstance(value, str) and all(
+        part.strip() in phases for part in value.split(",")
+    )
 
 
 def _resources(doc: dict[str, object]) -> Iterator[dict[str, object]]:
@@ -29,7 +37,10 @@ def _resources(doc: dict[str, object]) -> Iterator[dict[str, object]]:
 
 def _ttl_conflict(doc: dict[str, object]) -> bool:
     """Check only desired standalone Jobs; child Jobs have a different lifecycle."""
-    if doc.get("kind") != "Job" or view(doc["spec"]).get("ttlSecondsAfterFinished") is None:
+    if (
+        doc.get("kind") != "Job"
+        or view(doc["spec"]).get("ttlSecondsAfterFinished") is None
+    ):
         return False
     annotations = view(view(doc["metadata"]).get("annotations") or {})
     if "argocd.argoproj.io/hook" in annotations:
@@ -42,14 +53,23 @@ def test_self_healing_applications_do_not_recreate_expiring_jobs() -> None:
     checked: set[str] = set()
     conflicts: list[tuple[str, object]] = []
     targets = argocd_targets()[0]
-    excluded = {"cats-0", "rabbitmq-platform-0", "rustfs-0", "x-ui-0"}
+    manual: set[str] = set()
+    disabled: set[str] = set()
     for target in targets:
         assert {"id", "source", "release"} <= target.keys(), target.keys()
         app = yaml.safe_load((ROOT / target["source"]).read_text())
-        assert isinstance(app, dict) and isinstance(app.get("spec"), dict), target["source"]
+        assert isinstance(app, dict) and isinstance(app.get("spec"), dict), target[
+            "source"
+        ]
         policy = view(view(app["spec"]).get("syncPolicy") or {})
         automated = view(policy.get("automated") or {})
-        if automated.get("enabled") is False or not automated.get("selfHeal"):
+        if "automated" not in policy:
+            manual.add(target["id"])
+            continue
+        if automated.get("enabled") is False:
+            disabled.add(target["id"])
+            continue
+        if not automated.get("selfHeal"):
             continue
         docs = render(target)
         assert docs is not None, target["id"]
@@ -60,7 +80,9 @@ def test_self_healing_applications_do_not_recreate_expiring_jobs() -> None:
             for doc in _resources(root)
             if _ttl_conflict(doc)
         )
-    assert checked == {target["id"] for target in targets} - excluded
+    assert manual == {"rabbitmq-platform-0", "rustfs-0", "x-ui-0"}
+    assert disabled == {"cats-0"}
+    assert checked == {target["id"] for target in targets} - manual - disabled
     assert len(checked) >= 57
     assert not conflicts, conflicts
 
@@ -94,7 +116,13 @@ def test_hook_contract(annotations: dict[str, str], *, conflict: bool) -> None:
 
 def test_rendered_list_jobs() -> None:
     """Preserve the actual Job name when a List wraps several resource kinds."""
-    job = {"kind": "Job", "metadata": {"name": "expires"}, "spec": {"ttlSecondsAfterFinished": 0}}
+    job = {
+        "kind": "Job",
+        "metadata": {"name": "expires"},
+        "spec": {"ttlSecondsAfterFinished": 0},
+    }
     group = {"kind": "List", "items": [{**job, "kind": "CronJob"}, job]}
     docs = _resources({"kind": "List", "items": [group]})
-    assert [view(doc["metadata"])["name"] for doc in docs if _ttl_conflict(doc)] == ["expires"]
+    assert [view(doc["metadata"])["name"] for doc in docs if _ttl_conflict(doc)] == [
+        "expires"
+    ]
