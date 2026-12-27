@@ -1,19 +1,14 @@
 # Model switching
 
-## Muse Glimmer and the legacy Qwen client name
+## Muse Glimmer profiles
 
 The single GPU on socrat-0 is assigned to `muse-glimmer-1.5-30b`. Keep
 `replicas: 0` for vLLM and `museReplicas: 1` for llama.cpp. Do not start
 both. The original Qwen PVC remains intact. No timed switch is required.
 
-LiteLLM stores the canonical Muse deployment in its model database (deployment
-`b91a2d94-f743-4fb9-8816-28060c6817cf`, group `socrat-group-muse`). Its
-OpenAI upstream is `http://muse.llm.svc.cluster.local:8000/v1` with the
-`muse-api` Secret's `api-key`. Do not register a duplicate static deployment.
-The static `qwen3.8-27b` name is for compatibility only and uses the same
-Muse upstream. Previously Qwen-scoped keys retain their original grants,
-add Muse and map the legacy name to Muse. Check both spellings through the
-proxy. Never copy virtual keys or backend tokens into Git.
+LiteLLM routes `muse-auto` and `muse-turbo` to the same OpenAI upstream
+at `http://muse.llm.svc.cluster.local:8000/v1` using the `muse-api` Secret.
+Verify both profiles through the proxy, not the underlying weight name.
 
 The server runs offline: the target, projector, drafter and API key are local
 mounts. Only LiteLLM and monitoring clients initiate connections. Replies to

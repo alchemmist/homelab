@@ -8,7 +8,6 @@ rewritten. No client-side switch or GPU restart is needed between calls.
 | --- | --- | --- |
 | `muse-auto` | Three concurrent text chats | 32,768 formatted input tokens including tools, up to 8,192 generated tokens |
 | `muse-turbo` | Exclusive | 114,688 input plus 16,384 output advertised, within 131,072 total |
-| `qwen3.8-27b` | Exclusive, compatibility route | Original 49,152 input and 16,384 output advertised |
 
 Use `/v1/chat/completions` for automation. A waiting exclusive request drains
 previous work and blocks later arrivals in FIFO order. Completion, failure or

@@ -49,21 +49,13 @@ original rollout and are superseded only for this reviewed subject.
 
 ## Local inference gateway
 
-New clients should use `muse-glimmer-1.5-30b`. LiteLLM stores that route
-in its database. The Git-managed `qwen3.8-27b` compatibility route uses
-the same Muse upstream and backend credential. A response can echo the old
-name even though Muse handled it. Do not add a duplicate static Muse route.
-
-On 2026-12-26 all 12 virtual keys explicitly scoped to Qwen gained Muse
-access and a legacy alias without rotating their tokens or removing other
-model grants. This included Open WebUI, whose dedicated key remains in
-`llm/open-webui-litellm`. For new keys, grant only the names the client
-needs. See [model serving](model-switching.md) for recovery and verification.
+Git defines the complete catalog: `v-deepseek-uc`, `muse-auto` and
+`muse-turbo`. Database model loading is disabled. Check virtual key grants
+and aliases separately when migrating clients to the [Muse profiles](muse.md).
 
 - Admin UI: https://llm.alchemmist.xyz/ui/
 - OpenAI API base: https://llm.alchemmist.xyz/v1
 - Internal API base: http://litellm.llm.svc.cluster.local:4000/v1
-- Local model: `muse-glimmer-1.5-30b` (legacy alias: `qwen3.8-27b`)
 - Access: public HTTPS; normal human administration uses Authentik MFA + native Generic OIDC/PKCE. Machine API access continues to require a virtual key. Owner-only database password recovery is retained at `/fallback/login`.
 
 The sole regular account is `anton.ingrish@gmail.com`, with role `proxy_admin` (full administrative access). Passwords are stored in the database and can be changed through the UI. `disable_env_credential_login: true` disables the shared environment/master-key UI login; `UI_USERNAME` and `UI_PASSWORD` are absent. The master key remains an administrative API credential. Create client keys in Virtual Keys, choose their allowed models, and set RPM/TPM limits as needed. Do not distribute the master key. Model costs are zero for local inference, so monetary budgets do not limit GPU usage.
