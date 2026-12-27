@@ -37,6 +37,6 @@ with (
             print(method, "OK")
         model = response["result"]["models"]["currentModelId"]
         print(model)
-        assert model == "socrat/v-deepseek-uc"
+        assert model == "socrat/muse-turbo"
     finally:
         proc.terminate()

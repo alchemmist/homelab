@@ -21,7 +21,7 @@ agent=pathlib.Path(sys.argv[1])/"agent"
 provider=json.loads((agent/"models.json").read_text())["providers"]["socrat"]
 request=urllib.request.Request(provider["baseUrl"]+"/models",headers={"Authorization":"Bearer "+key})
 with urllib.request.urlopen(request,timeout=10) as response:
-    assert provider["models"][0]["id"] in {m["id"] for m in json.load(response)["data"]}
+    assert {provider["models"][0]["id"]} == {m["id"] for m in json.load(response)["data"]}
 with tempfile.NamedTemporaryFile(dir=agent,mode="w",delete=False) as f:
     json.dump({"socrat":{"type":"api_key","key":key}},f)
 os.replace(f.name,agent/"auth.json")
