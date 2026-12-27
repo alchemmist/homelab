@@ -282,3 +282,17 @@ On socrat-5 the kubelet `/metrics` endpoint also exports the API and etcd reques
 The `local-hdd` candidate on socrat-5 is a rehearsal, not a live writer or a backup. Verify PV affinity, the mounted `/mnt/files` UUID and retained volume; a 300 GiB local-path request is not a disk quota. Test an independent restore of data and credentials. For the switch, reconcile object inventories, sizes and contents including markers at a quiescent boundary (all uploaders, compaction and tier marker writers). Keep only one writable bucket. Compare old/new Store answers with partial responses disabled and verify a new upload before retiring any source. Do not restart a shipper against an old snapshot after accepting new writes without first reconciling the delta.
 
 Seven days is a capacity objective, not a guarantee. Measure the full workshop filesystem to the 50 GiB reserve (24h slope; no forecast when free space is not declining). Monitor raw/5m growth as well as hourly backlog. Hourly source eligibility excludes deletion marks. Do not claim that a block was never copied merely because the cold shelf is offline. Require verified copy receipts or coverage on the returned shelf plus a historical query before reporting catch-up.
+
+### Traffic-light PR previews and workloads
+
+**PR betas** counts distinct (namespace, PR number) pairs with available replicas
+in `*-beta` namespaces, using `<project>-pr-<number>-<revision>` Deployments.
+The total includes projects without a dedicated tile. Multiple revisions of one
+PR count once. With no available previews, fresh rollout-status Deployment
+metrics distinguish zero from missing telemetry. These are not open PR counts.
+
+Muse Glimmer and the workload tiles beside the preview counts show replica
+availability, not HTTP checks. Green means full capacity, amber partial, red
+none available, gray scaled down or missing fresh data. Muse's local readiness
+probe checks the model server behind the authenticated admission gateway.
+The separate Overview probe retains the historical `vllm` alert identity.
