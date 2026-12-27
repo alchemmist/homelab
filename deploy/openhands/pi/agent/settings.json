@@ -1,0 +1,6 @@
+{
+  "defaultProvider": "socrat",
+  "defaultModel": "v-deepseek-uc",
+  "defaultThinkingLevel": "low",
+  "quietStartup": true
+}
