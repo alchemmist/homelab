@@ -22,7 +22,7 @@ jobs:
           token: ${{ secrets.SOCRAT_COMPUTE_TOKEN }}
           template: mutation
           revision: 7b0a95949711c14afd8353eaa9f769d6f34408ad
-          timeout: '180'
+          timeout: "180"
         name: Run Socrat fixed mutation probe
         id: quality-command
         continue-on-error: true
@@ -38,9 +38,9 @@ jobs:
           report-path: reports/compute.json
           command-outcome: ${{ steps.quality-command.outcome }}
           graph-digest: 7c850f03a6c956be86f6e6a17366d2ae33ee5be54bc488fb1fcb1703162b9094
-          approval-findings: 'false'
-          approval-files: 'false'
-          approval-node: 'false'
+          approval-findings: "false"
+          approval-files: "false"
+          approval-node: "false"
           flow-id: main
           operation-id: compute-probe
           presentation: none
