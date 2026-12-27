@@ -114,6 +114,19 @@ def fetch(
         return response.headers if method == "HEAD" else json.load(response)
 
 
+GITHUB_TOKEN_FILE = Path("/github/token")
+
+
+def github_pulls(suffix: str) -> object:
+    """Use a repository-scoped read credential only on the GitHub pulls API."""
+    try:
+        token = GITHUB_TOKEN_FILE.read_text().strip()
+    except FileNotFoundError:
+        token = ""
+    headers = {"Authorization": "Bearer " + token} if token else {}
+    return fetch(f"https://api.github.com/repos/{REPO}/pulls{suffix}", headers)
+
+
 def kube(path: str = "", method: str = "GET", body: object | None = None) -> object:
     """Call the Kosm service API through the pod's service account identity."""
     headers = {
@@ -185,7 +198,9 @@ def sync_preview(existing: dict[str, KubeItem], name: str, sha: str, ref: str) -
         kube("", "POST", obj)
     elif (
         existing[name]["spec"] != obj["spec"]
-        or existing[name]["metadata"].get("annotations", {}).get("monori.alchemmist.xyz/head-sha")
+        or existing[name]["metadata"]
+        .get("annotations", {})
+        .get("monori.alchemmist.xyz/head-sha")
         != sha
     ):
         kube("/" + name, "PATCH", obj)
@@ -196,7 +211,9 @@ def cleanup_due(record: ClosedPull, now: datetime) -> bool:
     if record["state"] != "closed" or record["base"]["repo"]["full_name"] != REPO:
         return False
     merged_at = record["merged_at"]
-    return merged_at is None or now >= datetime.fromisoformat(merged_at) + timedelta(days=3)
+    return merged_at is None or now >= datetime.fromisoformat(merged_at) + timedelta(
+        days=3
+    )
 
 
 def reconcile() -> None:
@@ -211,10 +228,7 @@ def reconcile() -> None:
     while True:
         prs = cast(
             "list[Pull]",
-            fetch(
-                f"https://api.github.com/repos/{REPO}/pulls"
-                f"?state=open&per_page={GITHUB_PAGE_SIZE}&page={page}"
-            ),
+            github_pulls(f"?state=open&per_page={GITHUB_PAGE_SIZE}&page={page}"),
         )
         for pr in prs:
             name = "monori-pr-" + str(int(str(pr["number"])))
@@ -241,8 +255,7 @@ def cleanup_previews(existing: dict[str, KubeItem], opened: set[str]) -> None:
     if len(candidates) > 1:
         recent = cast(
             "list[ListedClosedPull]",
-            fetch(
-                f"https://api.github.com/repos/{REPO}/pulls"
+            github_pulls(
                 f"?state=closed&sort=updated&direction=desc&per_page={GITHUB_PAGE_SIZE}"
             ),
         )
@@ -253,7 +266,7 @@ def cleanup_previews(existing: dict[str, KubeItem], opened: set[str]) -> None:
     for name in candidates:
         record = cast(
             "ClosedPull",
-            fetch(f"https://api.github.com/repos/{REPO}/pulls/{name.split('-')[-1]}"),
+            github_pulls(f"/{name.split('-')[-1]}"),
         )
         if cleanup_due(record, datetime.now(UTC)):
             kube(
