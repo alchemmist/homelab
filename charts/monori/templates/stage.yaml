@@ -20,8 +20,8 @@
 {{- if and $dev (or .Values.oidc.enabled (hasKey .Values.oidc "onlyUserIds")) }}
 {{- fail "Do not enable production identity on Dev" }}
 {{- end }}
-{{- if and (not $dev) (or (not .Values.oidc.enabled) (not .Values.oidc.onlyUserIds) (ne .Values.oidc.clientId "socrat-monori-prestable")) }}
-{{- fail "Prestable requires dedicated OIDC and closed admission" }}
+{{- if and (not $dev) (or (not .Values.oidc.enabled) (hasKey .Values.oidc "onlyUserIds") (ne .Values.oidc.clientId "socrat-monori-prestable")) }}
+{{- fail "Prestable requires dedicated OIDC and normal user admission" }}
 {{- end }}
 {{- range $role := list "front" "back" "sync" }}
 {{- $image := index $.Values.images $role }}

@@ -61,7 +61,9 @@ def test_stage_boundaries(stage: str) -> None:
     else:
         assert "monori-pg-migrator" not in result
         assert "MIGRATION_URL" not in result
-        assert "MONORI_SSO_ONLY_USER_IDS" in result
+        assert "MONORI_SSO_ONLY_USER_IDS" not in result
+    for flag in ("MONORI_SYNC_BACKGROUND", "MONORI_SYNC_SCHEDULES", "MONORI_VERIFIED_REFRESH"):
+        assert f'name: {flag}, value: "0"' in result
 
 
 @pytest.mark.parametrize(
@@ -73,6 +75,7 @@ def test_stage_boundaries(stage: str) -> None:
         ("dev", "images.sync.digest="),
         ("dev", "images.back.tag=" + "a" * 40),
         ("prestable", "oidc.enabled=false"),
+        ("prestable", "oidc.onlyUserIds[0]=1"),
         ("prestable", "releaseStage=dev"),
     ],
 )
