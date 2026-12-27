@@ -1,24 +1,19 @@
 # Boardgames API staging rehearsal
 
-This is an inactive release candidate for [Boardgames #30](https://github.com/Antropophag/my-boardgames/issues/30). The chart renders nothing by default. No Application, public route or production dependency is installed. Keep the existing `boardgames` and `boardgames-content` applications unchanged. Never add staging resources to `deploy/boardgames`.
+This is an inactive release candidate for [Boardgames #30](https://github.com/Antropophag/my-boardgames/issues/30). The chart renders nothing by default. The [ApplicationSet candidate](../../../deploy/boardgames-stage/application-set.yaml) is outside the root application's watched directory. No Application, public route or production dependency is installed. Keep the existing `boardgames` and `boardgames-content` applications unchanged. Never add staging resources to `deploy/boardgames`.
 
 ## Prerequisites for a separate activation PR
 
-1. Review the [application image contract](https://github.com/Antropophag/my-boardgames/blob/dcffd86ad4ffa0ff6953b76172a64f4b3ba2e5e9/api/README.md). Publish an approved build through the [Harbor workflow](../../platform/harbor/harbor.md). Verify the registry digest and scan for `homelab/boardgames-api`; a local image ID is not a registry digest.
-2. Provision the dedicated `boardgames-stage` namespace, a pull-only `boardgames-pull` Secret and a disposable CloudNativePG cluster named `boardgames-stage` there. Use synthetic data only. Do not reuse the production database, credentials, DNS or ingress. Confirm the network plugin enforces policies, DNS uses the selected CoreDNS pods and no other policy broadens access.
+1. Review [the API workflow](https://github.com/Antropophag/my-boardgames/pull/40). On qualifying main pushes it publishes the rehearsed image to `ghcr.io/antropophag/my-boardgames-api` with the repository token, then records `imageDigest` and `sourceCommit` in `api-stage:release.json`. Verify the first registry digest, source revision, package access and scan before activation. Restrict changes to main, the workflow, package and release branch to trusted publishers. A publisher can select code that runs with staging migration privileges.
+2. Provision the dedicated `boardgames-stage` namespace, a pull-only `boardgames-api-ghcr` registry Secret scoped to the API package and a disposable CloudNativePG cluster named `boardgames-stage` there. Use synthetic data only. Do not reuse the production database, credentials, DNS or ingress. Confirm the network plugin enforces policies, DNS uses the selected CoreDNS pods and no other policy broadens access.
 3. Create database `boardgames` owned by the migration role. Configure `boardgames_api` without DDL or membership in that role. The database must grant no public schema creation to other users. Verify the writer service hostname against the server certificate. Put its trust chain in `boardgames-postgres-ca` under `ca.crt`.
 4. Provision `boardgames-migrate-db` and `boardgames-api-db` Secrets separately. Each contains a `pg_service.conf` file with one `[boardgames]` section, staging writer `host`, `dbname`, appropriate `user` and `password`. Do not override TLS options. The non-secret SQLAlchemy URL selects psycopg; libpq reads the mounted service file and verifies the server using `PGSSLMODE=verify-full` and `PGSSLROOTCERT`. Never put credentials into Helm parameters or submit generated Secrets to Git.
 
 ## Activation and verification
 
-Use a separate reviewed `deploy/argocd/apps/boardgames-stage.yaml` Application targeting the in-cluster `boardgames-stage` namespace, `main` of this repository, path `charts/boardgames-stage`, with the following source settings. Replace the placeholder before submitting. Leave automatic sync and pruning off for the first rehearsal.
+Verify the ApplicationSet controller is enabled and can read the public release branch. The Git files generator accepts only a SHA-256 digest as a dynamic parameter; chart, namespace, registry and workload names remain controlled by this repository. No cross-repository write key, CI access to the cluster or changes to `boardgames-content` are required.
 
-```yaml
-helm:
-  valuesObject:
-    enabled: true
-    imageDigest: sha256:<verified-registry-digest>
-```
+For activation, move the candidate into `deploy/argocd/apps` in a separately reviewed PR, initially removing `template.spec.syncPolicy.automated` for a manual first sync. Check generated resources and complete the rehearsal before restoring the candidate's automated policy. After activation each release commit changes the generated Application pin and triggers a full sync without automated pruning. Do not register a second Application with the same name.
 
 Run `uv run --locked pytest -q tests/medium/test_boardgames_stage.py` with Helm on PATH. Validate the enabled render against the repository schemas and lint policy, not only the empty default. Resolve any review findings before activation. A bounded, non-restarting migration Job uses exit status rather than HTTP health endpoints. Do not attach API probes to the migration command.
 
@@ -28,4 +23,4 @@ From a disposable client labelled `boardgames-stage-client=smoke` in this namesp
 
 ## Rollback
 
-Revert the staging pin in Git only if the previous image and its migration hook are compatible with the current schema. Otherwise first prepare a reviewed rollback revision without the old hook. For the initial release remove the staging Application registration in Git and arrange targeted cleanup of only the staging workloads and policy after reconciliation. Disabling the chart alone does not remove existing resources with pruning off. Preserve the database and volumes. Rehearse `alembic downgrade base` separately only on a verified empty disposable database with the matching image and migration role; never make it an automatic rollback hook.
+Pause the publisher and revert the digest-only release commit on `api-stage` only if the previous image and its migration hook are compatible with the current schema. Otherwise first prepare a reviewed rollback revision without the old hook. For the initial release remove the staging Application registration in Git and arrange targeted cleanup of only the staging workloads and policy after reconciliation. Disabling the chart alone does not remove existing resources with pruning off. Preserve the database and volumes. Rehearse `alembic downgrade base` separately only on a verified empty disposable database with the matching image and migration role; never make it an automatic rollback hook.

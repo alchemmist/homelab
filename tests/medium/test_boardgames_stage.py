@@ -26,6 +26,50 @@ def test_stage_requires_explicit_target_and_pin() -> None:
             render(namespace, "--set", f"enabled=true,imageDigest={digest}")
 
 
+def test_release_feed(tmp_path: Path) -> None:
+    """Exercise the digest-only Git generator expression with Helm's Go templates."""
+    candidate = CHART.parents[1] / "deploy/boardgames-stage/application-set.yaml"
+    text = candidate.read_text()
+    spec = yaml.safe_load(text)["spec"]
+    assert spec["generators"] == [
+        {
+            "git": {
+                "repoURL": "https://github.com/Antropophag/my-boardgames.git",
+                "revision": "api-stage",
+                "files": [{"path": "release.json"}],
+            }
+        }
+    ]
+    template = spec["template"]["spec"]
+    assert template["destination"]["namespace"] == STAGE
+    assert template["source"]["path"] == "charts/boardgames-stage"
+    assert template["syncPolicy"]["automated"]["prune"] is False
+    (parameter,) = template["source"]["helm"]["parameters"]
+    assert parameter["name"] == "imageDigest"
+    expression = parameter["value"]
+    assert text.count("{{") == expression.count("{{")
+    (tmp_path / "Chart.yaml").write_text((CHART / "Chart.yaml").read_text())
+    (tmp_path / "templates").mkdir()
+    (tmp_path / "templates/check.yaml").write_text(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: test}\ndata:\n  digest: "
+        "{{ with .Values }}" + expression + "{{ end }}\n"
+    )
+    for value in (DIGEST, DIGEST + ",enabled=false", "latest"):
+        (tmp_path / "values.yaml").write_text(yaml.safe_dump({"imageDigest": value}))
+        result = subprocess.run(
+            ["helm", "template", str(tmp_path)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if value == DIGEST:
+            assert result.returncode == 0
+            assert yaml.safe_load(result.stdout)["data"]["digest"] == DIGEST
+        else:
+            assert result.returncode != 0
+            assert "invalid API digest" in result.stderr
+
+
 def test_stage_release() -> None:
     """Keep the migration ahead of the internal API and separate their credentials."""
     manifests = list(
@@ -46,11 +90,9 @@ def test_stage_release() -> None:
     for kind, role in (("Deployment", "api"), ("Job", "migrate")):
         pod = objects[kind]["spec"]["template"]["spec"]
         assert pod["automountServiceAccountToken"] is False
+        assert pod["imagePullSecrets"] == [{"name": "boardgames-api-ghcr"}]
         (container,) = pod["containers"]
-        assert (
-            container["image"]
-            == f"harbor.socrat.alchemmist.xyz/homelab/boardgames-api@{DIGEST}"
-        )
+        assert container["image"] == f"ghcr.io/antropophag/my-boardgames-api@{DIGEST}"
         env = {entry["name"]: entry for entry in container["env"]}
         assert env["DATABASE_URL"]["value"] == "postgresql+psycopg://"
         assert env["PGSERVICEFILE"]["value"] == "/etc/pg-service/pg_service.conf"
