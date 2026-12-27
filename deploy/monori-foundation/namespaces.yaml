@@ -1,0 +1,19 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monori-dev
+  annotations: {argocd.argoproj.io/sync-wave: "-3", argocd.argoproj.io/sync-options: Prune=false}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monori-dev-db
+  annotations: {argocd.argoproj.io/sync-wave: "-3", argocd.argoproj.io/sync-options: Prune=false}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monori-prestable
+  annotations: {argocd.argoproj.io/sync-wave: "-3", argocd.argoproj.io/sync-options: Prune=false}
+...
