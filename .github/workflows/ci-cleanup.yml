@@ -7,16 +7,19 @@ name: Cancel stale Quality Graph runs
   schedule:
     - cron: 7,22,37,52 * * * *
   workflow_dispatch: {}
-permissions:
-  actions: write
-  contents: read
-  pull-requests: read
+permissions: {}
+
+concurrency:
+  group: cleanup-superseded-ci
+  cancel-in-progress: false
+
 jobs:
   cleanup:
-    if: >-
-      github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-       github.actor != 'dependabot[bot]')
+    name: Cancel obsolete quality runs
+    permissions:
+      actions: write  # Cancel superseded quality runs.
+      pull-requests: read  # Verify open pull request heads.
+      contents: read  # Resolve the current main commit.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
