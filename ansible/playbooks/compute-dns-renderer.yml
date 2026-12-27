@@ -32,12 +32,15 @@
         checksum_algorithm: sha256
       register: installed
     - name: Verify the refresh timer is active
-      ansible.builtin.command: systemctl is-active public-dns-refresh.timer
-      changed_when: false
-      check_mode: false
+      ansible.builtin.systemd_service:
+        name: public-dns-refresh.timer
+        state: started
+      check_mode: true
+      register: refresh_timer
     - name: Refuse renderer drift or a missing writer
       ansible.builtin.assert:
         that:
+          - refresh_timer.status.ActiveState == "active"
           - remote_node.stdout == inventory_hostname
           - source.stat.checksum == reviewed_digest
           - installed.stat.isreg

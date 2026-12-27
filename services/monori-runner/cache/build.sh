@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export PATH=/tools/node/22.24.0/x64/bin:/tools/uv/0.13.13/x86_64:$PATH
+export PATH=/tools/node/22.24.0/x64/bin:/tools/uv/0.13.13/x86_64:${PATH}
 revision=f240aab6e3cedb9df94c8774c1438cc02a6bf572
 work=$(mktemp -d)
-cd "$work"
+cd "${work}"
 fetch() {
-  mkdir -p "$(dirname "$1")"
+  mkdir -p "$(dirname "${1}")"
   curl -fsS --proto '=https' --retry 3 --connect-timeout 10 --max-time 60 \
-    "https://raw.githubusercontent.com/alchemmist/monori/$revision/$1" -o "$1"
-  echo "$2  $1" | sha256sum -c -
+    "https://raw.githubusercontent.com/alchemmist/monori/${revision}/${1}" -o "${1}"
+  echo "${2}  ${1}" | sha256sum -c -
 }
-case "$1" in
+case "${1}" in
 npm)
   fetch tools/lint/package.json fcdbd66b4d0360b0347111e28e1946bee3f11e964f14da1c4a427c01860a0e9a
   fetch tools/lint/package-lock.json ebaf636e42cea00369b938c5209c9cd4f3225fc71a6ef995f469c4a2ecf74f2f
@@ -27,8 +27,8 @@ cargo)
   fetch mfk/cli/Cargo.toml 2ea1d4099ef5cf7d6fd1ac0540377a7912a5524380ca4b7fca940ad3586b16f6
   fetch mfk/tests/Cargo.toml d10caf02e765cfbb894cd086e1b2c9ace1b50f983f04239404793f9a77913bc9
   for d in kernel mfk/bindings/python mfk/bindings/wasm mfk/cli; do
-    mkdir -p "$d/src"
-    touch "$d/src/lib.rs"
+    mkdir -p "${d}/src"
+    touch "${d}/src/lib.rs"
   done
   cargo fetch --locked
   cargo fetch --frozen
@@ -53,18 +53,21 @@ if wanted:
 PY
   for mode in online offline; do
     uv venv --no-python-downloads --python /usr/bin/python3 --clear .venv
-    UV_OFFLINE=$([[ $mode == offline ]] && echo true || echo false) \
+    offline=false
+    if [[ ${mode} == offline ]]; then offline=true; fi
+    UV_OFFLINE=${offline} \
       uv pip install --no-deps --only-binary :all: --require-hashes -r requirements.txt
   done
   path=.cache/uv
   ;;
 *) exit 2 ;;
 esac
-bundle=$work/seed.tar.zst
+bundle=${work}/seed.tar.zst
 tar --exclude=.cargo/registry/src --exclude=.cache/uv/interpreter-v4 \
-  -C "$HOME" -cf - "$path" | zstd -q -1 -o "$bundle"
-sha=$(sha256sum "$bundle" | cut -d' ' -f1)
-test "$(stat -c %s "$bundle")" -lt 134217728
-install -m 0644 "$bundle" "/archives/.$sha.tmp"
-mv "/archives/.$sha.tmp" "/archives/$sha.tar.zst"
-echo "$1 $sha $(stat -c %s "$bundle")"
+  -C "${HOME}" -cf - "${path}" | zstd -q -1 -o "${bundle}"
+sha=$(sha256sum "${bundle}" | cut -d' ' -f1)
+size=$(stat -c %s "${bundle}")
+test "${size}" -lt 134217728
+install -m 0644 "${bundle}" "/archives/.${sha}.tmp"
+mv "/archives/.${sha}.tmp" "/archives/${sha}.tar.zst"
+echo "${1} ${sha} ${size}"

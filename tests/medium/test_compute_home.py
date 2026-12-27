@@ -5,7 +5,6 @@ from pathlib import Path
 
 import yaml
 
-
 ROOT = Path("deploy/platform/socrat-compute-api")
 
 
@@ -43,7 +42,9 @@ def test_compute_home_passthrough() -> None:
     (rule,) = allowed["ingress"]
     assert rule["ports"] == [{"protocol": "TCP", "port": 8443}]
     (peer,) = rule["from"]
-    assert peer["namespaceSelector"]["matchLabels"] == {"kubernetes.io/metadata.name": "kube-system"}
+    assert peer["namespaceSelector"]["matchLabels"] == {
+        "kubernetes.io/metadata.name": "kube-system"
+    }
     assert peer["podSelector"]["matchLabels"] == {
         "app.kubernetes.io/instance": "traefik-kube-system",
         "app.kubernetes.io/name": "traefik",

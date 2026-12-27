@@ -148,7 +148,7 @@ class N8nQueueMultimain(unittest.TestCase):
             "Document", cast("list[object]", cast("Document", terms[0])["matchExpressions"])[0]
         )
         assert match["operator"] == "In"
-        assert sorted(cast("list[str]", match["values"])) == ["socrat-0", "socrat-5"]
+        assert sorted(cast("list[str]", match["values"])) == ["socrat-0", "socrat-1"]
         vols = {
             cast("str", cast("Document", v)["name"]): cast("Document", v)
             for v in cast("list[object]", spec["volumes"])

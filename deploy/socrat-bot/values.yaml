@@ -1,4 +1,5 @@
 ---
+wishlistNotifications: true
 databaseSecret: socrat-bot-pg-common
 publicApiEnabled: true
 disableLegacyApi: true
