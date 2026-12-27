@@ -7,6 +7,13 @@ Like `isolate-beta`, `preview-https` selects every pod in `monori-beta` with the
 The reconciler runs every ten minutes. The main-only `socrat-beta` Actions environment holds the dedicated Harbor writer. The namespace uses a separate pull-only robot via `beta-harbor-pull`. Rotate both robots before expiry.
 
 Provision `beta-github-pulls-read` in `monori-beta` through the operator secret channel, with key `token` scoped to `alchemmist/monori` and Pull requests: read. Only the reconciler mounts it. Without it, GitHub requests use the shared anonymous quota. Do not copy a personal CLI session or publisher credential.
+
+When the credential is absent, each sweep checks at most one individual
+cleanup candidate after filtering recent closed PRs. Backlogs drain over
+multiple sweeps. GitHub quota exhaustion during cleanup defers removal and
+leaves a warning in the job log. Failure to discover open heads, ordinary
+permission errors and Kubernetes errors still fail reconciliation.
+
 ## Preview workload evidence
 
 `GET https://monori-rollout-status.kosm.socrat.alchemmist.xyz/status/monori-pr-<number>`
