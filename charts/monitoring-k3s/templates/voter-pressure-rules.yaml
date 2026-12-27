@@ -1,0 +1,36 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: socrat-voter-pressure
+  labels:
+    release: {{ .Values.prometheusRelease }}
+spec:
+  groups:
+    - name: socrat.voter.pressure
+      rules:
+        - alert: SocratEtcdVoterMemoryStalls
+          expr: |-
+            max by (node) (
+              label_replace(
+                (
+                  rate(node_pressure_memory_stalled_seconds_total{job="node-exporter"}[5m])
+                  and (timestamp(node_pressure_memory_stalled_seconds_total{job="node-exporter"}) > time() - 90)
+                )
+                * on (job, instance) group_left (nodename)
+                  max by (job, instance, nodename) (
+                    node_uname_info{job="node-exporter",nodename=~"socrat-[024]"}
+                    and (timestamp(node_uname_info{job="node-exporter",nodename=~"socrat-[024]"}) > time() - 90)
+                  ),
+                "node", "$1", "nodename", "(.+)"
+              )
+            ) > 0.1
+          for: 2m
+          keep_firing_for: 15m
+          labels: {severity: warning}
+          annotations:
+            {{- with index ($.Values.alertGraphAnnotations | default dict) "SocratEtcdVoterMemoryStalls" }}
+            spi_graphs: {{ . | quote }}
+            {{- end }}
+            summary: An etcd voter recently spent over 10 percent of time fully stalled on memory.
+            description: Compare fresh host PSI, swap, Lease renewal and proposal progress on all voters. Held for 15 minutes after the last match, including scrape gaps. Not proof of OOM or quorum loss. Do not restart voters on this signal.
+            runbook_url: https://github.com/alchemmist/homelab/blob/main/docs/platform/kubernetes/k3s-ha.md#voter-memory-stalls

@@ -17,6 +17,9 @@
     "alerts-05c289c6b2ade038": {
       "SocratPrometheusTsdbCorruptionObserved": 1
     },
+    "alerts-06701811783ab25d": {
+      "SocratEtcdVoterMemoryStalls": 1
+    },
     "alerts-068de8cd81fbc8d7": {
       "SocratPgCommonReplicaLag": 1,
       "SocratPgCommonStandbyUnavailable": 3,
