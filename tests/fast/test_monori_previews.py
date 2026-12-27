@@ -47,12 +47,9 @@ def test_preview_ingress() -> None:
     """No new access to console or from other Monori pods."""
     args = ["helm", "template", "rustfs", "charts/rustfs", "-n", "rustfs"]
     assert (
-        "rustfs-monori-previews"
-        not in command([*args, "--set", "enabled=true"], timeout=60).stdout
+        "rustfs-monori-previews" not in command([*args, "--set", "enabled=true"], timeout=60).stdout
     )
-    live = command(
-        [*args, "-f", "charts/rustfs/values-foundation-live.yaml"], timeout=60
-    ).stdout
+    live = command([*args, "-f", "charts/rustfs/values-foundation-live.yaml"], timeout=60).stdout
     policy = next(
         obj
         for obj in yaml.safe_load_all(live)
@@ -96,9 +93,7 @@ def test_preview_reader() -> None:
 
 def test_preview_cleanup_quota() -> None:
     """Anonymous cleanup still requires an individual check and guarded delete."""
-    cleanup = runpy.run_path("deploy/monori-beta/config/reconcile.py")[
-        "cleanup_previews"
-    ]
+    cleanup = runpy.run_path("deploy/monori-beta/config/reconcile.py")["cleanup_previews"]
     services = {f"monori-pr-{i}": {"metadata": {"uid": str(i)}} for i in range(24)}
     kube = MagicMock()
     closed = {
@@ -121,25 +116,19 @@ def test_preview_cleanup_quota() -> None:
 
 def test_only_cleanup_rate_limits_defer_deletion() -> None:
     """Fail closed on authorization and cluster errors even when GitHub is throttled."""
-    check = runpy.run_path("deploy/monori-beta/config/reconcile.py")[
-        "cleanup_rate_limited"
-    ]
+    check = runpy.run_path("deploy/monori-beta/config/reconcile.py")["cleanup_rate_limited"]
     url = "https://api.github.com/repos/alchemmist/monori/pulls/824"
     headers = Message()
     assert not check(HTTPError(url, 403, "Forbidden", headers, None))
     headers["X-RateLimit-Remaining"] = "0"
     assert check(HTTPError(url, 403, "Exhausted", headers, None))
     assert check(HTTPError(url, 429, "Retry later", headers, None))
-    assert not check(
-        HTTPError("https://kubernetes.default.svc/", 403, "Forbidden", headers, None)
-    )
+    assert not check(HTTPError("https://kubernetes.default.svc/", 403, "Forbidden", headers, None))
 
 
 def test_preview_cleanup_on_merge_only_after_confirmation() -> None:
     """Merge needs no grace period, but reopened and foreign PRs must survive."""
-    cleanup = runpy.run_path("deploy/monori-beta/config/reconcile.py")[
-        "cleanup_previews"
-    ]
+    cleanup = runpy.run_path("deploy/monori-beta/config/reconcile.py")["cleanup_previews"]
     services = {f"monori-pr-{i}": {"metadata": {"uid": str(i)}} for i in range(1, 5)}
     kube = MagicMock()
     merged = {
@@ -159,6 +148,4 @@ def test_preview_cleanup_on_merge_only_after_confirmation() -> None:
         patch("pathlib.Path.is_file", return_value=True),
     ):
         cleanup(services, {"monori-pr-4"})
-    kube.assert_called_once_with(
-        "/monori-pr-1", "DELETE", {"preconditions": {"uid": "1"}}
-    )
+    kube.assert_called_once_with("/monori-pr-1", "DELETE", {"preconditions": {"uid": "1"}})
