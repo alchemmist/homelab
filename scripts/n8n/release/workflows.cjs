@@ -35,7 +35,9 @@ function prepare(input, config) {
       severity: "critical",
     },
     annotations: {
-      summary: "🔴 Monori release failed",
+      summary: ["🔴 Monori release failed", url, link]
+        .filter(Boolean)
+        .join("\n"),
       description: [url, link].filter(Boolean).join("\n"),
     },
   };

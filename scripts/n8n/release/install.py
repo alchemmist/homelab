@@ -49,7 +49,7 @@ def main() -> None:
             "yandexStationApi",
         ),
     }
-    for i in [1, 0]:
+    for i in ([1] if "--incident-only" in sys.argv else [1, 0]):
         body = json.loads(
             subprocess.check_output(
                 ["node", str(Path(__file__).with_name("workflows.cjs"))],

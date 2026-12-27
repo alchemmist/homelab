@@ -18,7 +18,7 @@ test("PR updates the same red Telegram alert, separate runs have separate keys",
     prepare({ ...input, run: 13 }, config).message.alert.labels.alertname,
   );
   assert.match(alert.annotations.summary, /🔴/);
-  assert.match(review.annotations.description, /pull\/91/);
+  assert.match(review.annotations.summary, /pull\/91/);
   assert.throws(() => prepare({ ...input, run: "not a number" }, config));
 });
 test("clock and guarded voice branch", () => {
