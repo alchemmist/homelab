@@ -52,6 +52,7 @@ data:
     3.socrat IN A 109.120.141.60
     sso.socrat IN A 109.173.40.247
     sso.socrat IN A 109.120.141.60
+    compute.socrat IN A 109.173.40.247
     devsyringe IN A 109.173.40.247
     mail IN A 109.173.40.247
     mariadb.socrat IN A 109.173.40.247
@@ -136,7 +137,7 @@ spec:
         app.kubernetes.io/instance: authority-home
       annotations:
         homelab.alchemmist.xyz/zone-hash: >-
-          db98ed72d9a8ff2c0f1a9c2034b3d8b160f71d523416ee6a9b61ca2938599f4c
+          6a68eaad7a5825f61bee9d8408ae2c507e466b12015b40e0adba738e25c22b2b
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-0
@@ -236,6 +237,7 @@ data:
     3.socrat IN A 109.120.141.60
     sso.socrat IN A 109.173.40.247
     sso.socrat IN A 109.120.141.60
+    compute.socrat IN A 109.173.40.247
     devsyringe IN A 109.173.40.247
     mail IN A 109.173.40.247
     mariadb.socrat IN A 109.173.40.247
@@ -320,7 +322,7 @@ spec:
         app.kubernetes.io/instance: authority-moscow
       annotations:
         homelab.alchemmist.xyz/zone-hash: >-
-          3b61947b9634ee35bbf4e04f52f403d16f25fb5b9a5cf3f8781b586ae8f09fae
+          a40c8dbbda2affc239e9404a37c9ba007885467cb3fe2f9784b8afde35be48f8
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-4
@@ -420,6 +422,7 @@ data:
     3.socrat IN A 109.120.141.60
     sso.socrat IN A 109.173.40.247
     sso.socrat IN A 109.120.141.60
+    compute.socrat IN A 109.173.40.247
     devsyringe IN A 109.173.40.247
     mail IN A 109.173.40.247
     mariadb.socrat IN A 109.173.40.247
@@ -504,7 +507,7 @@ spec:
         app.kubernetes.io/instance: authority-nl
       annotations:
         homelab.alchemmist.xyz/zone-hash: >-
-          35d6c486dfeca6e94642783cafd4e07f589df7889db6ebe2a42b4edc6e591e87
+          23c59391b467ef52904148c5ca2dc713a82fc97ca273230255505f6dd9bbd642
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-2
