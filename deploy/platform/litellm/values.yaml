@@ -170,6 +170,32 @@ proxy_config:
         max_output_tokens: 16384
         output_cost_per_token: 0
       model_name: qwen3.8-27b
+    - litellm_params:
+        api_base: http://muse.llm.svc.cluster.local:8000/v1
+        api_key: os.environ/MUSE_API_KEY
+        model: openai/muse-auto
+        stream_timeout: 7200
+        timeout: 7200
+      model_info:
+        access_groups: [socrat-group-local]
+        input_cost_per_token: 0
+        max_input_tokens: 32768
+        max_output_tokens: 8192
+        output_cost_per_token: 0
+      model_name: muse-auto
+    - litellm_params:
+        api_base: http://muse.llm.svc.cluster.local:8000/v1
+        api_key: os.environ/MUSE_API_KEY
+        model: openai/muse-turbo
+        stream_timeout: 7200
+        timeout: 7200
+      model_info:
+        access_groups: [socrat-group-local]
+        input_cost_per_token: 0
+        max_input_tokens: 114688
+        max_output_tokens: 16384
+        output_cost_per_token: 0
+      model_name: muse-turbo
     # Five admitted calls = one browser generation plus at most four waiters.
     # Browser adapter: one shared page, buffered SSE, approximate token usage.
     # Zero synthetic price is not a measurement of Venice subscription credits.
