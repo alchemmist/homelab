@@ -1406,13 +1406,19 @@ def test_wiki_language_checks_prose_but_allows_technical_examples(
     assert [item["location"]["startLine"] for item in findings] == [2, 17, 19]
 
 
+@pytest.mark.parametrize(
+    ("path", "queue_line"),
+    [
+        (".github/workflows/quality-graph-publish.yml", 23),
+        (".github/workflows/quality-graph-push-check.yml", 17),
+    ],
+)
 def test_publisher_trigger_review_expires_on_change(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str, queue_line: int
 ) -> None:
     """The accepted occurrence cannot authorize even a one-byte publisher edit."""
     from ci.quality import common
 
-    path = ".github/workflows/quality-graph-publish.yml"
     target = tmp_path / path
     target.parent.mkdir(parents=True)
     target.write_bytes((ROOT / path).read_bytes())
@@ -1421,7 +1427,7 @@ def test_publisher_trigger_review_expires_on_change(
     queue = common.finding(
         "syntax-check",
         path,
-        43,
+        queue_line,
         'unexpected key "queue" for "concurrency" section. '
         'expected one of "cancel-in-progress", "group"',
     )

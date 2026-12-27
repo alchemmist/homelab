@@ -143,15 +143,14 @@ def create_model_secret() -> None:
 def main() -> None:
     """Provision the scoped OpenHands model key and native agent settings.
 
-    o-deepseek rpm is shared: the scoped key must not hold
-    that model, parallelism stays at least 3 and is never
+    Parallelism stays at least three and is never
     lowered below the live key. Input travels on a private
     exec stream, not argv, logs, chat or Git.
     """
     dry = os.environ.get("PROVISION_OPENHANDS_DRY_RUN") == "1"
     current = kube_secret("openhands", "openhands-model")
     if dry and not monori_secret_current(current):
-        print("dry-run: would create openhands-monori without o-deepseek, max_parallel_requests 3")
+        print("dry-run: would create openhands-monori, max_parallel_requests 3")
         return
     if not monori_secret_current(current):
         create_model_secret()
