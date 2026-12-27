@@ -1,0 +1,9 @@
+[Unit]
+Description=Poll the authorized Monori mutation journal after completion
+
+[Timer]
+OnStartupSec=90s
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target
