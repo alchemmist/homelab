@@ -1,0 +1,93 @@
+{{- if .Values.releaseBridge }}
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: monori-mutation-spool}
+spec:
+  capacity: {storage: 1Mi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef: {namespace: openhands, name: mutation-spool}
+  local: {path: /home/alchemmist/mutation-851/spool}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [socrat-1]}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: mutation-spool}
+spec:
+  volumeName: monori-mutation-spool
+  storageClassName: ""
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Mi}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: mutation-upload}
+data:
+  upload.py: |
+{{ .Files.Get "files/steward/mutation_upload.py" | indent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: mutation-upload}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: mutation-upload}}
+  template:
+    metadata:
+      labels: {app: mutation-upload}
+      annotations:
+        code-sha: {{ .Files.Get "files/steward/mutation_upload.py" | sha256sum | quote }}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector: {kubernetes.io/hostname: socrat-1}
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: upload
+          image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+          command: [python, -IB, /code/upload.py]
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 192Mi}
+          volumeMounts:
+            - {name: code, mountPath: /code, readOnly: true}
+            - {name: writer, mountPath: /auth, readOnly: true}
+            - {name: spool, mountPath: /spool}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: code, configMap: {name: mutation-upload}}
+        - {name: writer, secret: {secretName: mutation-writer}}
+        - {name: spool, persistentVolumeClaim: {claimName: mutation-spool}}
+        - {name: tmp, emptyDir: {sizeLimit: 40Mi}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: mutation-upload}
+spec:
+  podSelector: {matchLabels: {app: mutation-upload}}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: rustfs}}
+          podSelector: {matchLabels: {app: rustfs}}
+      ports: [{port: 9000, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: mutation-upload, namespace: rustfs}
+spec:
+  podSelector: {matchLabels: {app: rustfs}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: openhands}}
+          podSelector: {matchLabels: {app: mutation-upload}}
+      ports: [{port: 9000, protocol: TCP}]
+{{- end }}

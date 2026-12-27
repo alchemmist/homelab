@@ -34,6 +34,7 @@ test("clock and guarded voice branch", () => {
     )({ first: () => ({ json: data }), all: () => [{ json: data }] }, () => ({
       first: () => ({ json: data }),
     }));
+  assert.equal(run(1, { idle: true }).length, 0);
   assert.equal(run(1, input)[0].json.run, input.run);
   for (const phase of ["fix", "review", "link"])
     assert.equal(run(3, { phase }).length, Number(phase === "fix"));

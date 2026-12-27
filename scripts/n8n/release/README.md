@@ -1,6 +1,6 @@
 # Monori release automation
 
-`Monori release clock` runs every five minutes. It calls only the authenticated control port of `release-bridge` and invokes `Monori release incident` by ID for queued work. The second workflow also verifies the journal and Canvas profile every 30 minutes. The alert uses the run number in its stable card identity; Telegram renders summary rather than description, so both contain the run and repair links. Voice is reserved before attempting delivery. A failed speaker request is not retried automatically.
+`Monori release clock` runs every five minutes. It calls only the authenticated control port of `release-bridge` and invokes `Monori release incident` by ID. Idle ticks use a separate read-only health path with no messaging, publication or inference. The second workflow also verifies the journal and Canvas profile every 30 minutes. The alert uses the run number in its stable card identity; Telegram renders summary rather than description, so both contain the run and repair links. Voice is reserved before attempting delivery. A failed speaker request is not retried automatically.
 
 The bridge edits the body of Monori #853 once per UTC slot to wake the protected watchdog without storing a GitHub Actions write token in n8n. GitHub serializes pushes, heartbeat events and fallback checks. The watchdog inspects the active train and publication, and dispatches only through normal protected admission. Hosting queues can still delay execution. The five-minute interval is a check cadence, not a deployment deadline.
 
