@@ -39,7 +39,9 @@ def build(source: dict[str, object] | None = None) -> dict[str, object]:
         "mode": "palette-classic-by-name"
     }
     colors = {
-        "qwen3.8-27b": "#73BF69",
+        "muse-auto": "#FFB357",
+        "muse-turbo": "#B877D9",
+        "muse-glimmer-1.5-30b": "#73BF69",
         "v-deepseek-uc": "#5794F2",
     }
     field_config["overrides"] = [
