@@ -68,7 +68,6 @@ for url in set(urls.values()):
             raise RuntimeError(message)
 current = cast("dict[str, dict[str, object]]", request("/get/ui_theme_settings"))["values"]
 if any(current.get(name) != url for name, url in urls.items()):
-    request("/config/update", {"general_settings": {"store_model_in_db": True}}, method="POST")
     request("/update/ui_theme_settings", {**current, **urls})
     print("updated branding")
 else:

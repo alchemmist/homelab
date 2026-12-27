@@ -341,9 +341,7 @@ filesystem MCP, and 240-event condensation without a token threshold. Repeated
 
 `e4bc9aaf…` briefly executed tools but its condenser lacked a resolved credential:
 never roundtrip a redacted GET `agent` into a new conversation. Switching the
-main LLM afterwards did not repair this separate summarizer. An unrelated
-`o-deepseek` chat hit provider-side proof-of-work auth failure; that proxy was
-not ready (separate owner), not a Canvas budget error.
+main LLM afterwards did not repair this separate summarizer.
 
 Use `kubectl -n openhands exec -i openhands-0 -- python - < scripts/openhands-compact-profile.py`
 for native compact profile creation/activation. Launch with `agent_profile_id`,
@@ -428,3 +426,25 @@ and its ConfigMap deleted from the cluster. The retained `openhands-cold-backups
 claim still renders permanently (Prune=false,Delete=false) like
 `openhands-upgrade-backups`. Owner journal evidence lives in the sealed receipt
 from 19 Nov; do not replay the dated Job.
+
+## Pi for new Canvas chats (2026-12-27)
+
+Select `socrat-pi-rtk` for new chats. The native ACP profile points at a
+versioned installation on the retained `.openhands` PVC. Existing chats and
+workers with explicit profiles keep their original agents. Select
+`socrat-compact-code` to roll back. The legacy provisioner activates a different
+profile; reselect Pi after running it.
+
+Run `deploy/openhands/pi/install.sh` from the operator Mac with the `Socrat`
+context during an idle window (npm ci replaces the runtime). This is a native
+profile install, not a StatefulSet rollout. It requires Linux amd64, the existing
+`openhands-model` Secret and Canvas 1.43.0. Repeat after key rotation or PVC
+recovery. Only the dedicated LiteLLM key goes into Pi's private auth file;
+like Canvas state, it is accessible to code running as the same UID. Never
+copy personal OAuth, host MCP settings or workstation credentials here.
+
+`smoke.py` uses a loopback model fixture and checks the actual compact git
+status returned by Pi's bash tool. `check.py` opens an ACP session without a
+prompt. Run either via `kubectl --context Socrat -n openhands exec -i openhands-0
+-c agent-canvas -- timeout 45 python - < deploy/openhands/pi/check.py` with the
+corresponding filename. Neither check proves upstream generation or browser login.

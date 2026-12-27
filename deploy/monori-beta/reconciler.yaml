@@ -21,7 +21,7 @@ kind: CronJob
 metadata: {name: beta-reconciler, namespace: monori-beta}
 spec:
   suspend: false
-  schedule: "*/3 * * * *"
+  schedule: 1-59/10 * * * *
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 2
@@ -48,8 +48,14 @@ spec:
                 readOnlyRootFilesystem: true
                 capabilities: {drop: [ALL]}
               volumeMounts:
+                - {name: github, mountPath: /github, readOnly: true}
                 - {name: script, mountPath: /config, readOnly: true}
                 - {name: registry, mountPath: /registry, readOnly: true}
           volumes:
             - {name: script, configMap: {name: beta-reconciler}}
             - {name: registry, secret: {secretName: beta-harbor-pull}}
+            - name: github
+              secret:
+                secretName: beta-github-pulls-read
+                optional: true
+                items: [{key: token, path: token}]

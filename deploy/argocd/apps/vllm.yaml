@@ -14,7 +14,6 @@ spec:
     path: charts/vllm
     helm:
       releaseName: vllm
-      parameters: []
   destination:
     namespace: llm
     server: https://kubernetes.default.svc

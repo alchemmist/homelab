@@ -1,5 +1,8 @@
 """Pin the preview credential and storage network boundaries."""
 
+import runpy
+from unittest.mock import MagicMock, patch
+
 import yaml
 
 from ci.quality.common import command
@@ -67,3 +70,20 @@ def test_preview_ingress() -> None:
             }
         ],
     }
+
+
+def test_preview_reader() -> None:
+    """Only the original pulls request receives the optional bearer credential."""
+    pulls = runpy.run_path("deploy/monori-beta/config/reconcile.py")["github_pulls"]
+    transport = MagicMock()
+    transport.return_value.__enter__.return_value.read.return_value = b"{}"
+    with (
+        patch.dict(pulls.__globals__, urlopen=transport),
+        patch("pathlib.Path.read_text", side_effect=[FileNotFoundError, "example\n"]),
+    ):
+        pulls("/1")
+        pulls("/1")
+    anonymous, authenticated = (call.args[0] for call in transport.call_args_list)
+    assert not anonymous.has_header("Authorization")
+    assert authenticated.get_header("Authorization") == "Bearer example"
+    assert "Authorization" not in authenticated.headers

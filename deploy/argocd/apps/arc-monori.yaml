@@ -1,0 +1,236 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: arc-monori
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: ghcr.io/actions/actions-runner-controller-charts
+    chart: gha-runner-scale-set
+    targetRevision: 0.15.1
+    helm:
+      valuesObject:
+        githubConfigUrl: https://github.com/alchemmist/monori
+        githubConfigSecret: monori-arc-github-app
+        runnerScaleSetName: monori-main
+        minRunners: 0
+        maxRunners: 14
+        controllerServiceAccount:
+          namespace: arc-systems
+          name: arc-controller-gha-rs-controller
+        template:
+          metadata:
+            labels:
+              socrat.io/runner: monori-main
+          spec:
+            priorityClassName: socrat-monori-ci
+            topologySpreadConstraints:
+              - maxSkew: 1
+                topologyKey: kubernetes.io/hostname
+                whenUnsatisfiable: ScheduleAnyway
+                nodeAffinityPolicy: Honor
+                nodeTaintsPolicy: Honor
+                labelSelector:
+                  matchLabels:
+                    socrat.io/runner: monori-main
+            affinity:
+              nodeAffinity:
+                requiredDuringSchedulingIgnoredDuringExecution:
+                  nodeSelectorTerms:
+                    - matchExpressions:
+                        - key: kubernetes.io/hostname
+                          operator: In
+                          values: [socrat-0, socrat-5]
+            automountServiceAccountToken: false
+            enableServiceLinks: false
+            dnsConfig:
+              options:
+                - name: ndots
+                  value: "1"
+                - name: no-aaaa
+                - name: attempts
+                  value: "4"
+                - name: timeout
+                  value: "2"
+            securityContext:
+              fsGroup: 1001
+            volumes:
+              - name: cache-hook
+                configMap:
+                  name: monori-cache-hook
+                  defaultMode: 365
+              - name: tool-cache
+                emptyDir: {}
+              - name: npm-11-6-2
+                image:
+                  reference: "docker.io/library/node@sha256:\
+                    46feb5752989c05b8606e6323fbbc3db667d14ade1c24f5d0d44d9ca9909d607"
+                  pullPolicy: IfNotPresent
+              - name: uv-0-13-13
+                image:
+                  reference: "ghcr.io/astral-sh/uv@sha256:\
+                    9e1c389e8f3a953f5ae331d9ff0bc33740f897ac790c7333a3dc2326606b16fe"
+                  pullPolicy: IfNotPresent
+              - name: uv-0-14-0
+                image:
+                  reference: "ghcr.io/astral-sh/uv@sha256:\
+                    5e83ebcb04b0fe28e3107164df56ad3aac19530f4bc9cb95a60ab5ccf82a929e"
+                  pullPolicy: IfNotPresent
+              - name: shfmt
+                image:
+                  reference: "docker.io/mvdan/shfmt@sha256:\
+                    fd73fd9f9c43c234bc7607a8cb6ddebbc5d28763bf033492a5be112a5fff3f3f"
+                  pullPolicy: IfNotPresent
+              - name: actionlint
+                image:
+                  reference: "docker.io/rhysd/actionlint@sha256:\
+                    1d74bfc9fd1963af8f89a7c22afaaafd42f49aad711a09951d02cb996398f61d"
+                  pullPolicy: IfNotPresent
+              - name: shellcheck
+                image:
+                  reference: "docker.io/koalaman/shellcheck@sha256:\
+                    f619045892a01fc24fca1f0e496db18fc4f8db6f71bd691d3042ad33bfac6514"
+                  pullPolicy: IfNotPresent
+              - name: hadolint
+                image:
+                  reference: "docker.io/hadolint/hadolint@sha256:\
+                    9259e253a4e299b50c92006149dd3a171c7ea3c5bd36f060022b5d2c1ff0fbbe"
+                  pullPolicy: IfNotPresent
+            initContainers:
+              - name: seed-tools
+                image: "docker.io/library/node@sha256:\
+                  3f85f6ebae3420802287ac84c5d8f12390b5b594d1348c23940151ea59a2e3e6"
+                imagePullPolicy: IfNotPresent
+                securityContext:
+                  runAsUser: 1001
+                  runAsNonRoot: true
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop: [ALL]
+                command: [/bin/sh, -ec]
+                args:
+                  - |
+                    cp /seed/shfmt/bin/shfmt /tools/shfmt
+                    test "$(/tools/shfmt --version)" = v3.10.0
+                    cp /seed/actionlint/usr/local/bin/actionlint /tools/actionlint
+                    cp /seed/shellcheck/bin/shellcheck /tools/shellcheck
+                    cp /seed/hadolint/bin/hadolint /tools/hadolint
+                    dest=/tools/node/22.24.0/x64
+                    mkdir -p "$dest/bin" "$dest/lib/node_modules"
+                    cd /usr/local
+                    cp -R include "$dest/"
+                    cp -R lib/node_modules/corepack "$dest/lib/node_modules/"
+                    cp -R /seed/npm/usr/local/lib/node_modules/npm "$dest/lib/node_modules/"
+                    cp -P bin/node bin/npm bin/npx bin/corepack "$dest/bin/"
+                    test "$("$dest/bin/node" --version)" = v22.24.0
+                    npm_manifest=$dest/lib/node_modules/npm/package.json
+                    test "$("$dest/bin/node" -p "require('$npm_manifest').version")" = 11.6.2
+                    touch "$dest.complete"
+                    for version in 0.13.13 0.14.0; do
+                      dest=/tools/uv/$version/x86_64
+                      mkdir -p "$dest"
+                      cp "/seed/$version/uv" "/seed/$version/uvx" "$dest/"
+                      test "$("$dest/uv" --version | cut -d ' ' -f 2)" = "$version"
+                      touch "$dest.complete"
+                    done
+                volumeMounts:
+                  - name: tool-cache
+                    mountPath: /tools
+                  - name: shfmt
+                    mountPath: /seed/shfmt
+                    readOnly: true
+                  - name: actionlint
+                    mountPath: /seed/actionlint
+                    readOnly: true
+                  - name: shellcheck
+                    mountPath: /seed/shellcheck
+                    readOnly: true
+                  - name: hadolint
+                    mountPath: /seed/hadolint
+                    readOnly: true
+                  - name: npm-11-6-2
+                    mountPath: /seed/npm
+                    readOnly: true
+                  - name: uv-0-13-13
+                    mountPath: /seed/0.13.13
+                    readOnly: true
+                  - name: uv-0-14-0
+                    mountPath: /seed/0.14.0
+                    readOnly: true
+                resources:
+                  requests:
+                    cpu: 100m
+                    memory: 64Mi
+                  limits:
+                    cpu: "1"
+                    memory: 256Mi
+            containers:
+              - name: runner
+                image: "ghcr.io/alchemmist/monori@sha256:\
+                  54a2abfb44513287666eea84c71969343dee7e236b7dcc51157c6f8180a69060"
+                command: [/home/runner/run.sh]
+                env:
+                  - name: SOCRAT_NODE
+                    valueFrom:
+                      fieldRef:
+                        apiVersion: v1
+                        fieldPath: spec.nodeName
+                  - name: ACTIONS_RUNNER_HOOK_JOB_STARTED
+                    value: /etc/monori-cache/seed.sh
+                  - name: RUNNER_TOOL_CACHE
+                    value: /tools
+                  - name: GIT_CONFIG_COUNT
+                    value: "2"
+                  - name: GIT_CONFIG_KEY_0
+                    value: http.https://github.com/alchemmist/monori.lowSpeedLimit
+                  - name: GIT_CONFIG_VALUE_0
+                    value: "512"
+                  - name: GIT_CONFIG_KEY_1
+                    value: http.https://github.com/alchemmist/monori.lowSpeedTime
+                  - name: GIT_CONFIG_VALUE_1
+                    value: "60"
+                  - name: SEGMENT_DOWNLOAD_TIMEOUT_MINS
+                    value: "3"
+                volumeMounts:
+                  - name: tool-cache
+                    mountPath: /tools
+                  - name: cache-hook
+                    mountPath: /etc/monori-cache
+                    readOnly: true
+                  - name: tool-cache
+                    mountPath: /usr/local/bin/shfmt
+                    subPath: shfmt
+                    readOnly: true
+                  - name: tool-cache
+                    mountPath: /usr/local/bin/actionlint
+                    subPath: actionlint
+                    readOnly: true
+                  - name: tool-cache
+                    mountPath: /usr/local/bin/shellcheck
+                    subPath: shellcheck
+                    readOnly: true
+                  - name: tool-cache
+                    mountPath: /usr/local/bin/hadolint
+                    subPath: hadolint
+                    readOnly: true
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  capabilities:
+                    drop: [ALL]
+                resources:
+                  requests:
+                    cpu: 350m
+                    memory: 1792Mi
+                    ephemeral-storage: 2Gi
+                  limits:
+                    cpu: "2"
+                    memory: 4Gi
+                    ephemeral-storage: 8Gi
+  destination:
+    namespace: arc-runners
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    syncOptions: [ServerSideApply=true]

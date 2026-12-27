@@ -9,6 +9,9 @@ resources:
   - postgres-network.yaml
   - preview-https.yaml
   - system-controller.yaml
+generatorOptions:
+  annotations:
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
 configMapGenerator:
   - name: beta-reconciler
     namespace: monori-beta

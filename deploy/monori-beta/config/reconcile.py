@@ -48,6 +48,12 @@ class ClosedPull(TypedDict):
     base: Base
 
 
+class ListedClosedPull(ClosedPull):
+    """Closed pull summary used only to defer checks during retention."""
+
+    number: int
+
+
 class ServiceMetadata(TypedDict):
     """Identity for guarded deletion and optional reconciliation annotations."""
 
@@ -101,11 +107,26 @@ def fetch(
     req = Request(
         url,
         method=method,
-        headers=headers or {},
+        headers={},
         data=json.dumps(body).encode() if body is not None else None,
     )
+    for name, value in (headers or {}).items():
+        req.add_unredirected_header(name, value)
     with urlopen(req, timeout=20, context=context) as response:
         return response.headers if method == "HEAD" else json.load(response)
+
+
+GITHUB_TOKEN_FILE = Path("/github/token")
+
+
+def github_pulls(suffix: str) -> object:
+    """Use a repository-scoped read credential only on the GitHub pulls API."""
+    try:
+        token = GITHUB_TOKEN_FILE.read_text().strip()
+    except FileNotFoundError:
+        token = ""
+    headers = {"Authorization": "Bearer " + token} if token else {}
+    return fetch(f"https://api.github.com/repos/{REPO}/pulls{suffix}", headers)
 
 
 def kube(path: str = "", method: str = "GET", body: object | None = None) -> object:
@@ -168,7 +189,12 @@ def sync_preview(existing: dict[str, KubeItem], name: str, sha: str, ref: str) -
             "name": name,
             "annotations": {"monori.alchemmist.xyz/head-sha": sha},
         },
-        "spec": {"image": ref, "port": 8000, "postgres": "pg-internal", "retention": "delete"},
+        "spec": {
+            "image": ref,
+            "port": 8000,
+            "postgres": "pg-internal",
+            "retention": "delete",
+        },
     }
     if name not in existing:
         kube("", "POST", obj)
@@ -200,10 +226,7 @@ def reconcile() -> None:
     while True:
         prs = cast(
             "list[Pull]",
-            fetch(
-                f"https://api.github.com/repos/{REPO}/pulls"
-                f"?state=open&per_page={GITHUB_PAGE_SIZE}&page={page}"
-            ),
+            github_pulls(f"?state=open&per_page={GITHUB_PAGE_SIZE}&page={page}"),
         )
         for pr in prs:
             name = "monori-pr-" + str(int(str(pr["number"])))
@@ -221,10 +244,25 @@ def reconcile() -> None:
         if len(prs) < GITHUB_PAGE_SIZE:
             break
         page += 1
-    for name in existing.keys() - opened:
+    cleanup_previews(existing, opened)
+
+
+def cleanup_previews(existing: dict[str, KubeItem], opened: set[str]) -> None:
+    """Remove previews only after confirming the pull request cleanup window."""
+    candidates = existing.keys() - opened
+    if len(candidates) > 1:
+        recent = cast(
+            "list[ListedClosedPull]",
+            github_pulls(f"?state=closed&sort=updated&direction=desc&per_page={GITHUB_PAGE_SIZE}"),
+        )
+        now = datetime.now(UTC)
+        for summary in recent:
+            if not cleanup_due(summary, now):
+                candidates.discard(f"monori-pr-{summary['number']}")
+    for name in candidates:
         record = cast(
             "ClosedPull",
-            fetch(f"https://api.github.com/repos/{REPO}/pulls/{name.split('-')[-1]}"),
+            github_pulls(f"/{name.split('-')[-1]}"),
         )
         if cleanup_due(record, datetime.now(UTC)):
             kube(

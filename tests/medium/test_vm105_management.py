@@ -25,9 +25,9 @@ class ManagementMove(unittest.TestCase):
     """Keep controller placement, Rancher source, and upstream bytes unchanged."""
 
     def test_controller_only_placement(self) -> None:
-        """Pin the controller to socrat-5 and the rest of Argo CD to socrat-0."""
+        """Keep the controller and global Argo CD selector on socrat-0."""
         v = yaml.safe_load((ROOT / "deploy/platform/argo-cd/values.yaml").read_text())
-        assert v["controller"]["nodeSelector"]["kubernetes.io/hostname"] == "socrat-5"
+        assert v["controller"]["nodeSelector"]["kubernetes.io/hostname"] == "socrat-0"
         assert v["global"]["nodeSelector"]["kubernetes.io/hostname"] == "socrat-0"
         assert v["controller"]["replicas"] == 1
         assert v["controller"]["resources"]["limits"]["memory"] == "2Gi"

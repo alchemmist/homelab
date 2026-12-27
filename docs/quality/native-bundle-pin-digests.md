@@ -6,6 +6,23 @@ measured delta its render digest moved on and the reviewed reason; no
 image, port, probe, arg, env, mount, volume, selector, credential
 reference or object set changed unless the text says otherwise.
 
+## LiteLLM Muse profiles
+
+In `9f67d2a41`, adding `muse-auto` and `muse-turbo` to the proxy model
+list changes the LiteLLM render digest from `2d6cbb2f606c` to `d521badd17a5`.
+Both profiles use the internal Muse gateway. Public routes and the
+primary-only branding prefix are unchanged.
+
+## LiteLLM bridge retirement and Muse input budget
+
+In `d2c8bc251`, the eight-object LiteLLM render in `litellm_fixture.py`
+moves from `fa5ffb79cb72` to `2d6cbb2f606c`. The `litellm-config` ConfigMap
+removes `o-deepseek` and reduces `qwen3.8-27b` max input tokens from 114688
+to 49152. The Deployment drops `DEEPSEEK_PROXY_API_KEY` (the
+`deeperseeker-upstream` Secret reference) and updates `checksum/config`.
+Restoring only those fields reproduces the previous digest exactly. The
+other six objects, public routes and branding prefix are unchanged.
+
 ## Socrat bot image promotion 12d18200d
 
 The bot owner digest moves from `90762f8309e8` to `9e0426ef8376`.
@@ -205,3 +222,10 @@ The image rollout in `e7c181394` follows the CI dependency update in
 `socrat-bot@5db2360`. The complete render moves to `41059ebe85af`.
 Substituting only the previous image tag and digest reproduces the exact
 prior `9e0426ef8376` render. Routing, ports and workload placement are unchanged.
+
+## Socrat bot Wishlist verifier
+
+The complete render moves from `5b07132f8d45` to `aba9b7eb5afa`. Only the
+bot Deployment gains the `wishlist-notifications` Secret volume and its
+read-only `/run/notify` mount. Setting `wishlistNotifications=false`
+reproduces the previous digest exactly. Public routes are unchanged.

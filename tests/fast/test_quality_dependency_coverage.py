@@ -6,6 +6,7 @@ import http.client
 import json
 import subprocess
 import sys
+from datetime import date
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
@@ -361,3 +362,21 @@ def test_authwall_audits_every_platform_distribution(omit: str | None) -> None:
                 lint.audit_authwall_lock(path)
         else:
             assert lint.audit_authwall_lock(path) == ([], len(rows))
+
+
+def test_authwall_imagemath_exception_scope_and_expiry() -> None:
+    """Keep every other finding blocking and restore the full report on expiry."""
+    advisory = {"id": "CVE-2026-137940"}
+    payload = {
+        "dependencies": [
+            {"name": "pillow", "version": "13.0.0", "vulns": [advisory, {"id": "other"}]},
+            {"name": "pillow", "version": "13.0.1", "vulns": [advisory]},
+            {"name": "other", "version": "13.0.0", "vulns": [advisory]},
+        ]
+    }
+    findings, _ = lint.dependency_report(payload, "services/authwall/uv.lock")
+    unrelated, _ = lint.dependency_report(payload, "uv.lock")
+    active = date(2027, 1, 25)
+    assert lint._blocking_authwall_findings(findings, active) == findings[1:]
+    assert lint._blocking_authwall_findings(unrelated, active) == unrelated
+    assert lint._blocking_authwall_findings(findings, date(2027, 1, 26)) == findings

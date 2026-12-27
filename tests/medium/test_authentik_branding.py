@@ -132,6 +132,21 @@ class AuthentikBrandingTests(unittest.TestCase):
         assert "::part(drawer-content)" in css
         assert "https://" not in css
 
+    def test_native_flow_error_layout(self) -> None:
+        """Keep long diagnostics readable without changing unrelated empty states."""
+        css = (THEME / "theme.css").read_text()
+        assert ".pf-c-login__main:has(ak-stage-flow-error)" in css
+        assert ":host([part='challenge']) ak-empty-state{--qm-flow-state:active" in css
+        assert "@container style(--qm-flow-state:active)" in css
+        trace = css.split(":host(ak-stage-flow-error) pre.ak-exception{", 1)[1].split("}", 1)[0]
+        for rule in (
+            "max-height:",
+            "overflow:auto",
+            "white-space:pre-wrap",
+            "overflow-wrap:anywhere",
+        ):
+            assert rule in trace
+
     def test_signup_label_text_has_explicit_ink(self) -> None:
         """The native prompt label span must not inherit a dark-mode foreground."""
         css = (THEME / "theme.css").read_text()
