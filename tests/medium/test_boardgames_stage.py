@@ -1,6 +1,8 @@
 """Check the isolated Boardgames release without registry or cluster access."""
 
+import os
 import subprocess
+from configparser import ConfigParser
 from pathlib import Path
 
 import pytest
@@ -16,6 +18,47 @@ def render(namespace: str, *settings: str) -> str:
     return subprocess.check_output(
         ["helm", "template", STAGE, str(CHART), "-n", namespace, *settings], text=True
     )
+
+
+def test_database_bootstrap(tmp_path: Path) -> None:
+    """Keep role-specific libpq files and CNPG credentials in agreement."""
+    root = CHART.parents[1]
+    database = root / "deploy/boardgames-stage/database"
+    cluster = yaml.safe_load((database / "cluster.yaml").read_text())
+    assert cluster["metadata"] == {"name": STAGE, "namespace": STAGE}
+    spec = cluster["spec"]
+    assert (
+        spec["imageName"]
+        == yaml.safe_load((CHART.parent / "postgres-platform/values.yaml").read_text())["imageName"]
+    )
+    assert spec["enableSuperuserAccess"] is False
+    bootstrap = spec["bootstrap"]["initdb"]
+    assert bootstrap["owner"] == "boardgames_migrator"
+    (api,) = spec["managed"]["roles"]
+    assert api["name"] == "boardgames_api"
+    assert not any(api[key] for key in ("superuser", "createdb", "createrole", "bypassrls"))
+    credentials = Path(
+        subprocess.check_output(
+            ["bash", str(root / "scripts/boardgames/stage-credentials.sh")],
+            env={**os.environ, "TMPDIR": str(tmp_path)},
+            text=True,
+        ).strip()
+    )
+    assert credentials.parent == tmp_path
+    assert credentials.stat().st_mode & 0o777 == 0o700
+    for secret, role in (
+        (bootstrap["secret"], bootstrap["owner"]),
+        (api["passwordSecret"], api["name"]),
+    ):
+        folder = credentials / secret["name"]
+        for path in folder.iterdir():
+            assert path.stat().st_mode & 0o777 == 0o600
+        service = ConfigParser()
+        service.read(folder / "pg_service.conf")
+        assert service["boardgames"]["host"] == f"{STAGE}-rw.{STAGE}.svc"
+        assert service["boardgames"]["dbname"] == bootstrap["database"]
+        assert service["boardgames"]["user"] == role == (folder / "username").read_text()
+        assert service["boardgames"]["password"] == (folder / "password").read_text()
 
 
 def test_stage_requires_explicit_target_and_pin() -> None:
@@ -97,10 +140,7 @@ def test_stage_release() -> None:
         assert env["DATABASE_URL"]["value"] == "postgresql+psycopg://"
         assert env["PGSERVICEFILE"]["value"] == "/etc/pg-service/pg_service.conf"
         volumes = {volume["name"]: volume for volume in pod["volumes"]}
-        assert (
-            volumes["postgres-service"]["secret"]["secretName"]
-            == f"boardgames-{role}-db"
-        )
+        assert volumes["postgres-service"]["secret"]["secretName"] == f"boardgames-{role}-db"
         assert env["PGSSLMODE"]["value"] == "verify-full"
         if kind == "Job":
             assert container["command"] == ["alembic", "upgrade", "head"]
