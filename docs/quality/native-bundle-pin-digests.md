@@ -246,3 +246,13 @@ The complete render moves from `4dff5f118450` to `ff15b7a64e88` after typing
 the mutation bridge, socket handler and release dispatcher. The diff is
 limited to the two code ConfigMaps and their Deployment checksum annotations.
 Network policies, storage, quotas and public routing are unchanged.
+
+## OpenHands session duration and Authentik startup probe
+
+Comparing `e097d8b17` with `7486300bf`, the full OpenHands render moves from
+`ff15b7a64e88` to `27728c7dbcf3`. The only changed field is the OIDC proxy
+cookie lifetime, from 8 to 720 hours in `identity/openhands-oidc`. The refresh
+period, session store, cookie security flags and public routes are unchanged.
+The Authentik values digest moves from `e0142a4b032f` to `5f3edd49dc27`. The sole
+change adds `server.startupProbe.timeoutSeconds: 8`. All other fixture files
+match their previous pins. This review records existing settings only.
