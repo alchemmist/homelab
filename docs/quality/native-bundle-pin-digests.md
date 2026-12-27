@@ -6,6 +6,26 @@ measured delta its render digest moved on and the reviewed reason; no
 image, port, probe, arg, env, mount, volume, selector, credential
 reference or object set changed unless the text says otherwise.
 
+## OpenHands Agent Canvas 1.60.0
+
+In `0101fc65c`, the 27-object OpenHands render moves from `c850787e45a0`
+to `067c81d152b6`. Four `app.kubernetes.io/version` labels (ServiceAccount,
+both Services and StatefulSet) and four Canvas images (main and init
+containers in `openhands` and `monori-publisher`) move from 1.43.0 to
+1.60.0 (`bcdbb3fb9610` to `79aa3f1fc18b`). The `prepare-iteration-policy`
+argument updates only the SDK `local_conversation.py` checksum from
+`01a206776c6b` to `81527f1b4ecc`. Reversing only those substitutions
+reproduces the parent render exactly. Service specs, OIDC and routes are unchanged.
+
+## n8n image promotion
+
+In `09119a60b`, the 16-object n8n render with `ingress.publicWeb=true`
+moves from `655ed7499e63` to `ea2eb856dd76`. Only the image digest changes
+from `34bb222fb111` to `338ea0935cfc`: four references in `n8n`, three in
+`n8n-worker` and one in the `n8n-backup` CronJob. The tag is not rendered.
+Restoring those eight digests reproduces the parent render exactly,
+including readiness probes, password guards and machine routes.
+
 ## LiteLLM Muse profiles
 
 In `9f67d2a41`, adding `muse-auto` and `muse-turbo` to the proxy model
