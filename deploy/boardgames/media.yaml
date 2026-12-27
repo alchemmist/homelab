@@ -42,7 +42,7 @@ spec:
       containers:
         - name: reader
           image: "ghcr.io/antropophag/my-boardgames-media@sha256:\
-            0152584f5bff860b42cdd99a4c15598804244eccfd91f73cf540ea9bd6b82f3d"
+            7e63e8666f5c857997d280a1d9a31b61529241420628f89b17323ce576eac7e4"
           command: [python, /app/media.py, serve]
           securityContext:
             allowPrivilegeEscalation: false
@@ -64,6 +64,87 @@ spec:
             requests: {cpu: 25m, memory: 64Mi}
             limits: {memory: 256Mi}
 ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: boardgames-publisher
+spec:
+  type: ClusterIP
+  selector: {app: boardgames-publisher}
+  ports:
+    - {port: 8080, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: boardgames-publisher
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector:
+    matchLabels: {app: boardgames-publisher}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: automation}
+          podSelector:
+            matchLabels: {app: n8n-worker}
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: boardgames-publisher
+spec:
+  replicas: 0
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: boardgames-publisher}
+  template:
+    metadata:
+      labels: {app: boardgames-publisher}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      imagePullSecrets: [{name: boardgames-media-ghcr}]
+      containers:
+        - name: publisher
+          image: "ghcr.io/antropophag/my-boardgames-media@sha256:\
+            7e63e8666f5c857997d280a1d9a31b61529241420628f89b17323ce576eac7e4"
+          command: [python, /app/media.py, publish]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          envFrom:
+            - configMapRef: {name: boardgames-media}
+            - secretRef: {name: boardgames-media-writer}
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - {name: data, mountPath: /site/data, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: data
+          configMap: {name: boardgames-data}
+        - name: tmp
+          emptyDir: {sizeLimit: 128Mi}
+---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -77,8 +158,8 @@ spec:
   failedJobsHistoryLimit: 2
   jobTemplate:
     spec:
-      activeDeadlineSeconds: 1800
-      backoffLimit: 1
+      activeDeadlineSeconds: 1860
+      backoffLimit: 0
       template:
         metadata:
           labels: {app: boardgames-media-sync}
@@ -92,27 +173,36 @@ spec:
             seccompProfile: {type: RuntimeDefault}
           imagePullSecrets: [{name: boardgames-media-ghcr}]
           containers:
-            - name: sync
+            - name: trigger
               image: "ghcr.io/antropophag/my-boardgames-media@sha256:\
-                0152584f5bff860b42cdd99a4c15598804244eccfd91f73cf540ea9bd6b82f3d"
-              command: [python, /app/media.py, sync, /site/data/games.json]
+                7e63e8666f5c857997d280a1d9a31b61529241420628f89b17323ce576eac7e4"
+              command: [python, -c]
+              args:
+                - |
+                  import os
+                  import requests
+
+                  with requests.Session() as client:
+                      client.trust_env = False
+                      response = client.post(
+                          'http://n8n.automation.svc.cluster.local/webhook/boardgames-covers',
+                          headers={'X-Boardgames-Token': os.environ['BOARDGAMES_TOKEN']},
+                          json={}, timeout=(5, 1800), allow_redirects=False,
+                      )
+                      if response.status_code != 200 or response.json().get('status') not in (
+                          'complete', 'busy',
+                      ):
+                          raise SystemExit('Cover workflow did not acknowledge completion')
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
                 capabilities:
                   drop: [ALL]
-              envFrom:
-                - configMapRef: {name: boardgames-media}
-                - secretRef: {name: boardgames-media-writer}
+              env:
+                - name: BOARDGAMES_TOKEN
+                  valueFrom:
+                    secretKeyRef: {name: boardgames-media-trigger, key: BOARDGAMES_TOKEN}
               resources:
-                requests: {cpu: 100m, memory: 128Mi}
-                limits: {memory: 1Gi}
-              volumeMounts:
-                - {name: data, mountPath: /site/data, readOnly: true}
-                - {name: tmp, mountPath: /tmp}
-          volumes:
-            - name: data
-              configMap: {name: boardgames-data}
-            - name: tmp
-              emptyDir: {sizeLimit: 128Mi}
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {memory: 128Mi}
 ...
