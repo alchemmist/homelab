@@ -4,16 +4,36 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING, TypedDict, cast
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from native_api import api
+if TYPE_CHECKING:
+    from scripts.n8n.native_api import api
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from native_api import api
 
 
-def main():
+class Node(TypedDict):
+    """Workflow node with credential references."""
+
+    name: str
+    credentials: dict[str, object]
+
+
+class Workflow(TypedDict):
+    """Fields used to select an existing workflow."""
+
+    id: str
+    name: str
+    active: bool
+    nodes: list[Node]
+
+
+def main() -> None:
     """Use native workflow API with credential references, never workflow exports on disk."""
-    workflows = api("GET", "workflows?limit=250")["data"]
+    workflows = cast("list[Workflow]", api("GET", "workflows?limit=250")["data"])
 
-    def credential(workflow, node, key):
+    def credential(workflow: str, node: str, key: str) -> object:
         [source] = [w for w in workflows if w["name"] == workflow and w["active"]]
         [match] = [n for n in source["nodes"] if n["name"] == node]
         return match["credentials"][key]
@@ -21,9 +41,7 @@ def main():
     config = {
         "chat": 891074228,
         "child": "pending",
-        "control": json.loads(
-            (Path.home() / ".config/n8n/release-control.json").read_text()
-        ),
+        "control": json.loads((Path.home() / ".config/n8n/release-control.json").read_text()),
         "bot": credential("Socrat Alerts", "Post Telegram Message", "httpHeaderAuth"),
         "station": credential(
             "Calendar -> Yandex Station Voice Reminder",
@@ -42,16 +60,20 @@ def main():
         if matches:
             [row] = matches
             if row["id"] not in sys.argv[1:]:
-                raise RuntimeError("Specify exact workflow ID for update")
+                msg = "Specify exact workflow ID for update"
+                raise RuntimeError(msg)
             result = api("PUT", "workflows/" + row["id"], body)
         else:
             result = api("POST", "workflows", body)
         wid = result["id"]
+        if not isinstance(wid, str):
+            raise TypeError(type(wid))
         print(body["name"], wid, flush=True)
         if not result.get("active"):
             result = api("POST", "workflows/" + wid + "/activate")
         if not result["active"]:
-            raise RuntimeError("Activation not confirmed")
+            msg = "Activation not confirmed"
+            raise RuntimeError(msg)
         config["child"] = wid
 
 
