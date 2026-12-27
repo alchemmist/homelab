@@ -144,7 +144,7 @@ copy evidence or credential-bearing error bodies into an issue.
 ## Attribute managed primary requests after promotion
 
 Verify the running worker digest contains this instrumentation before using it.
-The worker resolves the **actual POST target** against the current catalog's
+The worker resolves the **actual POST target** just before dispatch against the current catalog's
 20 allowed topic names. A probe promoted to review emits `review`, not
 `probes`. No issue number, marker, job ID, response body or workflow execution
 ID is added to these two records.

@@ -993,11 +993,10 @@ class Engine:
         existing = cast("GitHubApi", self.github).request("GET", "/issues/" + str(number))
         return bool(existing.get("state") == "open")
 
-    def _primary_observation(self, number: object, failure: Failure | None = None) -> None:
+    def _primary_observation(self, topic: str | None, failure: Failure | None = None) -> None:
         """Record only the current managed topic and a bounded primary request outcome."""
-        if self.catalog is None or type(number) is not int:
+        if self.catalog is None:
             return
-        topic = self.catalog.by_issue.get(number)
         with suppress(OSError, ValueError):
             if failure is None:
                 log_event("primary_post_returned", topic=topic)
@@ -1023,6 +1022,11 @@ class Engine:
         the POST is never blindly repeated.
         """
         title, body, number = targets
+        topic = (
+            self.catalog.by_issue.get(number)
+            if self.catalog is not None and type(number) is int
+            else None
+        )
         github = cast("GitHubApi", self.github)
         posted: dict[str, object]
         kind: str
@@ -1037,11 +1041,11 @@ class Engine:
                 number = posted["number"]
                 kind = "issue"
         except Failure as e:
+            self._primary_observation(topic, e)
             if e.code.startswith("HTTP_4") and e.code != "HTTP_408":
                 self.store.save(key, 3, record, intent=None)
-            self._primary_observation(targets[2], e)
             raise
-        self._primary_observation(targets[2])
+        self._primary_observation(topic)
         if self.delivery is not None:
             publication = {
                 "kind": kind,
