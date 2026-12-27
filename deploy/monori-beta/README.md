@@ -1,7 +1,33 @@
 # Monori PR previews
 
-The protected Kosm controller targets `monori-beta` only. Each eligible same-repository PR gets its own database on `pg-internal`, retains it across updates and for 72 hours after merge, and requests immediate cleanup on unmerged closure. Only the API and bundled frontend run. Workload egress permits cluster DNS and PostgreSQL, not bank endpoints.
+The protected Kosm controller targets `monori-beta` only. Each eligible same-repository PR gets its own database on `pg-internal`, retains it across updates and for 72 hours after merge, and requests immediate cleanup on unmerged closure. The Monori preview image bundles the frontend, API and a loopback sync worker. Workload egress permits cluster DNS and PostgreSQL, not bank endpoints.
 
 The reconciler runs every ten minutes. The main-only `socrat-beta` Actions environment holds the dedicated Harbor writer. The namespace uses a separate pull-only robot via `beta-harbor-pull`. Rotate both robots before expiry.
 
 Provision `beta-github-pulls-read` in `monori-beta` through the operator secret channel, with key `token` scoped to `alchemmist/monori` and Pull requests: read. Only the reconciler mounts it. Without it, GitHub requests use the shared anonymous quota. Do not copy a personal CLI session or publisher credential.
+## Preview workload evidence
+
+`GET https://monori-rollout-status.kosm.socrat.alchemmist.xyz/status/monori-pr-<number>`
+retains `sha`, `argoSync`, `argoHealth` and `ready`. These fields describe controller
+state, not browser success. For a healthy, synced and ready service, `workload`
+can additionally report:
+
+- `digest`: the digest of the pinned PR image confirmed against every matching
+  ready app container's runtime `imageID`. A tag or bare config digest is insufficient.
+- `generation`: an opaque fingerprint of service UID and generation plus the sorted
+  pod and container identities. Replacements and restarts invalidate earlier evidence.
+- `sample`: Unix milliseconds at collection, not request time. The observer refreshes
+  every 12 seconds and refuses snapshots older than 35 seconds. Poll for a **new**
+  sample after the browser suite. Do not treat repeated reads as fresh observations.
+
+The observer lists pods in `monori-beta` only, selecting the Kosm service UID label.
+The selector limits the query, not RBAC: the service account can list all pods in
+that namespace. It gets no Secret access, logs, exec or writes. The public response
+never includes raw pod identifiers or pod specs. A failed pod lookup, no matching
+pods, mixed versions or a terminating replica leave workload evidence unavailable.
+Consumers must reject absent or null `workload` for remote E2E, not fall back to `ready`.
+
+After rollout, compare `workload.digest` to the matching Monori `beta-candidate`
+artifact and verify the HTTPS preview revision separately. Confirm the runtime's
+`imageID` format before enabling enforcement. The snapshot does not test the public
+route, application behavior or database ownership. See [Monori #824](https://github.com/alchemmist/monori/issues/824).

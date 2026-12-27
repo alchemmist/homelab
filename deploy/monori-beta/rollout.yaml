@@ -39,6 +39,9 @@ metadata:
   name: monori-rollout-status
   namespace: monori-beta
 rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
   - apiGroups:
       - platform.kosm.io
     resources:
