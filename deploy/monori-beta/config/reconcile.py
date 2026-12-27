@@ -200,9 +200,7 @@ def sync_preview(existing: dict[str, KubeItem], name: str, sha: str, ref: str) -
         kube("", "POST", obj)
     elif (
         existing[name]["spec"] != obj["spec"]
-        or existing[name]["metadata"]
-        .get("annotations", {})
-        .get("monori.alchemmist.xyz/head-sha")
+        or existing[name]["metadata"].get("annotations", {}).get("monori.alchemmist.xyz/head-sha")
         != sha
     ):
         kube("/" + name, "PATCH", obj)
@@ -213,9 +211,7 @@ def cleanup_due(record: ClosedPull, now: datetime) -> bool:
     if record["state"] != "closed" or record["base"]["repo"]["full_name"] != REPO:
         return False
     merged_at = record["merged_at"]
-    return merged_at is None or now >= datetime.fromisoformat(merged_at) + timedelta(
-        days=3
-    )
+    return merged_at is None or now >= datetime.fromisoformat(merged_at) + timedelta(days=3)
 
 
 def reconcile() -> None:
@@ -257,9 +253,7 @@ def cleanup_previews(existing: dict[str, KubeItem], opened: set[str]) -> None:
     if len(candidates) > 1:
         recent = cast(
             "list[ListedClosedPull]",
-            github_pulls(
-                f"?state=closed&sort=updated&direction=desc&per_page={GITHUB_PAGE_SIZE}"
-            ),
+            github_pulls(f"?state=closed&sort=updated&direction=desc&per_page={GITHUB_PAGE_SIZE}"),
         )
         now = datetime.now(UTC)
         for summary in recent:
