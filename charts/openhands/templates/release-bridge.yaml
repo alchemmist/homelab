@@ -5,6 +5,8 @@ metadata: {name: release-bridge, namespace: {{ .Release.Namespace }}}
 data:
   release_bridge.py: |
 {{ .Files.Get "files/steward/release_bridge.py" | indent 4 }}
+  mutation_bridge.py: |
+{{ .Files.Get "files/steward/mutation_bridge.py" | indent 4 }}
   publisher.py: |
 {{ .Files.Get "files/steward/publisher.py" | indent 4 }}
 ---
@@ -19,7 +21,7 @@ spec:
     metadata:
       labels: {app: release-bridge}
       annotations:
-        code-sha: {{ print (.Files.Get "files/steward/release_bridge.py") (.Files.Get "files/steward/publisher.py") | sha256sum | quote }}
+        code-sha: {{ print (.Files.Get "files/steward/mutation_bridge.py") (.Files.Get "files/steward/release_bridge.py") (.Files.Get "files/steward/publisher.py") | sha256sum | quote }}
     spec:
       automountServiceAccountToken: false
       nodeSelector: {kubernetes.io/hostname: socrat-5}

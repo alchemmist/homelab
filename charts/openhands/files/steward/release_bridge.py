@@ -250,12 +250,17 @@ def control(path: str, data: Doc) -> Doc:
     return {"accepted": True, **result}
 
 
+def branch_name(state: Doc) -> str:
+    """Only a trusted journal can select a branch family."""
+    return ("mutation-851-" if state.get("mutation") else BRANCH) + str(state["run"])
+
+
 def owned(state: Doc) -> Doc:
     """Bind every review operation to the journal PR and expected repository."""
     check(type(state.get("pr")) is int)
     pr = api("pulls/" + str(state["pr"]))
     check(
-        doc(pr["head"])["ref"] == BRANCH + str(state["run"])
+        doc(pr["head"])["ref"] == branch_name(state)
         and doc(doc(pr["head"])["repo"])["full_name"] == pub.REPO
     )
     check(
@@ -272,7 +277,17 @@ def publish(state: Doc, data: Doc) -> Doc:
     check(re.fullmatch("[a-f0-9]{40}", head))
     title = pub.clean_text(data["title"], 4, 110)
     files = pub.changes(data["files"], qa=True)
-    branch = BRANCH + str(state["run"])
+    branch = branch_name(state)
+    if state.get("mutation"):
+        check(
+            all(
+                re.fullmatch(
+                    r"(?:server/tests/(?:[\w]+/)*test_\w+\.py|web/src/(?:[\w-]+/)*[\w-]+\.test\.tsx?)",
+                    str(f["path"]),
+                )
+                for f in files
+            )
+        )
     create = data["action"] == "create"
     if create:
         check(
@@ -312,7 +327,9 @@ def publish(state: Doc, data: Doc) -> Doc:
                     "base": "main",
                     "title": title,
                     "draft": True,
-                    "body": (
+                    "body": "Full mutation sweep: #851. Human merge only."
+                    if state.get("mutation")
+                    else (
                         "Repair for [release run "
                         f"{state['run']}](https://github.com/"
                         f"{pub.REPO}/actions/runs/{state['run']}). "
@@ -325,9 +342,10 @@ def publish(state: Doc, data: Doc) -> Doc:
     return {"head": oid}
 
 
-def agent(data: Doc) -> Doc:
+def agent(data: Doc, snapshot: Doc | None = None) -> Doc:
     """Exclude scheduler, arbitrary GitHub paths and merge operations from the agent port."""
-    state = journal()
+    state = snapshot if snapshot is not None else journal()
+    scope = branch_name(state) if snapshot is not None else cast("int", state.get("run"))
     check(
         "run" in state
         and data["run"] == state["run"]
@@ -344,7 +362,7 @@ def agent(data: Doc) -> Doc:
     if action in ("threads", "reply_then_resolve"):
         payload = {k: v for k, v in data.items() if k != "run"}
         payload.setdefault("head", head)
-        return pub.review(dict(payload, pr=number), release=cast("int", state["run"]))
+        return pub.review(dict(payload, pr=number), release=scope)
     if action == "comment":
         check(head == data["head"])
         return {
@@ -374,9 +392,9 @@ def agent(data: Doc) -> Doc:
         ("Quality Graph", "success") in summary
         and all(c in ("success", "skipped", "neutral") for _, c in summary)
     )
-    threads = pub.review(
-        {"pr": number, "action": "threads", "head": head}, release=cast("int", state["run"])
-    )["threads"]
+    threads = pub.review({"pr": number, "action": "threads", "head": head}, release=scope)[
+        "threads"
+    ]
     check(all(t["isResolved"] for t in rows(threads)) and doc(owned(state)["head"])["sha"] == head)
     result = api(
         "graphql",
@@ -416,10 +434,20 @@ class Handler(BaseHTTPRequestHandler):
                             Path("/control/key").read_text().strip(),
                         )
                     )
-                    result = control(self.path, data)
+                    if self.path.startswith("/mutation/"):
+                        from mutation_bridge import control as mutation_control
+
+                        result = mutation_control(self.path, data)
+                    else:
+                        result = control(self.path, data)
                 else:
-                    check(self.path == "/v1")
-                    result = agent(data)
+                    if self.path == "/mutation/v1":
+                        from mutation_bridge import agent as mutation_agent
+
+                        result = mutation_agent(data)
+                    else:
+                        check(self.path == "/v1")
+                        result = agent(data)
             status = 200
         except Exception as exc:
             status = 422 if isinstance(exc, (ValueError, KeyError, TypeError)) else 503

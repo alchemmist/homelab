@@ -141,7 +141,11 @@ def existing_issue(marker: str) -> Doc | None:
                 and text(one(item, "user")["login"]) == "alchemmist"
                 and marker in text(item.get("body") or "")
             ):
-                return {"issue": item["number"], "url": item["html_url"], "existing": True}
+                return {
+                    "issue": item["number"],
+                    "url": item["html_url"],
+                    "existing": True,
+                }
         if len(items) < MAX_PAGE_ITEMS:
             return None
     msg = "Incomplete duplicate scan"
@@ -295,12 +299,15 @@ def changes(files: object, *, qa: bool = False) -> list[Doc]:
             and "\x00" not in value
         )
         result.append(
-            {"path": p, "contents": base64.b64encode(cast("str", value).encode()).decode()}
+            {
+                "path": p,
+                "contents": base64.b64encode(cast("str", value).encode()).decode(),
+            }
         )
     return result
 
 
-def owned_pr(n: object, sha: object, release: int | None = None) -> Doc:
+def owned_pr(n: object, sha: object, release: int | str | None = None) -> Doc:
     """Return the pull request only when its head, base, owner and branch are ours.
 
     Each helper refuses an answer that lost one of these blocks, so the
@@ -318,7 +325,11 @@ def owned_pr(n: object, sha: object, release: int | None = None) -> Doc:
         and text(head_repo["full_name"]) == REPO
         and text(author["login"]) == "alchemmist"
         and re.fullmatch(
-            QA + "[0-9]+/[a-f0-9]{32}" if release is None else f"release-fix-{release}",
+            QA + "[0-9]+/[a-f0-9]{32}"
+            if release is None
+            else re.escape(release)
+            if isinstance(release, str)
+            else f"release-fix-{release}",
             head_ref(p),
         )
         and text(head["sha"]) == sha
@@ -326,7 +337,7 @@ def owned_pr(n: object, sha: object, release: int | None = None) -> Doc:
     return p
 
 
-def review(x: Doc, release: int | None = None) -> Doc:
+def review(x: Doc, release: int | str | None = None) -> Doc:
     """List threads, report on, or resolve one thread of an owned pull request."""
     p = owned_pr(x["pr"], x["head"], release)
     a = text(x["action"])
