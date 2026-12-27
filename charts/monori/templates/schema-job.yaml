@@ -1,4 +1,4 @@
-{{- if .Values.postgresEnabled }}
+{{- if and .Values.postgresEnabled (ne (.Values.releaseStage | default "production") "prestable") }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -32,6 +32,15 @@ spec:
           command: [/app/.venv/bin/python, -c]
           args:
             - |
+{{- if eq .Values.releaseStage "dev" }}
+              import os, psycopg
+              from psycopg.conninfo import conninfo_to_dict
+              target = conninfo_to_dict(os.environ["MIGRATION_URL"])
+              if target.get("dbname") != "monori_dev" or target.get("sslmode") != "verify-full":
+                  raise RuntimeError("Wrong Dev migration target or missing verified TLS")
+              if target.get("host") != "pg-internal-rw.postgres.svc.cluster.local" or "hostaddr" in target:
+                  raise RuntimeError("Dev requires pg-internal")
+{{- end }}
 {{ .Files.Get "files/schema_upgrade.py" | indent 14 }}
           env:
             - name: MIGRATION_URL
