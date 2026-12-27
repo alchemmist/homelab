@@ -7,17 +7,19 @@ import shutil
 import stat
 import subprocess
 import sys
+from io import BytesIO
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
+from zipfile import ZipFile
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
 import pytest
 
-from ci.quality import charts, common, contracts
+from ci.quality import charts, common, contracts, install_collections
 from ci.quality import lint_support as lint
 from ci.quality.closed_root_backend import entries, plain, view
 from ci.quality.common import command, failure, finding, report, unique
@@ -1490,3 +1492,28 @@ def test_unwritable_report_preserves_missing_tool_diagnostic(
     diagnostic = capsys.readouterr().err
     assert "missing required binary: helm" in diagnostic
     assert "report not written" in diagnostic
+
+
+def test_collection_fallback_checks_wheel_and_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reject tampering and drift before extracting only the requested collection."""
+    buffer = BytesIO()
+    prefix = "ansible_collections/ansible/posix/"
+    info = {"namespace": "ansible", "name": "posix", "version": "2.2.2"}
+    with ZipFile(buffer, "w") as archive:
+        archive.writestr(prefix + "MANIFEST.json", json.dumps({"collection_info": info}))
+        archive.writestr("ansible_collections/other/plugin.py", "")
+    data = buffer.getvalue()
+    monkeypatch.setattr(install_collections, "download", lambda _: data)
+    record = {"name": "ansible-posix", "version": "2.2.1"}
+    with pytest.raises(ValueError, match="wheel checksum"):
+        install_collections.install_bundled([record], tmp_path)
+    monkeypatch.setattr(install_collections, "WHEEL_SHA256", hashlib.sha256(data).hexdigest())
+    with pytest.raises(ValueError, match="does not match"):
+        install_collections.install_bundled([record], tmp_path)
+    assert not list(tmp_path.iterdir())
+    record["version"] = "2.2.2"
+    install_collections.install_bundled([record], tmp_path)
+    assert (tmp_path / prefix / "MANIFEST.json").is_file()
+    assert not (tmp_path / "ansible_collections/other").exists()

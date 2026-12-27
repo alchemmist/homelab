@@ -14,7 +14,9 @@ spec:
     path: charts/vllm
     helm:
       releaseName: vllm
-      parameters: []
+      parameters:
+        - name: suspendMuse
+          value: "true"
   destination:
     namespace: llm
     server: https://kubernetes.default.svc
