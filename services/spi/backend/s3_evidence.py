@@ -353,8 +353,10 @@ def retry_after(value: object) -> float | None:
         return None
 
 
-class S3Evidence:
+class ImmutableStore:
     """SigV4 client for the one fixed evidence origin, verify after every write."""
+
+    _limit = MAX_BYTES
 
     def __init__(
         self,
@@ -376,6 +378,10 @@ class S3Evidence:
         self._access, self._secret = access, secret
         self._seconds, self._transport = operation_seconds, transport
 
+    def _connection(self, timeout: float) -> HTTPConnection:
+        """Dial only the in-cluster endpoint for service clients."""
+        return HTTPConnection("rustfs.rustfs.svc.cluster.local", 9000, timeout=timeout)
+
     def _wire(
         self,
         method: str,
@@ -385,7 +391,7 @@ class S3Evidence:
         remaining: float,
     ) -> tuple[int, dict[str, str], bytes]:
         """Perform one request/response round trip on the in-cluster socket."""
-        conn = HTTPConnection("rustfs.rustfs.svc.cluster.local", 9000, timeout=min(5, remaining))
+        conn = self._connection(min(5, remaining))
         conn.budget = remaining
         response = None
         try:
@@ -397,11 +403,11 @@ class S3Evidence:
                     raise StoragePermanent
                 length = response.getheader("Content-Length")
                 if length is not None and (
-                    not length.isascii() or not length.isdigit() or int(length) > MAX_BYTES
+                    not length.isascii() or not length.isdigit() or int(length) > self._limit
                 ):
                     raise StoragePermanent
-                body = response.read(MAX_BYTES + 1)
-                if len(body) > MAX_BYTES:
+                body = response.read(self._limit + 1)
+                if len(body) > self._limit:
                     raise StoragePermanent
                 if length is not None and len(body) != int(length):
                     raise StorageTransient
@@ -435,8 +441,6 @@ class S3Evidence:
         if time.monotonic() >= deadline:
             raise StorageTransient(reason="OPERATION_DEADLINE")
         status, response_headers, body = result
-        if len(body) > MAX_BYTES:
-            raise StoragePermanent
         if status in (408, 429) or _HTTP_SERVER_ERROR_MIN <= status <= _HTTP_SERVER_ERROR_MAX:
             raise StorageTransient(
                 retry_after(
@@ -447,21 +451,16 @@ class S3Evidence:
                 ),
                 reason="HTTP_5XX" if status >= _HTTP_SERVER_ERROR_MIN else "HTTP_" + str(status),
             )
+        if len(body) > self._limit:
+            raise StoragePermanent
         if status not in (200, 201, 204, 404, 409, 412):
             raise StoragePermanent
         return status, body
 
-    def ensure_object(self, key: object, exact_bytes: object) -> dict[str, object]:
-        """Store or fetch one object and return its verified receipt."""
-        if (
-            not isinstance(key, str)
-            or not KEY.fullmatch(key)
-            or ".." in key
-            or type(exact_bytes) is not bytes
-            or len(exact_bytes) > MAX_BYTES
-        ):
+    def _ensure(self, key: str, exact_bytes: bytes, deadline: float) -> dict[str, object]:
+        """Conditionally create a caller-validated object and verify its exact contents."""
+        if len(exact_bytes) > self._limit:
             raise StoragePermanent
-        deadline = time.monotonic() + self._seconds
         digest = hashlib.sha256(exact_bytes).hexdigest()
 
         def verify(status: int, body: bytes) -> dict[str, object]:
@@ -489,3 +488,20 @@ class S3Evidence:
         except StorageTransient:
             return verify(*self._request("GET", key, b"", deadline))
         return verify(*self._request("GET", key, b"", deadline))
+
+
+class S3Evidence(ImmutableStore):
+    """Accept only published evidence paths, never private graph checkpoints."""
+
+    def ensure_object(self, key: object, exact_bytes: object) -> dict[str, object]:
+        """Store or fetch one object and return its verified receipt."""
+        if (
+            not isinstance(key, str)
+            or not KEY.fullmatch(key)
+            or ".." in key
+            or type(exact_bytes) is not bytes
+            or len(exact_bytes) > self._limit
+        ):
+            raise StoragePermanent
+        deadline = time.monotonic() + self._seconds
+        return self._ensure(key, exact_bytes, deadline)

@@ -1,6 +1,8 @@
 """Offline source boundaries. No kube/credentials/workflow/model calls."""
 
+import base64
 import copy
+import hashlib
 import json
 import pathlib
 import subprocess
@@ -183,17 +185,76 @@ def _expect_monori_period_pilots(container: dict[str, object]) -> None:
     pilots = [
         {"name": "MONORI_TBANK_RANGE_PILOT", "value": "1"},
         {"name": "MONORI_YANDEX_HISTORY_PILOT", "value": "1"},
+        {"name": "MONORI_BANK_LINKS", "value": "1"},
     ]
+
+    def preview(name: str, key: str) -> dict[str, object]:
+        return {
+            "name": name,
+            "valueFrom": {"secretKeyRef": {"name": "monori-bank-preview", "key": key}},
+        }
+
+    transport = preview("MONORI_BANK_PREVIEW_KEY", "transport")
     if container["name"] == "sync":
         assert container["env"] == [{"name": "MONORI_CONNECTOR_DEBUG", "value": "1"}]
-        container["env"] = pilots
+        container["env"] = [*pilots, {"name": "MONORI_TBANK_DOM", "value": "1"}, transport]
     elif container["name"] == "back":
         env = _sequence(container["env"])
         (insert_at,) = [
             i + 1 for i, entry in enumerate(env) if _mapping(entry)["name"] == "MONORI_SYNC_URL"
         ]
-        env[insert_at:insert_at] = [{"name": "MONORI_MANUAL_PERIODS", "value": "1"}, *pilots]
+        env[insert_at:insert_at] = [
+            {"name": "MONORI_ADMIN_EMAILS", "value": "anton.ingrish@gmail.com"},
+            {"name": "MONORI_MANUAL_PERIODS", "value": "1"},
+            *pilots,
+            transport,
+            {"name": "MONORI_PREVIEW_S3_ENDPOINT", "value": "rustfs.rustfs.svc.cluster.local:9000"},
+            preview("MONORI_PREVIEW_STORAGE_KEY", "storage"),
+            preview("MONORI_PREVIEW_S3_ACCESS", "access"),
+            preview("MONORI_PREVIEW_S3_SECRET", "secret"),
+        ]
         container["env"] = env
+
+
+def _expect_api_traces(pod: dict[str, object], backend: dict[str, object]) -> None:
+    """Require the exact API-only mTLS delta, independently of the current render."""
+    pod["volumes"] = [
+        {"name": "otel-api-client", "secret": {"secretName": "otel-app-tls-monori-api"}},
+        *_sequence(pod["volumes"]),
+    ]
+    backend["volumeMounts"] = [
+        {"name": "otel-api-client", "mountPath": "/etc/otel-client", "readOnly": True},
+        *_sequence(backend["volumeMounts"]),
+    ]
+    settings = {
+        "ENDPOINT": "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces",
+        "CERTIFICATE": "/etc/otel-client/ca.crt",
+        "CLIENT_CERTIFICATE": "/etc/otel-client/tls.crt",
+        "CLIENT_KEY": "/etc/otel-client/tls.key",
+    }
+    backend["env"] = [
+        *(
+            {"name": f"OTEL_EXPORTER_OTLP_TRACES_{key}", "value": value}
+            for key, value in settings.items()
+        ),
+        *_sequence(backend["env"]),
+    ]
+
+
+def _expect_tbank_trust(pod: dict[str, object], worker: dict[str, object], name: str) -> None:
+    """Apply the approved worker-only NSS mount without copying from the rendered candidate."""
+    pod["volumes"] = [
+        {"name": "tbank-trust", "configMap": {"name": name}},
+        *_sequence(pod["volumes"]),
+    ]
+    worker["volumeMounts"] = [
+        *_sequence(worker["volumeMounts"]),
+        {"name": "tbank-trust", "mountPath": "/etc/monori-tbank", "readOnly": True},
+    ]
+    worker["env"] = [
+        {"name": "MONORI_TBANK_FIREFOX_CERT_DB", "value": "/etc/monori-tbank/cert9.db"},
+        *_sequence(worker["env"]),
+    ]
 
 
 def _sequence(value: object) -> list[object]:
@@ -228,7 +289,7 @@ def render(
     if values:
         cmd += ["-f", str(root / values)]
     if sqlite_with_retired_handoff:
-        cmd += ["--set", "postgresEnabled=false,pgHandoff=true"]
+        cmd += ["--set", "postgresEnabled=false,rabbitDispatchEnabled=false,pgHandoff=true"]
     if release_image is not None:
         for key, value in release_image.items():
             cmd += ["--set-string", f"image.{key}={value}"]
@@ -249,6 +310,51 @@ def expect_ordinary_issuer_dns(deployment: dict[str, object]) -> None:
     assert pod.pop("hostAliases") == [
         {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
     ]
+
+
+def expect_spi_transport(
+    policy: dict[str, object], pod: dict[str, object], worker: dict[str, object]
+) -> None:
+    """Apply only the reviewed Common transport delta to the historical PG render."""
+    peer = {
+        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "rabbitmq"}},
+        "podSelector": {"matchLabels": {"app.kubernetes.io/name": "rabbitmq-common"}},
+    }
+    policy["egress"] = [
+        {"to": [peer], "ports": [{"port": 5671, "protocol": "TCP"}]},
+        *_sequence(policy["egress"]),
+    ]
+    env = _sequence(worker["env"])
+    env.insert(
+        env.index({"name": "SPI_DISPATCH_ENABLED", "value": "true"}),
+        {"name": "SPI_RABBITMQ_DISPATCH", "value": "true"},
+    )
+    worker["env"] = env
+    mounts = _sequence(worker["volumeMounts"])
+    names = [_mapping(item)["name"] for item in mounts]
+    assert names.count("tmp") == 1, "Expected one temporary mount in the pinned SPI worker"
+    mounts.insert(
+        names.index("tmp"),
+        {"name": "rabbitmq", "mountPath": "/rabbitmq", "readOnly": True},
+    )
+    worker["volumeMounts"] = mounts
+    volumes = _sequence(pod["volumes"])
+    index = next(i for i, item in enumerate(volumes) if _mapping(item)["name"] == "tmp")
+    volumes.insert(
+        index,
+        {
+            "name": "rabbitmq",
+            "secret": {
+                "secretName": "socrat-rabbitmq-spi-triage",
+                "defaultMode": 0o440,
+                "items": [
+                    {"key": key, "path": key}
+                    for key in ("ca.crt", "RABBITMQ_USERNAME", "RABBITMQ_PASSWORD")
+                ],
+            },
+        },
+    )
+    pod["volumes"] = volumes
 
 
 def expect_spi_cutover(
@@ -350,6 +456,7 @@ def expect_spi_cutover(
         "subPath": "graphs",
     }
     worker["volumeMounts"] = [ca_mount, *mounts]
+    expect_spi_transport(_mapping(expected["NetworkPolicy", "spi-triage"]["spec"]), pod, worker)
 
 
 def expect_project_pull_secret(pod: dict[str, object], release: str) -> None:
@@ -714,6 +821,26 @@ class StatefulBoundaries(unittest.TestCase):
                 if chart in CUTOVERS:
                     expected = historical(CUTOVERS[chart])
                     if chart == "charts/monori":
+                        database = (R / chart / "files/tbank-cert9.db").read_bytes()
+                        trust_name = f"monori-tbank-{hashlib.sha256(database).hexdigest()[:16]}"
+                        expected[("ConfigMap", trust_name)] = {
+                            "apiVersion": "v1",
+                            "kind": "ConfigMap",
+                            "metadata": {"name": trust_name, "namespace": ns},
+                            "immutable": True,
+                            "binaryData": {"cert9.db": base64.b64encode(database).decode("ascii")},
+                        }
+                        dashboard = "monori-bank-sync.json"
+                        expected[("ConfigMap", "monori-bank-sync")] = {
+                            "apiVersion": "v1",
+                            "kind": "ConfigMap",
+                            "metadata": {
+                                "name": "monori-bank-sync",
+                                "labels": {"grafana_dashboard": "1"},
+                                "annotations": {"grafana_folder": "Monori"},
+                            },
+                            "data": {dashboard: (R / chart / "files" / dashboard).read_text()},
+                        }
                         meta = _mapping(expected[("Ingress", "monori")]["metadata"])
                         assert "labels" not in meta
                         meta["labels"] = {"homelab.alchemmist.xyz/public-web": "true"}
@@ -786,6 +913,10 @@ class StatefulBoundaries(unittest.TestCase):
                             _cname = _MONORI_PROBED_CONTAINER[_workload]
                             expected_target = _container_by_name(expected_pod, _cname)
                             _expect_monori_period_pilots(expected_target)
+                            if _workload == "monori-back":
+                                _expect_api_traces(expected_pod, expected_target)
+                            if _workload == "monori-sync":
+                                _expect_tbank_trust(expected_pod, expected_target, trust_name)
                             current_source = _container_by_name(current_pod, _cname)
                             for _kind in ("readinessProbe", "livenessProbe"):
                                 assert _kind in current_source, f"{_workload} lost {_kind}"

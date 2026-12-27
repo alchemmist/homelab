@@ -99,3 +99,64 @@ class QueueHelmTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_rabbit_dispatch_is_production_worker_only() -> None:
+    """Require RabbitMQ only on the production worker and preserve an explicit rollback."""
+    base = [
+        "helm",
+        "template",
+        "spi-triage",
+        str(ROOT / "charts/spi-triage"),
+        "-n",
+        "automation",
+        "-f",
+        str(ROOT / "deploy/spi-triage/values.yaml"),
+    ]
+    disabled = subprocess.check_output([*base, "--set", "rabbitDispatchEnabled=false"])
+    assert b"socrat-rabbitmq-spi-triage" not in disabled
+    assert b"SPI_RABBITMQ_DISPATCH" not in disabled
+    assert b"port: 5671" not in disabled
+    raw = subprocess.check_output(base)
+    docs = {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(raw) if d}
+    pod = docs["Deployment", "spi-triage"]["spec"]["template"]["spec"]
+    (worker,) = [c for c in pod["containers"] if c["name"] == "worker"]
+    assert {"name": "SPI_DISPATCH_ENABLED", "value": "true"} in worker["env"]
+    assert {"name": "SPI_DURABLE_WAIT_ENABLED", "value": "true"} in worker["env"]
+    assert {"secretRef": {"name": "spi-triage-postgres"}} in worker["envFrom"]
+    assert {"name": "SPI_RABBITMQ_DISPATCH", "value": "true"} in worker["env"]
+    assert {"name": "rabbitmq", "mountPath": "/rabbitmq", "readOnly": True} in worker[
+        "volumeMounts"
+    ]
+    (secret,) = [v["secret"] for v in pod["volumes"] if v["name"] == "rabbitmq"]
+    assert secret["secretName"] == "socrat-rabbitmq-spi-triage"
+    assert {item["key"] for item in secret["items"]} == {
+        "ca.crt",
+        "RABBITMQ_USERNAME",
+        "RABBITMQ_PASSWORD",
+    }
+    assert raw.count(b"socrat-rabbitmq-spi-triage") == 1
+    assert raw.count(b"mountPath: /rabbitmq") == 1
+    assert {
+        "to": [
+            {
+                "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "rabbitmq"}},
+                "podSelector": {"matchLabels": {"app.kubernetes.io/name": "rabbitmq-common"}},
+            }
+        ],
+        "ports": [{"port": 5671, "protocol": "TCP"}],
+    } in docs["NetworkPolicy", "spi-triage"]["spec"]["egress"]
+    paused = subprocess.check_output([*base, "--set", "dispatchEnabled=false"])
+    paused_docs = {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(paused) if d}
+    paused_pod = paused_docs["Deployment", "spi-triage"]["spec"]["template"]["spec"]
+    (paused_worker,) = [c for c in paused_pod["containers"] if c["name"] == "worker"]
+    assert {"name": "SPI_DISPATCH_ENABLED", "value": "false"} in paused_worker["env"]
+    assert {"name": "SPI_RABBITMQ_DISPATCH", "value": "true"} in paused_worker["env"]
+    assert paused_worker["volumeMounts"] == worker["volumeMounts"]
+    assert paused_pod["volumes"] == pod["volumes"]
+    policy = ("NetworkPolicy", "spi-triage")
+    assert paused_docs[policy]["spec"] == docs[policy]["spec"]
+    for flag in ("postgresEnabled", "durableWaitEnabled"):
+        failed = subprocess.run([*base, "--set", flag + "=false"], capture_output=True, check=False)
+        assert failed.returncode != 0
+        assert b"RabbitMQ dispatch requires" in failed.stderr

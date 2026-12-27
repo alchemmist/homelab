@@ -1,0 +1,71 @@
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: thanos-5m-s5-recovery-v1
+  namespace: cattle-monitoring-system
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  storageClassName: local-hdd
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 8Gi
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: thanos-5m-s5-recovery-v1
+  namespace: cattle-monitoring-system
+spec:
+  podSelector:
+    matchLabels:
+      recovery-run: thanos-5m-s5-recovery-v1
+  policyTypes: [Ingress, Egress]
+  egress: []
+  ingress:
+    - from:
+        - ipBlock: {cidr: 10.42.1.0/32}
+        - ipBlock: {cidr: 10.250.0.3/32}
+        - ipBlock: {cidr: 192.168.0.24/32}
+      ports: [{port: 9443, protocol: TCP}]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: thanos-5m-s5-recovery-v1
+  namespace: cattle-monitoring-system
+  labels:
+    recovery-run: thanos-5m-s5-recovery-v1
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  activeDeadlineSeconds: 7200
+  restartPolicy: Never
+  nodeSelector:
+    kubernetes.io/hostname: socrat-5
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: archive
+      image: >-
+        python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+      command: [python3, -I, -B, -c, import time; time.sleep(7100)]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+      resources:
+        requests: {cpu: 25m, memory: 32Mi}
+        limits: {cpu: 250m, memory: 128Mi}
+      volumeMounts:
+        - {name: archive, mountPath: /recovery}
+  volumes:
+    - name: archive
+      persistentVolumeClaim:
+        claimName: thanos-5m-s5-recovery-v1
+...

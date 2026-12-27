@@ -67,6 +67,7 @@ class _Container(TypedDict, total=False):
 
 
 class _Spec(TypedDict, total=False):
+    retention: str
     storage: dict[str, dict[str, object]]
     nodeSelector: dict[str, str]
     containers: list[_Container]
@@ -176,6 +177,31 @@ def software_update_extension(document: _RenderedDoc) -> None:
                                         "namespace": "cattle-monitoring-system",
                                         "service": "monitoring-update-watch",
                                     },
+                                }
+                            ],
+                        },
+                        {
+                            "job_name": "rabbitmq-certificates",
+                            "scrape_interval": "60s",
+                            "static_configs": [{"targets": ["cert-manager.cert-manager.svc:9402"]}],
+                            "metric_relabel_configs": [
+                                {
+                                    "source_labels": ["__name__", "namespace", "name"],
+                                    "action": "keep",
+                                    "regex": (
+                                        "certmanager_certificate_expiration_timestamp_seconds;"
+                                        "rabbitmq;rabbitmq-(ca|common|critical)(-ui)?"
+                                    ),
+                                }
+                            ],
+                        },
+                        {
+                            "job_name": "rabbitmq-common",
+                            "scrape_interval": "30s",
+                            "static_configs": [
+                                {
+                                    "targets": ["rabbitmq-common-metrics.rabbitmq.svc:9108"],
+                                    "labels": {"rabbitmq_tier": "common"},
                                 }
                             ],
                         },
@@ -464,7 +490,9 @@ def migration_payload(document: _RenderedDoc) -> dict[str, object]:
     elif kind in {"Alertmanager", "Deployment"}:
         _placement_patch(spec, kind, name)
     else:
-        return _shipper_patch(document)
+        assert spec["retention"] == "48h"
+        spec["retention"] = "12h"
+        return _shipper_patch(result)
     return cast("dict[str, object]", result)
 
 
@@ -526,7 +554,7 @@ def test_disjoint_complete_payload_identical_handoff() -> None:
                 payload = json.dumps(d, sort_keys=True, separators=(",", ":")).encode()
                 assert (
                     hashlib.sha256(payload).hexdigest()
-                    == "d6adb0136f014dc02bd53a841a7c1644022ed4460d25b688b242901982e22769"
+                    == "54e739279d2dc797c391592df93be52ffb92eb2b2bcaa4739dbf56aa11140ded"
                 )
                 continue
             actual[k] = {
@@ -610,7 +638,8 @@ def test_aggregate_application_and_values_are_gone() -> None:
 
 
 @pytest.mark.parametrize(
-    "violation", ["scrape-target", "second-owner", "otel-image", "otel-mount", "probe", "service"]
+    "violation",
+    ["scrape-target", "second-owner", "otel-image", "otel-mount", "probe", "service", "retention"],
 )
 def test_current_extension_projection_rejects_mutations(violation: str) -> None:
     """The historical comparison stays strict after validating each new input."""
@@ -630,6 +659,8 @@ def test_current_extension_projection_rejects_mutations(violation: str) -> None:
         )
     elif violation == "second-owner":
         graphs["alertmanager"].append(copy.deepcopy(config))
+    elif violation == "retention":
+        prom["spec"]["retention"] = "12h"
     elif violation == "otel-image":
         prom["spec"]["containers"][0]["image"] = "unreviewed:latest"
     elif violation == "otel-mount":

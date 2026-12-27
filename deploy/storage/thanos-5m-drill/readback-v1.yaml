@@ -1,0 +1,67 @@
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: thanos-5m-s5-readback-v1
+  namespace: cattle-monitoring-system
+  labels:
+    recovery-run: thanos-5m-s5-recovery-v1
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  activeDeadlineSeconds: 600
+  restartPolicy: Never
+  nodeSelector:
+    kubernetes.io/hostname: socrat-5
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: archive
+      image: >-
+        python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+      command:
+        - python3
+        - -I
+        - -B
+        - -c
+        - |
+          import hashlib, json, os, stat
+          from pathlib import Path
+          root = Path('/recovery/sealed-20261121')
+          assert os.statvfs(root).f_flag & os.ST_RDONLY
+          assert stat.S_ISDIR(root.lstat().st_mode) and root.stat().st_dev == 2065
+          receipt = json.loads((root / 'verified.json').read_bytes())
+          assert receipt['members'] == 12 and receipt['payload'] == 3986362815
+          for name, size, field, digest in (
+              ('inventory.json', 1311, 'inventory',
+               '9abba430773f6d190ae23730a76724b3e7d98427b5d538b7dd8d16d1c3b643d0'),
+              ('state.tar', 3986391040, 'archive',
+               'fd2a4f371d974e7dacd20fe244a93010288fb49e6e44a71b2d77480bdcebaee2'),
+          ):
+              path = root / name
+              initial = path.lstat()
+              assert stat.S_ISREG(initial.st_mode) and initial.st_nlink == 1
+              assert initial.st_size == size and initial.st_uid == 10001
+              with path.open('rb') as stream:
+                  assert hashlib.file_digest(stream, 'sha256').hexdigest() == digest
+              assert path.lstat().st_ctime_ns == initial.st_ctime_ns
+              assert receipt[field] == digest
+              print(name, size, 'verified', flush=True)
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+      resources:
+        requests: {cpu: 25m, memory: 32Mi}
+        limits: {cpu: 500m, memory: 128Mi}
+      volumeMounts:
+        - {name: archive, mountPath: /recovery, readOnly: true}
+  volumes:
+    - name: archive
+      persistentVolumeClaim:
+        readOnly: true
+        claimName: thanos-5m-s5-recovery-v1
+...

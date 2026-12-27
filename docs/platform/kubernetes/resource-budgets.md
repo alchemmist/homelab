@@ -161,7 +161,7 @@ Export current Pods and Nodes with `kubectl get pods -A -o json` and `kubectl ge
 | lms / `^lms-[a-z0-9]+$` / lms | 50m | none | 96Mi | 512Mi | 64Mi / 1Gi |
 | monori / `^monori-[a-z0-9]+$` / front | 10m | none | 32Mi | 512Mi | 64Mi / 1Gi |
 | monori / `^monori\-back-[a-z0-9]+$` / back | 10m | none | 128Mi | 512Mi | 64Mi / 1Gi |
-| monori / `^monori\-sync-[a-z0-9]+$` / sync | 10m | none | 96Mi | 1536Mi | 64Mi / 1Gi |
+| monori / `^monori\-sync-[a-z0-9]+$` / sync | 10m | none | 96Mi | 4Gi | 64Mi / 1Gi |
 | remark42 / `^remark42-[a-z0-9]+$` / remark42 | 50m | none | 64Mi | 512Mi | 64Mi / 1Gi |
 | socrat-home / `^socrat\-home-[a-z0-9]+$` / nginx | 10m | none | 32Mi | 128Mi | 16Mi / 256Mi |
 | storage / `^nfs\-subdir\-external\-provisioner-[a-z0-9]+$` / nfs-subdir-external-provisioner | 10m | none | 64Mi | 512Mi | 64Mi / 1Gi |
@@ -218,16 +218,16 @@ The upstream template may still declare 4 GiB request; actual Pod resources rema
 owned by admission as documented above. Capacity under simultaneous peaks is not
 proved by the short acceptance sample.
 
-## Monori browser worker burst allowance (2026-12-15)
+## Monori browser worker burst allowance (2026-12-22)
 
-The shared sync container restarted twice during overlapping bank requests. Its
-last termination was OOMKilled (137) at a 512Mi limit. The proposed 1536Mi
-ceiling allows two browser bursts plus worker overhead; it is a mitigation,
-not a measured peak or a guarantee of concurrency. Keep the 96Mi scheduling
-request unchanged pending sustained-load measurements (51Mi observed idle).
+The shared sync container was OOMKilled (137) again at 1536Mi during two
+overlapping T-Bank runs, one already reading history. Raise the ceiling to
+4Gi to allow roughly 1Gi per background slot (four shared slots, not per-run
+quotas). This is burst headroom, not a measured peak or a guarantee of
+concurrency. Keep the 96Mi scheduling request pending sustained measurements.
 
 Before applying, verify memory headroom on the pinned node. After updating
 admission, replace only the idle Monori sync pod through its controller and
 verify the admitted limit, readiness and restart count. Observe working set and
-OOM events during user-initiated activity. Roll back by restoring 512Mi in the
+OOM events during user-initiated activity. Roll back by restoring 1536Mi in the
 catalog and admission policy and repeating the targeted rollout.

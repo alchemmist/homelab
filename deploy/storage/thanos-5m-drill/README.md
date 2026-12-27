@@ -44,3 +44,51 @@ This is a data read proof, not proof that the live roles have migrated.
 * Check `/-/ready`, discovery, historical query plus negative controls, then
   compactor status and next naturally scheduled cascade. A successful idle
   run is not an inbound block upload. No blind rollback after new writes.
+
+## Sealed 5m backup replication, December 17
+
+`archive-v1.yaml` is a one-use, manually created archive receiver, not an
+Argo source or a migration of the workshop or NFS shelf. Use `create` only
+in Socrat, after verifying the names are unused and `local-hdd` is Retain.
+Verify PVC/PV binding, node, UID, UUID, device 2065 and an empty volume before
+sending anything. The Pod itself opens no listener. Use a single ephemeral
+mutually authenticated transfer directly from the S1 host, pinned to the
+existing November tar and inventory hashes. Limit payload rate to 1 MiB/s.
+Require private exclusive staging and full destination SHA-256 readback of
+both files and every tar member against the inventory, without extraction.
+Keep interrupted transfers separate and unaccepted. Do not mount production
+PVCs, publish into Store, remove either original or reuse the warm candidate.
+After verification remove only the temporary Pod and NetworkPolicy by UID;
+keep the recovery PVC. This copy does not satisfy the warm migration gates.
+
+## S1 duplicate retirement, December 18
+
+The operator authorized releasing metrics space on S1 after the sealed copy.
+The original copy procedure above still cannot remove data. As a separate
+step, use `readback-v1.yaml` once against the retained S5 recovery claim,
+verify its PV identity and HDD UUID and require successful re-hashing of both
+files against the pinned source hashes and the prior member verification
+receipt. Recheck S1 hostname, directory and regular file identities, ownership,
+sizes, link counts and both hashes with stable timestamps. Only the matching
+3,986,391,040-byte S1 `state.tar` duplicate may be unlinked; keep the local
+inventory, the full retained S5 archive, the NFS shelf and every active block.
+Never treat this as permission to remove any other archive or PVC.
+
+### Separate inactive 5m trees on S1
+
+The opening section above describes the historical drill, not current placement.
+On December 18 the three running shelf roles use `active` on NFS, not the old
+host tree. Check the actual Store mount and ULID, all Pod volume references,
+S1 device, S5 readback, and all three controllers before retirement. Preserve
+NFS and the S5 retained archive. The operator approved reclaiming S1 metrics.
+
+Only inactive duplicates of `01M6Z6FB66G4QN1JA5YGWDQBV1` in the legacy
+`/var/lib/socrat-thanos-5m` and isolated `seed-five-d616060a-86fd-4834-b892-caac18bd3eda/tree`
+are eligible. The seed inspection Pod has no deletion command, token, RustFS
+mount or root access. Never mount the PVC root or the live bucket for cleanup.
+Require exact path sets, stable device, inode, ownership, permissions, timestamps,
+regular single-link files, and pinned inventory SHA-256 for all ten payloads.
+Reject extra files, links, marker changes and any hash mismatch before unlinking
+only allowlisted files. Leave both mount roots, seed manifest and S1 inventory.
+Do not revert shelf placement to local without separately restoring and checking
+current NFS history. This does not retire any live RustFS object or PVC.

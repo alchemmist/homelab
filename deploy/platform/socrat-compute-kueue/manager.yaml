@@ -1,0 +1,27 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kueue-controller-manager
+  namespace: kueue-system
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kueue
+      app.kubernetes.io/instance: kueue
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: kueue
+    spec:
+      containers:
+        - name: manager
+          image: registry.k8s.io/kueue/kueue:v0.21.2
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

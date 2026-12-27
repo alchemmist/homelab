@@ -18,8 +18,20 @@ spec:
             {{- end }}
             summary: 'wg-socrat path {{ "{{ $labels.source }}" }} → {{ "{{ $labels.target }}" }} is unreachable.'
         - alert: SocratWireGuardMeshProbesIncomplete
-          # Six production nodes yield 30 unique non-self directions.
-          expr: (count(max by (source,target) (socrat_wg_mesh_reachable)) or vector(0)) < 30 or (count(max by (source) (socrat_wg_mesh_checked_seconds) > time() - 180) or vector(0)) < 6
+          expr: |-
+            (count(
+              max by (source, target) (
+                socrat_wg_mesh_reachable{source=~"socrat-[0-5]",target=~"socrat-[0-5]"}
+              )
+              unless on (source, target)
+              label_replace(
+                max by (source) (socrat_wg_mesh_reachable{source=~"socrat-[0-5]"}),
+                "target", "$1", "source", "(.+)"
+              )
+            ) or vector(0)) < 30
+            or (count(max by (source) (
+              socrat_wg_mesh_checked_seconds{source=~"socrat-[0-5]"}
+            ) > time() - 180) or vector(0)) < 6
           for: 2m
           labels: {severity: warning}
           annotations:

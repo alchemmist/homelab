@@ -1,5 +1,6 @@
 """Guard the NL watch/RBAC boundary against undeclared rendered Ingress hosts."""
 
+import hashlib
 import re
 import subprocess
 from pathlib import Path
@@ -43,12 +44,23 @@ WATCH = set(cast("list[str]", _g(yaml.safe_load(VALUES.read_text()))["watchNames
 TLS_SOURCE_MAX_CHARS = 253
 DNS_LABEL_RE = r"[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?"
 
-KOSM_PUBLIC_API_HOSTS = {
-    "kosm.apps.socrat.alchemmist.xyz",
-    "canary.apps.socrat.alchemmist.xyz",
+KOSM_PUBLIC_HOSTS = {
+    ("kosm-test", "kosm-public-api"): {
+        "api.kosm.socrat.alchemmist.xyz",
+        "canary.kosm.socrat.alchemmist.xyz",
+    },
+    ("kosm-test", "kosm-mcp"): {"mcp.kosm.socrat.alchemmist.xyz"},
 }
 
 HOME_ONLY = {
+    (
+        "monori-beta",
+        "monori-rollout-status",
+    ): "monori-rollout-status.kosm.socrat.alchemmist.xyz",
+    (
+        "wishlist-beta",
+        "wishlist-rollout-status",
+    ): "wishlist-rollout-status.kosm.socrat.alchemmist.xyz",
     ("mariadb", "phpmyadmin"): "mariadb.socrat.alchemmist.xyz",
     ("postgres", "pgadmin"): "pg.socrat.alchemmist.xyz",
     ("redis", "redisinsight"): "redis.socrat.alchemmist.xyz",
@@ -118,8 +130,8 @@ def check_ingress(doc: Doc, fallback: str) -> None:
     ns = metadata.get("namespace", fallback)
     spec = _g(doc["spec"])
     key = (ns, metadata.get("name"))
-    if key == ("kosm-test", "kosm-public-api"):
-        allowed = KOSM_PUBLIC_API_HOSTS
+    if key in KOSM_PUBLIC_HOSTS:
+        allowed = KOSM_PUBLIC_HOSTS[key]
         (tls,) = _l(spec["tls"])
         assert _g(tls)["secretName"] == "kosm-wildcard-tls"
         assert set(_l(_g(tls)["hosts"])) == allowed
@@ -251,6 +263,21 @@ def _kustomized_documents(path: Path, destination: Doc) -> "Iterator[tuple[Doc, 
         yield doc, str(destination["namespace"])
 
 
+def _reviewed_kueue_overlay(path: Path) -> bool:
+    """Recognize the pinned external overlay reviewed without Ingresses or issuer aliases."""
+    if path != ROOT / "deploy/platform/socrat-compute-kueue":
+        return False
+
+    fingerprint = hashlib.sha256()
+    for file in sorted(path.glob("*.yaml")):
+        fingerprint.update(file.name.encode() + b"\0" + file.read_bytes() + b"\0")
+    reviewed = "c96c2623fa93faec7442b2405e186a0ddd61cea1ccb56ad052b19e28b4fe8a84"
+    assert fingerprint.hexdigest() == reviewed, (
+        "Review the complete Kueue render for Ingresses and issuer aliases before updating the pin."
+    )
+    return True
+
+
 def _argocd_app_documents() -> "Iterator[tuple[Doc, str]]":
     """Yield documents from Argo apps that consume raw or kustomized manifests."""
     for app in (ROOT / "deploy/argocd/apps").glob("*.yaml"):
@@ -266,7 +293,7 @@ def _argocd_app_documents() -> "Iterator[tuple[Doc, str]]":
             if not src.get("path"):
                 continue
             path = ROOT / str(src["path"])
-            if (path / "Chart.yaml").exists():
+            if (path / "Chart.yaml").exists() or _reviewed_kueue_overlay(path):
                 continue
             destination = _g(spec["destination"])
             if (path / "kustomization.yaml").is_file():
@@ -375,7 +402,8 @@ def test_public_https() -> None:
         if _g(policy).get("route", "web") == "web"
     }
     expected.update(HOME_ONLY.values())
-    expected.update(KOSM_PUBLIC_API_HOSTS)
+    for hosts in KOSM_PUBLIC_HOSTS.values():
+        expected.update(hosts)
     routes: set[str] = set()
     certificates: set[str] = set()
     errors: list[str] = []

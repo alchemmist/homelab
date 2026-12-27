@@ -272,21 +272,36 @@ def reviewed_secret_index() -> dict[str, ReviewedSecret]:
     return index
 
 
+def _reviewed_publisher_finding(item: Finding) -> bool:
+    """Bind each reviewed trigger and queue diagnostic to its exact generated file."""
+    path = item["location"]["path"]
+    if path == ".github/workflows/quality-graph-publish.yml":
+        digest = "157cdcccb47fd711c1053f477b569df665d8d1ad634bfa345b07d4009666acdc"
+        trigger = "bcb8abb241c8df91d5984d8b6f1c4080c97b9530ef0961afe497330fe1fbc107.1"
+        queue = "37effd374ca6ed942a2ae3004fefe9bf30fb44e650f1cd9ac323b75842d9f68b"
+        occurrences = {f"{queue}.1", f"{queue}.2"}
+    elif path == ".github/workflows/quality-graph-push-check.yml":
+        digest = "a21d602af397e2f156c53a68f837fdb2232cf279a58691780f1cfd9b513665c1"
+        trigger = "16a11e04392a56f47f3a85b224c9506735ca797221d500862ff17dbe02dd740f.1"
+        occurrences = {"745b0a2a761b2066909f740936ea790b8fac3dfce859db4fef6db74f74c52fcf.1"}
+    else:
+        return False
+    reviewed = (item["ruleId"] == "zizmor/dangerous-triggers" and item["id"] == trigger) or (
+        item["ruleId"] == "syntax-check"
+        and item["id"] in occurrences
+        and item["message"]
+        == 'unexpected key "queue" for "concurrency" section. '
+        'expected one of "cancel-in-progress", "group"'
+    )
+    return reviewed and hashlib.sha256((ROOT / path).read_bytes()).hexdigest() == digest
+
+
 def classify(check: str, findings: Iterable[Finding]) -> tuple[list[Finding], list[Finding]]:
     """Split secret findings into blocking and exact reviewed non-secret matches."""
     numbered = unique(findings)
     if check == "workflow":
-        path = ".github/workflows/quality-graph-publish.yml"
-        reviewed_trigger = [
-            item
-            for item in numbered
-            if item["ruleId"] == "zizmor/dangerous-triggers"
-            and item["id"] == "bcb8abb241c8df91d5984d8b6f1c4080c97b9530ef0961afe497330fe1fbc107.1"
-            and item["location"]["path"] == path
-            and hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
-            == "d9ca5b0d065278bb21a376aad224a7cd1bda7a793dfe2547e747ff3062552b0d"
-        ]
-        return [item for item in numbered if item not in reviewed_trigger], reviewed_trigger
+        reviewed_publisher = [item for item in numbered if _reviewed_publisher_finding(item)]
+        return [item for item in numbered if item not in reviewed_publisher], reviewed_publisher
     if check != "secrets":
         return numbered, []
     index = reviewed_secret_index()
