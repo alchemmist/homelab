@@ -598,7 +598,7 @@ partition was performed in this operation.
 
 `SocratEtcdVoterMemoryStalls` is a host warning, not an etcd health check.
 On voters 0, 2 and 4, the five-minute rate of Linux full memory PSI measures
-how much time all non-idle tasks were stalled on memory. A rate above 0.1 for
+how much time all non-idle tasks were stalled on memory. A stall fraction above 0.1 (10% of wall time) for
 two minutes warrants checking the voter even if the kernel has killed nothing.
 The rate and host identity must both have samples younger than 90 seconds.
 A warning already firing stays active for 15 minutes after the last match to
