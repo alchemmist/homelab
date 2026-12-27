@@ -25,7 +25,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata: {name: muse, namespace: {{ .Release.Namespace | quote }}}
 spec:
-  replicas: {{ .Values.museReplicas }}
+  replicas: {{ ternary 0 .Values.museReplicas (.Values.suspendMuse | default false) }}
   strategy: {type: Recreate}
   selector: {matchLabels: {app: muse}}
   template:
