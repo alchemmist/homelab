@@ -44,7 +44,11 @@ Backup freshness, independent restore and RPO/RTO remain separate gates under
 ## Dependencies that change the decision
 
 Failure domains identify selected shared risks, not an exhaustive topology.
-Recovery owners coordinate response; the register does not grant access.
+Use the same host ID across services: losing `socrat-5` affects both an API
+endpoint and the single Prometheus placement. A component label such as
+`prometheus-5` alone would hide that overlap. The `recovery_owner` coordinates
+restoration and verifies the client outcome; `decision_owner` approves targets
+and exceptions. Neither field grants access.
 The register models selected serving and recovery dependencies, not every RPC.
 A lower-tier edge needs an explicit issue in `weaker_dependencies`. Trace the
 full path before claiming failover; an exception documents work, not acceptance.

@@ -33,7 +33,9 @@ def test_ownership_and_evidence_paths() -> None:
     """Require both a client outcome and an explicit verification gap for each service."""
     assert plain(REGISTER["decision_owner"]).strip()
     dashboards = ROOT / "charts/monitoring-k3s/dashboards"
-    template = (ROOT / "charts/monitoring-k3s/templates/socrat-dashboard.yaml").read_text()
+    template = (
+        ROOT / "charts/monitoring-k3s/templates/socrat-dashboard.yaml"
+    ).read_text()
     for name, value in SERVICES.items():
         row = view(value)
         assert plain(row["decision_owner"]).strip(), name
@@ -48,7 +50,10 @@ def test_ownership_and_evidence_paths() -> None:
         assert _sources(row)
         key = plain(row["dashboard"])
         assert f'"{key}"' in template
-        assert json.loads((dashboards / f"{key}.json").read_text())["uid"] == f"socrat-{key}"
+        assert (
+            json.loads((dashboards / f"{key}.json").read_text())["uid"]
+            == f"socrat-{key}"
+        )
 
 
 def test_lower_tier_dependencies_need_a_tracking_issue() -> None:
@@ -79,7 +84,9 @@ def test_critical_scope_and_whole_minute_budgets() -> None:
     """Keep the tier review and the operator budget table consistent."""
     assert TIERS.keys() == {"T0", "T1", "T2", "T3"}
     for tier, expected in (("T0", CRITICAL), ("T1", FAILOVER)):
-        assert {k for k, row in SERVICES.items() if view(row)["tier"] == tier} == expected
+        assert {
+            k for k, row in SERVICES.items() if view(row)["tier"] == tier
+        } == expected
     assert REGISTER["slot_seconds"] == SLOT_SECONDS
     assert REGISTER["window_days"] == WINDOW_DAYS
     minutes = WINDOW_DAYS * 24 * 60
@@ -94,9 +101,26 @@ def test_critical_scope_and_whole_minute_budgets() -> None:
     assert view(TIERS["T3"])["success_basis_points"] is None
 
 
+def _domains(service: str) -> set[str]:
+    """Return the failure domains shared by consumers of the register."""
+    return {plain(x) for x in entries(view(SERVICES[service])["failure_domains"])}
+
+
+def test_alert_delivery_shared_domains() -> None:
+    """Expose correlated host, storage and database loss on the paging path."""
+    values = view(yaml.safe_load((ROOT / "charts/prometheus/values.yaml").read_text()))
+    stack = view(values["kube-prometheus-stack"])
+    spec = view(view(stack["prometheus"])["prometheusSpec"])
+    host = plain(view(spec["nodeSelector"])["kubernetes.io/hostname"])
+    delivery = _domains("alert-delivery")
+    assert host in delivery & _domains("api")
+    assert "shared-nfs" in delivery & _domains("nfs")
+    assert "pg-common" in delivery & _domains("automation") & _domains("bot")
+
+
 def test_api_and_etcd_shared_host() -> None:
     """Keep the shared host visible separately from the quorum dependency."""
-    api = {plain(x) for x in entries(view(SERVICES["api"])["failure_domains"])}
-    voters = {plain(x) for x in entries(view(SERVICES["etcd"])["failure_domains"])}
+    api = _domains("api")
+    voters = _domains("etcd")
     assert "voter-quorum" in api & voters
     assert {host for host in api & voters if host.startswith("socrat-")} == {"socrat-0"}

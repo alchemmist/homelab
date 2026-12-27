@@ -76,10 +76,13 @@ services:
     issue: 964
   alert-delivery:
     recovery_owner: alchemmist
-    failure_domains: [shared-nfs, prometheus-5, workflow-worker, pg-common]
+    failure_domains: [shared-nfs, prometheus-5, socrat-5, workflow-worker, pg-common]
     decision_owner: alchemmist
     tier: T0
-    sources: [deploy/argocd/apps/prometheus.yaml, deploy/argocd/apps/alertmanager.yaml]
+    sources:
+      - deploy/argocd/apps/prometheus.yaml
+      - charts/prometheus/values.yaml
+      - deploy/argocd/apps/alertmanager.yaml
     runbook: docs/observability/alerting/README.md
     dashboard: metrics
     requires: [dns, ingress, automation, bot, nfs]
