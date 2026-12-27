@@ -54,3 +54,20 @@ class Ledger(unittest.TestCase):
             self.assertEqual(calls.count("back"), 1)
             self.assertEqual(calls.count("summary.json"), 1)
             self.assertEqual(calls[-3:], ["back.html", "back.json", "summary.json"])
+
+    def test_persistent_failure(self):
+        """Three failed attempts pause two hours without resetting the liveness alarm."""
+        state = {"run": 20261228, "sha": "a" * 40}
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(worker, "ROOT", Path(tmp)),
+            patch.object(worker, "WORK", Path(tmp) / "sandbox"),
+            patch.object(worker, "upload") as upload,
+            patch.object(worker, "execute", side_effect=RuntimeError("test")) as execute,
+        ):
+            for _ in range(3):
+                with self.assertRaises(RuntimeError):
+                    worker.run(state)
+            worker.run(state)
+            self.assertEqual(upload.call_count, 3)
+            self.assertEqual(execute.call_count, 3)
