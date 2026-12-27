@@ -214,6 +214,7 @@ def launch(state: Doc) -> Doc:
             "max_iterations": 300,
             "initial_message": {
                 "role": "user",
+                "run": True,
                 "content": [{"type": "text", "text": prompt}],
             },
         },
@@ -228,8 +229,9 @@ def control(path: str, data: Doc) -> Doc:
     s = journal()
     if path == "/tick":
         slot = heartbeat()
-        if s.get("phase") not in ("fix", "review", "link"):
+        if s.get("phase") not in ("fix", "review", "link") or s.get("delivery") == slot:
             return {"idle": True, "slot": slot}
+        save(dict(s, delivery=slot))
         return {k: v for k, v in s.items() if k in ("phase", "run", "started", "pr", "voice")}
     check(
         path in ("/voice", "/accept")

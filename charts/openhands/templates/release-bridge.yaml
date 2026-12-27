@@ -63,7 +63,9 @@ spec:
   ingress:
     - from:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: automation}}
-          podSelector: {matchLabels: {app: n8n-worker}}
+          podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [n8n-worker, n8n]}
       ports: [{port: 8091, protocol: TCP}]
     - from: [{podSelector: {matchLabels: {statefulset.kubernetes.io/pod-name: openhands-0}}}]
       ports: [{port: 8092, protocol: TCP}]
