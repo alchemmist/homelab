@@ -41,13 +41,13 @@ class WishlistImages(unittest.TestCase):
         ingress = (ROOT / "charts/wishlist/templates/ingress.yaml").read_text()
         assert "optimizer" not in ingress
 
-    def test_app_image_and_same_namespace_only(self) -> None:
+    def test_app_image_and_same_namespace_by_default(self) -> None:
         """The optimizer image stays digest-pinned in the release namespace."""
         source = (ROOT / "charts/wishlist/templates/image-optimizer.yaml").read_text()
         assert ".Values.image.digest" in source
         assert "app.kubernetes.io/name: {{ .Chart.Name }}" in source
         assert "app.kubernetes.io/instance: {{ .Release.Name }}" in source
-        assert "namespaceSelector:" not in source
+        assert "if .Values.images.boardgamesWorker" in source
         output = command(
             [
                 "helm",

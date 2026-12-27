@@ -46,7 +46,7 @@ class Foundation(unittest.TestCase):
         assert "sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2" in text
 
     def test_boardgames_media_only(self) -> None:
-        """Allow the media reader and sync job, not the public web pods, to reach S3."""
+        """Allow only the private publisher and public media reader to reach S3."""
         assert "rustfs-boardgames-media" not in self.render("--set", "enabled=true")
         rendered = self.render(
             "--namespace",
@@ -67,11 +67,12 @@ class Foundation(unittest.TestCase):
         }
         (selector,) = peer["podSelector"]["matchExpressions"]
         media = ROOT / "deploy/boardgames/media.yaml"
-        resources = {doc["kind"]: doc for doc in yaml.safe_load_all(media.read_text())}
-        reader = resources["Deployment"]["spec"]["template"]
-        sync = resources["CronJob"]["spec"]["jobTemplate"]["spec"]["template"]
-        labels = [pod["metadata"]["labels"]["app"] for pod in (reader, sync)]
-        assert "boardgames" not in labels
+        labels = [
+            doc["spec"]["template"]["metadata"]["labels"]["app"]
+            for doc in yaml.safe_load_all(media.read_text())
+            if doc["kind"] == "Deployment"
+        ]
+        assert labels == ["boardgames-media", "boardgames-publisher"]
         assert selector == {"key": "app", "operator": "In", "values": labels}
 
     def test_protected_routes_and_secret_boundaries(self) -> None:
