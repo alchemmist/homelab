@@ -37,7 +37,8 @@ if worker is None:
  master=get('llm','litellm-env')['LITELLM_MASTER_KEY']
  url=origin+'/key/generate'
  body={'key_alias':'socrat-spi-triage','rpm_limit':3,'tpm_limit':30000,'max_parallel_requests':1}
- body['models']=['qwen3.8-27b','v-deepseek-uc']
+ body['models']=['v-deepseek-uc','muse-glimmer-1.5-30b']
+ body['aliases']={'qwen3.8-27b':body['models'][1]}
  body['metadata']={'purpose':'read-only incident triage'}
  req=urllib.request.Request(url,data=json.dumps(body).encode())
  req.add_header('Host',LITELLM_HOST)

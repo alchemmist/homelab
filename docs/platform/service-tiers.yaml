@@ -272,15 +272,19 @@ services:
       Worker readiness cannot prove target headroom or completion; SPI must not gate urgent
       notifications.
     issue: 959
-  deeperseeker:
+  local-inference:
     recovery_owner: alchemmist
-    failure_domains: [model-serving, mesh]
+    failure_domains: [socrat-0, local-gpu, mesh]
     decision_owner: alchemmist
     tier: T3
-    sources: [deploy/argocd/apps/deeperseeker.yaml]
-    runbook: docs/applications/ai/deeperseeker.md
+    sources:
+      - deploy/argocd/apps/vllm.yaml
+      - charts/vllm/values.yaml
+      - charts/vllm/templates/muse.yaml
+      - deploy/argocd/apps/litellm.yaml
+    runbook: docs/applications/ai/local-llm.md
     dashboard: llm
     requires: [dns, mesh]
-    outcome: The owner verifies the expected session after manual recovery.
-    gap: A ready pod does not establish session validity; do not generate paid test traffic.
+    outcome: The owner verifies a Muse completion through LiteLLM after manual recovery.
+    gap: Model aliases share one GPU; readiness alone does not prove successful inference.
     issue: 970

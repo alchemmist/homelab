@@ -75,7 +75,7 @@ def answers(local: "dict[str, str]", owners: "list[str]") -> "dict[str, str]":
             except (ValueError, OSError):
                 sites = None
         if sites is None:
-            if "*.apps.socrat" in owners and (cache.exists() or verified.exists()):
+            if "*.kosm.socrat" in owners and (cache.exists() or verified.exists()):
                 message = "Both managed DNS snapshots are invalid; retaining the existing zone"
                 raise ValueError(message) from None
             return local

@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - bootstrap.yaml
+  - dispatcher.yaml
+  - controller.yaml
+  - gateway.yaml
+  - edge/issuer.yaml
+  - edge/certificate.yaml
+  - edge/home.yaml
+configMapGenerator:
+  - name: compute-tls-proxy
+    namespace: socrat-compute-api
+    files: [nginx.conf]

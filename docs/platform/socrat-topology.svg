@@ -489,10 +489,6 @@
 <rect x="1785" y="1757" width="3" height="20" rx="2" fill="#73d7de" stroke="#73d7de"/>
 <text x="1798" y="1772" font-family="system-ui,sans-serif" font-size="19" font-weight="660" fill="#73d7de">blog</text>
 <text x="1798" y="1799" font-family="system-ui,sans-serif" font-size="15" font-weight="450" fill="#edf4f6">blog</text>
-<rect x="1784" y="1825" width="416" height="71" rx="12" fill="url(#panel)" stroke="#384b5c"/>
-<rect x="1785" y="1837" width="3" height="20" rx="2" fill="#73d7de" stroke="#73d7de"/>
-<text x="1798" y="1852" font-family="system-ui,sans-serif" font-size="19" font-weight="660" fill="#73d7de">deeperseeker</text>
-<text x="1798" y="1879" font-family="system-ui,sans-serif" font-size="15" font-weight="450" fill="#edf4f6">deeperseeker</text>
 <rect x="1784" y="1905" width="416" height="71" rx="12" fill="url(#panel)" stroke="#384b5c"/>
 <rect x="1785" y="1917" width="3" height="20" rx="2" fill="#73d7de" stroke="#73d7de"/>
 <text x="1798" y="1932" font-family="system-ui,sans-serif" font-size="19" font-weight="660" fill="#73d7de">monori</text>

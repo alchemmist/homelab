@@ -3,6 +3,7 @@
 import json
 import re
 import ssl
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 from urllib.error import HTTPError
@@ -43,7 +44,14 @@ class ClosedPull(TypedDict):
     """One pull request as served by the single-pull endpoint."""
 
     state: str
+    merged_at: str | None
     base: Base
+
+
+class ListedClosedPull(ClosedPull):
+    """Closed pull summary used only to defer checks during retention."""
+
+    number: int
 
 
 class ServiceMetadata(TypedDict):
@@ -166,7 +174,12 @@ def sync_preview(existing: dict[str, KubeItem], name: str, sha: str, ref: str) -
             "name": name,
             "annotations": {"wishlist.alchemmist.xyz/head-sha": sha},
         },
-        "spec": {"image": ref, "port": 8000, "postgres": "pg-internal", "retention": "delete"},
+        "spec": {
+            "image": ref,
+            "port": 8000,
+            "postgres": "pg-internal",
+            "retention": "delete",
+        },
     }
     if name not in existing:
         kube("", "POST", obj)
@@ -176,6 +189,14 @@ def sync_preview(existing: dict[str, KubeItem], name: str, sha: str, ref: str) -
         != sha
     ):
         kube("/" + name, "PATCH", obj)
+
+
+def cleanup_due(record: ClosedPull, now: datetime) -> bool:
+    """Keep merged previews and their databases for three full days after merge."""
+    if record["state"] != "closed" or record["base"]["repo"]["full_name"] != REPO:
+        return False
+    merged_at = record["merged_at"]
+    return merged_at is None or now >= datetime.fromisoformat(merged_at) + timedelta(days=3)
 
 
 def reconcile() -> None:
@@ -211,12 +232,30 @@ def reconcile() -> None:
         if len(prs) < GITHUB_PAGE_SIZE:
             break
         page += 1
-    for name in existing.keys() - opened:
+    cleanup_previews(existing, opened)
+
+
+def cleanup_previews(existing: dict[str, KubeItem], opened: set[str]) -> None:
+    """Remove previews only after confirming the pull request cleanup window."""
+    candidates = existing.keys() - opened
+    if len(candidates) > 1:
+        recent = cast(
+            "list[ListedClosedPull]",
+            fetch(
+                f"https://api.github.com/repos/{REPO}/pulls"
+                f"?state=closed&sort=updated&direction=desc&per_page={GITHUB_PAGE_SIZE}"
+            ),
+        )
+        now = datetime.now(UTC)
+        for summary in recent:
+            if not cleanup_due(summary, now):
+                candidates.discard(f"wishlist-pr-{summary['number']}")
+    for name in candidates:
         record = cast(
             "ClosedPull",
             fetch(f"https://api.github.com/repos/{REPO}/pulls/{name.split('-')[-1]}"),
         )
-        if record["state"] == "closed" and record["base"]["repo"]["full_name"] == REPO:
+        if cleanup_due(record, datetime.now(UTC)):
             kube(
                 "/" + name,
                 "DELETE",

@@ -1525,12 +1525,24 @@ def serve() -> None:
     dispatch can run.
     """
     os.umask(0o077)
+    rabbit = os.environ.get("SPI_RABBITMQ_DISPATCH", "false")
+    if rabbit not in {"true", "false"} or (
+        rabbit == "true"
+        and not (
+            os.environ.get("SPI_POSTGRES_URL")
+            and os.environ.get("SPI_DURABLE_WAIT_ENABLED") == "true"
+            and os.environ.get("SPI_DISPATCH_ENABLED") in {"true", "false"}
+        )
+    ):
+        msg = "INVALID_RABBITMQ_DISPATCH_CONFIGURATION"
+        raise ValueError(msg)
     storage, storage_backend = load_storage()
     model = Model(HTTP(), os.environ["LITELLM_KEY"])
     http = HTTP()
     store = Store(
         os.environ.get("SPI_DATABASE", "/data/spi.sqlite"),
         minute_token_limit=int(os.environ.get("SPI_LLM_MINUTE_TOKENS", "30000")),
+        rabbit_dispatch=rabbit == "true",
     )
     model.store = store
     admin: QueueAdminApi | None = None
@@ -1586,6 +1598,12 @@ def serve() -> None:
         enabled=os.environ.get("SPI_DISPATCH_ENABLED", "false") == "true",
         busy=engine.lock.locked,
     )
+    if rabbit == "true":
+        if TYPE_CHECKING:
+            from services.spi.backend.alert_transport import dispatch
+        else:
+            from alert_transport import dispatch
+        dispatcher.publish = lambda ticket: dispatch(ticket, store.dispatch_current)
     dispatcher.start()
     delivery.start()
     threading.Thread(target=_heartbeat, args=(store,), name="spi-health", daemon=True).start()

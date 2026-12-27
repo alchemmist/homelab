@@ -17,6 +17,19 @@ With voters 0/1/2, two votes are required. If `socrat-2` is native and either ho
 
 **Backend.** After boot grace (default 180 s), four consecutive *fencing-eligible* samples and two confirmation checks are required by default. Eligibility requires all of: failure of the workload TCP port (default 32087), failure of the local TLS/WebSocket probe, inactive/failed K3s, and no surviving Kubernetes Xray/x-ui process detected. A TLS timeout alone is recorded but does not count. An active or starting K3s is allowed to repair its pod; a hung but nominally active service can therefore require operator diagnosis. The controller checks recovery assets and the database, persists the native latch, fences K3s and its residual workloads, then starts native 3x-ui and Caddy. Both modes use the same live database: never allow two writers.
 
+**NL first-start exception.** Only the server timer on `socrat-2` may opt in
+with `HOMELAB_NL_BOOT_RECOVERY=socrat-2`. The classic coordinated warm-return
+controller can count a failed sample after five continuous monotonic minutes
+in the first K3s `activating/start` attempt (or a new attempt that has also
+waited five minutes without ever reaching active this boot). Any configured
+listener blocks the exception. Both path failures, the surviving-process veto,
+the existing consecutive samples, confirmations, preflight, latch, full fence
+and native guard still apply. Running, previously active, restarting and
+interlocked owners do not get this exception. The five minutes are not a
+recovery deadline. This deliberately prioritizes VPN availability over the
+unavailable third vote; keep both surviving voters online. Do not copy the
+setting to Moscow or use it to bypass the coordinated warm return.
+
 **Moscow relay.** After four failed data-path samples the controller tests the upstream path directly from Moscow over the mesh. If upstream or the mesh path also fails, it records the diagnosis rather than fencing the worker. The controller acts locally only when upstream is healthy but the local path still fails: it can stop the worker agent, terminate verified production relay processes, check that the public TCP/UDP ports are free, and start the native relay. Unknown port ownership blocks activation. API loss alone does not qualify. The external witness and shared return lock are not prerequisites for emergency local activation.
 
 ## From native service back to Kubernetes
@@ -291,3 +304,26 @@ and the serving Pod UID remained unchanged. While this fence is enforced a
 new Pod from the old ReplicaSet cannot be scheduled as a replacement. Do not
 leave this maintenance state unattended; cancel to the verified audit policy
 if the bounded rollout cannot proceed. No native handoff or voter change.
+
+### NL catch-up budget (16 December 2026)
+
+Six leader-side snapshot transfers to the NL voter took 3,335 seconds in
+aggregate. The last transfer took 549 seconds. At 18:17:56 UTC the local
+applied index advanced from 60,947,241 to 60,995,871. The leader was already
+at 61,004,143 at 18:18:05; the 600-second warm start ended at about 18:18:24.
+The 840-second NL start budget leaves about 290 seconds after a similar
+transfer while remaining below the observed 15-minute server readiness
+failure. The outer oneshot needs 1,140 seconds including rollback margin.
+This does not change Raft, network throughput or the retained log window.
+
+On the pinned standalone installation, the local `warm-return-timeout.conf`
+overrides the base unit. During idle healthy native fallback only, preserve
+private rollback copies and update both the existing JSON start deadline and
+that drop-in together. Do not redeploy the whole role over the pinned build.
+Verify `TimeoutStartUSec` after daemon-reload, restore the timer and let the
+coordinator decide when to return. Never clear a claim or start K3s directly.
+Verify native health until ownership transfers. Compare applied indexes on
+all three members across multiple samples and check Node readiness. If a
+second snapshot starts instead of log catch-up, investigate leader log
+availability and transport rather than extending the deadline again. Revert
+both settings together only while the controller is idle and fenced.

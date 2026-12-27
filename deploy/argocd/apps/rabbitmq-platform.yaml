@@ -1,0 +1,24 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: rabbitmq-platform, namespace: argocd}
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/alchemmist/homelab.git
+    targetRevision: main
+    path: charts/rabbitmq-platform
+    helm:
+      valueFiles: [../../deploy/platform/rabbitmq-platform/messaging-access.yaml]
+  ignoreDifferences:
+    - group: ""
+      kind: Secret
+      jqPathExpressions:
+        - >-
+          . | select(.metadata.labels["socrat.io/rabbitmq-delivery"] == "true") | .data
+  destination:
+    namespace: rabbitmq
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    syncOptions: [CreateNamespace=true, ServerSideApply=true, RespectIgnoreDifferences=true]
+...

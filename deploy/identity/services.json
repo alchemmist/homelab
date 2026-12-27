@@ -217,6 +217,7 @@
     "groups": [
       "homelab-owner",
       "homelab-platform-operator",
+      "argocd-kosm-operator",
       "homelab-observer"
     ],
     "appRoles": {

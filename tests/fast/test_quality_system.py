@@ -7,17 +7,19 @@ import shutil
 import stat
 import subprocess
 import sys
+from io import BytesIO
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
+from zipfile import ZipFile
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
 import pytest
 
-from ci.quality import charts, common, contracts
+from ci.quality import charts, common, contracts, install_collections
 from ci.quality import lint_support as lint
 from ci.quality.closed_root_backend import entries, plain, view
 from ci.quality.common import command, failure, finding, report, unique
@@ -261,6 +263,7 @@ def test_chart_registry_covers_all_local_roots_and_consumed_values() -> None:
     assert postgres["values"] == [ROOT / "deploy/platform/postgres-platform/database-access.yaml"]
     assert postgres["inline_values"] == {
         "enabled": True,
+        "kosmProvisioner": True,
         "wishlistReader": True,
         "wishlistReaderLogin": True,
     }
@@ -551,7 +554,9 @@ def test_nonsecret_tokenizer_exception_cannot_hide_other_values(
 def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     import yaml
 
-    graph = yaml.safe_load((ROOT / "qg.yaml").read_text())["nodes"]
+    declaration = yaml.safe_load((ROOT / "qg.yaml").read_text())
+    assert declaration["administration"] == {"roles": ["admin"]}
+    graph = declaration["nodes"]
     assert len({n["title"] for n in graph.values()}) == len(graph)
     needs = {
         "canary-decision": ["reconciliation-evidence"],
@@ -603,7 +608,7 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     policy = graph["graph"]["policy"]
     assert policy == {
         "blocking": True,
-        "approvals": {"files": False, "findings": False, "node": False},
+        "approvals": {"files": True, "findings": True, "node": True},
     }
     for name, prerequisites in needs.items():
         assert graph[name]["needs"] == prerequisites
@@ -1413,9 +1418,19 @@ def test_publisher_trigger_review_expires_on_change(
     target.write_bytes((ROOT / path).read_bytes())
     monkeypatch.setattr(common, "ROOT", tmp_path)
     item = common.finding("zizmor/dangerous-triggers", path, 4, "trigger")
-    assert not common.classify("workflow", [item])[0]
+    queue = common.finding(
+        "syntax-check",
+        path,
+        43,
+        'unexpected key "queue" for "concurrency" section. '
+        'expected one of "cancel-in-progress", "group"',
+    )
+    assert not common.classify("workflow", [item, queue])[0]
+    different = queue.copy()
+    different["message"] = "unexpected syntax"
+    assert common.classify("workflow", [different])[0]
     target.write_bytes(target.read_bytes() + b"\n")
-    assert common.classify("workflow", [item])[0]
+    assert len(common.classify("workflow", [item, queue])[0]) == 2
 
 
 @pytest.mark.parametrize(
@@ -1477,3 +1492,28 @@ def test_unwritable_report_preserves_missing_tool_diagnostic(
     diagnostic = capsys.readouterr().err
     assert "missing required binary: helm" in diagnostic
     assert "report not written" in diagnostic
+
+
+def test_collection_fallback_checks_wheel_and_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reject tampering and drift before extracting only the requested collection."""
+    buffer = BytesIO()
+    prefix = "ansible_collections/ansible/posix/"
+    info = {"namespace": "ansible", "name": "posix", "version": "2.2.2"}
+    with ZipFile(buffer, "w") as archive:
+        archive.writestr(prefix + "MANIFEST.json", json.dumps({"collection_info": info}))
+        archive.writestr("ansible_collections/other/plugin.py", "")
+    data = buffer.getvalue()
+    monkeypatch.setattr(install_collections, "download", lambda _: data)
+    record = {"name": "ansible-posix", "version": "2.2.1"}
+    with pytest.raises(ValueError, match="wheel checksum"):
+        install_collections.install_bundled([record], tmp_path)
+    monkeypatch.setattr(install_collections, "WHEEL_SHA256", hashlib.sha256(data).hexdigest())
+    with pytest.raises(ValueError, match="does not match"):
+        install_collections.install_bundled([record], tmp_path)
+    assert not list(tmp_path.iterdir())
+    record["version"] = "2.2.2"
+    install_collections.install_bundled([record], tmp_path)
+    assert (tmp_path / prefix / "MANIFEST.json").is_file()
+    assert not (tmp_path / "ansible_collections/other").exists()

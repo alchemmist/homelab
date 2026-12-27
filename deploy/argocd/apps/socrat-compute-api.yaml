@@ -1,0 +1,17 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: socrat-compute-api
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/alchemmist/homelab.git
+    targetRevision: main
+    path: deploy/platform/socrat-compute-api
+  destination:
+    namespace: socrat-compute-api
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    syncOptions: [ServerSideApply=true]

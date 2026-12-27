@@ -1,12 +1,13 @@
 ---
 publicWeb: false
+wishlistNotifications: false
 frontendEnabled: false
 replicaCount: 1
 
 image:
   repository: harbor.socrat.alchemmist.xyz/wishlist/wishlist
-  tag: 62ba332133cd8568a05efc88cb4a1cc13c903f7f
-  digest: sha256:e1907c4625da1be552ac33ed0850109f3412e3d677aa510eb05f1d00330f16b7
+  tag: c5ddf05896eb3d187dbce266f2e2b2e1c39bbfe3
+  digest: sha256:6f67c076aa10bfe5951d4c4b1f45e9c98b186e1536a4968bfe8da720b0f33809
   pullPolicy: IfNotPresent
 
 imagePullSecrets:

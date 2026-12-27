@@ -82,7 +82,10 @@ Sources: [Prometheus](../../../charts/prometheus/values.yaml), [Thanos placement
 
 **Reading rule:** the live sidecar Prometheus serves the last 6 hours. Only the
 raw Store Gateway (`thanos-store`) has `--max-time=-6h`; the local Prometheus
-stores 12 hours, so about 6 hours of overlap remain at the boundary. This is a
+now retains 48 hours for the warm relocation (previously 12 hours). The larger
+window fills gradually; it does not restore expired blocks. Check actual oldest
+blocks, disk use, upload lag and runtime retention before any outage. The
+6h Store cutoff is unchanged; verify overlap with strict queries. This is a
 read filter, not block deletion. If the sidecar is unavailable, do not rely on
 the raw archive as a fallback for the last 6 hours. If retention changes,
 re-verify the overlap. Sources: [Thanos](../../../charts/thanos/values.yaml),
@@ -410,3 +413,29 @@ Exact Collector egress to Wishlist8001 is required. Existing extraneous
 ConfigMap/wishlist is NOT pruned; desired resources reconciled, not blanket Argo
 health. Real user slow upload/production login remain outside canary acceptance.
 [Runbook](wishlist-observability.md) and its JSON evidence are authoritative.
+
+## Live HTTP recording parity
+
+Before switching Live panels 25 and 336, compare the actual stored recording
+samples to strict Thanos queries. The first sample with the 15-second rule
+offset was at 2026-12-16 10:12:56.878 UTC. The earliest complete three-hour
+window ends at 13:12:56.878 UTC and is only available after evaluation.
+Run from a reviewed checkout using the existing Grafana dashboard sidecar:
+
+```sh
+kubectl --context Socrat --request-timeout=45s -n cattle-monitoring-system \
+  exec -i deploy/kube-prometheus-stack-grafana -c grafana-sc-dashboard -- \
+  python3 -I -B - < scripts/live_api_parity.py
+```
+
+The check requires 361 real HTTP 200 samples, including both endpoints.
+It compares each stored code and timestamp with both Prometheus and Thanos
+range queries. On mismatch it reports three pairwise counts, including keys
+missing on either side. They can overlap; do not sum them. Agreement between
+the two read paths does not prove that the same samples were available when
+the rule ran. Only after code parity does it compare grouped classes in Thanos.
+A range selector reads stored samples without lookback filling gaps. The raw
+queries run only after the recording window passes the initial coverage check.
+A failure or partial response means keep the raw queries. A passing result
+covers only the reported window at aligned evaluations, not historical data,
+browser rendering or arbitrary Grafana step sizes. Keep Overview on raw data.
