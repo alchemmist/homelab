@@ -137,7 +137,10 @@ function build(config) {
     "={{ JSON.stringify($json.message) }}",
     "bot",
   );
+  // Telegram keeps its own durable retry queue; its outage must not suppress speech or repair.
   bot.alwaysOutputData = true;
+  bot.onError = "continueRegularOutput";
+  bot.parameters.options.timeout = 45000;
   const child = workflow(
     "Monori release incident",
     [
@@ -206,6 +209,8 @@ function build(config) {
       [{ node: "Verify Canvas profile and journal", type: "main", index: 0 }],
     ],
   };
+  child.settings.saveDataSuccessExecution = "all";
+  child.settings.saveDataErrorExecution = "all";
   tick.settings.saveDataErrorExecution = "all";
   tick.settings.saveDataSuccessExecution = "all";
   return [tick, child];
