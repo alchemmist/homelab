@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast, override
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener
-
 from zipfile import BadZipFile, ZipFile
 
 if TYPE_CHECKING:
@@ -127,7 +126,7 @@ def download(path: str, limit: int) -> bytes:
             )
         )
         with build_opener(NoRedirect).open(url, timeout=15) as response:
-            data = response.read(limit + 1)
+            data: bytes = response.read(limit + 1)
             check(len(data) <= limit)
             return data
     raise ValueError
@@ -181,7 +180,8 @@ def annotations(run: int, raw: str) -> list[str]:
         loc = doc(annotation.get("location") or {})
         findings.append(
             clean_log(
-                f"{loc.get('path')}:{loc.get('startLine')}:{loc.get('startColumn')} {annotation.get('message')}"
+                f"{loc.get('path')}:{loc.get('startLine')}:{loc.get('startColumn')} "
+                f"{annotation.get('message')}"
             )[:500]
         )
     return findings
@@ -204,7 +204,8 @@ def diagnostics(run: int, job: Doc) -> str:
         for line in text.splitlines()
         if not line.lstrip().startswith(("✓", "✔"))
         and re.search(
-            r"(?i)not confirmed|reconcile before|missing lines|coverage is below|##\[error\]|\berror:|\bfailed |assertionerror|: failure|\bFAIL\s",
+            r"(?i)not confirmed|reconcile before|missing lines|coverage is below|"
+            r"##\[error\]|\berror:|\bfailed |assertionerror|: failure|\bFAIL\s",
             line,
         )
     ]
@@ -219,7 +220,7 @@ def diagnostics(run: int, job: Doc) -> str:
     lines.sort(key=lambda line: "missing lines" not in line.lower())
     job["annotations"] = len(findings)
     job["errors"] = list(dict.fromkeys(lines + findings[:6]))[:32]
-    output = "\n".join(findings + [text])
+    output = "\n".join([*findings, text])
     job["log_chars"] = len(output)
     return output
 
@@ -264,7 +265,7 @@ def evidence(run: int, request: Doc | None = None) -> Doc:
         in ("failure", "timed_out", "stale", "action_required", "startup_failure")
     )
     if request is not None:
-        offset = request.get("offset", 0)
+        offset = cast("int", request.get("offset", 0))
         check(type(offset) is int and offset >= 0 and type(request["job"]) is int)
         [selected] = [j for j in failures if j["id"] == request["job"]]
         text = diagnostics(run, selected)
@@ -331,8 +332,10 @@ def launch(state: Doc, key: str | None = None) -> Doc:
         "current job list again before publishing. Report infrastructure "
         "blockers instead of fabricating changes. Use this scoped publisher "
         "via HTTP POST JSON at http://release-bridge:8092/v1. Always send "
-        f"run={run} and action. Actions: evidence (refresh exact failed jobs, base_sha and diagnostics); "
-        "logs with numeric job and offset=0 (sanitized log and report, follow next_offset until null); "
+        f"run={run} and action. Actions: evidence (refresh exact failed jobs, "
+        "base_sha and diagnostics); "
+        "logs with numeric job and offset=0 (sanitized log and report, "
+        "follow next_offset until null); "
         "status; create with head "
         "(base main SHA), title and files (object mapping changed paths to "
         "complete UTF-8 contents); update with same fields but current PR "
@@ -343,7 +346,8 @@ def launch(state: Doc, key: str | None = None) -> Doc:
         "Use Python to assemble JSON from files. The service publishes "
         f"to {branch}. Fetch published commits from origin. Poll for CI. Do not "
         "invent results. Reproduce against each job base_sha, never guess a base. "
-        "Call evidence again every five minutes and before create or ready. If the run is still active, "
+        "Call evidence again every five minutes and before create or ready. "
+        "If the run is still active, "
         "work on available findings and refresh after completion. For every failure check logs, "
         "fix and verify on the current branch or report a concrete blocker. PR CI alone does not "
         "cover the release diff. Do not mark ready with outstanding release failures. "

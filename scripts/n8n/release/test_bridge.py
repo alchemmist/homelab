@@ -173,7 +173,7 @@ class ReleaseTest(unittest.TestCase):
         """Only failed jobs of the validated incident are available, without credentials."""
         run = {
             "head_branch": "main",
-            "head_repository": {"full_name": bridge.pub.REPO},
+            "head_repository": {"full_name": publisher.REPO},
             "path": ".github/workflows/quality-graph-train.yml",
             "head_sha": "b" * 40,
             "status": "completed",
@@ -182,19 +182,27 @@ class ReleaseTest(unittest.TestCase):
         raw = (
             "env:\n  QG_BASE_SHA: "
             + "a" * 40
-            + "\n  TEST: hidden\n##[endgroup]\nAuthorization: hidden\nhttps://example.org/?sig=hidden\nweb/src/app.ts: Missing lines 87\n"
+            + "\n  TEST: hidden\n##[endgroup]\nAuthorization: hidden\n"
+            "https://example.org/?sig=hidden\nweb/src/app.ts: Missing lines 87\n"
         ).encode()
         with (
             patch.object(bridge, "api", side_effect=[run, jobs, run, jobs]),
             patch.object(bridge, "download", return_value=raw) as download,
         ):
-            with self.assertRaises(ValueError):
+            try:
                 bridge.evidence(17, {"job": 23})
+            except ValueError:
+                pass
+            else:
+                self.fail("Accepted a job outside the run")
             download.assert_not_called()
             result = bridge.evidence(17, {"job": 22})
-            self.assertNotIn("hidden", str(result))
-            self.assertEqual(bridge.doc(result["job"])["base_sha"], "a" * 40)
-            self.assertIn("Missing lines 87", str(result))
+            if "hidden" in str(result):
+                self.fail("Leaked sensitive log content")
+            if bridge.doc(result["job"])["base_sha"] != "a" * 40:
+                self.fail("Incorrect base SHA")
+            if "Missing lines 87" not in str(result):
+                self.fail("Missing coverage diagnostic")
 
     def test_foreign_report(self) -> None:
         """A job cannot nominate a report from another workflow run."""
@@ -202,20 +210,26 @@ class ReleaseTest(unittest.TestCase):
             patch.object(bridge, "api", return_value={"workflow_run": {"id": 42}}),
             patch.object(bridge, "download") as download,
         ):
-            with self.assertRaises(ValueError):
+            try:
                 bridge.annotations(
                     17, "Artifact quality-result-color-1 successfully finalized. Artifact ID 89"
                 )
+            except ValueError:
+                pass
+            else:
+                self.fail("Accepted a report from another run")
             download.assert_not_called()
 
     def test_actionable_failure(self) -> None:
         """Preserve the reason immediately before an exit code, not passing test titles."""
         raw = (
-            "✓ failed test handled\n" * 50
-            + "web/src/x.ts: Missing lines 1,3\nProduction rollout is not confirmed; reconcile before releasing\n##[error]Process completed with exit code 1."
+            "✓ failed test handled\n" * 50 + "web/src/x.ts: Missing lines 1,3\n"
+            "Production rollout is not confirmed; reconcile before releasing\n"
+            "##[error]Process completed with exit code 1."
         ).encode()
         job: dict[str, object] = {"id": 17}
         with patch.object(bridge, "download", return_value=raw):
             bridge.diagnostics(1, job)
-        self.assertIn("Missing lines 1,3", str(job["errors"]))
-        self.assertIn("Production rollout is not confirmed", str(job["errors"]))
+        for reason in ("Missing lines 1,3", "Production rollout is not confirmed"):
+            if reason not in str(job["errors"]):
+                self.fail(f"Missing failure context: {reason}")
