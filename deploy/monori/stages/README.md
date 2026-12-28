@@ -32,7 +32,7 @@ Prove external bank access is denied and that Dev has no production secrets.
 ## Prestable
 
 **All edits are real.** Do not expose this host or supply database access until
-shared-write approval, restore rehearsal, two-version compatibility, isolated
+shared-write approval, two-version compatibility, isolated
 SSO and an audited single sync owner are complete. Provision the dedicated
 `socrat-monori-prestable` OIDC client, callback and separate secret. Keep the existing identity issuer and verify account links. No operator
 allowlist: ordinary account holders must be able to use their existing identity.
@@ -42,6 +42,9 @@ registration, password and token restrictions before exposure.
 Use dedicated claims. The chart never runs a Prestable schema job. It requires
 the target revision to be present already. Do not copy the production sync
 volume, start a duplicate worker against live state or run Playwright here.
+Require a backend with `MONORI_CONNECTIONS_READ_ONLY=1` support. Verify that
+manual scheduling, login, cancellation and credential changes return 403 here
+while the production owner remains responsible for bank synchronization.
 Only non-mutating readiness checks are permitted. A stopped candidate is not
 a request to roll back user data.
 

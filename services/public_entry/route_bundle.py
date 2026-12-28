@@ -87,7 +87,7 @@ def n8n_password_deny() -> Obj:
         "tls": {},
         "entryPoints": ["websecure"],
         "rule": "Host(`n8n.socrat.alchemmist.xyz`) && Method(`POST`) "
-        "&& PathRegexp(`(?i)^/rest/login/?$`)",
+        "&& PathRegexp(`(?i)^/(rest/login|webhook(-test)?/boardgames-covers)/?$`)",
         "priority": 300,
     }
 
