@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 
-root=$(mktemp -d "${TMPDIR:-/tmp}/boardgames-stage.XXXXXXXX")
+root=$(mktemp -d "${TMPDIR:-/tmp}/boardgames-dev.XXXXXXXX")
 trap 'rm -rf -- "${root}"' EXIT
 for role in migrate api; do
   case "${role}" in
@@ -19,7 +19,7 @@ for role in migrate api; do
     exit 1
   fi
   {
-    printf '%s\n' '[boardgames]' 'host=boardgames-stage-rw.boardgames-stage.svc' 'dbname=boardgames'
+    printf '%s\n' '[boardgames]' 'host=boardgames-dev-rw.boardgames-dev.svc' 'dbname=boardgames'
     printf 'user=%s\npassword=' "${user}"
     cat "${dir}/password"
     printf '\n'
