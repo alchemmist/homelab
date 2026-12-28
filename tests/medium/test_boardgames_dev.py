@@ -20,6 +20,43 @@ def render(namespace: str, *settings: str) -> str:
     )
 
 
+def test_bootstrap_scope() -> None:
+    """Only the namespace reconciles automatically; the API stays unregistered."""
+    root = CHART.parents[1]
+    apps = root / "deploy/argocd/apps"
+    for component in ("namespace", "database"):
+        name = f"{DEV}-{component}"
+        application = yaml.safe_load((apps / f"{name}.yaml").read_text())
+        assert application["metadata"] == {"name": name, "namespace": "argocd"}
+        spec = application["spec"]
+        assert spec["destination"] == {"namespace": DEV, "server": "https://kubernetes.default.svc"}
+        assert spec["source"] == {
+            "repoURL": "https://github.com/alchemmist/homelab.git",
+            "targetRevision": "main",
+            "path": f"deploy/{DEV}/{component}",
+        }
+        policy = spec["syncPolicy"]
+        assert policy["syncOptions"] == ["FailOnSharedResource=true"]
+        resources = [
+            doc
+            for path in (root / spec["source"]["path"]).glob("*.yaml")
+            for doc in yaml.safe_load_all(path.read_text())
+        ]
+        if component == "database":
+            assert "automated" not in policy
+            assert sorted(doc["kind"] for doc in resources) == ["Cluster", "NetworkPolicy"]
+            assert all(doc["metadata"]["namespace"] == DEV for doc in resources)
+        else:
+            assert policy["automated"] == {"prune": False, "selfHeal": True}
+            (namespace,) = resources
+            assert namespace["kind"] == "Namespace"
+            assert namespace["metadata"]["name"] == DEV
+            assert (
+                namespace["metadata"]["annotations"]["argocd.argoproj.io/sync-options"]
+                == "Prune=false,Delete=false"
+            )
+
+
 def test_empty_password_fails_closed(tmp_path: Path) -> None:
     """Reject a successful generator that returns no entropy and clean up."""
     generator = tmp_path / "openssl"
@@ -155,7 +192,7 @@ def test_dev_release() -> None:
     for kind, role in (("Deployment", "api"), ("Job", "migrate")):
         pod = objects[kind]["spec"]["template"]["spec"]
         assert pod["automountServiceAccountToken"] is False
-        assert pod["imagePullSecrets"] == [{"name": "boardgames-api-ghcr"}]
+        assert "imagePullSecrets" not in pod
         (container,) = pod["containers"]
         assert container["image"] == f"ghcr.io/antropophag/my-boardgames-api@{DIGEST}"
         env = {entry["name"]: entry for entry in container["env"]}
