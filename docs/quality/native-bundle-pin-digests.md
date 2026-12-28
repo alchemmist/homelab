@@ -6,16 +6,6 @@ measured delta its render digest moved on and the reviewed reason; no
 image, port, probe, arg, env, mount, volume, selector, credential
 reference or object set changed unless the text says otherwise.
 
-## OpenHands release bridge Python checks
-
-The Python fixes in `b1762caf9` move the OpenHands render digest from
-`ada30712ef1f` to `2f5aaf5014ab`. Of 38 objects, only the `release-bridge`
-ConfigMap's `data.release_bridge.py` and the matching Deployment pod template's
-`code-sha` annotation differ. Restoring `charts/openhands/files/steward/release_bridge.py`
-from `b1762caf9^` in a temporary chart copy and rendering with the same
-`deploy/openhands/values.yaml` reproduces the previous digest exactly. No
-public routes or access policies changed.
-
 ## LiteLLM Muse profiles
 
 In `9f67d2a41`, adding `muse-auto` and `muse-turbo` to the proxy model
