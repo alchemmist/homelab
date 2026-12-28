@@ -40,7 +40,7 @@ MULTI = {
     "rancher": "72eaaeb81fa7b57f90b5357d63618de5ddf03edf16b70ece01108e6967d37633",
 }
 PINS = {
-    "openhands": "b0b6df4925e814a80d26ec3b6367ebda8b10600312589d132d20250380bcfdbf",
+    "openhands": "42763d376ed4b62f71adcfa73851ded88ab3ac844351e0f9c7c83c0bcb8e0fb3",
     "spi-triage": "c8d2c457c60edf58189b7edc909667c6ec32f3a03557fa2b4ed0bc0aaa6fd9a8",
     "grafana": "51f516e4852992cc34adabb4801a6d3ce733b2d29fc2ffdffd35ee8b11f3e5b3",
     "rancher": "4ff364e20d92e5ff237b144100eefb9da034349ed6fe90ead2d4a30f82837f31",

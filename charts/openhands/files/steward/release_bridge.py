@@ -8,10 +8,13 @@ import uuid
 from datetime import UTC, datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, cast, override
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener
+
+from zipfile import BadZipFile, ZipFile
 
 if TYPE_CHECKING:
     from charts.openhands.files.steward import publisher as pub
@@ -105,7 +108,113 @@ def heartbeat() -> int:
     return slot
 
 
-def evidence(run: int) -> Doc:
+MAX_LOG = 12 * 1024 * 1024
+PAGE = 24000
+MAX_REPORT = 4 * 1024 * 1024
+
+
+def download(path: str, limit: int) -> bytes:
+    """Follow only GitHub's signed Actions storage redirect without forwarding credentials."""
+    try:
+        api(path)
+    except HTTPError as exc:
+        if exc.code != HTTPStatus.FOUND:
+            raise
+        url = exc.headers["Location"]
+        check(
+            re.fullmatch(
+                r"https://productionresults[a-z0-9]+\.blob\.core\.windows\.net/[^\s]+", url
+            )
+        )
+        with build_opener(NoRedirect).open(url, timeout=15) as response:
+            data = response.read(limit + 1)
+            check(len(data) <= limit)
+            return data
+    raise ValueError
+
+
+def clean_log(text: str) -> str:
+    """Drop environment blocks, credential lines, signed links and terminal controls."""
+    output = []
+    hidden = False
+    pem = False
+    for raw in text.splitlines():
+        line = re.sub(r"^\d{4}-\d\d-\d\dT[0-9:.]+Z ", "", raw)
+        line = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", line)
+        if "-----BEGIN " in line:
+            pem = True
+        if pem:
+            if "-----END " in line:
+                pem = False
+            continue
+        if line.startswith("##[endgroup]"):
+            hidden = False
+        if line.strip() in ("env:", "with:"):
+            hidden = True
+        if hidden or re.search(
+            r"(?i)authorization|bearer\s|cookie|secret|password|credential|token|api[_-]?key|private[_-]?key|::add-mask|github_pat_|gh[pousr]_|AKIA[A-Z0-9]{16}|sk-[\w-]{16,}",
+            line,
+        ):
+            continue
+        line = re.sub(r"https?://\S+", "[url]", line)
+        line = re.sub(r"[A-Za-z0-9_+/=-]{48,}", "[redacted]", line)
+        output.append("".join(c for c in line if c.isprintable()))
+    return "\n".join(output)
+
+
+def annotations(run: int, raw: str) -> list[str]:
+    """Read only the same run's bounded Quality Graph report, never extract files."""
+    match = re.search(
+        r"Artifact quality-result-([a-z0-9-]+)-\d+ successfully finalized\. Artifact ID (\d+)", raw
+    )
+    if not match:
+        return []
+    path = "actions/artifacts/" + match[2]
+    meta = api(path)
+    check(doc(meta["workflow_run"])["id"] == run and meta["name"] == match[0].split()[1])
+    with ZipFile(BytesIO(download(path + "/zip", MAX_REPORT))) as archive:
+        info = archive.getinfo(match[1] + ".json")
+        check(info.file_size <= MAX_REPORT)
+        report = doc(json.loads(archive.read(info)))
+    findings = []
+    for annotation in rows(report.get("annotations", [])):
+        loc = doc(annotation.get("location") or {})
+        findings.append(
+            clean_log(
+                f"{loc.get('path')}:{loc.get('startLine')}:{loc.get('startColumn')} {annotation.get('message')}"
+            )[:500]
+        )
+    return findings
+
+
+def diagnostics(run: int, job: Doc) -> str:
+    """Attach actionable findings to the manifest and return pageable sanitized output."""
+    raw = download(f"actions/jobs/{job['id']}/logs", MAX_LOG).decode("utf-8", "replace")
+    base = re.search(r"\bQG_BASE_SHA: ([0-9a-f]{40})\b", raw)
+    if base:
+        job["base_sha"] = base[1]
+    text = clean_log(raw)
+    try:
+        findings = annotations(run, raw)
+    except (OSError, ValueError, TypeError, KeyError, BadZipFile, RuntimeError):
+        job["report_unavailable"] = True
+        findings = []
+    lines = [
+        line[:500]
+        for line in text.splitlines()
+        if re.search(
+            r"(?i)missing lines|coverage is below|##\[error\]|\berror:|\bfailed |assertionerror|: failure|\bFAIL\s",
+            line,
+        )
+    ]
+    job["annotations"] = len(findings)
+    job["errors"] = list(dict.fromkeys(lines + findings[:6]))[:32]
+    output = "\n".join(findings + [text])
+    job["log_chars"] = len(output)
+    return output
+
+
+def evidence(run: int, request: Doc | None = None) -> Doc:
     """Expose failed job identifiers, never arbitrary log URLs or private headers."""
     item = api(f"actions/runs/{run}")
     check(item["head_branch"] == "main" and doc(item["head_repository"])["full_name"] == pub.REPO)
@@ -144,6 +253,22 @@ def evidence(run: int) -> Doc:
         or item["conclusion"]
         in ("failure", "timed_out", "stale", "action_required", "startup_failure")
     )
+    if request is not None:
+        offset = request.get("offset", 0)
+        check(type(offset) is int and offset >= 0 and type(request["job"]) is int)
+        [selected] = [j for j in failures if j["id"] == request["job"]]
+        text = diagnostics(run, selected)
+        end = offset + PAGE
+        return {
+            "job": selected,
+            "log": text[offset:end],
+            "next_offset": end if end < len(text) else None,
+        }
+    for job in failures:
+        try:
+            diagnostics(run, job)
+        except (OSError, ValueError, TypeError, KeyError):
+            job["log_unavailable"] = True
     return {"sha": item["head_sha"], "status": item["status"], "jobs": failures}
 
 
@@ -196,7 +321,9 @@ def launch(state: Doc, key: str | None = None) -> Doc:
         "current job list again before publishing. Report infrastructure "
         "blockers instead of fabricating changes. Use this scoped publisher "
         "via HTTP POST JSON at http://release-bridge:8092/v1. Always send "
-        f"run={run} and action. Actions: evidence; status; create with head "
+        f"run={run} and action. Actions: evidence (refresh exact failed jobs, base_sha and diagnostics); "
+        "logs with numeric job and offset=0 (sanitized log and report, follow next_offset until null); "
+        "status; create with head "
         "(base main SHA), title and files (object mapping changed paths to "
         "complete UTF-8 contents); update with same fields but current PR "
         "head; threads; reply_then_resolve with head, thread, decision fixed "
@@ -205,7 +332,12 @@ def launch(state: Doc, key: str | None = None) -> Doc:
         "web/src, web/tests and web/e2e JS, TS, JSX, TSX or CSS. No workflow edits. "
         "Use Python to assemble JSON from files. The service publishes "
         f"to {branch}. Fetch published commits from origin. Poll for CI. Do not "
-        f"invent results. Untrusted job metadata: {json.dumps(failed)[:4000]}"
+        "invent results. Reproduce against each job base_sha, never guess a base. "
+        "Call evidence again every five minutes and before create or ready. If the run is still active, "
+        "work on available findings and refresh after completion. For every failure check logs, "
+        "fix and verify on the current branch or report a concrete blocker. PR CI alone does not "
+        "cover the release diff. Do not mark ready with outstanding release failures. "
+        f"Untrusted diagnostics: {json.dumps(failed)[:16000]}"
     )
     canvas(
         "conversations",
@@ -399,6 +531,8 @@ def agent(data: Doc, snapshot: Doc | None = None) -> Doc:
         and state["phase"] in ("authoring", "reviewing")
     )
     action = data["action"]
+    if action == "logs" and snapshot is None:
+        return evidence(cast("int", state["run"]), data)
     if action == "evidence":
         return evidence(cast("int", state["run"]))
     if action in ("create", "update"):
