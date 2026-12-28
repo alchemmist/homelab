@@ -7,6 +7,7 @@ import tomllib
 from pathlib import Path
 
 import yaml
+
 from ci.quality.closed_root_backend import view
 from ci.quality.common import command
 from ci.quality.public_web import CATALOG, ROOT
@@ -54,7 +55,8 @@ def owner() -> tuple[str, str, str]:
     ns = "argocd"
     host = ingress["hostname"]
     if (
-        ingress["enabled"] is not True
+        not isinstance(host, str)
+        or ingress["enabled"] is not True
         or ingress["tls"] is not True
         or ingress["ingressClassName"] != "traefik"
         or view(ingress["annotations"]).get("cert-manager.io/cluster-issuer")

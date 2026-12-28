@@ -8,9 +8,7 @@ def main() -> None:
     generated, _ = outputs(inventory())
     for path, content in generated.items():
         if not path.exists() or path.read_text() != content:
-            raise SystemExit(
-                "Generated alert graph file differs: " + str(path.relative_to(ROOT))
-            )
+            raise SystemExit("Generated alert graph file differs: " + str(path.relative_to(ROOT)))
 
 
 if __name__ == "__main__":

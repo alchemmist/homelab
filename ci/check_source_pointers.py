@@ -27,9 +27,7 @@ def inside(root: Path, path: Path) -> Path:
     return path
 
 
-def _gather_refs(
-    name: str, sources: list[dict[str, object]]
-) -> dict[str, dict[str, object]]:
+def _gather_refs(name: str, sources: list[dict[str, object]]) -> dict[str, dict[str, object]]:
     """Collect and validate the file-scoped ref names declared by the sources."""
     refs: dict[str, dict[str, object]] = {}
     for source in sources:
@@ -51,9 +49,7 @@ class _ScanContext(NamedTuple):
     active_values: set[Path]
 
 
-def _local_chart_targets(
-    context: _ScanContext, source: dict[str, object], path: str
-) -> int:
+def _local_chart_targets(context: _ScanContext, source: dict[str, object], path: str) -> int:
     """Validate one local source directory's chart and default values pointers."""
     root, _, name, _, active_values = context
     if Path(path).is_absolute():
@@ -89,26 +85,18 @@ def _commissioned_source(context: _ScanContext, source: dict[str, object]) -> bo
     }:
         return False
     return all(
-        hashlib.sha256(
-            inside(context.root, context.root / path).read_bytes()
-        ).hexdigest()
-        == digest
+        hashlib.sha256(inside(context.root, context.root / path).read_bytes()).hexdigest() == digest
         for path, digest in files.items()
     )
 
 
-def _local_source_targets(
-    context: _ScanContext, source: dict[str, object], path: object
-) -> int:
+def _local_source_targets(context: _ScanContext, source: dict[str, object], path: object) -> int:
     """Validate a local source's chart directory or required ref form."""
     local = source["repoURL"] == context.repo
     if local:
-        if source.get("targetRevision") != "main" and not _commissioned_source(
-            context, source
-        ):
+        if source.get("targetRevision") != "main" and not _commissioned_source(context, source):
             raise ValueError(
-                "Cannot verify non-main local source against current checkout: "
-                + context.name
+                "Cannot verify non-main local source against current checkout: " + context.name
             )
         if path:
             return _local_chart_targets(context, source, cast("str", path))
@@ -187,7 +175,7 @@ def applications(
     if not files:
         msg = "Empty Application inventory"
         raise ValueError(msg)
-    stack_paths = _stack_application_paths(root, directory, files)
+    stack_paths = _stack_application_paths(root, files)
     names: set[tuple[str, str]] = set()
     values_by_owner: dict[tuple[str, str], set[Path]] = {}
     pointers = 0
@@ -199,10 +187,7 @@ def applications(
         if identity in names:
             raise ValueError("Duplicate Application identity: " + file.name)
         names.add(identity)
-        if (
-            stack_paths
-            and stack_paths[file.relative_to(root).as_posix()] != identity[1]
-        ):
+        if stack_paths and stack_paths[file.relative_to(root).as_posix()] != identity[1]:
             raise ValueError("Kosm table name differs from Application: " + file.name)
         active_values = values_by_owner.setdefault(identity, set())
         spec = app["spec"]
@@ -216,15 +201,11 @@ def applications(
         for source in sources:
             path = source.get("path")
             pointers += _local_source_targets(context, source, path)
-            pointers += _value_targets(
-                context, source, local=source["repoURL"] == repo, path=path
-            )
+            pointers += _value_targets(context, source, local=source["repoURL"] == repo, path=path)
     return len(names), pointers, values_by_owner
 
 
-def _stack_application_paths(
-    root: Path, directory: str, files: list[Path]
-) -> dict[str, str]:
+def _stack_application_paths(root: Path, files: list[Path]) -> dict[str, str]:
     """Require the Application catalog to match the explicit Kosm declarations."""
     stack = root / "kosm.toml"
     if not stack.is_file():
@@ -256,19 +237,11 @@ def _stack_values(root: Path, active_values: dict[tuple[str, str], set[Path]]) -
     for name, table in tomllib.loads(stack.read_text()).items():
         if not isinstance(table, dict) or table.get("enabled") is False:
             continue
-        chart, namespace, values = (
-            table.get(key) for key in ("chart", "namespace", "values")
-        )
+        chart, namespace, values = (table.get(key) for key in ("chart", "namespace", "values"))
         if name == "argo-cd" and isinstance(table.get("access"), dict):
             active_values.setdefault(("argocd", name), set()).add(stack)
-        if (
-            isinstance(chart, str)
-            and isinstance(namespace, str)
-            and isinstance(values, str)
-        ):
-            active_values.setdefault((namespace, name), set()).add(
-                inside(root, root / values)
-            )
+        if isinstance(chart, str) and isinstance(namespace, str) and isinstance(values, str):
+            active_values.setdefault((namespace, name), set()).add(inside(root, root / values))
 
 
 class _CurrentValuesBinding(TypedDict):
@@ -323,9 +296,7 @@ def check(root: Path = ROOT) -> tuple[int, int]:
     if c["schemaVersion"] != 1:
         msg = "Unsupported source pointer schema"
         raise ValueError(msg)
-    root_application = yaml.safe_load(
-        inside(root, root / c["rootApplication"]).read_text()
-    )
+    root_application = yaml.safe_load(inside(root, root / c["rootApplication"]).read_text())
     source = root_application["spec"]["source"]
     if (
         source["repoURL"] != c["repoURL"]
@@ -334,9 +305,7 @@ def check(root: Path = ROOT) -> tuple[int, int]:
     ):
         msg = "Root Application no longer owns the checked source directory"
         raise ValueError(msg)
-    count, pointers, active_values = applications(
-        root, c["applicationDirectory"], c["repoURL"]
-    )
+    count, pointers, active_values = applications(root, c["applicationDirectory"], c["repoURL"])
     _stack_values(root, active_values)
     for name in c["documents"]:
         _document_links(root, name)

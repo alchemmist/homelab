@@ -137,9 +137,7 @@ def render_owner(owner: str) -> list[dict[str, object]]:
     source = cast("dict[str, object] | None", spec.get("source"))
     if source is None:
         sources = cast("list[dict[str, object]]", spec["sources"])
-        source = next(
-            s for s in sources if str(s.get("path", "")).startswith("charts/")
-        )
+        source = next(s for s in sources if str(s.get("path", "")).startswith("charts/"))
     helm = cast("dict[str, object]", source.get("helm", {}))
     chart = ROOT / cast("str", source["path"])
     args = [
@@ -156,9 +154,7 @@ def render_owner(owner: str) -> list[dict[str, object]]:
         args += ["-f", str(chart / filename)]
     return [
         doc
-        for doc in yaml.safe_load_all(
-            subprocess.check_output(args, cwd=ROOT, text=True)
-        )
+        for doc in yaml.safe_load_all(subprocess.check_output(args, cwd=ROOT, text=True))
         if isinstance(doc, dict) and doc.get("kind") == "PrometheusRule"
     ]
 
@@ -189,8 +185,7 @@ def _grafana_entry(path: Path, rule: dict[str, object]) -> dict[str, object]:
     queries = [
         str(cast("dict[str, object]", q["model"])["expr"])
         for q in cast("list[dict[str, object]]", rule["data"])
-        if isinstance(q.get("model"), dict)
-        and cast("dict[str, object]", q["model"]).get("expr")
+        if isinstance(q.get("model"), dict) and cast("dict[str, object]", q["model"]).get("expr")
     ]
     if not queries:
         raise ValueError("Grafana rule missing real metric query: " + str(rule["uid"]))
@@ -242,9 +237,7 @@ def inventory() -> list[dict[str, object]]:
     ]:
         rules.extend(
             _grafana_entry(path, rule)
-            for rule in cast(
-                "list[dict[str, object]]", json.loads(path.read_text())["rules"]
-            )
+            for rule in cast("list[dict[str, object]]", json.loads(path.read_text())["rules"])
         )
     return rules
 
@@ -336,17 +329,15 @@ def build(
     _validate_panel_ids(panel_ids)
     grouped: defaultdict[tuple[str, str], list[dict[str, object]]] = defaultdict(list)
     for item in rules:
-        grouped[
-            (str(item["owner"]), str(cast("dict[str, object]", item["rule"])["alert"]))
-        ].append(item)
+        grouped[(str(item["owner"]), str(cast("dict[str, object]", item["rule"])["alert"]))].append(
+            item
+        )
     dashboards: dict[str, dict[str, object]] = {}
     mappings: defaultdict[str, dict[str, object]] = defaultdict(dict)
     rows: list[dict[str, object]] = []
     for (owner, name), variants in sorted(grouped.items()):
         group = str(variants[0]["group"])
-        uid = (
-            "alerts-" + hashlib.sha256((owner + "/" + group).encode()).hexdigest()[:16]
-        )
+        uid = "alerts-" + hashlib.sha256((owner + "/" + group).encode()).hexdigest()[:16]
         dashboard = dashboards.setdefault(
             uid,
             {
@@ -396,10 +387,7 @@ def build(
                     "thresholds": {
                         "mode": "absolute",
                         "steps": [{"color": "green", "value": None}]
-                        + [
-                            {"color": "gray", "value": t}
-                            for t in sorted(set(thresholds))
-                        ],
+                        + [{"color": "gray", "value": t} for t in sorted(set(thresholds))],
                     },
                 },
                 "overrides": [],
@@ -496,9 +484,7 @@ KUBE_PROMETHEUS_OWNERS = (
 )
 
 
-def _kube_prometheus_value(
-    owner: str, mapping: "dict[str, object]"
-) -> "dict[str, object]":
+def _kube_prometheus_value(owner: str, mapping: "dict[str, object]") -> "dict[str, object]":
     """Render annotation overrides layered on kube-prometheus-stack defaults.
 
     Helm replaces lists, so every original field/group/recording rule is
@@ -526,9 +512,7 @@ def _kube_prometheus_value(
             for group in cast("list[dict[str, object]]", resource.get("groups", [])):
                 for rule in cast("list[dict[str, object]]", group.get("rules", [])):
                     if rule.get("alert") in mapping:
-                        annotations = cast(
-                            "dict[str, object]", rule.setdefault("annotations", {})
-                        )
+                        annotations = cast("dict[str, object]", rule.setdefault("annotations", {}))
                         annotations["spi_graphs"] = json.dumps(
                             mapping[str(rule["alert"])], separators=(",", ":")
                         )
@@ -610,9 +594,7 @@ def outputs(
     dashboards, mappings, rows = build(
         rules, cast("dict[str, dict[str, int]]", registry["dashboards"])
     )
-    result: dict[Path, str] = {
-        registry_path: json.dumps(registry, indent=2, sort_keys=True) + "\n"
-    }
+    result: dict[Path, str] = {registry_path: json.dumps(registry, indent=2, sort_keys=True) + "\n"}
     for uid, dashboard in dashboards.items():
         result[ROOT / "charts/monitoring-k3s/alert-dashboards" / f"{uid}.json"] = (
             json.dumps(dashboard, indent=2) + "\n"
@@ -639,16 +621,13 @@ def outputs(
         else:
             value = {
                 "alertGraphAnnotations": {
-                    name: json.dumps(spec, separators=(",", ":"))
-                    for name, spec in mapping.items()
+                    name: json.dumps(spec, separators=(",", ":")) for name, spec in mapping.items()
                 }
             }
         if owner == "lms":
             value = {**value, "lms-database-ha": value}
         directory = ROOT / (
-            "deploy/platform/rancher/public-entry"
-            if owner == "rancher"
-            else "charts/" + owner
+            "deploy/platform/rancher/public-entry" if owner == "rancher" else "charts/" + owner
         )
         result[directory / "alert-graphs.values.yaml"] = (
             "# Generated by scripts/alert_graphs.py; conditions and routing unchanged.\n"
@@ -670,9 +649,7 @@ def main() -> None:
         path = ROOT / relative
         obj = cast("dict[str, object]", json.loads(path.read_text()))
         for rule in cast("list[dict[str, object]]", obj["rules"]):
-            spec = cast(
-                "dict[str, object]", mappings["grafana-managed"][str(rule["title"])]
-            )
+            spec = cast("dict[str, object]", mappings["grafana-managed"][str(rule["title"])])
             annotations = cast("dict[str, object]", rule.setdefault("annotations", {}))
             annotations["spi_graphs"] = json.dumps(spec, separators=(",", ":"))
             graphs = cast("list[dict[str, object]]", spec["graphs"])

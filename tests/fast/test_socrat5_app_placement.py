@@ -34,8 +34,7 @@ class VMApplicationPlacementTests(unittest.TestCase):
         assert recovery["name"] == "n8n-recovery-20261114"
         assert recovery["nodeName"] == "socrat-1"
         assert (
-            recovery["path"]
-            == "/home/alchemmist/.local/share/homelab/n8n-recovery-20261114/data"
+            recovery["path"] == "/home/alchemmist/.local/share/homelab/n8n-recovery-20261114/data"
         )
 
     def test_pr_agent_uses_vm_and_preserves_secret_identity(self) -> None:

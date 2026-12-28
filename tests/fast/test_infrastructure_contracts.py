@@ -64,9 +64,7 @@ class InfrastructureContracts(unittest.TestCase):
             path.write_text(
                 "hostAliases:\n  - ip: 10.43.218.222\n    hostnames: [auth.socrat.alchemmist.xyz]\n"
             )
-            c["issuerTransport"]["consumers"].append(
-                {"file": name, "path": ["hostAliases"]}
-            )
+            c["issuerTransport"]["consumers"].append({"file": name, "path": ["hostAliases"]})
         (root / "deploy/contracts/infrastructure.json").write_text(json.dumps(c))
         return root
 
@@ -88,9 +86,7 @@ class InfrastructureContracts(unittest.TestCase):
             root = self.fixture(d)
             c = json.loads((root / "deploy/contracts/infrastructure.json").read_text())
             first = root / c["issuerTransport"]["consumers"][0]["file"]
-            first.write_text(
-                first.read_text().replace("10.43.218.222", "10.43.218.223")
-            )
+            first.write_text(first.read_text().replace("10.43.218.222", "10.43.218.223"))
             last = root / c["issuerTransport"]["consumers"][-1]["file"]
             last.write_text(
                 last.read_text().replace(
@@ -131,9 +127,7 @@ class InfrastructureContracts(unittest.TestCase):
                 {"file": first["file"], "path": ["contractTestAliases"]}
             )
             config.write_text(json.dumps(c))
-            assert contract.check(root, write=True) == len(
-                c["issuerTransport"]["consumers"]
-            )
+            assert contract.check(root, write=True) == len(c["issuerTransport"]["consumers"])
             assert p.read_text() == expected
 
     def test_scope_widening_not_regenerated(self) -> None:
@@ -156,9 +150,7 @@ class InfrastructureContracts(unittest.TestCase):
             root = self.fixture(d)
             p = root / "ansible/inventory/hosts.yml"
             p.write_text(
-                p.read_text().replace(
-                    "ansible_host: 10.250.0.41", "ansible_host: 10.250.0.99"
-                )
+                p.read_text().replace("ansible_host: 10.250.0.41", "ansible_host: 10.250.0.99")
             )
             with pytest.raises(ValueError, match="Inventory endpoint drift: socrat-5"):
                 contract.check(root)
@@ -178,8 +170,7 @@ class InfrastructureContracts(unittest.TestCase):
                 for node in tree.body
                 if isinstance(node, ast.Assign)
                 and any(
-                    isinstance(target, ast.Name) and target.id == "FRONT"
-                    for target in node.targets
+                    isinstance(target, ast.Name) and target.id == "FRONT" for target in node.targets
                 )
             ]
             assert len(front) == 1
@@ -188,9 +179,7 @@ class InfrastructureContracts(unittest.TestCase):
             mutated = ast.unparse(tree) + "\n"
             assert ast.dump(ast.parse(original)) != ast.dump(ast.parse(mutated))
             p.write_text(mutated)
-            before = {
-                path: path.read_bytes() for path in root.rglob("*") if path.is_file()
-            }
+            before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
             with pytest.raises(ValueError, match="Fixed relay topology drift"):
                 contract.check(root, write=True)
             assert before == {path: path.read_bytes() for path in before}
@@ -242,21 +231,10 @@ class InfrastructureContracts(unittest.TestCase):
     def test_bootstrap_reads_values_from_the_stack(self) -> None:
         """Check that the legacy bootstrap renders values from the same TOML."""
         play = yaml.safe_load((ROOT / "ansible/playbooks/argocd.yml").read_text())[0]
-        read = next(
-            task
-            for task in play["tasks"]
-            if task.get("register") == "argocd_stack_values"
-        )
-        copy = next(
-            task
-            for task in play["tasks"]
-            if task["name"] == "Copy Argo CD chart values"
-        )
+        read = next(task for task in play["tasks"] if task.get("register") == "argocd_stack_values")
+        copy = next(task for task in play["tasks"] if task["name"] == "Copy Argo CD chart values")
         assert read["delegate_to"] == "localhost"
-        assert (
-            copy["ansible.builtin.copy"]["content"]
-            == "{{ argocd_stack_values.stdout }}"
-        )
+        assert copy["ansible.builtin.copy"]["content"] == "{{ argocd_stack_values.stdout }}"
 
 
 if __name__ == "__main__":

@@ -33,9 +33,7 @@ def rendered(*extra: str | Path) -> dict[tuple[object, ...], dict[str, object]]:
     result: dict[tuple[object, ...], dict[str, object]] = {}
     for row in rows:
         meta = cast("dict[str, object]", row["metadata"])
-        result[
-            (row["apiVersion"], row["kind"], meta.get("namespace"), meta["name"])
-        ] = row
+        result[(row["apiVersion"], row["kind"], meta.get("namespace"), meta["name"])] = row
     assert len(result) == len(rows)
     return result
 
@@ -57,9 +55,7 @@ def test_extra_mount_changes_only_worker_and_preserves_every_other_object() -> N
         if r["kind"] == "Deployment"
         and cast("dict[str, object]", r["metadata"])["name"] == "authentik-worker"
     ]
-    template = cast(
-        "dict[str, object]", cast("dict[str, object]", worker["spec"])["template"]
-    )
+    template = cast("dict[str, object]", cast("dict[str, object]", worker["spec"])["template"])
     spec = cast("dict[str, object]", template["spec"])
     containers = cast("list[dict[str, object]]", spec["containers"])
     (container,) = [c for c in containers if c["name"] == "worker"]

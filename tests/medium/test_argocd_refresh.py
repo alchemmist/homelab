@@ -22,18 +22,13 @@ class ArgoRefreshTests(unittest.TestCase):
         assert stack["authentik"]["url"] == "https://auth.socrat.alchemmist.xyz"
         source = (ROOT / "ansible/roles/argocd_oidc/files/configure.py").read_text()
         assert 'required=["openid","profile","email","offline_access"]' in source
-        assert (
-            '"access_token_validity":"minutes=5","refresh_token_validity":"hours=8"'
-            in source
-        )
+        assert '"access_token_validity":"minutes=5","refresh_token_validity":"hours=8"' in source
 
     def test_backend_certificate_verification_is_enabled(self) -> None:
         """Require the named backend certificate and refuse skipped verification."""
         v = yaml.safe_load((ROOT / "deploy/argocd/server-transport.yaml").read_text())
         assert v["metadata"]["namespace"] == "argocd"
-        assert (
-            v["metadata"]["labels"]["homelab.alchemmist.xyz/edge-transport"] == "argocd"
-        )
+        assert v["metadata"]["labels"]["homelab.alchemmist.xyz/edge-transport"] == "argocd"
         assert v["spec"]["serverName"] == "argocd.socrat.alchemmist.xyz"
         assert not v["spec"]["insecureSkipVerify"]
 

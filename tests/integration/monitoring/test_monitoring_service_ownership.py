@@ -40,9 +40,7 @@ OWNERS = {
     "monitoring-k3s": ("charts/monitoring-k3s", "monitoring-k3s"),
 }
 
-OWNERS.update(
-    {name: ("charts/" + name, "kube-prometheus-stack") for name in COMPONENTS}
-)
+OWNERS.update({name: ("charts/" + name, "kube-prometheus-stack") for name in COMPONENTS})
 
 
 @cache
@@ -111,9 +109,7 @@ def key(d: dict[str, object]) -> str:
 
 def digest(d: dict[str, object]) -> str:
     """Return the stable sha256 digest of a rendered document."""
-    return hashlib.sha256(
-        json.dumps(d, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
+    return hashlib.sha256(json.dumps(d, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def normalized(source: object) -> dict[str, object]:
@@ -121,9 +117,7 @@ def normalized(source: object) -> dict[str, object]:
     d: dict[str, object] = json.loads(json.dumps(source))
     name = _mapping(d["metadata"])["name"]
     if d["kind"] == "Deployment" and name == "kube-prometheus-stack-grafana":
-        _mapping_path(d, "spec", "template", "metadata", "annotations").pop(
-            "checksum/config", None
-        )
+        _mapping_path(d, "spec", "template", "metadata", "annotations").pop("checksum/config", None)
         spec = _mapping_path(d, "spec", "template", "spec")
         for c in _documents(spec["containers"]):
             c["env"] = [
@@ -145,9 +139,7 @@ def normalized(source: object) -> dict[str, object]:
 
 
 def test_existing_resources_have_one_service_owner_and_preserved_payload() -> None:
-    fixture = json.loads(
-        (ROOT / "tests/fixtures/monitoring-split-contract.json").read_text()
-    )
+    fixture = json.loads((ROOT / "tests/fixtures/monitoring-split-contract.json").read_text())
     actual = {}
     for owner, (path, release) in OWNERS.items():
         for d in render(path, release):
@@ -163,9 +155,7 @@ def test_existing_resources_have_one_service_owner_and_preserved_payload() -> No
         owner, d = actual[k]
         assert owner == expected["owner"], k
         digest_value = (
-            expected["normalizedSha256"]
-            if "normalizedSha256" in expected
-            else expected["sha256"]
+            expected["normalizedSha256"] if "normalizedSha256" in expected else expected["sha256"]
         )
         assert digest(normalized(d)) == digest_value, k
 
@@ -213,15 +203,12 @@ def test_grafana_native_sso_and_no_anonymous_access_are_declarative() -> None:
             and _mapping(d["metadata"])["name"] == "kube-prometheus-stack-grafana"
         )
     )
-    assert (
-        "client_secret = $__file{/etc/grafana/secrets/authentik/client-secret}"
-        in _text(_mapping(grafana_config["data"])["grafana.ini"])
+    assert "client_secret = $__file{/etc/grafana/secrets/authentik/client-secret}" in _text(
+        _mapping(grafana_config["data"])["grafana.ini"]
     )
     assert v["deploymentStrategy"]["type"] == "Recreate"
     assert v["nodeSelector"] == {}
-    dependency = yaml.safe_load(
-        (ROOT / "charts/grafana/charts/grafana/Chart.yaml").read_text()
-    )
+    dependency = yaml.safe_load((ROOT / "charts/grafana/charts/grafana/Chart.yaml").read_text())
     assert dependency["version"] == "14.5.0"
 
 
@@ -256,8 +243,7 @@ def test_each_backend_owns_its_config_without_changing_config_bytes() -> None:
         spec = _mapping_path(dep, "spec", "template", "spec")
         volumes = {v["name"]: v for v in _documents(spec["volumes"])}
         assert (
-            _mapping(volumes["config"]["configMap"])["name"]
-            == _mapping(config["metadata"])["name"]
+            _mapping(volumes["config"]["configMap"])["name"] == _mapping(config["metadata"])["name"]
         )
         assert _mapping(volumes["tls"]["secret"])["secretName"] == "otel-tls-backends"
         if name == "loki":
@@ -321,9 +307,7 @@ def test_legacy_monitoring_installer_fails_before_roles_under_gitops() -> None:
         "tasks_from": "gitops-guard.yml",
     }
     assert guard["tags"] == ["always"]
-    tasks = yaml.safe_load(
-        (ROOT / "ansible/roles/monitoring_stack/tasks/main.yml").read_text()
-    )
+    tasks = yaml.safe_load((ROOT / "ansible/roles/monitoring_stack/tasks/main.yml").read_text())
     assert tasks[0]["ansible.builtin.import_tasks"] == "gitops-guard.yml"
     checks = yaml.safe_load(
         (ROOT / "ansible/roles/monitoring_stack/tasks/gitops-guard.yml").read_text()

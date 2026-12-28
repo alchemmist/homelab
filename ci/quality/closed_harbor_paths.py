@@ -12,7 +12,9 @@ import json
 import sys
 
 import yaml
+
 from ci.quality.closed_root_backend import view
+from ci.quality.native_values import harbor_values
 from ci.quality.public_path_rule import source_priority
 from ci.quality.public_web import CATALOG, ROOT
 
@@ -27,9 +29,6 @@ ANNOTATIONS = {
     "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
     "traefik.ingress.kubernetes.io/router.tls": "true",
 }
-
-
-from ci.quality.native_values import harbor_values
 
 
 def owner_settings() -> str:
