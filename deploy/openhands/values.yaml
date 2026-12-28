@@ -2,7 +2,7 @@
 fullnameOverride: openhands
 image:
   repository: ghcr.io/openhands/agent-canvas
-  tag: 1.43.0@sha256:bcdbb3fb9610f14eda67f39fc609f162ad8c3c28697d6ff3f4adae55c15c3f1d
+  tag: 1.60.0@sha256:79aa3f1fc18b0dce1d21f075e57c7530ab8fd790ec9b1d68c5388a9cbdb54d1b
 serviceAccount:
   automountServiceAccountToken: false
 rbac:
@@ -62,6 +62,7 @@ oidc:
 
 # QA-only publisher. Mutation reports and issue-509 writes are retired.
 monoriPublisher: true
+releaseBridge: true
 
 # Owner explicitly requested no iteration-count stop for main agents, task workers or goals.
 unlimitedIterations: true

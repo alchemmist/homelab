@@ -1,0 +1,59 @@
+# Monori release-stage activation
+
+`monori-foundation` creates three isolated namespaces and a single-instance
+Dev database. `monori-dev` syncs through Argo with no public Ingress while
+`internalOnly` is true. Prestable remains outside the recursive application
+root, and its reserved namespace denies all ingress and egress. The chart renders three workloads with the same immutable
+pins. Each stage has its own namespace, ingress, TLS, service account, claims,
+application keys and secret references. The initial pins are a rendering
+baseline, not proof of a release. Update all three from one verified manifest.
+
+## Dev
+
+Provision `monori-dev` and dedicated retained `monori-dev-back` and
+`monori-dev-sync` claims with fresh application keys. Set up a dedicated
+`monori_dev` database on ledger-dev with synthetic data, the existing owner,
+migrator, application and console privilege model, verified TLS and an explicit
+inbound policy for the Dev API and schema job only. Verify the roles cannot
+connect to any real ledger. Do not copy production credentials. Bootstrap a
+supported schema and synthetic reviewer ledger once; never replay bootstrap
+on rollout. The Dev-only hook initializes a pristine database once, refuses an unknown
+nonempty schema, then uses the shared migrator. It rejects a different
+DB or cluster and never downgrades. If Dev is ahead, keep its data and roll
+forward with a compatible image; do not rewrite the schema marker.
+
+Before first sync install network restrictions independently of any PreSync
+hook, set disk/connection limits for the database, and verify edge quotas and
+rate limiting. The chart's namespace quota is **not** a PostgreSQL storage limit.
+Verify DNS, HTTP routing, TLS, image pull, `pg-common-ca` (stage-local CA bundle),
+`monori-postgres`, `monori-pg-migrator`, and `monori-dev-env` in this namespace.
+Prove external bank access is denied and that Dev has no production secrets.
+
+## Prestable
+
+**All edits are real.** Do not expose this host or supply database access until
+shared-write approval, two-version compatibility, isolated
+SSO and an audited single sync owner are complete. Provision the dedicated
+`socrat-monori-prestable` OIDC client, callback and separate secret. Keep the existing identity issuer and verify account links. No operator
+allowlist: ordinary account holders must be able to use their existing identity.
+Do not activate while Production still restricts admission or if ordinary login
+would create a less protected route to the same records. Prove matching login,
+registration, password and token restrictions before exposure.
+Use dedicated claims. The chart never runs a Prestable schema job. It requires
+the target revision to be present already. Do not copy the production sync
+volume, start a duplicate worker against live state or run Playwright here.
+Require a backend with `MONORI_CONNECTIONS_READ_ONLY=1` support. Verify that
+manual scheduling, login, cancellation and credential changes return 403 here
+while the production owner remains responsible for bank synchronization.
+Only non-mutating readiness checks are permitted. A stopped candidate is not
+a request to roll back user data.
+
+## Offline checks
+
+```sh
+for stage in dev prestable; do
+  helm template "monori-$stage" charts/monori -n "monori-$stage" \
+    -f "deploy/monori/stages/$stage.yaml" >/dev/null
+done
+python -m pytest -q tests/fast/test_monori_stages.py
+```

@@ -16,8 +16,8 @@ from typing import cast
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = (
-    "ghcr.io/openhands/agent-canvas:1.43.0"
-    "@sha256:bcdbb3fb9610f14eda67f39fc609f162ad8c3c28697d6ff3f4adae55c15c3f1d"
+    "ghcr.io/openhands/agent-canvas:1.60.0"
+    "@sha256:79aa3f1fc18b0dce1d21f075e57c7530ab8fd790ec9b1d68c5388a9cbdb54d1b"
 )
 
 

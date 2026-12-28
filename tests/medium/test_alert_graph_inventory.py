@@ -46,7 +46,8 @@ class AlertGraphInventoryTests(unittest.TestCase):
                 ROOT / "docs/observability/monitoring/alert-graphs.inventory.json"
             ).read_text()
         )
-        expected_source_rule_count = 226
+        expected_source_rule_count = 227
+        assert sum(r["alert"] == "SocratEtcdVoterStartsClustered" for r in rows) == 1
         assert {r["alert"] for r in rows if r["group"] == "socrat.worker.power"} == {
             "Socrat3OnBattery",
             "Socrat3BatteryLow",

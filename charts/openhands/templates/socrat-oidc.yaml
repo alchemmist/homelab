@@ -63,7 +63,7 @@ spec:
             # oversized split cookies racing rotated refresh tokens in parallel.
             - --session-store-type=redis
             - --redis-connection-url=redis://openhands-oidc-sessions.identity.svc.cluster.local:6379/0
-            - --cookie-expire=8h
+            - --cookie-expire=720h
             - --cookie-refresh=2m
             - --cookie-csrf-per-request=true
             - --cookie-csrf-expire=5m

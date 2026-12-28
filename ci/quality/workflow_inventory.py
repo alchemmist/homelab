@@ -10,7 +10,12 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-GENERATED = {"quality-graph.yml", "quality-graph-push.yml", "quality-graph-publish.yml"}
+GENERATED = {
+    "quality-graph.yml",
+    "quality-graph-push.yml",
+    "quality-graph-publish.yml",
+    "quality-graph-push-check.yml",
+}
 RELEASE_PUSH = {
     "spi-release.yml": {"branches": ["main"]},
     "moex-release.yml": {
@@ -19,6 +24,7 @@ RELEASE_PUSH = {
     },
 }
 LEGACY = {
+    "ci-cleanup.yml",
     "entrance-renewal-wire.yml",
     "issued-entrance-wire.yml",
     "public-route-witness.yml",
@@ -37,6 +43,14 @@ def workflow_events(path: Path) -> object:
     finally:
         loader.dispose()
     return document["on"]
+
+
+def validate_cleanup(triggers: object) -> None:
+    """Keep the maintenance workflow off the PR validation path."""
+    closed = {"types": ["closed"], "branches": ["main"]}
+    if not isinstance(triggers, dict) or triggers.get("pull_request") != closed:
+        msg = "Cleanup must only handle closed PRs targeting main"
+        raise SystemExit(msg)
 
 
 def main() -> None:
@@ -62,6 +76,9 @@ def main() -> None:
         expected = {"workflow_dispatch"}
         if name == "entrance-renewal-wire.yml":
             expected.add("schedule")
+        if name == "ci-cleanup.yml":
+            expected.update({"pull_request", "schedule"})
+            validate_cleanup(triggers)
         if name in RELEASE_PUSH:
             expected.add("push")
             if not isinstance(triggers, dict) or triggers.get("push") != RELEASE_PUSH[name]:

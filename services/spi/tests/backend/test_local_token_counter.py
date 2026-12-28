@@ -35,7 +35,7 @@ class CounterContract(unittest.TestCase):
     def body(self) -> CounterBody:
         """Return the canonical request body fixture."""
         return {
-            "model": "qwen3.8-27b",
+            "model": "muse-auto",
             "messages": [
                 {"role": "system", "content": " s "},
                 {"role": "user", "content": " u "},
@@ -97,10 +97,10 @@ class ProxyFloor(unittest.TestCase):
         setattr(counter, slot, fake)
         return counter
 
-    def body(self, text: str, maximum: int = 2500) -> dict[str, object]:
+    def body(self, text: str, maximum: int = 4096) -> dict[str, object]:
         """Return a request body with the given text and cap."""
         return {
-            "model": "qwen3.8-27b",
+            "model": "muse-auto",
             "messages": [
                 {"role": "system", "content": "s"},
                 {"role": "user", "content": text},
@@ -115,7 +115,7 @@ class ProxyFloor(unittest.TestCase):
         for text in [" " * 100000 + "x", "a" * 60000, '😀\\"\n' * 1000] + [
             "x" * n for n in range(8)
         ]:
-            for maximum in (768, 2500):
+            for maximum in (768, 4096):
                 body = self.body(text, maximum)
                 actual = self.counter().reservation(body)
                 assert actual >= (len(text) + 1 + 3) // 4 + maximum

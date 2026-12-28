@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from ci.quality.check_yaml import check_yaml
+from ci.quality.check_yaml import check_yaml, inline_comment_lines
 
 
 @pytest.mark.parametrize(
@@ -53,8 +53,16 @@ def test_trailing_comments_are_not_scalar_content(
 
 def test_publisher_permission_documentation_has_a_narrow_exception() -> None:
     """Keep generated permission explanations required by zizmor, not unrelated comments."""
-    from ci.quality.check_yaml import inline_comment_lines
-
     source = "permissions:\n      checks: write  # Document the grant.\nkey: value  # prose\n"
     assert list(inline_comment_lines(source, ".github/workflows/quality-graph-publish.yml")) == [3]
     assert list(inline_comment_lines(source, "other.yml")) == [2, 3]
+
+
+def test_cleanup_requires_precise_permission_documentation() -> None:
+    """Only the documented cleanup permission can carry the required inline rationale."""
+    path = ".github/workflows/ci-cleanup.yml"
+    line = "permissions:\n      actions: write  # Cancel superseded quality runs.\n"
+    assert not list(inline_comment_lines(line, path))
+    assert list(inline_comment_lines(line, "other.yml")) == [2]
+    assert list(inline_comment_lines(line.replace("actions", "contents"), path)) == [2]
+    assert list(inline_comment_lines(line.replace("Cancel", "Ignore"), path)) == [2]

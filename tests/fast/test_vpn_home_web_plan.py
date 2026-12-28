@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 plan = runpy.run_path(str(ROOT / "ci/vpn/vpn-home-web-plan.py"))
 
 
-EXPECTED_HOME_DOMAINS = 41
+EXPECTED_HOME_DOMAINS = 43
 
 
 class Routing(TypedDict):
@@ -99,6 +99,7 @@ def test_domain_expansion_requires_exact_home_and_postimage() -> None:
     result = plan["expand_domains"](accepted, current, answers)
     domains = result["routing"]["rules"][-2]["domain"]
     assert len(set(domains)) == EXPECTED_HOME_DOMAINS
+    assert {"full:antropophag.ru", "full:www.antropophag.ru"} <= set(domains)
     assert not {"full:vpn.alchemmist.xyz", "full:inform.sch1357.ru"} & set(domains)
     result["routing"]["rules"][-2]["domain"] = accepted["routing"]["rules"][-2]["domain"]
     assert result == accepted

@@ -86,6 +86,8 @@ server:
     - {name: AUTHENTIK_POSTGRESQL__CONN_OPTIONS, value: eyJvcHRpb25zIjoiLWMgaml0PW9mZiJ9}
   # Remove a slow backend from routing on the normal readiness budget. Avoid
   # recycling its warm workers during a transient shared latency spike.
+  startupProbe:
+    timeoutSeconds: 8
   livenessProbe:
     timeoutSeconds: 8
     failureThreshold: 9

@@ -28,13 +28,8 @@ Expect `Synced` and `Healthy`, a successful rollout and four CRDs. Expect `monor
 ## Monori runner pool
 
 [The application](../../../deploy/argocd/apps/arc-monori.yaml) requires manual sync.
-It allows up to fourteen concurrent ephemeral jobs on socrat-0 and socrat-5, with no idle minimum.
-A soft hostname spread counts only `socrat.io/runner: monori-main` pods across
-eligible nodes. It favors a difference of at most one without making a busy
-or unavailable node block new jobs. This is not a quota or a strict 7/7 split.
-It does not move running pods. Compare placement during small bursts as well as
-checkout and result collection durations by node. Roll back the spread if the
-slower node increases release latency more than the load reduction warrants.
+The pool is disabled with both runner bounds set to zero. Monori uses GitHub-hosted runners via `SOCRAT_PAUSED=true`; keep `SOCRAT_RUNNER_SMOKE=disabled`. Preserve the cache PVC and registration during drain.
+
 Each runner requests 350m CPU, 1792 MiB RAM and 2 GiB ephemeral storage. Fourteen
 request 4.9 CPUs, 24.5 GiB RAM and 28 GiB storage; combined limits are 28 CPUs,
 56 GiB RAM and 112 GiB storage. Requests do not guarantee simultaneous peak use.

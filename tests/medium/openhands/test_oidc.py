@@ -322,8 +322,9 @@ class OIDCRender(unittest.TestCase):
         canvas_pod = self.pod_spec(canvas)
         assert "openhands-oidc" not in str(canvas_pod.get("volumes", []))
 
-    def test_refresh_uses_server_side_sessions_without_weakening_expiry(self) -> None:
-        """Verify refresh uses server-side sessions with expiry intact."""
+    def test_refresh_uses_server_side_sessions_with_30_day_lifetime(self) -> None:
+        """Verify the proxy and provider use matching 30-day lifetimes."""
+        assert m.PROVIDER["refresh_token_validity"] == "days=30"
         d = next(
             v
             for v in self.objects()
@@ -333,7 +334,7 @@ class OIDCRender(unittest.TestCase):
         args = [cast("str", a) for a in entries(c["args"])]
         for flag in [
             "--session-store-type=redis",
-            "--cookie-expire=8h",
+            "--cookie-expire=720h",
             "--cookie-refresh=2m",
         ]:
             assert flag in args

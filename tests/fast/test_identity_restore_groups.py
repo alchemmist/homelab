@@ -39,6 +39,7 @@ def test_other_groups_do_not_substitute_for_access_review() -> None:
         "UPDATE authentik_core_group SET name='homelab-other' WHERE name='lms-teachers'",
         "UPDATE authentik_core_group SET is_superuser=false WHERE name='homelab-owner'",
         "UPDATE authentik_core_group SET is_superuser=true WHERE name='homelab-observer'",
+        "UPDATE authentik_core_group SET is_superuser=true WHERE name='argocd-kosm-operator'",
         "INSERT INTO authentik_core_group VALUES ('lms-students',false)",
     ],
 )

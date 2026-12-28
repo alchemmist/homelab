@@ -15,7 +15,7 @@ STRING_TAG = "tag:yaml.org,2002:str"
 INTEGER_TAG = "tag:yaml.org,2002:int"
 BOOLEAN_TAG = "tag:yaml.org,2002:bool"
 IMAGE_REPOSITORY = "harbor.socrat.alchemmist.xyz/n8n/n8n"
-IMAGE_DIGEST = "sha256:34bb222fb111ffd12c63859cd9b7567d94264b859b1e52ce3967207a637c5755"
+IMAGE_DIGEST = "sha256:338ea0935cfc8603b8439c3659c7d91404460ccfadfbc72a729e375d4075a007"
 NO_SHARED_ALIASES = 0
 type LoaderType = type[yaml.SafeLoader | yaml.Loader]
 

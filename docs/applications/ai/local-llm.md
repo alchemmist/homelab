@@ -9,27 +9,12 @@
 > See [current WebUI ownership](open-webui-upgrades.md) and
 > [current context](../../platform/system-overview.md).
 
-## Current model selection (2026-12-26)
+## Current model selection
 
-Use `muse-glimmer-1.5-30b` through [LiteLLM](litellm.md). The RTX 3090
-runs one llama.cpp server with Q4_K_M weights, DFlash and a vision projector.
-The name `qwen3.8-27b` reaches the same server for older clients. It does not
-provide a second inference pool. Qwen weights are retained for rollback only.
-
-| Limit | Tokens |
-| --- | ---: |
-| Context per request, including output | 131072 |
-| Input budget, including history, tools and images | 114688 |
-| Reserved output | 16384 |
-
-Three requests can generate concurrently. The 393216-token allocation is
-split across the three slots, not available to one conversation. When all
-slots are busy, additional requests queue. Check queue depth before retrying
-an apparent hang: retries can add more work to the same GPU.
-
-In Pi, run `/reload` and select `/model litellm/muse-glimmer-1.5-30b`.
-Compact older sessions that exceed the new input budget before continuing.
-See [model serving and rollback](model-switching.md) for deployment checks.
+Use `muse-auto` for concurrent text chats or `muse-turbo` for exclusive
+access, long contexts and images through [LiteLLM](litellm.md). Both use
+one llama.cpp server. See [Muse profiles](muse.md) for token budgets and
+[model serving](model-switching.md) for deployment checks.
 
 ## Historical notes (October 2026)
 
