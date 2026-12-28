@@ -30,6 +30,20 @@ stage create secret generic boardgames-api-ghcr --type=kubernetes.io/dockerconfi
 
 The helper generates independent passwords offline in a private temporary directory and prints only its path. CNPG reads the `username` and `password` keys; libpq uses the matching service file. The database policy precedes bootstrap. After sync verify `boardgames-stage-rw` and managed role reconciliation before starting migrations. Copy only the public `ca.crt` from the generated `boardgames-stage-ca` Secret into `boardgames-postgres-ca`; never copy the signing key. Test hostname validation, wrong-CA rejection, migration ownership and denial of API DDL. Keep the retained PVC and all role Secrets during rollback. This disposable database is outside the shared pgAdmin catalog; do not grant any shared users access.
 
+### Database privilege gate
+
+CNPG [prepends fixed local and replication rules](https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.2/docs/src/postgresql_conf.md#L382-L395) before the two application rules. The [operator schema](https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.2/config/crd/bases/postgresql.cnpg.io_clusters.yaml#L1729-L1735) specifies that `postInitApplicationSQL` runs as a superuser in the application database. The bootstrap owner need not be the literal schema owner: PostgreSQL 18 uses `pg_database_owner` for `public` on fresh databases.
+
+Before enabling the API, have the database operator inspect the effective `pg_hba_file_rules` in rule order for parse errors, peer and streaming entries before application rules, and the TLS allow before the reject. Verify both logins can connect over verified TLS and cannot connect over plaintext. In `boardgames`, require the following query to return `true` after role reconciliation; stop on missing objects, errors or a false result. Do not grant the API membership in the owner role.
+
+```sql
+SELECT current_database() = 'boardgames'
+   AND has_schema_privilege('boardgames_migrator', 'public', 'CREATE')
+   AND NOT has_schema_privilege('boardgames_api', 'public', 'CREATE')
+   AND NOT has_database_privilege('boardgames_api', 'boardgames', 'CREATE')
+   AND NOT pg_has_role('boardgames_api', 'boardgames_migrator', 'MEMBER');
+```
+
 ## Activation and verification
 
 Verify the ApplicationSet controller is enabled and can read the public release branch. The Git files generator accepts only a SHA-256 digest as a dynamic parameter; chart, namespace, registry and workload names remain controlled by this repository. No cross-repository write key, CI access to the cluster or changes to `boardgames-content` are required.
