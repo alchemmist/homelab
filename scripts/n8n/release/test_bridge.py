@@ -119,3 +119,48 @@ class ReleaseTest(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 bridge.pub.changes({path: "pass"}, release_tests=True)
+
+    def test_terminal_retry(self) -> None:
+        """Never retry a live agent or an author who already published."""
+        state: dict[str, object] = {"run": 17, "phase": "authoring"}
+        with (
+            patch.object(bridge, "api", return_value=[]) as api,
+            patch.object(bridge, "journal", return_value=state),
+            patch.object(bridge, "launch") as launch,
+            patch.object(bridge, "canvas") as canvas,
+        ):
+            canvas.side_effect = [
+                {"execution_status": "finished"},
+                HTTPError("", 404, "", Message(), None),
+            ]
+            bridge.recover(state)
+            launch.assert_called_once_with({"run": 17, "phase": "fix"}, "fix-1")
+            launch.reset_mock()
+            canvas.side_effect = [
+                {"execution_status": "error"},
+                {"execution_status": "running"},
+            ]
+            bridge.recover(state)
+            api.return_value = [{"number": 35}]
+            bridge.recover(state)
+            launch.assert_not_called()
+
+    def test_review_exhaustion(self) -> None:
+        """Escalate exhausted draft reviews, never restart a ready PR."""
+        state: dict[str, object] = {"run": 17, "phase": "reviewing", "pr": 35}
+        with (
+            patch.object(bridge, "api") as api,
+            patch.object(
+                bridge, "canvas", return_value={"execution_status": "error"}
+            ) as canvas,
+        ):
+            api.side_effect = [
+                {"state": "open", "draft": False},
+                {"state": "open", "draft": True},
+                [],
+                {},
+            ]
+            bridge.recover(state)
+            canvas.assert_not_called()
+            bridge.recover(state)
+            self.assertEqual(api.call_args.args[0], bridge.JOURNAL + "/comments")

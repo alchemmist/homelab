@@ -166,11 +166,11 @@ def identity(run: int, phase: str) -> str:
     )
 
 
-def launch(state: Doc) -> Doc:
+def launch(state: Doc, key: str | None = None) -> Doc:
     """Create at most one Canvas conversation per stage, even after a lost response."""
     run = cast("int", state["run"])
     phase = cast("str", state["phase"])
-    cid = identity(run, phase)
+    cid = identity(run, key or phase)
     try:
         existing = canvas("conversations/" + cid)
         return {"session": cid, "status": existing["execution_status"]}
@@ -233,6 +233,44 @@ def launch(state: Doc) -> Doc:
     return {"session": cid}
 
 
+MAX_RETRIES = 2
+
+
+def recover(state: Doc) -> None:
+    """Retry terminal attempts without racing the watchdog's journal transitions."""
+    run = cast("int", state["run"])
+    phase = "fix" if state["phase"] == "authoring" else "review"
+    if phase == "fix":
+        if api("pulls?state=all&head=alchemmist:" + branch_name(state)):
+            return
+    else:
+        pr = api("pulls/" + str(state["pr"]))
+        if pr["state"] != "open" or not pr["draft"]:
+            return
+    for attempt in range(MAX_RETRIES + 1):
+        key = phase if not attempt else f"{phase}-{attempt}"
+        cid = identity(run, key)
+        try:
+            session = canvas("conversations/" + cid)
+        except HTTPError as exc:
+            if exc.code != HTTPStatus.NOT_FOUND:
+                raise
+            if journal() == state:
+                launch(dict(state, phase=phase), key)
+            return
+        if session["execution_status"] not in ("finished", "error", "stopped"):
+            return
+    marker = f"Release repair blocked: {run} ({phase})"
+    comments = rows(api(JOURNAL + "/comments?per_page=100"))
+    if not any(marker in str(c["body"]) for c in comments):
+        api(
+            JOURNAL + "/comments",
+            {
+                "body": f"{marker}. Attempts exhausted without a completed stage. Inspect Canvas session `{cid}`. Human intervention required."
+            },
+        )
+
+
 def control(path: str, data: Doc) -> Doc:
     """Prevent the timer from providing prompts or choosing a GitHub operation."""
     if path == "/health":
@@ -240,6 +278,8 @@ def control(path: str, data: Doc) -> Doc:
     s = journal()
     if path == "/tick":
         slot = heartbeat()
+        if s.get("phase") in ("authoring", "reviewing"):
+            recover(s)
         if s.get("phase") not in ("fix", "review", "link") or s.get("delivery") == slot:
             return {"idle": True, "slot": slot}
         save(dict(s, delivery=slot))
