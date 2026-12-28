@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from collections.abc import Hashable, Iterable, Mapping
 
 import yaml
+
 from ci.quality.closed_root_backend import Obj, entries, plain, view
 from ci.quality.common import (
     ROOT,
