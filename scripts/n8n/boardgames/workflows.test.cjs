@@ -82,7 +82,7 @@ test("the authenticated synchronous trigger never selects the execution ID or a 
     );
     assert.ok(
       step.parameters.url.includes(
-        "http://boardgames-publisher.boardgames.svc.cluster.local:8080/",
+        "http://boardgames-api.boardgames.svc.cluster.local:8080/internal/covers/",
       ),
     );
     if (step.name !== "Acquire run")

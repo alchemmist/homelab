@@ -46,7 +46,7 @@ class Foundation(unittest.TestCase):
         assert "sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2" in text
 
     def test_boardgames_media_only(self) -> None:
-        """Allow only the private publisher and public media reader to reach S3."""
+        """Only the Boardgames reader may reach S3 through this policy."""
         assert "rustfs-boardgames-media" not in self.render("--set", "enabled=true")
         rendered = self.render(
             "--namespace",
@@ -72,7 +72,7 @@ class Foundation(unittest.TestCase):
             for doc in yaml.safe_load_all(media.read_text())
             if doc["kind"] == "Deployment"
         ]
-        assert labels == ["boardgames-media", "boardgames-publisher"]
+        assert labels == ["boardgames-media"]
         assert selector == {"key": "app", "operator": "In", "values": labels}
 
     def test_protected_routes_and_secret_boundaries(self) -> None:

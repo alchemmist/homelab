@@ -256,3 +256,12 @@ period, session store, cookie security flags and public routes are unchanged.
 The Authentik values digest moves from `e0142a4b032f` to `5f3edd49dc27`. The sole
 change adds `server.startupProbe.timeoutSeconds: 8`. All other fixture files
 match their previous pins. This review records existing settings only.
+
+## OpenHands release diagnostics cleanup
+
+Independent Helm renders of `207093a9f` and `b1762caf9` contain the same 38
+objects. The digest moves from `ada30712ef1f` to `2f5aaf5014ab`. Only the
+`release-bridge` ConfigMap's `release_bridge.py` (typing, formatting and list
+construction) and the Deployment's `code-sha` changed. The new annotation
+matches the independently hashed bridge and publisher sources. Routes, TLS,
+OIDC, RBAC and network policies are unchanged.
