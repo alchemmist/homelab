@@ -27,7 +27,7 @@ Merge [Kosm PR #100](https://github.com/markmelix/kosm/pull/100) and wait for
 its platform image to publish. Bring
 [Socrat PR #1080](https://github.com/alchemmist/homelab/pull/1080) to a
 mergeable state and keep it open. Run the following from the Socrat PR
-checkout using Bash, an authenticated GitHub CLI, kubectl, jq, curl and
+checkout using Bash, an authenticated GitHub CLI, kubectl, jq, curl, Helm, yq v4 (Mike Farah), sha256sum and
 Docker Buildx. Use the production context from an operator machine with
 cluster administrator access and access to the Rancher HTTPS endpoint.
 
@@ -42,8 +42,10 @@ confirming the context. In particular, check the Argo controller, server,
 Application catalog and public Ingress against live state. The Argo CD
 chart can change independently of Git.
 
-The script saves the old Applications and checks they have no operation in
-progress. It retires the root first, then the six Applications adopted by
+The script stores the old Applications and a reviewed recovery render of
+the legacy Argo CD release under `${XDG_STATE_HOME:-$HOME/.local/state}/socrat-kosm`.
+It validates the recovery render against the Kubernetes API and checks the
+Applications have no operation in progress. It retires the root first, then the six Applications adopted by
 Kosm, using orphan deletion. It checks Rancher's expected cleanup
 finalizers before clearing them. When prompted, merge Socrat PR #1080 in
 GitHub while the script waits. The old root can prune live resources if
@@ -61,13 +63,33 @@ catalog Application. Verify the homepage static assets, Harbor registry
 access, Rancher login and observer resources, and the Kosm builder and MCP
 endpoints. HTTPS reachability alone does not verify authenticated flows.
 
-If the script stops, inspect its private cutover directory and the named
-Kubernetes Job before retrying. The script requires the old root to be
-present at startup. After the root is retired, finish or roll back the
-handoff from the observed cluster state. Keep scheduled sync suspended
-until the first reconciliation is verified. For a rollback after the merge,
-suspend Kosm sync and wait for any active Job, revert the handoff through
-Git, then restore the old root Application from the reverted revision.
-Restore root from the saved declaration if Socrat was never merged.
-Allow root to re-create the original six Application declarations and
-verify the public routes.
+## Roll back the cutover
+
+Interrupt the cutover with Ctrl-C if it is still running. From the same
+cutover checkout, run the rollback command with the directory printed
+by the original invocation.
+
+```sh
+./scripts/cutover-kosm.sh rollback <production-kube-context> <cutover-directory>
+```
+
+The script verifies the cluster UID, takes the cutover lock, suspends
+Kosm and waits for active platform Jobs. Before Application handoff, this
+is sufficient to stop reconciliation. After handoff, it restores the
+saved six Applications and then the root. If the first Kosm sync started,
+it first reapplies the saved Argo CD configuration and waits for its
+controller and server.
+
+If Socrat PR #1080 was merged, the script pauses at the Git boundary.
+Use GitHub to revert the cutover and land the revert through the normal
+review flow, then run the same rollback command again. The script checks
+that the legacy catalog is back on main before restoring Argo ownership.
+It reports when those Applications are synced. Check their health and
+authenticated routes afterward.
+
+Keep the private cutover directory until the rollout is accepted. If
+the operator process was killed without cleaning up, verify that it is
+no longer running before clearing the `socrat-cutover-lock` ConfigMap in
+`kosm-platform` and retrying. The script preserves existing Secrets, PVCs
+and CRDs. Data recovery and reversal of changes within databases require
+the service recovery procedures and backups.

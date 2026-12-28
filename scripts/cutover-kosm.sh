@@ -3,8 +3,16 @@ set -Eeuo pipefail
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 
-[[ $# == 1 ]] || fail "Usage: $0 KUBE_CONTEXT"
-for dependency in kubectl gh jq docker curl; do
+usage() { fail "Usage: $0 KUBE_CONTEXT | $0 rollback KUBE_CONTEXT CUTOVER_DIRECTORY"; }
+mode=cutover
+if [[ ${1:-} == rollback ]]; then
+    [[ $# == 3 ]] || usage
+    mode=rollback
+    shift
+else
+    [[ $# == 1 ]] || usage
+fi
+for dependency in kubectl gh jq; do
     command -v "${dependency}" >/dev/null || fail "Missing dependency: ${dependency}"
 done
 
@@ -21,6 +29,170 @@ application_api=/apis/argoproj.io/v1alpha1/namespaces/argocd/applications
 
 pr() { gh pr view "$2" -R "$1" --json state,mergeCommit,headRefOid,headRefName,headRepositoryOwner,isDraft,mergeStateStatus; }
 
+umask 077
+locked=false
+cleanup() {
+    local status=$?
+    if [[ ${locked} == true ]]; then
+        "${platform[@]}" delete configmap socrat-cutover-lock --ignore-not-found >/dev/null || true
+    fi
+    if (( status != 0 )); then
+        printf '%s stopped. Cutover records: %s\n' "${mode}" "${backup}" >&2
+    fi
+}
+
+acquire_lock() {
+    "${platform[@]}" create configmap socrat-cutover-lock >/dev/null ||
+        fail "Could not acquire the Socrat cutover lock. Check for a running cutover or rollback."
+    locked=true
+}
+
+validate_root() {
+    jq -e --arg url "https://github.com/${socrat_repo}.git" '
+      .metadata.name == "root" and .metadata.namespace == "argocd" and
+      .spec.source.repoURL == $url and .spec.source.targetRevision == "main" and
+      .spec.source.path == "deploy/argocd/apps"' >/dev/null ||
+        fail "The root Application does not match the legacy Socrat catalog."
+}
+
+verify_legacy_catalog() {
+    local revision catalog name
+    revision=$(gh api "repos/${socrat_repo}/commits/main" --jq .sha)
+    catalog=$(gh api "repos/${socrat_repo}/contents/deploy/argocd/apps?ref=${revision}" --jq '.[].name')
+    for name in "${apps[@]:1}"; do
+        if ! grep -Fxq "${name}.yaml" <<<"${catalog}"; then
+            fail "Legacy Applications are missing on main. Revert Socrat PR #1080 through Git, then rerun rollback. Kosm is suspended."
+        fi
+    done
+    gh api "repos/${socrat_repo}/git/trees/${revision}" |
+        jq -e 'all(.tree[]; .path != "kosm.toml")' >/dev/null ||
+        fail "The Kosm stack is still on main. Revert Socrat PR #1080 through Git, then rerun rollback. Kosm is suspended."
+}
+
+wait_for_platform_jobs() {
+    local jobs
+    local deadline=$((SECONDS + 360))
+    while true; do
+        jobs=$("${platform[@]}" get jobs -o json)
+        if jq -e 'all(.items[]; any(.status.conditions[]?;
+            .status == "True" and (.type == "Complete" or .type == "Failed")))' <<<"${jobs}" >/dev/null; then
+            return
+        fi
+        (( SECONDS < deadline )) || fail "A platform Job is still running. Inspect it before retrying rollback."
+        sleep 5
+    done
+}
+
+restore_application() {
+    local name=$1 original="${backup}/$1.json" live patch
+    live=$("${argo[@]}" get "${application}" "${name}" --ignore-not-found -o json)
+    if [[ -z ${live} ]]; then
+        jq 'del(.status, .operation, .metadata.uid, .metadata.resourceVersion,
+                .metadata.generation, .metadata.creationTimestamp, .metadata.managedFields,
+                .metadata.ownerReferences,
+                .metadata.deletionTimestamp, .metadata.deletionGracePeriodSeconds,
+                .metadata.annotations."kubectl.kubernetes.io/last-applied-configuration")' "${original}" |
+            "${argo[@]}" create -f -
+        return
+    fi
+    jq -e --slurpfile saved "${original}" '
+        .metadata.deletionTimestamp == null and .spec == $saved[0].spec
+    ' <<<"${live}" >/dev/null || fail "The live Application ${name} differs from its saved spec."
+    patch=$(jq -c --slurpfile saved "${original}" '[
+        {op:"test",path:"/metadata/resourceVersion",value:.metadata.resourceVersion},
+        {op:"add",path:"/metadata/finalizers",value:($saved[0].metadata.finalizers // [])},
+        {op:"add",path:"/metadata/annotations",value:(
+            (.metadata.annotations // {}) |
+            del(."argocd.argoproj.io/skip-reconcile") |
+            . + ($saved[0].metadata.annotations // {})
+        )}
+    ]' <<<"${live}")
+    "${argo[@]}" patch "${application}" "${name}" --type=json -p "${patch}"
+}
+
+prepare_argo_recovery() {
+    local revision=$1 chart_version archive
+    chart_version=$(jq -er '
+        .spec.sources[] | select(.repoURL == "https://argoproj.github.io/argo-helm" and
+            .chart == "argo-cd" and .helm.valueFiles == ["$values/deploy/platform/argo-cd/values.yaml"]) |
+        .targetRevision | select(. == "10.20.14")
+    ' "${backup}/argo-cd.json") || fail "The old Argo chart does not match the reviewed recovery chart."
+    archive="${backup}/argo-cd-${chart_version}.tgz"
+    helm pull argo-cd --repo https://argoproj.github.io/argo-helm --version "${chart_version}" --destination "${backup}"
+    printf '%s  %s\n' '7968492da54e6185dfcdb87d51b15cea29b8a07025e263111d20bc77a2e5fb43' "${archive}" |
+        sha256sum --check --status || fail "The recovery chart digest differs from the reviewed archive."
+    curl -fsSL "https://raw.githubusercontent.com/${socrat_repo}/${revision}/deploy/platform/argo-cd/values.yaml" \
+        >"${backup}/legacy-argo-values.yaml"
+    helm template argo-cd "${archive}" --namespace argocd --no-hooks \
+        --values "${backup}/legacy-argo-values.yaml" |
+        yq eval 'select(.kind != null and .kind != "Secret" and .kind != "CustomResourceDefinition")' - \
+        >"${backup}/legacy-argo.yaml"
+    [[ -s ${backup}/legacy-argo.yaml ]] || fail "The Argo recovery render is empty."
+    "${kube[@]}" apply --server-side --dry-run=server --force-conflicts --field-manager=kosm-platform \
+        -f "${backup}/legacy-argo.yaml" >"${backup}/recovery-check.log"
+}
+
+rollback() {
+    local cronjob name saved_uid actual_uid
+    local -a restored=()
+    [[ -s ${backup}/cluster-uid ]] || fail "The cutover directory has no cluster identity."
+    saved_uid=$(cat "${backup}/cluster-uid")
+    actual_uid=$("${kube[@]}" get namespace kube-system -o jsonpath='{.metadata.uid}')
+    [[ -n ${actual_uid} && ${actual_uid} == "${saved_uid}" ]] ||
+        fail "The cutover directory belongs to a different cluster."
+    if [[ ! -e ${backup}/bootstrap-started ]]; then
+        printf 'The cutover stopped before bootstrapping Kosm. No cluster rollback is needed.\n'
+        return
+    fi
+    acquire_lock
+    cronjob=$("${platform[@]}" get cronjob kosm-platform --ignore-not-found -o name)
+    if [[ -n ${cronjob} ]]; then
+        "${platform[@]}" patch cronjob kosm-platform --type=merge -p '{"spec":{"suspend":true}}'
+    fi
+    wait_for_platform_jobs
+    if [[ -e ${backup}/handoff-started ]]; then
+        verify_legacy_catalog
+        validate_root <"${backup}/root.json"
+        for name in "${apps[@]}"; do
+            jq -e --arg name "${name}" '
+                .kind == "Application" and .metadata.name == $name and .metadata.namespace == "argocd"
+            ' "${backup}/${name}.json" >/dev/null || fail "Missing or invalid saved Application ${name}."
+        done
+        if [[ -e ${backup}/sync-started ]]; then
+            [[ -s ${backup}/legacy-argo.yaml ]] || fail "The Argo recovery render is missing."
+            "${kube[@]}" apply --server-side --force-conflicts --field-manager=kosm-platform \
+                -f "${backup}/legacy-argo.yaml"
+            kubectl --context "${context}" -n argocd rollout status deployment/argo-cd-argocd-server --timeout=180s
+            kubectl --context "${context}" -n argocd rollout status statefulset/argo-cd-argocd-application-controller --timeout=180s
+        fi
+        for name in "${apps[@]:1}"; do
+            restore_application "${name}"
+            restored+=("${application}/${name}")
+        done
+        verify_legacy_catalog
+        restore_application root
+        kubectl --context "${context}" -n argocd wait --timeout=300s \
+            --for=jsonpath='{.status.sync.status}'=Synced "${application}/root" "${restored[@]}" ||
+            fail "Legacy Applications were restored but did not all report Synced. Inspect Argo CD."
+    fi
+    if [[ -e ${backup}/new-platform-binding ]]; then
+        "${kube[@]}" delete clusterrolebinding socrat-kosm-platform --ignore-not-found
+    fi
+    printf 'Rollback complete. Kosm scheduling is suspended. Verify legacy application health in Argo CD.\n'
+}
+
+if [[ ${mode} == rollback ]]; then
+    backup=$(cd -- "$2" && pwd -P)
+    trap cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    rollback
+    exit 0
+fi
+for dependency in docker curl helm sha256sum yq; do
+    command -v "${dependency}" >/dev/null || fail "Missing dependency: ${dependency}"
+done
+
 kosm_pr=$(pr "${kosm_repo}" 100)
 kosm_sha=$(jq -er 'select(.state == "MERGED") | .mergeCommit.oid' <<<"${kosm_pr}") ||
     fail "Merge Kosm PR #100 and wait for its image first."
@@ -34,32 +206,20 @@ docker_manifest=$(docker buildx imagetools inspect "${image_repository}:${kosm_s
 digest=$(awk '$1 == "Digest:" {print $2; exit}' <<<"${docker_manifest}")
 [[ ${digest} =~ ^sha256:[a-f0-9]{64}$ ]] || fail "Could not resolve the platform image digest."
 
-umask 077
-backup=$(mktemp -d "${TMPDIR:-/tmp}/socrat-kosm-cutover.XXXXXXXX")
-locked=false
-cleanup() {
-    local status=$?
-    if [[ ${locked} == true ]]; then
-        "${platform[@]}" delete configmap socrat-cutover-lock --ignore-not-found >/dev/null || true
-    fi
-    if (( status != 0 )); then
-        printf 'Cutover stopped. Inspect the cluster and files in %s before retrying.\n' "${backup}" >&2
-    fi
-}
+state_dir="${XDG_STATE_HOME:-${HOME}/.local/state}/socrat-kosm"
+mkdir -p -- "${state_dir}"
+backup=$(mktemp -d "${state_dir}/cutover.XXXXXXXX")
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 printf 'Cutover records will be saved in %s\n' "${backup}"
 
-"${argo[@]}" get "${application}" root -o json |
-    jq -e --arg url "https://github.com/${socrat_repo}.git" '
-      .spec.source.repoURL == $url and .spec.source.targetRevision == "main" and
-      .spec.source.path == "deploy/argocd/apps"' >/dev/null ||
-    fail "The selected context does not have the expected Socrat root Application."
+"${argo[@]}" get "${application}" root -o json | validate_root
 "${argo[@]}" get "${application}" blog >/dev/null
+"${kube[@]}" get namespace kube-system -o jsonpath='{.metadata.uid}' >"${backup}/cluster-uid"
+[[ -s ${backup}/cluster-uid ]] || fail "Could not determine the cluster identity."
 "${kube[@]}" create namespace kosm-platform --dry-run=client -o yaml | "${kube[@]}" apply -f -
-"${platform[@]}" create configmap socrat-cutover-lock >/dev/null
-locked=true
+acquire_lock
 
 assert_suspended() {
     local cronjob
@@ -75,6 +235,11 @@ assert_suspended
 curl -fsSL "https://raw.githubusercontent.com/${kosm_repo}/${kosm_sha}/deploy/platform/sync.yaml" |
     sed "s|${image_repository}:bootstrap|${image_repository}@${digest}|g" >"${backup}/bootstrap.yaml"
 grep -Fq "${image_repository}@${digest}" "${backup}/bootstrap.yaml"
+existing_binding=$("${kube[@]}" get clusterrolebinding socrat-kosm-platform --ignore-not-found -o name)
+if [[ -z ${existing_binding} ]]; then
+    touch "${backup}/new-platform-binding"
+fi
+touch "${backup}/bootstrap-started"
 "${kube[@]}" apply -f "${backup}/bootstrap.yaml"
 "${kube[@]}" create clusterrolebinding socrat-kosm-platform --clusterrole=cluster-admin \
     --serviceaccount=kosm-platform:kosm-platform --dry-run=client -o yaml | "${kube[@]}" apply -f -
@@ -138,6 +303,13 @@ for name in "${apps[@]}"; do
     check_application "${name}" "${backup}/${name}.json"
 done
 
+legacy_revision=$(gh api "repos/${socrat_repo}/commits/main" --jq .sha)
+prepare_argo_recovery "${legacy_revision}"
+current_pr=$(pr "${socrat_repo}" 1080)
+jq -e --arg sha "${pr_sha}" '.state == "OPEN" and .headRefOid == $sha' <<<"${current_pr}" >/dev/null ||
+    fail "The Socrat PR changed while preparing rollback."
+touch "${backup}/handoff-started"
+
 for name in "${apps[@]}"; do
     "${argo[@]}" get "${application}" "${name}" -o json >"${backup}/current.json"
     check_application "${name}" "${backup}/current.json"
@@ -175,6 +347,7 @@ ancestry=$(gh api "repos/${socrat_repo}/compare/${merge_sha}...${main_sha}" --jq
 [[ ${ancestry} == identical || ${ancestry} == ahead ]] || fail "Socrat's merge is not on main."
 source_config "https://github.com/${socrat_repo}.git" main
 run_job check "${main_sha}"
+touch "${backup}/sync-started"
 run_job sync "${main_sha}"
 
 for name in "${apps[@]}"; do
@@ -183,8 +356,8 @@ for name in "${apps[@]}"; do
         fail "Legacy Application ${name} reappeared."
 done
 "${argo[@]}" get "${application}" blog
-kubectl --context "${context}" -n argocd rollout status deployment/argocd-server --timeout=180s
-kubectl --context "${context}" -n argocd rollout status statefulset/argocd-application-controller --timeout=180s
+kubectl --context "${context}" -n argocd rollout status deployment/argo-cd-argocd-server --timeout=180s
+kubectl --context "${context}" -n argocd rollout status statefulset/argo-cd-argocd-application-controller --timeout=180s
 kubectl --context "${context}" -n socrat-home rollout status deployment/socrat-home --timeout=180s
 kubectl --context "${context}" -n kosm-test rollout status deployment/kosm-api --timeout=180s
 kubectl --context "${context}" -n kosm-test rollout status deployment/kosm-mcp --timeout=180s
