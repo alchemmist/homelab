@@ -48,6 +48,31 @@ class DeadlockError(RuntimeError):
     """Harbor reported a PostgreSQL transaction deadlock."""
 
 
+def quota_deadlock(path: str, request_id: str) -> bool:
+    """Confirm a masked DELETE error against the exact Harbor core request."""
+    if not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", request_id):
+        return False
+    logs = run(
+        "kubectl",
+        "--context",
+        "Socrat",
+        "-n",
+        "harbor",
+        "logs",
+        "deploy/harbor-core",
+        "--since=5m",
+        "--tail=500",
+    )
+    url = f"/api/v2.0/projects/homelab/repositories/{path}"
+    return any(
+        f'requestID="{request_id}"' in line
+        and f'url="{url}"' in line
+        and 'middleware="quota"' in line
+        and "SQLSTATE 40P01" in line
+        for line in logs.splitlines()
+    )
+
+
 def api(path: str, method: str = "GET") -> object:
     """Request Harbor metadata with the configured project robot."""
     robot = json.loads((Path.home() / ".config/homelab/harbor/homelab/agent.json").read_text())
@@ -58,7 +83,7 @@ def api(path: str, method: str = "GET") -> object:
         "curl",
         "-qsS",
         "--write-out",
-        "\n%{http_code}",
+        "\n%{http_code}:%header{x-request-id}",
         "--max-time",
         "180",
         "--netrc-file",
@@ -69,9 +94,12 @@ def api(path: str, method: str = "GET") -> object:
         data=f"machine {HOST} login {robot['name']} password {robot['secret']}\n",
     )
     body, status = result.rsplit("\n", 1)
+    status, _, request_id = status.partition(":")
     if status == "404" and method == "GET" and "/artifacts/sha256:" in path and "NOT_FOUND" in body:
         return None
-    if status == "500" and "SQLSTATE 40P01" in body:
+    if status == "500" and (
+        "SQLSTATE 40P01" in body or (method == "DELETE" and quota_deadlock(path, request_id))
+    ):
         raise DeadlockError(path)
     if not status.startswith("2"):
         msg = f"Harbor {method} {path}: HTTP {status}"

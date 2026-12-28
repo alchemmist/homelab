@@ -516,7 +516,10 @@ Deletion is serial. A nonblocking per-user file lock prevents scheduled and
 manual invocations on the same Mac from overlapping. A lock conflict means
 another run is active; do not remove the lock file. Inventory reads may overlap.
 For HTTP 500 with PostgreSQL `SQLSTATE 40P01` only, retry after 5 and then 20
-seconds. Refresh Git and cluster pins and re-read the digest before each retry.
+seconds. If the API masks the database error, the operator script checks
+recent Socrat Harbor core logs for the same X-Request-ID, artifact URL and
+quota middleware error on one line. Missing confirmation stops the run.
+Refresh Git and cluster pins and re-read the digest before each retry.
 Skip missing, changed or newly protected images. A third deadlock stops the run.
 
 If a DELETE times out or returns another HTTP 5xx, stop and check the affected

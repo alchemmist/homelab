@@ -168,3 +168,54 @@ class ReleaseTest(unittest.TestCase):
             bridge.recover(state)
             if api.call_args.args[0] != bridge.JOURNAL + "/comments":
                 self.fail("Expected escalation in the release journal")
+
+    def test_log_scope(self) -> None:
+        """Only failed jobs of the validated incident are available, without credentials."""
+        run = {
+            "head_branch": "main",
+            "head_repository": {"full_name": bridge.pub.REPO},
+            "path": ".github/workflows/quality-graph-train.yml",
+            "head_sha": "b" * 40,
+            "status": "completed",
+        }
+        jobs = {"total_count": 1, "jobs": [{"id": 22, "name": "coverage", "conclusion": "failure"}]}
+        raw = (
+            "env:\n  QG_BASE_SHA: "
+            + "a" * 40
+            + "\n  TEST: hidden\n##[endgroup]\nAuthorization: hidden\nhttps://example.org/?sig=hidden\nweb/src/app.ts: Missing lines 87\n"
+        ).encode()
+        with (
+            patch.object(bridge, "api", side_effect=[run, jobs, run, jobs]),
+            patch.object(bridge, "download", return_value=raw) as download,
+        ):
+            with self.assertRaises(ValueError):
+                bridge.evidence(17, {"job": 23})
+            download.assert_not_called()
+            result = bridge.evidence(17, {"job": 22})
+            self.assertNotIn("hidden", str(result))
+            self.assertEqual(bridge.doc(result["job"])["base_sha"], "a" * 40)
+            self.assertIn("Missing lines 87", str(result))
+
+    def test_foreign_report(self) -> None:
+        """A job cannot nominate a report from another workflow run."""
+        with (
+            patch.object(bridge, "api", return_value={"workflow_run": {"id": 42}}),
+            patch.object(bridge, "download") as download,
+        ):
+            with self.assertRaises(ValueError):
+                bridge.annotations(
+                    17, "Artifact quality-result-color-1 successfully finalized. Artifact ID 89"
+                )
+            download.assert_not_called()
+
+    def test_actionable_failure(self) -> None:
+        """Preserve the reason immediately before an exit code, not passing test titles."""
+        raw = (
+            "✓ failed test handled\n" * 50
+            + "web/src/x.ts: Missing lines 1,3\nProduction rollout is not confirmed; reconcile before releasing\n##[error]Process completed with exit code 1."
+        ).encode()
+        job: dict[str, object] = {"id": 17}
+        with patch.object(bridge, "download", return_value=raw):
+            bridge.diagnostics(1, job)
+        self.assertIn("Missing lines 1,3", str(job["errors"]))
+        self.assertIn("Production rollout is not confirmed", str(job["errors"]))
