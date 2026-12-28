@@ -1,7 +1,5 @@
 {{- define "boardgames-dev.pod" -}}
 automountServiceAccountToken: false
-imagePullSecrets:
-  - name: boardgames-api-ghcr
 securityContext:
   fsGroup: 10001
   runAsNonRoot: true
