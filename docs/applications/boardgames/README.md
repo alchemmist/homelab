@@ -42,8 +42,13 @@ then `Middleware/boardgames-https` in `boardgames`. Leave TLS and DNS intact.
 
 ## Same-origin covers
 
-`deploy/boardgames/media.yaml` starts with **zero readers, zero publishers and a suspended
-CronJob**. The [publisher PR](https://github.com/Antropophag/my-boardgames/pull/39)
+The first activation stage requests **one publisher, zero readers and a suspended
+CronJob**. Before merging it, provision the private bucket, writer and registry pull
+Secrets and reconcile the scoped RustFS policy below. The Wishlist opt-in admits
+only the n8n worker pods in addition to the existing Wishlist client. After sync,
+verify one ready publisher, no reader pods and no scheduled executions. If this
+stage fails, revert the publisher replica count and the Wishlist opt-in together;
+retain the bucket and all credentials. The [publisher PR](https://github.com/Antropophag/my-boardgames/pull/39)
 removes the independent encoder. Wishlist calls its private Sharp adapter directly;
 there was no existing shared n8n workflow. The new [sub-workflow](../../../scripts/n8n/boardgames/README.md)
 reuses the unchanged `/master` then `/preview` endpoints. No Wishlist PR is needed.
@@ -56,7 +61,7 @@ with matching checkouts. This disposable Docker check runs the native Wishlist t
 then a synthetic games.json entry through real n8n, Sharp, private RustFS and nginx.
 It checks GET/HEAD, anonymous bucket denial, repeat execution and manifest retention
 when the optimizer is stopped. It does not validate production IAM or network policy.
- Do not release the matching frontend before completing the steps below.
+Do not release the matching frontend before completing the steps below.
 Both boardgames applications track `main` automatically. The `rustfs` application
 requires a separate authorized manual reconciliation.
 
