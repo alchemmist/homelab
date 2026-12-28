@@ -11,6 +11,7 @@ from pathlib import Path
 
 import yaml
 
+from ci.quality.closed_root_backend import entries, view
 from ci.quality.native_values import rancher_values
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,7 +44,7 @@ class ManagementMove(unittest.TestCase):
         v = rancher_values(ROOT)
         assert v["replicas"] == 1
         assert v["antiAffinity"] == "preferred"
-        assert v["extraNodeSelectorTerms"][0]["values"] == ["socrat-5"]
+        assert view(entries(v["extraNodeSelectorTerms"])[0])["values"] == ["socrat-5"]
         assert "hostAliases" not in v
         assert v["extraEnv"] == [
             {"name": "SSL_CERT_FILE", "value": "/var/lib/ca-certificates/ca-bundle.pem"}
