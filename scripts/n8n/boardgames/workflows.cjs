@@ -1,7 +1,7 @@
 const optimizer =
   "http://wishlist-image-optimizer.wishlist.svc.cluster.local:8081";
 const publisher =
-  "http://boardgames-publisher.boardgames.svc.cluster.local:8080";
+  "http://boardgames-api.boardgames.svc.cluster.local:8080/internal/covers";
 const childId = "SharedPhotoWebp1";
 const publisherAuth = {
   id: "boardgamesPublisher",
