@@ -86,6 +86,7 @@ ACCEPT_MANIFESTS = (
 )
 GITHUB_PAGE_SIZE = 100
 ANONYMOUS_CLEANUP_LIMIT = 1
+PREVIEW_CAPACITY = 14
 GITHUB_FORBIDDEN = 403
 GITHUB_THROTTLED = 429
 HTTP_NOT_FOUND = 404
@@ -224,6 +225,7 @@ def reconcile() -> None:
         for x in cast("KubeList", kube())["items"]
         if OPEN_PR_NAME.fullmatch(str(x["metadata"]["name"]))
     }
+    allocated = set(existing)
     opened: set[str] = set()
     page = 1
     while True:
@@ -240,10 +242,14 @@ def reconcile() -> None:
             if not HEAD_SHA_HEX.fullmatch(sha):
                 msg = "Invalid head SHA"
                 raise ValueError(msg)
+            if name not in allocated and len(allocated) >= PREVIEW_CAPACITY:
+                print(f"Preview capacity reached; deferring {name} until a later sweep", flush=True)
+                continue
             ref = image(name, sha)
             if not ref:
                 continue
             sync_preview(existing, name, sha, ref)
+            allocated.add(name)
         if len(prs) < GITHUB_PAGE_SIZE:
             break
         page += 1

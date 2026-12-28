@@ -124,3 +124,30 @@ def test_only_cleanup_rate_limits_defer_deletion() -> None:
     assert check(HTTPError(url, 403, "Exhausted", headers, None))
     assert check(HTTPError(url, 429, "Retry later", headers, None))
     assert not check(HTTPError("https://kubernetes.default.svc/", 403, "Forbidden", headers, None))
+
+
+def test_preview_capacity_preserves_updates_and_cleanup() -> None:
+    """Count new admissions in the same sweep without blocking existing PRs."""
+    reconcile = runpy.run_path("deploy/monori-beta/config/reconcile.py")["reconcile"]
+    existing = {"metadata": {"name": "monori-pr-1"}}
+    head = {"repo": {"full_name": "alchemmist/monori"}, "sha": "a" * 40}
+    prs = [{"number": n, "draft": False, "head": head} for n in (2, 3, 1)]
+    sync = MagicMock()
+    cleanup = MagicMock()
+    with patch.dict(
+        reconcile.__globals__,
+        PREVIEW_CAPACITY=2,
+        kube=MagicMock(return_value={"items": [existing]}),
+        github_pulls=MagicMock(return_value=prs),
+        image=MagicMock(return_value="digest"),
+        sync_preview=sync,
+        cleanup_previews=cleanup,
+    ):
+        reconcile()
+    assert [call.args[1] for call in sync.call_args_list] == [
+        "monori-pr-2",
+        "monori-pr-1",
+    ]
+    cleanup.assert_called_once_with(
+        {"monori-pr-1": existing}, {f"monori-pr-{n}" for n in (1, 2, 3)}
+    )
