@@ -34,9 +34,7 @@ class HarborCleanupTests(unittest.TestCase):
 
     def attempt(self) -> None:
         """Run one candidate through the real retention checks."""
-        self.remove(
-            "spi-triage", self.old, set(), dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
-        )
+        self.remove("spi-triage", self.old, set(), dt.datetime(2026, 1, 1, tzinfo=dt.UTC))
 
     def test_retry(self) -> None:
         """Require read-back before a second DELETE."""
