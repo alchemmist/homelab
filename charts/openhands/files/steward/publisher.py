@@ -278,7 +278,7 @@ def qa_issue(x: Doc) -> Doc:
     return {"issue": issue["number"], "url": text(issue["html_url"]), "evidence": links}
 
 
-def changes(files: object, *, qa: bool = False) -> list[Doc]:
+def changes(files: object, *, qa: bool = False, release_tests: bool = False) -> list[Doc]:
     """Encode allow-listed repository paths into GitHub commit additions."""
     check(isinstance(files, dict) and 1 <= len(files) <= MAX_CHANGES)
     allowed = cast("dict[str, object]", files)
@@ -287,6 +287,7 @@ def changes(files: object, *, qa: bool = False) -> list[Doc]:
         check(
             (
                 re.fullmatch(r"server/(?:tests|app)/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.py", p)
+                or (release_tests and re.fullmatch(r"ci/tests/test_[A-Za-z0-9_]+\.py", p))
                 or (
                     qa
                     and re.fullmatch(

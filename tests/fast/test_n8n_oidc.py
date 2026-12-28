@@ -171,7 +171,8 @@ def test_password_handler_guard_does_not_depend_on_edge_crd_discovery() -> None:
         ],
     )
     assert deny["match"] == (
-        "Host(`n8n.socrat.alchemmist.xyz`) && Method(`POST`) && PathRegexp(`(?i)^/rest/login/?$`)"
+        "Host(`n8n.socrat.alchemmist.xyz`) && Method(`POST`) && "
+        "PathRegexp(`(?i)^/(rest/login|webhook(-test)?/boardgames-covers)/?$`)"
     )
     assert deny["services"] == [{"kind": "TraefikService", "name": "noop@internal"}]
 
