@@ -21,93 +21,53 @@ application. The bootstrap identity needs access to execute in the
 Authentik server pod.
 
 
-## Prepare the merge
+## Run the one-time cutover
 
-1. Merge [the Kosm bootstrap](https://github.com/markmelix/kosm/pull/100)
-   first. Pin its published platform image and install it with the distinct
-   `kosm-platform` ServiceAccount and the scheduler suspended. Set
-   `KOSM_STACK_RUNTIME_PATH` to `deploy/kosm-active` before the dry run. Because this
-   stack applies Argo's cluster-scoped RBAC and CRDs, the bootstrap operator
-   grants that identity cluster-level installation rights. Use only a
-   reviewed Socrat branch as the source for this identity.
-2. Run a server-side dry run from the PR branch using the same Pod template
-   and identity. Check the logged commit and compare the Argo controller,
-   server, Application catalog and public Ingress against live state.
-   Resolve unexpected differences before the handoff. A newly published
-   upstream chart can change the render without a Socrat commit.
+Merge [Kosm PR #100](https://github.com/markmelix/kosm/pull/100) and wait for
+its platform image to publish. Bring
+[Socrat PR #1080](https://github.com/alchemmist/homelab/pull/1080) to a
+mergeable state and keep it open. Run the following from the Socrat PR
+checkout using Bash, an authenticated GitHub CLI, kubectl, jq, curl and
+Docker Buildx. Use the production context from an operator machine with
+cluster administrator access and access to the Rancher HTTPS endpoint.
 
-   ```sh
-   kubectl -n kosm-platform create job kosm-cutover-check \
-     --from=cronjob/kosm-platform --dry-run=client -o json |
-     jq '.spec.template.spec.containers[0] |= (
-       .args = ["check"] |
-       .env += [
-         {"name":"KOSM_STACK_REPOSITORY","value":"https://github.com/markmelix/socrat.git"},
-         {"name":"KOSM_STACK_BRANCH","value":"declare-kosm-pilot"}
-       ]
-     )' |
-     kubectl create -f -
-   kubectl -n kosm-platform wait --for=condition=complete job/kosm-cutover-check --timeout=300s
-   kubectl -n kosm-platform logs job/kosm-cutover-check
-   ```
+```sh
+./scripts/cutover-kosm.sh <production-kube-context>
+```
 
-3. With the new scheduler still suspended, confirm the old root and the
-   six Applications have no sync in progress. Retire the root **first**,
-   so it cannot re-create the six Applications or prune their resources.
-   Use non-cascading deletion from the authorized Argo operator context.
+The script pins the platform image by digest, installs its suspended
+scheduler with a dedicated cluster-admin ServiceAccount and runs a
+server-side dry run of the reviewed PR head. Review the saved log before
+confirming the context. In particular, check the Argo controller, server,
+Application catalog and public Ingress against live state. The Argo CD
+chart can change independently of Git.
 
-   ```sh
-   argocd app delete root --cascade=false --yes
-   argocd app delete argo-cd --cascade=false --yes
-   argocd app delete socrat-home --cascade=false --yes
-   argocd app delete authentik --cascade=false --yes
-   argocd app delete harbor --cascade=false --yes
-   argocd app delete kosm --cascade=false --yes
-   ```
+The script saves the old Applications and checks they have no operation in
+progress. It retires the root first, then the six Applications adopted by
+Kosm, using orphan deletion. It checks Rancher's expected cleanup
+finalizers before clearing them. When prompted, merge Socrat PR #1080 in
+GitHub while the script waits. The old root can prune live resources if
+Socrat is merged before the root is retired.
 
-   Retire Rancher separately. Its stored post-delete finalizers can run
-   cleanup hooks even when cascading deletion is disabled. Stop its
-   reconciliation and verify the live finalizers match the old declaration.
-   The JSON Patch tests the exact list before clearing it. If the test fails,
-   inspect the live owner before continuing.
-
-   ```sh
-   kubectl -n argocd annotate application rancher argocd.argoproj.io/skip-reconcile=true --overwrite
-   kubectl -n argocd patch application rancher --type=json -p '[
-     {"op":"test","path":"/metadata/finalizers","value":[
-       "resources-finalizer.argocd.argoproj.io",
-       "post-delete-finalizer.argocd.argoproj.io",
-       "post-delete-finalizer.argocd.argoproj.io/cleanup"
-     ]},
-     {"op":"replace","path":"/metadata/finalizers","value":[]}
-   ]'
-   argocd app delete rancher --cascade=false --yes
-   ```
-
-   Verify those seven Application objects are absent and that the other
-   Applications, Argo controller and public routes are still present. The
-   retired root manifest remains available for rollback. Merging with the
-   old root still active can cascade-delete the live Argo CD release, since
-   the source deletes its old self-management Application and the old Authentik Application.
-
-4. Set `KOSM_STACK_REPOSITORY` to
-   `https://github.com/alchemmist/homelab.git` and `KOSM_STACK_BRANCH` to
-   `main`. Set `KOSM_STACK_RUNTIME_PATH` to `deploy/kosm-active` in the
-   bootstrap ConfigMap. Leave `KOSM_STACK_NAMESPACE` and
-   `KOSM_STACK_IMAGE_PREFIX` empty.
-   Enable scheduled sync once the old owners are stopped and the merge is
-   ready. The job syncs the merged stack when it appears on main.
+The script verifies the merge is on main, does a second server-side dry run,
+applies the stack, verifies the applied Git revision, waits for key rollouts
+and probes the HTTPS routes. It then enables scheduled reconciliation.
+Keep the working terminal open until the script exits.
 
 ## Verify the handoff
 
-Check the scheduled job log for the merged Git SHA. Confirm the Argo server
-and controller rollouts, Argo sign-in, and reconciliation of an existing
-Application from the new catalog. Verify the production homepage and static
-assets over HTTPS. Verify Harbor registry health, Rancher login and
-Rancher observer resources, and the Kosm API, builder, and MCP endpoints. Check existing certificate and ingress state before
-considering the cutover complete.
+Sign in to Argo CD through Authentik and check reconciliation of an existing
+catalog Application. Verify the homepage static assets, Harbor registry
+access, Rancher login and observer resources, and the Kosm builder and MCP
+endpoints. HTTPS reachability alone does not verify authenticated flows.
 
-If the handoff needs to be reverted, suspend Kosm sync and wait for its
-active job to exit. Revert the handoff through Git, then restore the old
-root Application from the reverted revision. Let it re-create the original
-six Application declarations and verify both public routes.
+If the script stops, inspect its private cutover directory and the named
+Kubernetes Job before retrying. The script requires the old root to be
+present at startup. After the root is retired, finish or roll back the
+handoff from the observed cluster state. Keep scheduled sync suspended
+until the first reconciliation is verified. For a rollback after the merge,
+suspend Kosm sync and wait for any active Job, revert the handoff through
+Git, then restore the old root Application from the reverted revision.
+Restore root from the saved declaration if Socrat was never merged.
+Allow root to re-create the original six Application declarations and
+verify the public routes.
