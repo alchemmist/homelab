@@ -24,8 +24,8 @@ PINS: dict[str, str] = {
     "tokenizer_config.json": "5f7aa0d810000c4a0940b35c8f16e56c3439260fccc13a321826ebc3ccf2501f",
 }
 MAX_BYTES = 512 * 1024
-MODEL_NAME = "qwen3.8-27b"
-ALLOWED_MAX_TOKENS = (768, 2500)
+MODEL_NAME = "muse-auto"
+ALLOWED_MAX_TOKENS = (768, 4096)
 REQUEST_KEYS = {
     "model",
     "messages",

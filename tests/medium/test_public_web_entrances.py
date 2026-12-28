@@ -56,6 +56,8 @@ KOSM_PUBLIC_HOSTS = {
 }
 
 HOME_ONLY = {
+    ("boardgames", "boardgames"): "antropophag.ru",
+    ("boardgames", "boardgames-www"): "www.antropophag.ru",
     (
         "monori-beta",
         "monori-rollout-status",
@@ -403,6 +405,44 @@ def test_public_ingresses() -> None:
     """Validate every rendered public Ingress against the declared host catalog."""
     for doc, namespace in production_documents():
         check_ingress(doc, namespace)
+
+
+def test_boardgames_http_redirect() -> None:
+    """Keep the HOME-only redirect off solver paths and away from application backends."""
+    resources: dict[str, Doc] = {}
+    for doc, namespace in _argocd_app_documents():
+        kind = str(doc["kind"])
+        if namespace != "boardgames" or kind not in {"IngressRoute", "Middleware"}:
+            continue
+        assert kind not in resources
+        assert doc["apiVersion"] == "traefik.io/v1alpha1"
+        resources[kind] = doc
+    route = resources["IngressRoute"]
+    assert route["metadata"] == {"name": "boardgames-http"}
+    assert route["spec"] == {
+        "ingressClassName": "traefik",
+        "entryPoints": ["web"],
+        "routes": [
+            {
+                "kind": "Rule",
+                "match": (
+                    "(Host(`antropophag.ru`) || Host(`www.antropophag.ru`)) && "
+                    "!PathPrefix(`/.well-known/acme-challenge/`)"
+                ),
+                "middlewares": [{"name": "boardgames-https"}],
+                "services": [{"name": "noop@internal", "kind": "TraefikService"}],
+            }
+        ],
+    }
+    middleware = resources["Middleware"]
+    assert middleware["metadata"] == {"name": "boardgames-https"}
+    assert middleware["spec"] == {
+        "redirectRegex": {
+            "regex": "^http://[^/]+(/.*)$",
+            "replacement": "https://www.antropophag.ru${1}",
+            "permanent": True,
+        }
+    }
 
 
 def test_public_https() -> None:

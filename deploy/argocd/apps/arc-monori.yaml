@@ -16,7 +16,7 @@ spec:
         githubConfigSecret: monori-arc-github-app
         runnerScaleSetName: monori-main
         minRunners: 0
-        maxRunners: 14
+        maxRunners: 0
         controllerServiceAccount:
           namespace: arc-systems
           name: arc-controller-gha-rs-controller

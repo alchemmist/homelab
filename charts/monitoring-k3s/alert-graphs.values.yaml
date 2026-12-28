@@ -45,10 +45,6 @@ alertGraphAnnotations:
     {"version":1,"graphs":[{"id":"primary","title":"SocratControlPlaneOnBattery","dashboard_uid":"alerts-ba089cb9438969be","panel_id":3,"variables":{},"before_seconds":1800,"after_seconds":300},{"id":"condition","title":"SocratControlPlaneOnBattery
     / rule
     evaluations","dashboard_uid":"alerts-ba089cb9438969be","panel_id":4,"variables":{},"before_seconds":7200,"after_seconds":300}]}
-  SocratDeeperSeekerSessionLoggedOut: >-
-    {"version":1,"graphs":[{"id":"primary","title":"SocratDeeperSeekerSessionLoggedOut","dashboard_uid":"alerts-45608093acd53723","panel_id":5,"variables":{},"before_seconds":1800,"after_seconds":300},{"id":"condition","title":"SocratDeeperSeekerSessionLoggedOut
-    / rule
-    evaluations","dashboard_uid":"alerts-45608093acd53723","panel_id":6,"variables":{},"before_seconds":7200,"after_seconds":300}]}
   SocratEtcdQuorumHealthUnproven: >-
     {"version":1,"graphs":[{"id":"primary","title":"SocratEtcdQuorumHealthUnproven","dashboard_uid":"alerts-ba089cb9438969be","panel_id":5,"variables":{},"before_seconds":1800,"after_seconds":300},{"id":"condition","title":"SocratEtcdQuorumHealthUnproven
     / rule
@@ -57,6 +53,14 @@ alertGraphAnnotations:
     {"version":1,"graphs":[{"id":"primary","title":"SocratEtcdVoterHealthUnavailable","dashboard_uid":"alerts-ba089cb9438969be","panel_id":7,"variables":{},"before_seconds":1800,"after_seconds":300},{"id":"condition","title":"SocratEtcdVoterHealthUnavailable
     / rule
     evaluations","dashboard_uid":"alerts-ba089cb9438969be","panel_id":8,"variables":{},"before_seconds":7200,"after_seconds":300}]}
+  SocratEtcdVoterMemoryStalls: >-
+    {"version":1,"graphs":[{"id":"primary","title":"SocratEtcdVoterMemoryStalls","dashboard_uid":"alerts-06701811783ab25d","panel_id":1,"variables":{},"before_seconds":1800,"after_seconds":300},{"id":"condition","title":"SocratEtcdVoterMemoryStalls
+    / rule
+    evaluations","dashboard_uid":"alerts-06701811783ab25d","panel_id":2,"variables":{},"before_seconds":7200,"after_seconds":300}]}
+  SocratEtcdVoterStartsClustered: >-
+    {"version":1,"graphs":[{"id":"primary","title":"SocratEtcdVoterStartsClustered","dashboard_uid":"alerts-ba089cb9438969be","panel_id":9,"variables":{},"before_seconds":1800,"after_seconds":300},{"id":"condition","title":"SocratEtcdVoterStartsClustered
+    / rule
+    evaluations","dashboard_uid":"alerts-ba089cb9438969be","panel_id":10,"variables":{},"before_seconds":7200,"after_seconds":300}]}
   SocratNodeCPUStealHigh: >-
     {"version":1,"graphs":[{"id":"primary","title":"SocratNodeCPUStealHigh","dashboard_uid":"alerts-9943c0b05432b778","panel_id":1,"variables":{},"before_seconds":1800,"after_seconds":300},{"id":"condition","title":"SocratNodeCPUStealHigh
     / rule

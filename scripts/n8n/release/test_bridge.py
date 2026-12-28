@@ -1,0 +1,170 @@
+"""Exercise the two release stages with no GitHub writes, speech, messages or model calls."""
+
+import sys
+import unittest
+from email.message import Message
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
+from unittest.mock import patch
+from urllib.error import HTTPError
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "charts/openhands/files/steward"))
+if TYPE_CHECKING:
+    from charts.openhands.files.steward import publisher
+    from charts.openhands.files.steward import release_bridge as bridge
+else:
+    import publisher
+    import release_bridge as bridge
+
+
+STAGES = 2
+
+
+class ReleaseTest(unittest.TestCase):
+    """Use in-memory substitutes for the durable production journal and Canvas."""
+
+    def test_delivery(self) -> None:
+        """Duplicate deliveries cannot start a second author or review session."""
+        state: dict[str, object] = {"run": 17, "phase": "fix"}
+        fix = state.copy()
+        with (
+            patch.object(bridge, "journal", side_effect=state.copy),
+            patch.object(bridge, "save", side_effect=state.update),
+            patch.object(bridge, "launch", return_value={}) as launch,
+        ):
+            if not bridge.control("/voice", fix)["announce"]:
+                self.fail("Unexpected bridge.control('/voice', fix)['announce']")
+            if bridge.control("/voice", fix)["announce"]:
+                self.fail("Unexpected bridge.control('/voice', fix)['announce']")
+            bridge.control("/accept", fix)
+            try:
+                bridge.control("/accept", fix)
+            except ValueError:
+                pass
+            else:
+                self.fail("Expected ValueError")
+            if state["phase"] != "authoring":
+                self.fail("Unexpected state['phase']")
+            state.update(phase="review", pr=35)
+            bridge.control("/accept", {"run": 17, "phase": "review"})
+            if state.get("phase") != "reviewing":
+                self.fail("Unexpected state['phase']")
+            if launch.call_count != STAGES:
+                self.fail("Unexpected launch.call_count")
+
+    def test_session(self) -> None:
+        """Check both bodies and the response-loss path without inference."""
+        sessions: dict[str, dict[str, object]] = {}
+
+        def canvas(path: str, body: dict[str, object] | None = None) -> dict[str, object]:
+            if body:
+                sessions["conversations/" + cast("str", body["conversation_id"])] = body
+                return {}
+            if path in sessions:
+                return {"execution_status": "running"}
+            raise HTTPError(path, 404, "", Message(), None)
+
+        with (
+            patch.object(bridge, "canvas", side_effect=canvas),
+            patch.object(bridge, "profile", return_value="scoped"),
+            patch.object(bridge, "evidence", return_value={}),
+            patch.object(bridge, "owned", return_value={"number": 35}),
+        ):
+            for phase in ("fix", "fix", "review", "review"):
+                bridge.launch({"run": 17, "phase": phase})
+        if len(sessions) != STAGES:
+            self.fail("Unexpected len(sessions)")
+        if "/skill:ready-to-merge" not in cast(
+            "str",
+            bridge.rows(bridge.doc(list(sessions.values())[1]["initial_message"])["content"])[0][
+                "text"
+            ],
+        ):
+            self.fail("Unexpected '/skill:ready-to-merge'")
+
+    def test_publisher_bounds(self) -> None:
+        """Reject arbitrary operations and privileged file changes before publication."""
+        with patch.object(bridge, "journal", return_value={"run": 17, "phase": "authoring"}):
+            for action in ("merge", "ready", "create"):
+                try:
+                    bridge.agent(
+                        {
+                            "run": 17,
+                            "action": action,
+                            "head": "f" * 40,
+                            "title": "test change",
+                            "files": {".github/workflows/test.yml": "test"},
+                        }
+                    )
+                except ValueError:
+                    pass
+                else:
+                    self.fail("Expected ValueError")
+
+    def test_release_paths(self) -> None:
+        """Only release publication can add direct CI test modules."""
+        files = {"ci/tests/test_render_pinned_cli.py": "pass"}
+        try:
+            publisher.changes(files, qa=True)
+        except ValueError:
+            pass
+        else:
+            self.fail("QA accepted a release test")
+        if len(publisher.changes(files, release_tests=True)) != 1:
+            self.fail("Expected one release test change")
+        for path in (
+            "ci/tests/conftest.py",
+            "ci/tests/test_../x.py",
+            "ci/tests/test_x.sh",
+            "ci/tests/test_x.py/../x.py",
+        ):
+            try:
+                publisher.changes({path: "pass"}, release_tests=True)
+            except ValueError:
+                pass
+            else:
+                self.fail(f"Release publication accepted {path}")
+
+    def test_terminal_retry(self) -> None:
+        """Never retry a live agent or an author who already published."""
+        state: dict[str, object] = {"run": 17, "phase": "authoring"}
+        with (
+            patch.object(bridge, "api", return_value=[]) as api,
+            patch.object(bridge, "journal", return_value=state),
+            patch.object(bridge, "launch") as launch,
+            patch.object(bridge, "canvas") as canvas,
+        ):
+            canvas.side_effect = [
+                {"execution_status": "finished"},
+                HTTPError("", 404, "", Message(), None),
+            ]
+            bridge.recover(state)
+            launch.assert_called_once_with({"run": 17, "phase": "fix"}, "fix-1")
+            launch.reset_mock()
+            canvas.side_effect = [
+                {"execution_status": "error"},
+                {"execution_status": "running"},
+            ]
+            bridge.recover(state)
+            api.return_value = [{"number": 35}]
+            bridge.recover(state)
+            launch.assert_not_called()
+
+    def test_review_exhaustion(self) -> None:
+        """Escalate exhausted draft reviews, never restart a ready PR."""
+        state: dict[str, object] = {"run": 17, "phase": "reviewing", "pr": 35}
+        with (
+            patch.object(bridge, "api") as api,
+            patch.object(bridge, "canvas", return_value={"execution_status": "error"}) as canvas,
+        ):
+            api.side_effect = [
+                {"state": "open", "draft": False},
+                {"state": "open", "draft": True},
+                [],
+                {},
+            ]
+            bridge.recover(state)
+            canvas.assert_not_called()
+            bridge.recover(state)
+            if api.call_args.args[0] != bridge.JOURNAL + "/comments":
+                self.fail("Expected escalation in the release journal")

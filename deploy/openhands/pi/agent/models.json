@@ -1,0 +1,10 @@
+{
+  "providers": {
+    "socrat": {
+      "api": "openai-completions",
+      "baseUrl": "http://litellm.llm.svc.cluster.local:4000/v1",
+      "apiKey": "SOCRAT_MODEL_KEY",
+      "models": [{"id": "muse-turbo", "contextWindow": 131072, "maxTokens": 16384}]
+    }
+  }
+}

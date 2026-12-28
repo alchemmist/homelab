@@ -59,6 +59,19 @@ def inline_comment_lines(source: str, path: str) -> Iterator[int]:
     lines = source.splitlines()
     for item in parser.token_or_comment_generator(source):
         if isinstance(item, parser.Comment):
+            if path == ".github/workflows/ci-cleanup.yml" and lines[item.line_no - 1] in {
+                "      actions: write  # Cancel superseded quality runs.",
+                "      pull-requests: read  # Verify open pull request heads.",
+                "      contents: read  # Resolve the current main commit.",
+            }:
+                continue
+            if path == ".github/workflows/quality-graph-push-check.yml" and lines[
+                item.line_no - 1
+            ] in {
+                "      actions: read  # Inspect push runs.",
+                "      checks: write  # Report push status.",
+            }:
+                continue
             if path == ".github/workflows/quality-graph-publish.yml" and re.fullmatch(
                 r"      (?:actions|checks|contents|issues|pull-requests): (?:read|write)  # .+",
                 lines[item.line_no - 1],

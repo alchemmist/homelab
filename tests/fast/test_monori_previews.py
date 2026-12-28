@@ -1,5 +1,10 @@
 """Pin the preview credential and storage network boundaries."""
 
+import runpy
+from email.message import Message
+from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
+
 import yaml
 
 from ci.quality.common import command
@@ -67,3 +72,55 @@ def test_preview_ingress() -> None:
             }
         ],
     }
+
+
+def test_preview_reader() -> None:
+    """Only the original pulls request receives the optional bearer credential."""
+    pulls = runpy.run_path("deploy/monori-beta/config/reconcile.py")["github_pulls"]
+    transport = MagicMock()
+    transport.return_value.__enter__.return_value.read.return_value = b"{}"
+    with (
+        patch.dict(pulls.__globals__, urlopen=transport),
+        patch("pathlib.Path.read_text", side_effect=[FileNotFoundError, "example\n"]),
+    ):
+        pulls("/1")
+        pulls("/1")
+    anonymous, authenticated = (call.args[0] for call in transport.call_args_list)
+    assert not anonymous.has_header("Authorization")
+    assert authenticated.get_header("Authorization") == "Bearer example"
+    assert "Authorization" not in authenticated.headers
+
+
+def test_preview_cleanup_quota() -> None:
+    """Anonymous cleanup still requires an individual check and guarded delete."""
+    cleanup = runpy.run_path("deploy/monori-beta/config/reconcile.py")["cleanup_previews"]
+    services = {f"monori-pr-{i}": {"metadata": {"uid": str(i)}} for i in range(24)}
+    kube = MagicMock()
+    closed = {
+        "state": "closed",
+        "merged_at": None,
+        "base": {"repo": {"full_name": "alchemmist/monori"}},
+    }
+    pulls = MagicMock(side_effect=[[], closed])
+    with (
+        patch.dict(cleanup.__globals__, github_pulls=pulls, kube=kube),
+        patch("pathlib.Path.is_file", return_value=False),
+    ):
+        cleanup(services, {"monori-pr-0"})
+    number = pulls.call_args.args[0].removeprefix("/")
+    assert number != "0"
+    kube.assert_called_once_with(
+        f"/monori-pr-{number}", "DELETE", {"preconditions": {"uid": number}}
+    )
+
+
+def test_only_cleanup_rate_limits_defer_deletion() -> None:
+    """Fail closed on authorization and cluster errors even when GitHub is throttled."""
+    check = runpy.run_path("deploy/monori-beta/config/reconcile.py")["cleanup_rate_limited"]
+    url = "https://api.github.com/repos/alchemmist/monori/pulls/824"
+    headers = Message()
+    assert not check(HTTPError(url, 403, "Forbidden", headers, None))
+    headers["X-RateLimit-Remaining"] = "0"
+    assert check(HTTPError(url, 403, "Exhausted", headers, None))
+    assert check(HTTPError(url, 429, "Retry later", headers, None))
+    assert not check(HTTPError("https://kubernetes.default.svc/", 403, "Forbidden", headers, None))

@@ -1,0 +1,26 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monori-prestable
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/alchemmist/homelab.git
+    targetRevision: main
+    path: charts/monori
+    helm:
+      releaseName: monori-prestable
+      valueFiles:
+        - ../../deploy/monori/stages/prestable.yaml
+      parameters: []
+  destination:
+    namespace: monori-prestable
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false
+...

@@ -1,6 +1,13 @@
 {{- if not (has (toJson (list .Values.replicas .Values.museReplicas)) (list "[1,0]" "[0,1]")) }}
 {{- fail "Exactly one GPU backend must have one replica; the other must have zero" }}
 {{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: muse-gate, namespace: {{ .Release.Namespace | quote }}}
+data:
+  gate.py: |
+{{ .Files.Get "files/muse_gate.py" | indent 4 }}
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: muse-gateway-only, namespace: {{ .Release.Namespace | quote }}}
@@ -29,7 +36,10 @@ spec:
   strategy: {type: Recreate}
   selector: {matchLabels: {app: muse}}
   template:
-    metadata: {labels: {app: muse}}
+    metadata:
+      labels: {app: muse}
+      annotations:
+        checksum/gate: {{ .Files.Get "files/muse_gate.py" | sha256sum | quote }}
     spec:
       automountServiceAccountToken: false
       runtimeClassName: nvidia
@@ -37,16 +47,15 @@ spec:
       containers:
         - name: llama-server
           image: ghcr.io/ggml-org/llama.cpp:server-cuda-b13499@sha256:be3d4d956db624268f4d5cbe265b699a2b24c0c23e3fb24e578dcae5b06c89d5
-          ports: [{name: http, containerPort: 8000}]
           securityContext:
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
           args:
             - --offline
             - --host
-            - 0.0.0.0
+            - 127.0.0.1
             - --port
-            - '8000'
+            - '8001'
             - --api-key-file
             - /auth/api-key
             - --alias
@@ -67,8 +76,15 @@ spec:
             - --parallel
             - '3'
             - --ctx-size
-            - '393216'
-            - --no-kv-unified
+            - '131072'
+            - --kv-unified
+            - --kv-unified-per-slot
+            - '131072'
+            - --cont-batching
+            - --cache-ram
+            - '0'
+            - --ctx-checkpoints
+            - '0'
             - --jinja
             - --metrics
             - -ngl
@@ -82,17 +98,39 @@ spec:
             - --fit
             - 'on'
             - --fit-target
-            - '2688'
+            - '1536'
           readinessProbe:
-            httpGet: {path: /health, port: 8000}
+            exec:
+              command: [curl, -fsS, -o, /dev/null, http://127.0.0.1:8001/health]
             timeoutSeconds: 5
           resources:
             requests: {cpu: '2', memory: 6Gi, nvidia.com/gpu: '1'}
-            limits: {cpu: '8', memory: 24Gi, nvidia.com/gpu: '1'}
+            limits: {cpu: '8', memory: 8Gi, nvidia.com/gpu: '1'}
           volumeMounts:
             - {name: models, mountPath: /models, readOnly: true}
             - {name: auth, mountPath: /auth, readOnly: true}
+        - name: admission
+          image: python:3.13-alpine@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8
+          command: [python, -B, /gate/gate.py]
+          ports: [{name: http, containerPort: 8000}]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: '1', memory: 512Mi}
+          readinessProbe:
+            tcpSocket: {port: http}
+          volumeMounts:
+            - {name: gate, mountPath: /gate, readOnly: true}
+            - {name: auth, mountPath: /auth, readOnly: true}
       volumes:
+        - name: gate
+          configMap: {name: muse-gate}
         - name: models
           hostPath: {path: /home/alchemmist/muse-stage/models, type: Directory}
         - name: auth

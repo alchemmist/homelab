@@ -34,11 +34,6 @@ extraEnvVars:
       secretKeyRef:
         key: api-key
         name: muse-api
-  - name: DEEPSEEK_PROXY_API_KEY
-    valueFrom:
-      secretKeyRef:
-        key: api-key
-        name: deeperseeker-upstream
   - name: GENERIC_CLIENT_ID
     valueFrom:
       secretKeyRef:
@@ -153,7 +148,7 @@ proxy_config:
     disable_env_credential_login: true
     master_key: os.environ/LITELLM_MASTER_KEY
     # UI "Logs" request/response bodies. Applies only to requests after rollout.
-    store_model_in_db: true
+    store_model_in_db: false
     store_prompts_in_spend_logs: true
   litellm_settings:
     callbacks:
@@ -165,7 +160,20 @@ proxy_config:
     - litellm_params:
         api_base: http://muse.llm.svc.cluster.local:8000/v1
         api_key: os.environ/MUSE_API_KEY
-        model: openai/muse-glimmer-1.5-30b
+        model: openai/muse-auto
+        stream_timeout: 7200
+        timeout: 7200
+      model_info:
+        access_groups: [socrat-group-local]
+        input_cost_per_token: 0
+        max_input_tokens: 32768
+        max_output_tokens: 8192
+        output_cost_per_token: 0
+      model_name: muse-auto
+    - litellm_params:
+        api_base: http://muse.llm.svc.cluster.local:8000/v1
+        api_key: os.environ/MUSE_API_KEY
+        model: openai/muse-turbo
         stream_timeout: 7200
         timeout: 7200
       model_info:
@@ -174,7 +182,7 @@ proxy_config:
         max_input_tokens: 114688
         max_output_tokens: 16384
         output_cost_per_token: 0
-      model_name: qwen3.8-27b
+      model_name: muse-turbo
     # Five admitted calls = one browser generation plus at most four waiters.
     # Browser adapter: one shared page, buffered SSE, approximate token usage.
     # Zero synthetic price is not a measurement of Venice subscription credits.
@@ -190,26 +198,6 @@ proxy_config:
       model_info:
         access_groups: [socrat-group-external]
         mode: chat
-        input_cost_per_token: 0
-        output_cost_per_token: 0
-    - model_name: o-deepseek
-      litellm_params:
-        model: openai/v4.1flash
-        api_base: http://deeperseeker.deeperseeker.svc.cluster.local:4000/v1
-        api_key: os.environ/DEEPSEEK_PROXY_API_KEY
-        timeout: 600
-        stream_timeout: 600
-        # One in flight and six calls a minute. Eight sat on the observed
-        # "too frequent" threshold for new web chats, with no room for a probe.
-        rpm: 6
-        max_parallel_requests: 1
-        max_retries: 0
-        num_retries: 0
-      model_info:
-        access_groups: [socrat-group-external]
-        mode: chat
-        max_input_tokens: 369228
-        max_output_tokens: 8192
         input_cost_per_token: 0
         output_cost_per_token: 0
 redis:

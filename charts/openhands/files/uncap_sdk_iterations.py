@@ -7,7 +7,7 @@ ROOT = Path("/usr/local/lib/python3.13/site-packages/openhands/sdk/conversation"
 PATCHES = (
     (
         "impl/local_conversation.py",
-        "01a206776c6bc8902d59b7caf53379771d2cf7f5d5be79b7d8435c0eb1474871",
+        "81527f1b4ecc98b9572bd74787c34f296829ed5ed96682e1d3fa261bb10c66fd",
         "if iteration >= self.max_iteration_per_run:",
         6,
     ),

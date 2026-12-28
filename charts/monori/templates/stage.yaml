@@ -1,0 +1,120 @@
+{{- if and (has .Release.Namespace (list "monori-dev" "monori-prestable")) (not .Values.releaseStage) }}
+{{- fail "A release stage must be selected for stage namespaces" }}
+{{- end }}
+{{- if .Values.releaseStage }}
+{{- $stage := .Values.releaseStage }}
+{{- $ns := printf "monori-%s" $stage }}
+{{- $dev := eq $stage "dev" }}
+{{- if or (not (has $stage (list "dev" "prestable"))) (ne .Release.Namespace $ns) (ne .Release.Name $ns) }}
+{{- fail "Stage and namespace must match the release name" }}
+{{- end }}
+{{- if or (ne .Values.host (printf "%s.monori.alchemmist.xyz" $stage)) (ne .Values.publicWebHost .Values.host) (ne .Values.tlsSecret (printf "%s-tls" $ns)) }}
+{{- fail "Stage requires its own fixed public host and certificate" }}
+{{- end }}
+{{- if or (not .Values.postgresEnabled) (not .Values.statefulRecreate) (ne .Values.backClaim (printf "%s-back" $ns)) (ne .Values.syncClaim (printf "%s-sync" $ns)) }}
+{{- fail "Stages require PostgreSQL and separate persistent claims" }}
+{{- end }}
+{{- if or .Values.bankLinks .Values.tbankDom .Values.tbankFirefoxTrust .Values.monoriPreviews .Values.manualPeriodPilots .Values.adminEmails }}
+{{- fail "No real bank integrations or inherited administrators on stage workloads" }}
+{{- end }}
+{{- if and $dev (or .Values.oidc.enabled (hasKey .Values.oidc "onlyUserIds")) }}
+{{- fail "Do not enable production identity on Dev" }}
+{{- end }}
+{{- if and (not $dev) (or (not .Values.oidc.enabled) (hasKey .Values.oidc "onlyUserIds") (ne .Values.oidc.clientId "socrat-monori-prestable")) }}
+{{- fail "Prestable requires dedicated OIDC and normal user admission" }}
+{{- end }}
+{{- range $role := list "front" "back" "sync" }}
+{{- $image := index $.Values.images $role }}
+{{- if or (ne $image.repository "harbor.socrat.alchemmist.xyz/monori/monori") (not (regexMatch "^[0-9a-f]{40}$" $image.tag)) (ne $image.tag $.Values.images.front.tag) (not (regexMatch "^sha256:[0-9a-f]{64}$" $image.digest)) }}
+{{- fail "A single immutable release revision is required" }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: stage-limits, namespace: {{ $ns }}}
+spec:
+  hard:
+    pods: "12"
+    persistentvolumeclaims: "2"
+    requests.storage: 20Gi
+{{- if $dev }}
+{{- range $role := list "back" "sync" }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: monori-dev-{{ $role }}
+  namespace: monori-dev
+  annotations: {argocd.argoproj.io/sync-options: Prune=false}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: pg-local-retain
+  resources: {requests: {storage: 2Gi}}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: isolate-dev, namespace: {{ $ns }}}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: dev-web, namespace: {{ $ns }}}
+spec:
+  podSelector: {matchLabels: {app: monori}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+      ports: [{protocol: TCP, port: 8000}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: monori-back}}}]
+      ports: [{protocol: TCP, port: 8000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: dev-api, namespace: {{ $ns }}}
+spec:
+  podSelector: {matchLabels: {app: monori-back}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: monori}}}]
+      ports: [{protocol: TCP, port: 8000}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: monori-sync}}}]
+      ports: [{protocol: TCP, port: 8010}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: dev-sync, namespace: {{ $ns }}}
+spec:
+  podSelector: {matchLabels: {app: monori-sync}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: monori-back}}}]
+      ports: [{protocol: TCP, port: 8010}]
+{{- range $key, $label := dict "app" "monori-back" "maintenance" "monori-schema" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: dev-database-{{ $key }}, namespace: {{ $ns }}}
+spec:
+  podSelector: {matchLabels: { {{ $key }}: {{ $label }} }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monori-dev-db}}
+          podSelector: {matchLabels: {cnpg.io/cluster: ledger-dev}}
+      ports: [{protocol: TCP, port: 5432}]
+{{- end }}
+{{- end }}
+{{- end }}

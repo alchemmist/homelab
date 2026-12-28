@@ -1,19 +1,14 @@
 # Model switching
 
-## Muse Glimmer and the legacy Qwen client name
+## Muse Glimmer profiles
 
 The single GPU on socrat-0 is assigned to `muse-glimmer-1.5-30b`. Keep
 `replicas: 0` for vLLM and `museReplicas: 1` for llama.cpp. Do not start
 both. The original Qwen PVC remains intact. No timed switch is required.
 
-LiteLLM stores the canonical Muse deployment in its model database (deployment
-`b91a2d94-f743-4fb9-8816-28060c6817cf`, group `socrat-group-muse`). Its
-OpenAI upstream is `http://muse.llm.svc.cluster.local:8000/v1` with the
-`muse-api` Secret's `api-key`. Do not register a duplicate static deployment.
-The static `qwen3.8-27b` name is for compatibility only and uses the same
-Muse upstream. Previously Qwen-scoped keys retain their original grants,
-add Muse and map the legacy name to Muse. Check both spellings through the
-proxy. Never copy virtual keys or backend tokens into Git.
+LiteLLM routes `muse-auto` and `muse-turbo` to the same OpenAI upstream
+at `http://muse.llm.svc.cluster.local:8000/v1` using the `muse-api` Secret.
+Verify both profiles through the proxy, not the underlying weight name.
 
 The server runs offline: the target, projector, drafter and API key are local
 mounts. Only LiteLLM and monitoring clients initiate connections. Replies to
@@ -26,8 +21,8 @@ revision `4d7120d7c9272fb8b6a99856c30d1a551dcbc2aa` for target and projector,
 and `unsloth/Muse-Glimmer-1.5-30B-GGUF` revision
 `3fd47b689ebdc2e160b537717cae869a85e1811a` for the drafter. Verify SHA-256
 against the pinned LFS metadata before mounting files. Check `n_ctx_slot` on
-each restart: the 393216-token context is divided into three independent slots
-of 131072 tokens each, including 16384 reserved for output. Lower client and proxy limits if the available GPU memory changes.
+each restart: the three slots share one 131072-token KV pool. Turbo reserves
+exclusive access, including up to 16384 output tokens within this pool.
 
 PR Agent assigns new reviews to a free primary slot (two Venice, three Muse),
 using a capacity-weighted stable hash to break ties. Venice still generates

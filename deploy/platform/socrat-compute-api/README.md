@@ -1,5 +1,7 @@
 # Socrat Compute canary API
 
+Client: [Socrat Compute GitHub Action](../../../services/socrat-compute/README.md).
+
 ## HOME machine endpoint
 
 `https://compute.socrat.alchemmist.xyz` is a static HOME-only machine host,

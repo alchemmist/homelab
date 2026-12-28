@@ -1,0 +1,53 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { prepare, build } = require("./workflows.cjs");
+const config = { chat: 1, child: "child", control: {}, bot: {}, station: {} };
+const input = {
+  phase: "fix",
+  run: 52156580618,
+  started: "2026-12-27T19:02:16Z",
+};
+test("PR updates the same red Telegram alert, separate runs have separate keys", () => {
+  const alert = prepare(input, config).message.alert;
+  const review = prepare({ ...input, phase: "review", pr: 91 }, config).message
+    .alert;
+  assert.equal(alert.fingerprint, review.fingerprint);
+  assert.deepEqual(alert.labels, review.labels);
+  assert.notEqual(
+    alert.labels.alertname,
+    prepare({ ...input, run: 13 }, config).message.alert.labels.alertname,
+  );
+  assert.match(alert.annotations.summary, /🔴/);
+  assert.match(review.annotations.summary, /pull\/91/);
+  assert.throws(() => prepare({ ...input, run: "not a number" }, config));
+});
+test("clock and guarded voice branch", () => {
+  const [clock, child] = build(config);
+  assert.equal(clock.nodes[0].parameters.rule.interval[0].minutesInterval, 5);
+  assert.equal(clock.nodes[3].parameters.workflowId, "child");
+  assert.equal(child.connections["Notify or update"].main[0].length, 2);
+  const run = (i, data) =>
+    Function(
+      "$input",
+      "$",
+      child.nodes[i].parameters.jsCode,
+    )({ first: () => ({ json: data }), all: () => [{ json: data }] }, () => ({
+      first: () => ({ json: data }),
+    }));
+  assert.equal(run(1, { idle: true }).length, 0);
+  assert.equal(run(1, input)[0].json.run, input.run);
+  for (const phase of ["fix", "review", "link"])
+    assert.equal(run(3, { phase }).length, Number(phase === "fix"));
+  assert.equal(run(5, { announce: false }).length, 0);
+  for (const [code, request] of [
+    [3, 4],
+    [8, 7],
+  ]) {
+    const item = run(code, input)[0].json;
+    assert.deepEqual(item.command, { run: input.run, phase: "fix" });
+    assert.equal(
+      child.nodes[request].parameters.jsonBody,
+      "={{ JSON.stringify($json.command) }}",
+    );
+  }
+});

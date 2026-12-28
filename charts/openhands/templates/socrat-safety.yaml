@@ -24,7 +24,7 @@ metadata:
   name: openhands-budget
 spec:
   hard:
-    pods: '3'
+    pods: '{{ if .Values.releaseBridge }}5{{ else }}3{{ end }}'
     requests.cpu: '2'
     requests.memory: 4Gi
     limits.cpu: '4'

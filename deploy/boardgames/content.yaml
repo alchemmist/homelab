@@ -1,0 +1,38 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: boardgames-content
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://github.com/Antropophag/my-boardgames.git
+  destinations:
+    - namespace: boardgames
+      server: https://kubernetes.default.svc
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ConfigMap
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: boardgames-content
+  namespace: argocd
+spec:
+  project: boardgames-content
+  source:
+    repoURL: https://github.com/Antropophag/my-boardgames.git
+    targetRevision: main
+    path: .
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: boardgames
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+      - FailOnSharedResource=true
+...

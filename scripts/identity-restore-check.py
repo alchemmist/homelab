@@ -108,6 +108,7 @@ WITH required(name, elevated) AS (VALUES
     ('homelab-observer', false),
     ('homelab-machine-owner', false),
     ('homelab-chat-user', false),
+    ('argocd-kosm-operator', false),
     ('lms-students', false),
     ('lms-teachers', false)
 ), matches AS (
@@ -121,7 +122,7 @@ SELECT count(*) FROM matches
 
 def _check_identity_rows(service: str, count: int) -> dict[str, object]:
     """Verify required rows only, not membership or other privilege grants."""
-    if count != {"authentik": 8, "harbor": 1}[service]:
+    if count != {"authentik": 9, "harbor": 1}[service]:
         msg = "Required identities missing, duplicated or inconsistent"
         raise RuntimeError(msg)
     result: dict[str, object] = {"verifiedIdentityRows": count}
