@@ -190,6 +190,9 @@ spec:
         {{- end }}
         - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
         {{- if .Values.releaseStage }}
+        {{- if eq .Values.releaseStage "prestable" }}
+        - { name: MONORI_CONNECTIONS_READ_ONLY, value: "1" }
+        {{- end }}
         - { name: MONORI_SYNC_BACKGROUND, value: "0" }
         - { name: MONORI_SYNC_SCHEDULES, value: "0" }
         - { name: MONORI_VERIFIED_REFRESH, value: "0" }

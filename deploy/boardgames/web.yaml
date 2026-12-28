@@ -21,6 +21,19 @@ data:
       location /assets/ { root /site; }
       location /fonts/ { root /site; }
       location /data/ { root /site; }
+      location /images/ {
+        if ($uri !~ "^/images/(manifest\.json|covers/[0-9a-f]{64}-[1-9][0-9]{0,2}\.webp)$") {
+          return 404;
+        }
+        limit_except GET { deny all; }
+        proxy_pass_request_headers off;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 15s;
+        proxy_pass http://boardgames-media:8080;
+        add_header X-Content-Type-Options nosniff always;
+      }
     }
 ---
 apiVersion: apps/v1
@@ -34,6 +47,8 @@ spec:
   template:
     metadata:
       labels: {app: boardgames}
+      annotations:
+        boardgames.nginx/config-revision: "2"
     spec:
       automountServiceAccountToken: false
       securityContext:
