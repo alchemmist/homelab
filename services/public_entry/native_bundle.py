@@ -20,6 +20,7 @@ from ci.quality import closed_socrat_bot_paths as bot_owner
 from ci.quality.closed_root_owners import CATALOG, owner_render
 from ci.quality.closed_status_owner import owner_objects
 from ci.quality.common import command
+from ci.quality.native_values import rancher_public_values
 from ci.quality.public_web_catalog import ROOT
 from services.public_entry import (
     argocd_archive,
@@ -37,7 +38,6 @@ from services.public_entry.route_cli import ADAPTERS
 
 MULTI = {
     "grafana": "25c014d8c55018f5bf1153a1f463f9d02a3c12cade790cd6f1e4bcb119b98cba",
-    "rancher": "72eaaeb81fa7b57f90b5357d63618de5ddf03edf16b70ece01108e6967d37633",
 }
 PINS = {
     "openhands": "b0b6df4925e814a80d26ec3b6367ebda8b10600312589d132d20250380bcfdbf",
@@ -97,6 +97,21 @@ DRIFT = "unreviewed native HTTP owner"
 
 def manifests(owner: str) -> "list[dict[str, object]]":
     """Use only the exact independently specified Application inputs."""
+    if owner == "rancher":
+        values = rancher_public_values(ROOT)
+        args = [
+            "helm",
+            "template",
+            "rancher-public-entry",
+            str(ROOT / "deploy/platform/rancher/public-entry"),
+            "-n",
+            "cattle-system",
+            "-f",
+            "-",
+        ]
+        rendered = command(args, stdin=json.dumps(values)).stdout
+        return cast("list[dict[str, object]]", list(yaml.safe_load_all(rendered)))
+
     namespace = "openhands" if owner == "openhands" else TARGETS[owner][0]
     path = f"charts/{owner}"
     app = cast(
@@ -121,10 +136,10 @@ def manifests(owner: str) -> "list[dict[str, object]]":
     release = owner
     valid_source = app.get("source") == expected and "sources" not in app
     if owner in MULTI:
-        namespace = "cattle-monitoring-system" if owner == "grafana" else "cattle-system"
+        namespace = "cattle-monitoring-system"
         path = f"deploy/platform/{owner}/public-entry"
         release = f"{owner}-public-entry"
-        files = ["alert-graphs.values.yaml"] if owner == "rancher" else []
+        files = []
         sources = json.dumps(app.get("sources"), sort_keys=True, separators=(",", ":")).encode()
         valid_source = "source" not in app and hashlib.sha256(sources).hexdigest() == MULTI[owner]
     if not valid_source or app.get("destination") != {
@@ -157,7 +172,7 @@ def fragment(
             raise ValueError(DRIFT)
         rule = f"Host(`{host}`) && PathPrefix(`/`)"
         service = {"openhands": "openhands-oidc", "spi-triage": "spi-queue-ui"}.get(owner, owner)
-        if owner in MULTI:
+        if owner in MULTI or owner == "rancher":
             service = f"public-web-{owner}-proxy"
         if owner == "syncthing":
             service = "syncthing-browser-oidc"

@@ -15,9 +15,7 @@ def test_kosm_challenge_worker_budget() -> None:
     (authority,) = (
         doc
         for doc in yaml.safe_load_all(rendered)
-        if doc
-        and doc["kind"] == "Deployment"
-        and doc["metadata"]["name"] == "kosm-acme-dns"
+        if doc and doc["kind"] == "Deployment" and doc["metadata"]["name"] == "kosm-acme-dns"
     )
     assert authority["metadata"]["namespace"] == "kosm-test"
     (container,) = authority["spec"]["template"]["spec"]["containers"]

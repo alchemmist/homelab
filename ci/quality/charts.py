@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from collections.abc import Hashable, Iterable, Mapping
 
 import yaml
+
 from ci.quality.closed_root_backend import Obj, entries, plain, view
 from ci.quality.common import (
     MANIFEST_BINARIES,
@@ -213,6 +214,12 @@ def argocd_targets() -> tuple[list[RenderTarget], set[str]]:
                     "parameters": helm.get("parameters", []),
                 }
             )
+    add_stack_targets(result, consumed)
+    return result, consumed
+
+
+def add_stack_targets(result: list[RenderTarget], consumed: set[str]) -> None:
+    """Add chart-backed components declared by the production Kosm stack."""
     stack = ROOT / "kosm.toml"
     if stack.is_file():
         for name, module in tomllib.loads(stack.read_text()).items():
@@ -232,13 +239,13 @@ def argocd_targets() -> tuple[list[RenderTarget], set[str]]:
                 ],
             }
             if name in native:
-                for target, path, namespace, release, key in native[name]:
-                    consumed.add(path)
+                for target, chart_source, namespace, release, key in native[name]:
+                    consumed.add(chart_source)
                     result.append(
                         {
                             "id": target,
                             "source": "kosm.toml",
-                            "chart": local_path(path),
+                            "chart": local_path(chart_source),
                             "namespace": namespace,
                             "release": release,
                             "values": [],
@@ -283,7 +290,6 @@ def argocd_targets() -> tuple[list[RenderTarget], set[str]]:
                     "parameters": [],
                 }
             )
-    return result, consumed
 
 
 def default_targets(result: list[RenderTarget], consumed: set[str]) -> list[RenderTarget]:

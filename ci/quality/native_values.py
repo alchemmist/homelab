@@ -2,17 +2,16 @@
 
 import tomllib
 from pathlib import Path
-from typing import Any
 
 import yaml
 
 
-def harbor_values(root: Path) -> dict[str, Any]:
+def harbor_values(root: Path) -> dict[str, object]:
     """Build the same Harbor deployment inputs as the Kosm platform."""
     config = tomllib.loads((root / "kosm.toml").read_text())["harbor"]
     db = config["database"]
     storage = config["storage"]
-    values: dict[str, Any] = {
+    values: dict[str, object] = {
         "externallyManagedRuntimeSecrets": True,
         "existingSecretAdminPassword": config["bootstrap_secret"],
         "existingSecretSecretKey": config["bootstrap_secret"],
@@ -60,6 +59,7 @@ def harbor_values(root: Path) -> dict[str, Any]:
             },
         },
     }
+    registry: dict[str, object] = {}
     for name, workload in config["workloads"].items():
         requests = {"cpu": workload["cpu"], "memory": workload["memory"]}
         limits = {"memory": workload["memory_limit"]}
@@ -68,7 +68,7 @@ def harbor_values(root: Path) -> dict[str, Any]:
             limits["ephemeral-storage"] = "1Gi"
         if "cpu_limit" in workload:
             limits["cpu"] = workload["cpu_limit"]
-        component = {
+        component: dict[str, object] = {
             "image": {"tag": f"v{config['version']}@{workload['digest']}"},
             "resources": {"requests": requests, "limits": limits},
             "nodeSelector": {"kubernetes.io/hostname": workload.get("node", config["node"])},
@@ -77,23 +77,28 @@ def harbor_values(root: Path) -> dict[str, Any]:
             values[name] = {"internal": component}
         elif name in {"registry", "registry-controller"}:
             component.pop("nodeSelector")
-            registry = values.setdefault("registry", {})
+            values["registry"] = registry
             registry["registry" if name == "registry" else "controller"] = component
             registry["nodeSelector"] = {"kubernetes.io/hostname": config["node"]}
         else:
             values[name] = component
-    values["core"]["extraEnvVars"] = [
-        {
-            "name": "CONFIG_OVERWRITE_JSON",
-            "valueFrom": {"secretKeyRef": {"name": config["oidc_secret"], "key": "config-json"}},
-        }
-    ]
-    values["jobservice"].update(jobLoggers=["stdout"], maxJobWorkers=2)
-    values["trivy"]["enabled"] = True
+            if name == "core":
+                component["extraEnvVars"] = [
+                    {
+                        "name": "CONFIG_OVERWRITE_JSON",
+                        "valueFrom": {
+                            "secretKeyRef": {"name": config["oidc_secret"], "key": "config-json"}
+                        },
+                    }
+                ]
+            elif name == "jobservice":
+                component.update(jobLoggers=["stdout"], maxJobWorkers=2)
+            elif name == "trivy":
+                component["enabled"] = True
     return values
 
 
-def rancher_values(root: Path) -> dict[str, Any]:
+def rancher_values(root: Path) -> dict[str, object]:
     """Build the Rancher control-plane chart inputs."""
     config = tomllib.loads((root / "kosm.toml").read_text())["rancher"]
     hooks = {"image": {"tag": config["helper_image"]}}
@@ -119,7 +124,7 @@ def rancher_values(root: Path) -> dict[str, Any]:
     }
 
 
-def rancher_public_values(root: Path) -> dict[str, Any]:
+def rancher_public_values(root: Path) -> dict[str, object]:
     """Build the Rancher public entry chart inputs and linked alert graphs."""
     config = tomllib.loads((root / "kosm.toml").read_text())["rancher"]
     chart = root / "deploy/platform/rancher/public-entry"

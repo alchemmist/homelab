@@ -54,9 +54,7 @@ class ManagementMove(unittest.TestCase):
     def upstream(self, target: Path) -> None:
         """Check every vendored Rancher file against its recorded upstream digest."""
         src = ROOT / "charts/rancher"
-        for name, digest in json.loads(
-            (src / "UPSTREAM-SHA256.json").read_text()
-        ).items():
+        for name, digest in json.loads((src / "UPSTREAM-SHA256.json").read_text()).items():
             data = (src / name).read_bytes()
             if name in NAMESPACE_PATCHES:
                 text = data.decode()
@@ -105,9 +103,7 @@ class ManagementMove(unittest.TestCase):
         """Keep the placement role dependent on Kosm and free of Helm or Argo CD writes."""
         tasks = (ROOT / "ansible/roles/rancher_placement/tasks/main.yml").read_text()
         assert "--reuse-values" not in "\n".join(
-            stripped
-            for stripped in tasks.splitlines()
-            if not stripped.lstrip().startswith("#")
+            stripped for stripped in tasks.splitlines() if not stripped.lstrip().startswith("#")
         )
         assert "helm upgrade" not in tasks
         assert "get cronjob kosm-platform" in tasks

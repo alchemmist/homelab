@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 
 import yaml
+
 from ci.quality import public_argocd_tls
 from ci.quality.closed_root_backend import entries, view
 from ci.quality.common import command

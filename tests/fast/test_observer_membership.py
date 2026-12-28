@@ -62,9 +62,7 @@ def fixture(
     attr: Attribute = {
         "metadata": {"name": "u-fixture", "uid": "owned", "resourceVersion": "17"},
         "ExtraByProvider": {"genericoidc": {"principalid": [principal]}},
-        "GroupPrincipals": {
-            "genericoidc": {"Items": [{"metadata": {"name": m.PRINCIPAL}}]}
-        },
+        "GroupPrincipals": {"genericoidc": {"Items": [{"metadata": {"name": m.PRINCIPAL}}]}},
     }
     return [user], [attr], {"allowedPrincipalIds": [m.PREFIX + m.OWNER, m.PRINCIPAL]}
 
@@ -160,9 +158,7 @@ class MembershipTests(unittest.TestCase):
             "GroupPrincipals": {},
         }
         before = copy.deepcopy(legacy_attr)
-        ops = m.rancher_plan(
-            [legacy_user, *users], [legacy_attr, *attrs], auth, is_denied
-        )
+        ops = m.rancher_plan([legacy_user, *users], [legacy_attr, *attrs], auth, is_denied)
         assert len(ops) == 1
         assert ops[0][0] == "u-fixture"
         assert legacy_attr == before
@@ -182,9 +178,7 @@ class MembershipTests(unittest.TestCase):
         """Require the wiki copy to match the single reviewed controller source."""
         assert (
             SOURCE.read_bytes()
-            == (
-                ROOT / "deploy/wiki-runtime/chart/files/observer_membership.py"
-            ).read_bytes()
+            == (ROOT / "deploy/wiki-runtime/chart/files/observer_membership.py").read_bytes()
         )
 
     def test_reader_gate_applies_to_cookie_and_api_tokens_not_privileged_or_unlinked_accounts(
@@ -273,26 +267,16 @@ class MembershipTests(unittest.TestCase):
         """Require the same strict Grafana role expression in both value files."""
         import yaml
 
-        a = yaml.safe_load(
-            (ROOT / "deploy/identity/grafana-oidc-values.yaml").read_text()
-        )["grafana"]["env"]
-        b = yaml.safe_load((ROOT / "charts/grafana/values.yaml").read_text())[
+        a = yaml.safe_load((ROOT / "deploy/identity/grafana-oidc-values.yaml").read_text())[
             "grafana"
         ]["env"]
+        b = yaml.safe_load((ROOT / "charts/grafana/values.yaml").read_text())["grafana"]["env"]
         for setting in [a, b]:
             assert setting["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT"] == "true"
-            assert (
-                setting["GF_AUTH_TOKEN_ROTATION_INTERVAL_MINUTES"]
-                == TRUSTED_ROTATION_MINUTES
-            )
+            assert setting["GF_AUTH_TOKEN_ROTATION_INTERVAL_MINUTES"] == TRUSTED_ROTATION_MINUTES
             assert "groups" in setting["GF_AUTH_GENERIC_OAUTH_SCOPES"].split()
-            assert setting["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH"].endswith(
-                "|| ''"
-            )
-            assert (
-                "'homelab-observer'"
-                in setting["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH"]
-            )
+            assert setting["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH"].endswith("|| ''")
+            assert "'homelab-observer'" in setting["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH"]
         assert (
             a["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH"]
             == b["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH"]

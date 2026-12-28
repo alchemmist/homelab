@@ -103,15 +103,11 @@ def test_no_partial_portal_fallback(inputs: INPUTS, drift: str) -> None:
     elif drift == "lost-slash":
         paths[2]["path"] = "/v2"
     elif drift == "http":
-        _g(meta["annotations"])["traefik.ingress.kubernetes.io/router.entrypoints"] = (
-            "web"
-        )
+        _g(meta["annotations"])["traefik.ingress.kubernetes.io/router.entrypoints"] = "web"
     elif drift == "opt-out":
         _g(meta["labels"]).pop("homelab.alchemmist.xyz/public-web")
     elif drift == "middleware":
-        _g(meta["annotations"])["traefik.ingress.kubernetes.io/router.middlewares"] = (
-            "auth"
-        )
+        _g(meta["annotations"])["traefik.ingress.kubernetes.io/router.middlewares"] = "auth"
     elif drift == "service":
         _l(_g(svc["spec"])["ports"])[0]["targetPort"] = 5000
     elif drift == "namespace":
@@ -173,9 +169,7 @@ def test_socrat_bot_exact_set_or_no_fixture(fault: "str | None") -> None:
     catalog = _g(yaml.safe_load(CATALOG.read_text()))
     (ing,) = [doc for doc in docs if doc["kind"] == "Ingress"]
     (svc,) = [
-        doc
-        for doc in docs
-        if doc["kind"] == "Service" and _g(doc["metadata"])["name"] == BOT_NS
+        doc for doc in docs if doc["kind"] == "Service" and _g(doc["metadata"])["name"] == BOT_NS
     ]
     _mutate_ingress(fault or "", ing)
     _mutate_service(fault or "", svc)
@@ -189,9 +183,7 @@ def test_socrat_bot_exact_set_or_no_fixture(fault: "str | None") -> None:
     assert len(routers) == ROUTER_COUNT
     assert set(services) == {"bot"}
     assert cast("str", _g(routers["bot-root"])["rule"]).endswith(" && Path(`/`)")
-    assert cast("str", _g(routers["bot-telegram"])["rule"]).endswith(
-        " && PathPrefix(`/telegram`)"
-    )
+    assert cast("str", _g(routers["bot-telegram"])["rule"]).endswith(" && PathPrefix(`/telegram`)")
     assert cast("str", _g(routers["bot-oauth-callback"])["rule"]).endswith(
         " && Path(`/oauth/callback`)"
     )
