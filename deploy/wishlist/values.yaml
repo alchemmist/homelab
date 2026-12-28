@@ -20,7 +20,6 @@ observability:
 # Private lossless engine is packaged in the checked application image above.
 images:
   enabled: true
-  boardgamesWorker: true
 resources:
   requests:
     cpu: 20m
