@@ -48,6 +48,7 @@ observability:
 images:
   enabled: false
   optimizerPort: 8081
+  boardgamesWorker: false
   resources:
     requests:
       cpu: 250m
