@@ -26,6 +26,7 @@ resources:
   limits: {cpu: "2", memory: 4Gi}
 
 monoriPreviews: true
+boardgamesMedia: true
 catsMedia:
   enabled: true
 

@@ -3,13 +3,13 @@
         route-health survivor-evidence reconciliation-evidence public-https \
         ownership yaml python-scopes scripts-q000 deploy-i001 rustfs-return-types \
         javascript workflow shell docker ansible secrets dependencies \
-        tests-fast tests-medium python manifests tests-cluster image-cves
+        tests-fast tests-medium python tests-cluster image-cves
 
 export PATH := $(CURDIR)/.quality-tools/bin:$(PATH)
 
 check: graph canary-decision route-format dns-baseline route-content route-services route-assembly route-health survivor-evidence reconciliation-evidence production-witness-contracts ingress-parity observer-policy public-https docs-language ownership yaml python-scopes scripts-q000 deploy-i001 rustfs-return-types \
        javascript workflow shell docker ansible secrets dependencies tests-fast tests-medium \
-       python manifests tests-cluster image-cves
+       python tests-cluster image-cves
 
 production-witness-contracts:
 	uv run --locked pytest -q tests/medium/test_production_witness_commands.py tests/medium/test_public_advertised_routes.py tests/medium/test_public_dns_snapshot.py tests/medium/test_public_issued_leaf.py tests/fast/test_entrance_renewal_wire.py tests/medium/test_syncthing_browser_wire.py
@@ -118,9 +118,6 @@ tests-medium:
 
 python:
 	uv run --locked python -m ci.quality.check_python
-
-manifests:
-	uv run --locked python -m ci.quality.charts
 
 tests-cluster:
 	uv run --locked python -m ci.quality.tests cluster

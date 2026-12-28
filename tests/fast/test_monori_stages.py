@@ -70,6 +70,7 @@ def test_stage_boundaries(stage: str) -> None:
         assert "monori-pg-migrator" not in result
         assert "MIGRATION_URL" not in result
         assert "MONORI_SSO_ONLY_USER_IDS" not in result
+        assert 'name: MONORI_CONNECTIONS_READ_ONLY, value: "1"' in result
     for flag in ("MONORI_SYNC_BACKGROUND", "MONORI_SYNC_SCHEDULES", "MONORI_VERIFIED_REFRESH"):
         assert f'name: {flag}, value: "0"' in result
 

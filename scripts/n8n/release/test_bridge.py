@@ -10,8 +10,10 @@ from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "charts/openhands/files/steward"))
 if TYPE_CHECKING:
+    from charts.openhands.files.steward import publisher
     from charts.openhands.files.steward import release_bridge as bridge
 else:
+    import publisher
     import release_bridge as bridge
 
 
@@ -98,3 +100,122 @@ class ReleaseTest(unittest.TestCase):
                     pass
                 else:
                     self.fail("Expected ValueError")
+
+    def test_release_paths(self) -> None:
+        """Only release publication can add direct CI test modules."""
+        files = {"ci/tests/test_render_pinned_cli.py": "pass"}
+        try:
+            publisher.changes(files, qa=True)
+        except ValueError:
+            pass
+        else:
+            self.fail("QA accepted a release test")
+        if len(publisher.changes(files, release_tests=True)) != 1:
+            self.fail("Expected one release test change")
+        for path in (
+            "ci/tests/conftest.py",
+            "ci/tests/test_../x.py",
+            "ci/tests/test_x.sh",
+            "ci/tests/test_x.py/../x.py",
+        ):
+            try:
+                publisher.changes({path: "pass"}, release_tests=True)
+            except ValueError:
+                pass
+            else:
+                self.fail(f"Release publication accepted {path}")
+
+    def test_terminal_retry(self) -> None:
+        """Never retry a live agent or an author who already published."""
+        state: dict[str, object] = {"run": 17, "phase": "authoring"}
+        with (
+            patch.object(bridge, "api", return_value=[]) as api,
+            patch.object(bridge, "journal", return_value=state),
+            patch.object(bridge, "launch") as launch,
+            patch.object(bridge, "canvas") as canvas,
+        ):
+            canvas.side_effect = [
+                {"execution_status": "finished"},
+                HTTPError("", 404, "", Message(), None),
+            ]
+            bridge.recover(state)
+            launch.assert_called_once_with({"run": 17, "phase": "fix"}, "fix-1")
+            launch.reset_mock()
+            canvas.side_effect = [
+                {"execution_status": "error"},
+                {"execution_status": "running"},
+            ]
+            bridge.recover(state)
+            api.return_value = [{"number": 35}]
+            bridge.recover(state)
+            launch.assert_not_called()
+
+    def test_review_exhaustion(self) -> None:
+        """Escalate exhausted draft reviews, never restart a ready PR."""
+        state: dict[str, object] = {"run": 17, "phase": "reviewing", "pr": 35}
+        with (
+            patch.object(bridge, "api") as api,
+            patch.object(bridge, "canvas", return_value={"execution_status": "error"}) as canvas,
+        ):
+            api.side_effect = [
+                {"state": "open", "draft": False},
+                {"state": "open", "draft": True},
+                [],
+                {},
+            ]
+            bridge.recover(state)
+            canvas.assert_not_called()
+            bridge.recover(state)
+            if api.call_args.args[0] != bridge.JOURNAL + "/comments":
+                self.fail("Expected escalation in the release journal")
+
+    def test_log_scope(self) -> None:
+        """Only failed jobs of the validated incident are available, without credentials."""
+        run = {
+            "head_branch": "main",
+            "head_repository": {"full_name": bridge.pub.REPO},
+            "path": ".github/workflows/quality-graph-train.yml",
+            "head_sha": "b" * 40,
+            "status": "completed",
+        }
+        jobs = {"total_count": 1, "jobs": [{"id": 22, "name": "coverage", "conclusion": "failure"}]}
+        raw = (
+            "env:\n  QG_BASE_SHA: "
+            + "a" * 40
+            + "\n  TEST: hidden\n##[endgroup]\nAuthorization: hidden\nhttps://example.org/?sig=hidden\nweb/src/app.ts: Missing lines 87\n"
+        ).encode()
+        with (
+            patch.object(bridge, "api", side_effect=[run, jobs, run, jobs]),
+            patch.object(bridge, "download", return_value=raw) as download,
+        ):
+            with self.assertRaises(ValueError):
+                bridge.evidence(17, {"job": 23})
+            download.assert_not_called()
+            result = bridge.evidence(17, {"job": 22})
+            self.assertNotIn("hidden", str(result))
+            self.assertEqual(bridge.doc(result["job"])["base_sha"], "a" * 40)
+            self.assertIn("Missing lines 87", str(result))
+
+    def test_foreign_report(self) -> None:
+        """A job cannot nominate a report from another workflow run."""
+        with (
+            patch.object(bridge, "api", return_value={"workflow_run": {"id": 42}}),
+            patch.object(bridge, "download") as download,
+        ):
+            with self.assertRaises(ValueError):
+                bridge.annotations(
+                    17, "Artifact quality-result-color-1 successfully finalized. Artifact ID 89"
+                )
+            download.assert_not_called()
+
+    def test_actionable_failure(self) -> None:
+        """Preserve the reason immediately before an exit code, not passing test titles."""
+        raw = (
+            "✓ failed test handled\n" * 50
+            + "web/src/x.ts: Missing lines 1,3\nProduction rollout is not confirmed; reconcile before releasing\n##[error]Process completed with exit code 1."
+        ).encode()
+        job: dict[str, object] = {"id": 17}
+        with patch.object(bridge, "download", return_value=raw):
+            bridge.diagnostics(1, job)
+        self.assertIn("Missing lines 1,3", str(job["errors"]))
+        self.assertIn("Production rollout is not confirmed", str(job["errors"]))
