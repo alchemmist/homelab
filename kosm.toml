@@ -10,7 +10,7 @@ bootstrap_taint = "homelab.io/bootstrap"
 
 database = { host = "pg-critical-rw.postgres.svc.cluster.local", password_secret = "authentik-pg-critical", ca_secret = "pg-critical-ca", ca_mount = "/etc/pg-critical" }
 ingress = { class = "traefik", issuer = "letsencrypt-http01", tls_secret = "authentik-tls", prefer_node = true }
-server = { replicas = 3, min_available = 2, cpu = "500m", memory = "768Mi", memory_limit = "1536Mi", storage = "256Mi", storage_limit = "1Gi", liveness_timeout = 8, liveness_failures = 9 }
+server = { replicas = 3, min_available = 2, cpu = "500m", memory = "768Mi", memory_limit = "1536Mi", storage = "256Mi", storage_limit = "1Gi", startup_timeout = 8, liveness_timeout = 8, liveness_failures = 9 }
 worker = { replicas = 2, min_available = 1, cpu = "100m", memory = "768Mi", memory_limit = "1536Mi", storage = "256Mi", storage_limit = "1Gi" }
 
 extensions.blueprints = [
