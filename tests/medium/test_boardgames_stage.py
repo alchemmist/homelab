@@ -20,6 +20,24 @@ def render(namespace: str, *settings: str) -> str:
     )
 
 
+def test_empty_password_fails_closed(tmp_path: Path) -> None:
+    """Reject a successful generator that returns no entropy and clean up."""
+    generator = tmp_path / "openssl"
+    generator.write_text("#!/bin/sh\nexit 0\n")
+    generator.chmod(0o700)
+    result = subprocess.run(
+        ["bash", str(CHART.parents[1] / "scripts/boardgames/stage-credentials.sh")],
+        env={**os.environ, "TMPDIR": str(tmp_path), "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert not result.stdout
+    assert "Invalid password generator output" in result.stderr
+    assert not list(tmp_path.glob("boardgames-stage.*"))
+
+
 def test_database_bootstrap(tmp_path: Path) -> None:
     """Keep role-specific libpq files and CNPG credentials in agreement."""
     root = CHART.parents[1]
