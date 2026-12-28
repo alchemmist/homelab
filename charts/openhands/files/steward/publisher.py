@@ -133,11 +133,7 @@ def clean_text(t: object, lo: int, hi: int) -> str:
 def existing_issue(marker: str) -> Doc | None:
     """Scan open AND closed issues for the marker; fail closed on pagination."""
     for page in range(1, 21):
-        items = many(
-            api(
-                f"issues?state=all&sort=created&direction=desc&per_page=100&page={page}"
-            )
-        )
+        items = many(api(f"issues?state=all&sort=created&direction=desc&per_page=100&page={page}"))
         for entry in items:
             item = cast("Doc", entry)
             if (
@@ -264,8 +260,7 @@ def qa_issue(x: Doc) -> Doc:
         )
         api("git/refs", {"ref": "refs/heads/" + branch, "sha": oid})
     links = [
-        f"https://raw.githubusercontent.com/{REPO}/{oid}/{i}.png"
-        for i in range(1, len(images) + 1)
+        f"https://raw.githubusercontent.com/{REPO}/{oid}/{i}.png" for i in range(1, len(images) + 1)
     ]
     body = (
         f"{marker}\nTested revision: `{sha}` (local synthetic data).\n\n"
@@ -279,15 +274,11 @@ def qa_issue(x: Doc) -> Doc:
             f"(https://github.com/{REPO}/blob/{oid}/repro.mp4)"
             f" · [Download MP4](https://raw.githubusercontent.com/{REPO}/{oid}/repro.mp4)"
         )
-    issue = api(
-        "issues", {"title": "[QA " + text(x["kind"]) + "] " + title, "body": body}
-    )
+    issue = api("issues", {"title": "[QA " + text(x["kind"]) + "] " + title, "body": body})
     return {"issue": issue["number"], "url": text(issue["html_url"]), "evidence": links}
 
 
-def changes(
-    files: object, *, qa: bool = False, release_tests: bool = False
-) -> list[Doc]:
+def changes(files: object, *, qa: bool = False, release_tests: bool = False) -> list[Doc]:
     """Encode allow-listed repository paths into GitHub commit additions."""
     check(isinstance(files, dict) and 1 <= len(files) <= MAX_CHANGES)
     allowed = cast("dict[str, object]", files)
@@ -295,13 +286,8 @@ def changes(
     for p, value in allowed.items():
         check(
             (
-                re.fullmatch(
-                    r"server/(?:tests|app)/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.py", p
-                )
-                or (
-                    release_tests
-                    and re.fullmatch(r"ci/tests/test_[A-Za-z0-9_]+\.py", p)
-                )
+                re.fullmatch(r"server/(?:tests|app)/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.py", p)
+                or (release_tests and re.fullmatch(r"ci/tests/test_[A-Za-z0-9_]+\.py", p))
                 or (
                     qa
                     and re.fullmatch(
@@ -328,12 +314,7 @@ def owned_pr(n: object, sha: object, release: int | str | None = None) -> Doc:
     Each helper refuses an answer that lost one of these blocks, so the
     single check underneath reads as the provenance gate it is.
     """
-    check(
-        type(n) is int
-        and n > 0
-        and isinstance(sha, str)
-        and re.fullmatch("[a-f0-9]{40}", sha)
-    )
+    check(type(n) is int and n > 0 and isinstance(sha, str) and re.fullmatch("[a-f0-9]{40}", sha))
     p = api("pulls/" + str(n))
     base = one(p, "base")
     head = one(p, "head")
@@ -373,9 +354,7 @@ def review(x: Doc, release: int | str | None = None) -> Doc:
         rows: list[object] = []
         cursor: object = None
         for _ in range(10):
-            data = api(
-                "graphql", {"query": q, "variables": {"n": x["pr"], "c": cursor}}
-            )
+            data = api("graphql", {"query": q, "variables": {"n": x["pr"], "c": cursor}})
             check(not data.get("errors"))
             page = one(
                 one(one(cast("Doc", data["data"]), "repository"), "pullRequest"),
@@ -475,9 +454,7 @@ def dispatch(x: object) -> Doc:
     p: Doc = {}
     check(action in ("qa_create", "update"))
     prefix = ""
-    required = {"action", "head", "files", "title"} | (
-        {"pr"} if action == "update" else {"issue"}
-    )
+    required = {"action", "head", "files", "title"} | ({"pr"} if action == "update" else {"issue"})
     check(set(payload) == required)
     sha = text(payload["head"])
     check(re.fullmatch("[a-f0-9]{40}", sha))
@@ -503,10 +480,7 @@ def dispatch(x: object) -> Doc:
         check(text(one(one(api("git/ref/heads/main"), "object"), "sha")) == sha)
         prs = [cast("Doc", row) for row in many(api("pulls?state=open&per_page=100"))]
         check(len(prs) < MAX_PAGE_ITEMS)
-        check(
-            action != "qa_create"
-            or not any(head_ref(p).startswith(prefix) for p in prs)
-        )
+        check(action != "qa_create" or not any(head_ref(p).startswith(prefix) for p in prs))
         check(sum(head_ref(p).startswith(QA) for p in prs) < MAX_OUTSTANDING_PRS)
         branch = prefix + uuid.uuid4().hex
         api("git/refs", {"ref": "refs/heads/" + branch, "sha": sha})
@@ -514,7 +488,9 @@ def dispatch(x: object) -> Doc:
         p = owned_pr(payload["pr"], sha)
         branch = text(one(p, "head")["ref"])
         files = changes(payload["files"], qa=True)
-    mutation = "mutation($i:CreateCommitOnBranchInput!){createCommitOnBranch(input:$i){commit{oid}}}"
+    mutation = (
+        "mutation($i:CreateCommitOnBranchInput!){createCommitOnBranch(input:$i){commit{oid}}}"
+    )
     res = api(
         "graphql",
         {
@@ -529,9 +505,7 @@ def dispatch(x: object) -> Doc:
             },
         },
     )
-    oid = text(
-        one(one(one(cast("Doc", res["data"]), "createCommitOnBranch"), "commit"), "oid")
-    )
+    oid = text(one(one(one(cast("Doc", res["data"]), "createCommitOnBranch"), "commit"), "oid"))
     if action != "update":
         p = api(
             "pulls",
@@ -590,9 +564,7 @@ class Handler(BaseHTTPRequestHandler):
                 {"error": "Invalid request, stale head or operation outside policy"},
             )
         except Exception:
-            self.send(
-                503, {"error": "Publisher unavailable; inspect GitHub before retrying"}
-            )
+            self.send(503, {"error": "Publisher unavailable; inspect GitHub before retrying"})
 
 
 if __name__ == "__main__":

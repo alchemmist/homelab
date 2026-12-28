@@ -8,12 +8,12 @@ from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-sys.path.insert(
-    0, str(Path(__file__).resolve().parents[3] / "charts/openhands/files/steward")
-)
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "charts/openhands/files/steward"))
 if TYPE_CHECKING:
+    from charts.openhands.files.steward import publisher
     from charts.openhands.files.steward import release_bridge as bridge
 else:
+    import publisher
     import release_bridge as bridge
 
 
@@ -56,9 +56,7 @@ class ReleaseTest(unittest.TestCase):
         """Check both bodies and the response-loss path without inference."""
         sessions: dict[str, dict[str, object]] = {}
 
-        def canvas(
-            path: str, body: dict[str, object] | None = None
-        ) -> dict[str, object]:
+        def canvas(path: str, body: dict[str, object] | None = None) -> dict[str, object]:
             if body:
                 sessions["conversations/" + cast("str", body["conversation_id"])] = body
                 return {}
@@ -78,17 +76,15 @@ class ReleaseTest(unittest.TestCase):
             self.fail("Unexpected len(sessions)")
         if "/skill:ready-to-merge" not in cast(
             "str",
-            bridge.rows(
-                bridge.doc(list(sessions.values())[1]["initial_message"])["content"]
-            )[0]["text"],
+            bridge.rows(bridge.doc(list(sessions.values())[1]["initial_message"])["content"])[0][
+                "text"
+            ],
         ):
             self.fail("Unexpected '/skill:ready-to-merge'")
 
     def test_publisher_bounds(self) -> None:
         """Reject arbitrary operations and privileged file changes before publication."""
-        with patch.object(
-            bridge, "journal", return_value={"run": 17, "phase": "authoring"}
-        ):
+        with patch.object(bridge, "journal", return_value={"run": 17, "phase": "authoring"}):
             for action in ("merge", "ready", "create"):
                 try:
                     bridge.agent(
@@ -108,17 +104,26 @@ class ReleaseTest(unittest.TestCase):
     def test_release_paths(self) -> None:
         """Only release publication can add direct CI test modules."""
         files = {"ci/tests/test_render_pinned_cli.py": "pass"}
-        with self.assertRaises(ValueError):
-            bridge.pub.changes(files, qa=True)
-        self.assertEqual(len(bridge.pub.changes(files, release_tests=True)), 1)
+        try:
+            publisher.changes(files, qa=True)
+        except ValueError:
+            pass
+        else:
+            self.fail("QA accepted a release test")
+        if len(publisher.changes(files, release_tests=True)) != 1:
+            self.fail("Expected one release test change")
         for path in (
             "ci/tests/conftest.py",
             "ci/tests/test_../x.py",
             "ci/tests/test_x.sh",
             "ci/tests/test_x.py/../x.py",
         ):
-            with self.assertRaises(ValueError):
-                bridge.pub.changes({path: "pass"}, release_tests=True)
+            try:
+                publisher.changes({path: "pass"}, release_tests=True)
+            except ValueError:
+                pass
+            else:
+                self.fail(f"Release publication accepted {path}")
 
     def test_terminal_retry(self) -> None:
         """Never retry a live agent or an author who already published."""
@@ -150,9 +155,7 @@ class ReleaseTest(unittest.TestCase):
         state: dict[str, object] = {"run": 17, "phase": "reviewing", "pr": 35}
         with (
             patch.object(bridge, "api") as api,
-            patch.object(
-                bridge, "canvas", return_value={"execution_status": "error"}
-            ) as canvas,
+            patch.object(bridge, "canvas", return_value={"execution_status": "error"}) as canvas,
         ):
             api.side_effect = [
                 {"state": "open", "draft": False},
@@ -163,4 +166,5 @@ class ReleaseTest(unittest.TestCase):
             bridge.recover(state)
             canvas.assert_not_called()
             bridge.recover(state)
-            self.assertEqual(api.call_args.args[0], bridge.JOURNAL + "/comments")
+            if api.call_args.args[0] != bridge.JOURNAL + "/comments":
+                self.fail("Expected escalation in the release journal")
