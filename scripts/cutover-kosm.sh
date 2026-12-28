@@ -89,7 +89,11 @@ run_job() {
     local mode=$1 revision=$2 job
     job="cutover-$mode-${backup##*.}"
     "${platform[@]}" create job "$job" --from=cronjob/kosm-platform --dry-run=client -o json |
-        jq --arg mode "$mode" '.spec.template.spec.containers[0].args = [$mode]' |
+        jq --arg mode "$mode" --arg revision "$revision" '
+            .spec.template.spec.containers[0] |= (
+                .args = [$mode] |
+                .env += [{name:"KOSM_STACK_EXPECTED_REVISION",value:$revision}]
+            )' |
         "${platform[@]}" create -f -
     kubectl --context "$context" -n kosm-platform wait --for=condition=complete "job/$job" --timeout=330s ||
         fail "Job $job did not complete. Inspect its logs."
