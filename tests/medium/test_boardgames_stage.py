@@ -148,6 +148,12 @@ def test_stage_release() -> None:
     annotations = objects["Job"]["metadata"]["annotations"]
     assert annotations["argocd.argoproj.io/hook"] == "Sync"
     assert annotations["argocd.argoproj.io/sync-wave"] == "-1"
+    assert (
+        annotations["argocd.argoproj.io/hook-delete-policy"] == "BeforeHookCreation,HookSucceeded"
+    )
+    job = objects["Job"]["spec"]
+    assert "ttlSecondsAfterFinished" not in job
+    assert job["activeDeadlineSeconds"] == 600
     for kind, role in (("Deployment", "api"), ("Job", "migrate")):
         pod = objects[kind]["spec"]["template"]["spec"]
         assert pod["automountServiceAccountToken"] is False
