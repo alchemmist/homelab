@@ -202,11 +202,21 @@ def diagnostics(run: int, job: Doc) -> str:
     lines = [
         line[:500]
         for line in text.splitlines()
-        if re.search(
-            r"(?i)missing lines|coverage is below|##\[error\]|\berror:|\bfailed |assertionerror|: failure|\bFAIL\s",
+        if not line.lstrip().startswith(("✓", "✔"))
+        and re.search(
+            r"(?i)not confirmed|reconcile before|missing lines|coverage is below|##\[error\]|\berror:|\bfailed |assertionerror|: failure|\bFAIL\s",
             line,
         )
     ]
+    output_lines = text.splitlines()
+    for index, line in enumerate(output_lines):
+        if line.startswith("##[error]"):
+            lines.extend(
+                v[:500]
+                for v in output_lines[max(0, index - 4) : index]
+                if v and not v.startswith("##[")
+            )
+    lines.sort(key=lambda line: "missing lines" not in line.lower())
     job["annotations"] = len(findings)
     job["errors"] = list(dict.fromkeys(lines + findings[:6]))[:32]
     output = "\n".join(findings + [text])

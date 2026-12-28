@@ -207,3 +207,15 @@ class ReleaseTest(unittest.TestCase):
                     17, "Artifact quality-result-color-1 successfully finalized. Artifact ID 89"
                 )
             download.assert_not_called()
+
+    def test_actionable_failure(self) -> None:
+        """Preserve the reason immediately before an exit code, not passing test titles."""
+        raw = (
+            "✓ failed test handled\n" * 50
+            + "web/src/x.ts: Missing lines 1,3\nProduction rollout is not confirmed; reconcile before releasing\n##[error]Process completed with exit code 1."
+        ).encode()
+        job: dict[str, object] = {"id": 17}
+        with patch.object(bridge, "download", return_value=raw):
+            bridge.diagnostics(1, job)
+        self.assertIn("Missing lines 1,3", str(job["errors"]))
+        self.assertIn("Production rollout is not confirmed", str(job["errors"]))
