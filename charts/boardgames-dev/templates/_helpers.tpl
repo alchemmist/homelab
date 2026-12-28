@@ -1,4 +1,4 @@
-{{- define "boardgames-stage.pod" -}}
+{{- define "boardgames-dev.pod" -}}
 automountServiceAccountToken: false
 imagePullSecrets:
   - name: boardgames-api-ghcr

@@ -3,13 +3,13 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: boardgames-postgres
-  namespace: boardgames-stage
+  namespace: boardgames-dev
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
 spec:
   podSelector:
     matchLabels:
-      cnpg.io/cluster: boardgames-stage
+      cnpg.io/cluster: boardgames-dev
   policyTypes: [Ingress]
   ingress:
     - from:
@@ -22,10 +22,10 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              cnpg.io/cluster: boardgames-stage
+              cnpg.io/cluster: boardgames-dev
         - podSelector:
             matchLabels:
-              app.kubernetes.io/part-of: boardgames-stage
+              app.kubernetes.io/part-of: boardgames-dev
             matchExpressions:
               - key: app.kubernetes.io/name
                 operator: In

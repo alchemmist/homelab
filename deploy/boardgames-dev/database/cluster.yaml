@@ -2,8 +2,8 @@
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
-  name: boardgames-stage
-  namespace: boardgames-stage
+  name: boardgames-dev
+  namespace: boardgames-dev
 spec:
   instances: 1
   imageName:

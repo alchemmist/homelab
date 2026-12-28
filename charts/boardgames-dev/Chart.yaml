@@ -1,6 +1,6 @@
 ---
 apiVersion: v2
-name: boardgames-stage
+name: boardgames-dev
 description: Internal Boardgames API rehearsal with a separate migration job
 type: application
 version: 0.1.0

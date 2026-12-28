@@ -2,7 +2,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
-  name: boardgames-stage
+  name: boardgames-dev
   namespace: argocd
 spec:
   goTemplate: true
@@ -11,7 +11,7 @@ spec:
   generators:
     - git:
         repoURL: https://github.com/Antropophag/my-boardgames.git
-        revision: api-stage
+        revision: api-dev
         files:
           - path: release.json
   syncPolicy:
@@ -19,13 +19,13 @@ spec:
     applicationsSync: create-update
   template:
     metadata:
-      name: boardgames-stage
+      name: boardgames-dev
     spec:
       project: default
       source:
         repoURL: https://github.com/alchemmist/homelab.git
         targetRevision: main
-        path: charts/boardgames-stage
+        path: charts/boardgames-dev
         helm:
           valuesObject:
             enabled: true
@@ -38,7 +38,7 @@ spec:
                 {{ else }}{{ fail "invalid API digest" }}{{ end }}
       destination:
         server: https://kubernetes.default.svc
-        namespace: boardgames-stage
+        namespace: boardgames-dev
       syncPolicy:
         automated:
           prune: false
