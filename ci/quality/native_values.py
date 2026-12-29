@@ -59,7 +59,9 @@ def harbor_values(root: Path) -> dict[str, object]:
             },
         },
     }
-    registry: dict[str, object] = {}
+    registry: dict[str, object] = {
+        "nodeSelector": {"kubernetes.io/hostname": config["node"]}
+    }
     for name, workload in config["workloads"].items():
         requests = {"cpu": workload["cpu"], "memory": workload["memory"]}
         limits = {"memory": workload["memory_limit"]}
@@ -71,15 +73,17 @@ def harbor_values(root: Path) -> dict[str, object]:
         component: dict[str, object] = {
             "image": {"tag": f"v{config['version']}@{workload['digest']}"},
             "resources": {"requests": requests, "limits": limits},
-            "nodeSelector": {"kubernetes.io/hostname": workload.get("node", config["node"])},
         }
-        if name == "redis":
-            values[name] = {"internal": component}
-        elif name in {"registry", "registry-controller"}:
-            component.pop("nodeSelector")
+        if name in {"registry", "registry-controller"}:
+            if "node" in workload:
+                msg = f"Harbor {name} shares the registry Pod. Set placement on harbor.node."
+                raise ValueError(msg)
             values["registry"] = registry
             registry["registry" if name == "registry" else "controller"] = component
-            registry["nodeSelector"] = {"kubernetes.io/hostname": config["node"]}
+            continue
+        component["nodeSelector"] = {"kubernetes.io/hostname": workload.get("node", config["node"])}
+        if name == "redis":
+            values[name] = {"internal": component}
         else:
             values[name] = component
             if name == "core":
