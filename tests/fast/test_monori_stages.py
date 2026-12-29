@@ -1,5 +1,7 @@
 """Verify rendered release stages before they can enter the Argo root."""
 
+import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -91,3 +93,38 @@ def test_stage_boundaries(stage: str) -> None:
 def test_unsafe_stage_rejected(stage: str, override: str) -> None:
     """Reject unsafe values during rendering rather than after scheduling."""
     command([*stage_args(stage), "--set", override], allowed=(1,))
+
+
+def test_release_schema_request(tmp_path: Path) -> None:
+    """Only the production hook and sync marker can change before promotion."""
+    values = Path("deploy/monori/values.yaml")
+    chart = tmp_path / "monori"
+    shutil.copytree("charts/monori", chart)
+    args = ["helm", "template", "monori", str(chart), "-n", "monori", "-f", str(values)]
+    path = chart / "files/release-schema.json"
+    path.unlink(missing_ok=True)
+    baseline = command(args).stdout
+    request = {
+        "base": yaml.safe_load(values.read_text())["images"]["back"]["tag"],
+        "candidate": "a" * 40,
+        "digest": "sha256:" + "b" * 64,
+        "run": "123",
+    }
+    path.write_text(json.dumps(request))
+    resources = list(yaml.safe_load_all(command(args).stdout))
+    original = list(yaml.safe_load_all(baseline))
+    changes = [r for r in resources if r not in original]
+    assert {r["kind"] for r in changes} == {"ServiceAccount", "Job"}
+    [job] = [r for r in changes if r["kind"] == "Job"]
+    assert job["metadata"]["name"] == "monori-schema"
+    assert job["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PreSync"
+    [container] = job["spec"]["template"]["spec"]["containers"]
+    assert container["image"] == "harbor.socrat.alchemmist.xyz/monori/monori@" + request["digest"]
+    for stage in ("dev", "prestable"):
+        stage_cmd = stage_args(stage)
+        stage_cmd[3] = str(chart)
+        assert request["digest"] not in command(stage_cmd).stdout
+    path.write_text(json.dumps(request | {"base": "0" * 40}))
+    assert command(args).stdout == baseline
+    path.write_text(json.dumps(request | {"digest": "latest"}))
+    command(args, allowed=(1,))

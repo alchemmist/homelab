@@ -1,4 +1,16 @@
 {{- if and .Values.postgresEnabled (ne (.Values.releaseStage | default "production") "prestable") }}
+{{- $image := include "monori.image" .Values.images.back }}
+{{- if and (eq .Release.Namespace "monori") (eq (.Values.releaseStage | default "production") "production") }}
+{{- with .Files.Get "files/release-schema.json" }}
+{{- $request := mustFromJson . }}
+{{- if eq $request.base $.Values.images.back.tag }}
+{{- if not (and (regexMatch "^[0-9a-f]{40}$" $request.base) (regexMatch "^[0-9a-f]{40}$" $request.candidate) (regexMatch "^sha256:[0-9a-f]{64}$" $request.digest) (regexMatch "^[1-9][0-9]*$" $request.run)) }}
+{{- fail "invalid release migration request" }}
+{{- end }}
+{{- $image = printf "harbor.socrat.alchemmist.xyz/monori/monori@%s" $request.digest }}
+{{- end }}
+{{- end }}
+{{- end }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -28,7 +40,7 @@ spec:
       {{- end }}
       containers:
         - name: migrate
-          image: {{ include "monori.image" .Values.images.back }}
+          image: {{ $image }}
           command: [/app/.venv/bin/python, -c]
           args:
             - |
