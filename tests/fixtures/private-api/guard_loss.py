@@ -14,7 +14,6 @@ from tools.private_api_dns.shadow import NAME
 from tools.private_api_dns.source_guard import start_guard
 
 UDP_CHECK_SECONDS = 1.0
-TCP_CHECK_SECONDS = 1.0
 READY_WAIT_SECONDS = 3.0
 STATE_POLL_SECONDS = 0.01
 GUARD_WINDOW_SECONDS = 9.0

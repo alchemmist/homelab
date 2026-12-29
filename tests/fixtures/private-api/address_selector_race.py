@@ -48,7 +48,6 @@ from tools.private_api_dns.witness_statement import statement
 ENDS = {"home": "127.0.0.2", "moscow": "127.0.0.3", "nl": "127.0.0.4"}
 MAX_FLOW_EPOCH = 0xFFFFFFFF
 PREARM_WINDOW_SECONDS = 60
-FINAL_STEP = 2
 INTENT_MAX_BYTES = 1024
 MAX_UDP_ANSWER_BYTES = 512
 WRONG_STAGE_OFFSET = 8
