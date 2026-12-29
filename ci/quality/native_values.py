@@ -102,9 +102,22 @@ def harbor_values(root: Path) -> dict[str, object]:
     return values
 
 
-def rancher_values(root: Path) -> dict[str, object]:
+def _rancher_settings(root: Path) -> dict[str, object]:
+    """Load the required native Rancher declaration from a Socrat checkout."""
+    stack = root / "kosm.toml"
+    if not stack.is_file():
+        msg = "Rancher rendering requires the Socrat kosm.toml"
+        raise ValueError(msg)
+    config = tomllib.loads(stack.read_text()).get("rancher")
+    if not isinstance(config, dict) or config.get("enabled") is False:
+        msg = "Rancher rendering requires an enabled [rancher] table in kosm.toml"
+        raise ValueError(msg)
+    return config
+
+
+def rancher_values(root: Path, *, config: dict[str, object] | None = None) -> dict[str, object]:
     """Build the Rancher control-plane chart inputs."""
-    config = tomllib.loads((root / "kosm.toml").read_text())["rancher"]
+    config = _rancher_settings(root) if config is None else config
     hooks = {"image": {"tag": config["helper_image"]}}
     return {
         "features": "continuous-delivery=false",
@@ -128,9 +141,9 @@ def rancher_values(root: Path) -> dict[str, object]:
     }
 
 
-def rancher_public_values(root: Path) -> dict[str, object]:
+def rancher_public_values(root: Path, *, config: dict[str, object] | None = None) -> dict[str, object]:
     """Build the Rancher public entry chart inputs and linked alert graphs."""
-    config = tomllib.loads((root / "kosm.toml").read_text())["rancher"]
+    config = _rancher_settings(root) if config is None else config
     chart = root / "deploy/platform/rancher/public-entry"
     generated = yaml.safe_load((chart / "alert-graphs.values.yaml").read_text())
     return {
