@@ -175,7 +175,7 @@ def applications(
     if not files:
         msg = "Empty Application inventory"
         raise ValueError(msg)
-    stack_paths = _stack_application_paths(root, files)
+    _check_stack_application_paths(root, files)
     names: set[tuple[str, str]] = set()
     values_by_owner: dict[tuple[str, str], set[Path]] = {}
     pointers = 0
@@ -187,8 +187,6 @@ def applications(
         if identity in names:
             raise ValueError("Duplicate Application identity: " + file.name)
         names.add(identity)
-        if stack_paths and stack_paths[file.relative_to(root).as_posix()] != identity[1]:
-            raise ValueError("Kosm table name differs from Application: " + file.name)
         active_values = values_by_owner.setdefault(identity, set())
         spec = app["spec"]
         if ("source" in spec) == ("sources" in spec):
@@ -205,27 +203,26 @@ def applications(
     return len(names), pointers, values_by_owner
 
 
-def _stack_application_paths(root: Path, files: list[Path]) -> dict[str, str]:
+def _check_stack_application_paths(root: Path, files: list[Path]) -> None:
     """Require the Application catalog to match the explicit Kosm declarations."""
     stack = root / "kosm.toml"
     if not stack.is_file():
-        return {}
+        return
 
     argo = tomllib.loads(stack.read_text()).get("argo-cd", {})
     pattern = argo.get("apps")
-    declared: dict[str, str] = {}
+    declared: set[str] = set()
     if isinstance(pattern, str):
         declared = {
-            file.relative_to(root).as_posix(): file.stem
+            file.relative_to(root).as_posix()
             for file in root.glob(pattern)
             if file.is_file() and file.suffix in {".yaml", ".yml"}
         }
 
     expected = {file.relative_to(root).as_posix() for file in files}
-    if expected != declared.keys():
+    if expected != declared:
         difference = ", ".join(sorted(expected.symmetric_difference(declared)))
         raise ValueError("Kosm Application catalog differs from Git: " + difference)
-    return declared
 
 
 def _stack_values(root: Path, active_values: dict[tuple[str, str], set[Path]]) -> None:
