@@ -31,4 +31,4 @@ def test_each_chart_packages_its_own_preparer() -> None:
         "charts/socrat-bot": "charts/socrat-bot/templates/telegram-relay.yaml",
     }
     for chart, template in templates.items():
-        assert 'service-vpn/prepare.py' in (ROOT / template).read_text(), chart
+        assert "service-vpn/prepare.py" in (ROOT / template).read_text(), chart
