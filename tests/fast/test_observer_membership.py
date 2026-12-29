@@ -290,6 +290,7 @@ class MembershipTests(unittest.TestCase):
         rbac = stack["argo-cd"]["access"]
         assert rbac["default_role"] == "role:unassigned"
         assert ["mcp", "role:readonly"] in rbac["groups"]
+        assert ["mcp", "applications", "sync", "*/*", "allow"] in rbac["permissions"]
 
 
 if __name__ == "__main__":
