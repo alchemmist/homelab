@@ -59,9 +59,7 @@ def harbor_values(root: Path) -> dict[str, object]:
             },
         },
     }
-    registry: dict[str, object] = {
-        "nodeSelector": {"kubernetes.io/hostname": config["node"]}
-    }
+    registry: dict[str, object] = {"nodeSelector": {"kubernetes.io/hostname": config["node"]}}
     for name, workload in config["workloads"].items():
         requests = {"cpu": workload["cpu"], "memory": workload["memory"]}
         limits = {"memory": workload["memory_limit"]}
@@ -141,7 +139,9 @@ def rancher_values(root: Path, *, config: dict[str, object] | None = None) -> di
     }
 
 
-def rancher_public_values(root: Path, *, config: dict[str, object] | None = None) -> dict[str, object]:
+def rancher_public_values(
+    root: Path, *, config: dict[str, object] | None = None
+) -> dict[str, object]:
     """Build the Rancher public entry chart inputs and linked alert graphs."""
     config = _rancher_settings(root) if config is None else config
     chart = root / "deploy/platform/rancher/public-entry"
