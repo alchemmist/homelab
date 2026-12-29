@@ -1,5 +1,8 @@
 # Rancher manifest findings: job retention residuals
 
+> Historical record: the `make manifests` gate was removed in 51a1fb2. Counts, findings and commands below predate that removal and are not runnable today; the remaining offline checks are `python -m ci.quality.charts --schema-inventory` and the focused tests named in each note.
+
+
 Current `make manifests` reports three `job-ttl-seconds-after-finished` findings
 under `deploy/argocd/apps/rancher.yaml`: `rancher-post-delete`,
 `rancher-pre-upgrade`, and `observer-membership`. This note records why none is
