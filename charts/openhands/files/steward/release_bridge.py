@@ -440,16 +440,25 @@ def recover(state: Doc) -> Doc | None:
             if outcome:
                 reason = outcome
                 break
+    return escalate(state, phase, cid, reason)
+
+
+COMMENT_PAGE_SIZE = 100
+
+
+def escalate(state: Doc, phase: str, cid: str, reason: str) -> Doc | None:
+    """Deduplicate operator alerts before sending a fixed reason to n8n."""
+    run = state["run"]
     marker = f"Release repair blocked: {run} ({phase})"
     page = 1
     while True:
-        comments = rows(api(f"{JOURNAL}/comments?per_page=100&page={page}"))
+        comments = rows(api(f"{JOURNAL}/comments?per_page={COMMENT_PAGE_SIZE}&page={page}"))
         if any(
             str(c["body"]).startswith(marker) and doc(c["user"])["login"] == "alchemmist"
             for c in comments
         ):
             return None
-        if len(comments) < 100:
+        if len(comments) < COMMENT_PAGE_SIZE:
             break
         page += 1
     if journal() == state:
@@ -464,23 +473,26 @@ def recover(state: Doc) -> Doc | None:
     return None
 
 
+def tick(s: Doc) -> Doc:
+    """Advance only the current repair or return a notification."""
+    slot = heartbeat()
+    if s.get("phase") in ("authoring", "reviewing"):
+        alert = recover(s)
+        if alert:
+            return {k: alert[k] for k in ("phase", "reason", "run", "started", "pr") if k in alert}
+    if s.get("phase") not in ("fix", "review", "link") or s.get("delivery") == slot:
+        return {"idle": True, "slot": slot}
+    save(dict(s, delivery=slot))
+    return {k: v for k, v in s.items() if k in ("phase", "run", "started", "pr", "voice")}
+
+
 def control(path: str, data: Doc) -> Doc:
     """Prevent the timer from providing prompts or choosing a GitHub operation."""
     if path == "/health":
         return {"profile": bool(profile()), "journal": isinstance(journal(), dict)}
     s = journal()
     if path == "/tick":
-        slot = heartbeat()
-        if s.get("phase") in ("authoring", "reviewing"):
-            alert = recover(s)
-            if alert:
-                return {
-                    k: alert[k] for k in ("phase", "reason", "run", "started", "pr") if k in alert
-                }
-        if s.get("phase") not in ("fix", "review", "link") or s.get("delivery") == slot:
-            return {"idle": True, "slot": slot}
-        save(dict(s, delivery=slot))
-        return {k: v for k, v in s.items() if k in ("phase", "run", "started", "pr", "voice")}
+        return tick(s)
     check(
         path in ("/voice", "/accept")
         and "run" in s
@@ -725,7 +737,7 @@ class Handler(BaseHTTPRequestHandler):
                 "error": type(exc).__name__,
                 "upstream": getattr(exc, "code", None),
             }
-            if isinstance(exc, pub.InvalidChangePath):
+            if isinstance(exc, pub.InvalidChangePathError):
                 result.update(error="path_rejected", path=str(exc))
         print(
             cast("HTTPServer", self.server).server_port,

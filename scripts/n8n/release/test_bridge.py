@@ -129,8 +129,12 @@ class ReleaseTest(unittest.TestCase):
         """Keep dotted basenames scoped to release web changes."""
         path = "web/e2e/visibility.household.ts"
         publisher.changes({path: "test"}, qa=True, release_tests=True)
-        with self.assertRaises(publisher.InvalidChangePath):
+        try:
             publisher.changes({path: "test"}, qa=True)
+        except publisher.InvalidChangePathError:
+            pass
+        else:
+            self.fail("QA accepted a release-only path")
         for name in (
             "../bad.ts",
             ".hidden.ts",
@@ -138,9 +142,13 @@ class ReleaseTest(unittest.TestCase):
             "file.ts.yml",
             "lib./file.ts",
         ):
-            with self.assertRaises(publisher.InvalidChangePath) as error:
+            try:
                 publisher.changes({"web/e2e/" + name: "test"}, qa=True, release_tests=True)
-            self.assertEqual(str(error.exception), "web/e2e/" + name)
+            except publisher.InvalidChangePathError as error:
+                if str(error) != "web/e2e/" + name:
+                    self.fail("Incorrect path diagnostic")
+            else:
+                self.fail("Unsafe path accepted")
 
     def test_blocker_stops_retries(self) -> None:
         """Only a fixed outcome code reaches the journal or notification."""
@@ -161,12 +169,14 @@ class ReleaseTest(unittest.TestCase):
                 {"items": [{"action": action}]},
             ] * 2
             alert = bridge.control("/tick", {})
-            self.assertEqual(alert["reason"], "path_rejected")
-            self.assertEqual(alert["phase"], "blocked")
+            if alert["reason"] != "path_rejected" or alert["phase"] != "blocked":
+                self.fail("Missing path rejection alert")
             body = api.call_args.args[1]["body"]
-            self.assertNotIn("private text", body)
+            if "private text" in body:
+                self.fail("Private details escaped")
             api.side_effect = [[], [{"body": body, "user": {"login": "alchemmist"}}]]
-            self.assertTrue(bridge.control("/tick", {})["idle"])
+            if not bridge.control("/tick", {})["idle"]:
+                self.fail("Duplicate alert")
             launch.assert_not_called()
 
     def test_terminal_retry(self) -> None:

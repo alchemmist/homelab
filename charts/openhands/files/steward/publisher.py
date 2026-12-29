@@ -278,7 +278,7 @@ def qa_issue(x: Doc) -> Doc:
     return {"issue": issue["number"], "url": text(issue["html_url"]), "evidence": links}
 
 
-class InvalidChangePath(ValueError):
+class InvalidChangePathError(ValueError):
     """Expose only a bounded rejected filename to the requesting client."""
 
 
@@ -300,7 +300,7 @@ def changes(files: object, *, qa: bool = False, release_tests: bool = False) -> 
                 )
             )
         ):
-            raise InvalidChangePath(p[:240])
+            raise InvalidChangePathError(p[:240])
         check(isinstance(value, str) and "\x00" not in value)
         result.append(
             {
