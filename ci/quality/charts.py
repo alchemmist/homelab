@@ -229,9 +229,9 @@ def add_stack_targets(result: list[RenderTarget], consumed: set[str]) -> None:
                             "inline_values": (
                                 harbor_values(ROOT)
                                 if name == "harbor"
-                                else rancher_values(ROOT)
+                                else rancher_values(ROOT, config=module)
                                 if key == "settings"
-                                else rancher_public_values(ROOT)
+                                else rancher_public_values(ROOT, config=module)
                             ),
                         }
                     )
