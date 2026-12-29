@@ -23,6 +23,10 @@ MSG_PIN_DIFFERS = "Argo CD TLS pin and upstream render differ"
 def values() -> dict[str, object]:
     """Read the chart values used by the Kosm platform and offline checks."""
     config = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]
+    issuer = config.get("tls_issuer")
+    if not isinstance(issuer, str) or not issuer.strip():
+        msg = "The reviewed Argo CD TLS fixture requires a non-empty tls_issuer"
+        raise ValueError(msg)
     transport = yaml.safe_load((ROOT / "deploy/argocd/server-transport.yaml").read_text())
     return {
         "configs": {"params": {"server.insecure": False}},
@@ -32,9 +36,9 @@ def values() -> dict[str, object]:
                 "enabled": True,
                 "hostname": config["host"],
                 "ingressClassName": config["ingress_class"],
-                "tls": bool(config["tls_issuer"]),
+                "tls": True,
                 "labels": config["ingress_labels"],
-                "annotations": {"cert-manager.io/cluster-issuer": config["tls_issuer"]},
+                "annotations": {"cert-manager.io/cluster-issuer": issuer},
             },
             "service": {
                 "annotations": {
