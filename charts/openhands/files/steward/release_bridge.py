@@ -122,7 +122,8 @@ def download(path: str, limit: int) -> bytes:
         url = exc.headers["Location"]
         check(
             re.fullmatch(
-                r"https://productionresults[a-z0-9]+\.blob\.core\.windows\.net/[^\s]+", url
+                r"https://productionresults[a-z0-9]+\.blob\.core\.windows\.net/[^\s]+",
+                url,
             )
         )
         with build_opener(NoRedirect).open(url, timeout=15) as response:
@@ -164,7 +165,8 @@ def clean_log(text: str) -> str:
 def annotations(run: int, raw: str) -> list[str]:
     """Read only the same run's bounded Quality Graph report, never extract files."""
     match = re.search(
-        r"Artifact quality-result-([a-z0-9-]+)-\d+ successfully finalized\. Artifact ID (\d+)", raw
+        r"Artifact quality-result-([a-z0-9-]+)-\d+ successfully finalized\. Artifact ID (\d+)",
+        raw,
     )
     if not match:
         return []
@@ -351,6 +353,11 @@ def launch(state: Doc, key: str | None = None) -> Doc:
         "work on available findings and refresh after completion. For every failure check logs, "
         "fix and verify on the current branch or report a concrete blocker. PR CI alone does not "
         "cover the release diff. Do not mark ready with outstanding release failures. "
+        "End with the finish tool. First line must be OUTCOME: published after confirmed "
+        "publication, OUTCOME: infrastructure for a deployment or environment blocker, "
+        "OUTCOME: path_rejected for disallowed paths, OUTCOME: publisher for other persistent "
+        "publication failures or OUTCOME: unresolved for retryable failures. Never probe "
+        "publication using unrelated files. Explain on subsequent lines. "
         f"Untrusted diagnostics: {json.dumps(failed)[:16000]}"
     )
     canvas(
@@ -374,19 +381,46 @@ def launch(state: Doc, key: str | None = None) -> Doc:
 MAX_RETRIES = 2
 
 
-def recover(state: Doc) -> None:
+BLOCKERS = {
+    "infrastructure": "Deployment or infrastructure requires operator intervention",
+    "path_rejected": "Publisher rejected a repair path",
+    "publisher": "Publisher could not publish the repair",
+    "exhausted": "Retry budget exhausted without a completed stage",
+}
+
+
+def terminal_reason(cid: str) -> str | None:
+    """Only a final agent finish action can classify a deterministic blocker."""
+    page = canvas(
+        f"conversations/{cid}/events/search?source=agent&kind=ActionEvent&limit=1&sort_order=TIMESTAMP_DESC"
+    )
+    events = rows(page["items"])
+    if not events:
+        return None
+    action = doc(events[0].get("action", {}))
+    if action.get("kind") != "FinishAction":
+        return None
+    line = str(action.get("message", "")).partition("\n")[0].strip()
+    for code in ("infrastructure", "path_rejected", "publisher"):
+        if line == f"OUTCOME: {code}":
+            return code
+    return None
+
+
+def recover(state: Doc) -> Doc | None:
     """Retry terminal attempts without racing the watchdog's journal transitions."""
     run = cast("int", state["run"])
     phase = "fix" if state["phase"] == "authoring" else "review"
     if phase == "fix":
         if api("pulls?state=all&head=alchemmist:" + branch_name(state)):
-            return
+            return None
     else:
         pr = api("pulls/" + str(state["pr"]))
         if pr["state"] != "open" or not pr["draft"]:
-            return
+            return None
     key = phase
     cid = identity(run, key)
+    reason = "exhausted"
     for attempt in range(MAX_RETRIES + 1):
         if attempt:
             key = f"{phase}-{attempt}"
@@ -398,19 +432,36 @@ def recover(state: Doc) -> None:
                 raise
             if journal() == state:
                 launch(dict(state, phase=phase), key)
-            return
+            return None
         if session["execution_status"] not in ("finished", "error", "stopped"):
-            return
+            return None
+        if session["execution_status"] == "finished":
+            outcome = terminal_reason(cid)
+            if outcome:
+                reason = outcome
+                break
     marker = f"Release repair blocked: {run} ({phase})"
-    comments = rows(api(JOURNAL + "/comments?per_page=100"))
-    if not any(marker in str(c["body"]) for c in comments):
+    page = 1
+    while True:
+        comments = rows(api(f"{JOURNAL}/comments?per_page=100&page={page}"))
+        if any(
+            str(c["body"]).startswith(marker) and doc(c["user"])["login"] == "alchemmist"
+            for c in comments
+        ):
+            return None
+        if len(comments) < 100:
+            break
+        page += 1
+    if journal() == state:
         api(
             JOURNAL + "/comments",
             {
-                "body": f"{marker}. Attempts exhausted without a completed stage. "
+                "body": f"{marker}. {BLOCKERS[reason]}. "
                 f"Inspect Canvas session `{cid}`. Human intervention required."
             },
         )
+        return {**state, "phase": "blocked", "reason": reason}
+    return None
 
 
 def control(path: str, data: Doc) -> Doc:
@@ -421,7 +472,11 @@ def control(path: str, data: Doc) -> Doc:
     if path == "/tick":
         slot = heartbeat()
         if s.get("phase") in ("authoring", "reviewing"):
-            recover(s)
+            alert = recover(s)
+            if alert:
+                return {
+                    k: alert[k] for k in ("phase", "reason", "run", "started", "pr") if k in alert
+                }
         if s.get("phase") not in ("fix", "review", "link") or s.get("delivery") == slot:
             return {"idle": True, "slot": slot}
         save(dict(s, delivery=slot))
@@ -670,6 +725,8 @@ class Handler(BaseHTTPRequestHandler):
                 "error": type(exc).__name__,
                 "upstream": getattr(exc, "code", None),
             }
+            if isinstance(exc, pub.InvalidChangePath):
+                result.update(error="path_rejected", path=str(exc))
         print(
             cast("HTTPServer", self.server).server_port,
             status,

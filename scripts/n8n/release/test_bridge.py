@@ -125,6 +125,50 @@ class ReleaseTest(unittest.TestCase):
             else:
                 self.fail(f"Release publication accepted {path}")
 
+    def test_dotted_release_paths(self) -> None:
+        """Keep dotted basenames scoped to release web changes."""
+        path = "web/e2e/visibility.household.ts"
+        publisher.changes({path: "test"}, qa=True, release_tests=True)
+        with self.assertRaises(publisher.InvalidChangePath):
+            publisher.changes({path: "test"}, qa=True)
+        for name in (
+            "../bad.ts",
+            ".hidden.ts",
+            "foo..ts",
+            "file.ts.yml",
+            "lib./file.ts",
+        ):
+            with self.assertRaises(publisher.InvalidChangePath) as error:
+                publisher.changes({"web/e2e/" + name: "test"}, qa=True, release_tests=True)
+            self.assertEqual(str(error.exception), "web/e2e/" + name)
+
+    def test_blocker_stops_retries(self) -> None:
+        """Only a fixed outcome code reaches the journal or notification."""
+        state = {"run": 17, "phase": "authoring", "started": "2026-01-01"}
+        action = {
+            "kind": "FinishAction",
+            "message": "OUTCOME: path_rejected\nprivate text",
+        }
+        with (
+            patch.object(bridge, "journal", return_value=state),
+            patch.object(bridge, "heartbeat", return_value=12),
+            patch.object(bridge, "api", return_value=[]) as api,
+            patch.object(bridge, "launch") as launch,
+            patch.object(bridge, "canvas") as canvas,
+        ):
+            canvas.side_effect = [
+                {"execution_status": "finished"},
+                {"items": [{"action": action}]},
+            ] * 2
+            alert = bridge.control("/tick", {})
+            self.assertEqual(alert["reason"], "path_rejected")
+            self.assertEqual(alert["phase"], "blocked")
+            body = api.call_args.args[1]["body"]
+            self.assertNotIn("private text", body)
+            api.side_effect = [[], [{"body": body, "user": {"login": "alchemmist"}}]]
+            self.assertTrue(bridge.control("/tick", {})["idle"])
+            launch.assert_not_called()
+
     def test_terminal_retry(self) -> None:
         """Never retry a live agent or an author who already published."""
         state: dict[str, object] = {"run": 17, "phase": "authoring"}
@@ -136,6 +180,7 @@ class ReleaseTest(unittest.TestCase):
         ):
             canvas.side_effect = [
                 {"execution_status": "finished"},
+                {"items": []},
                 HTTPError("", 404, "", Message(), None),
             ]
             bridge.recover(state)
@@ -155,6 +200,7 @@ class ReleaseTest(unittest.TestCase):
         state: dict[str, object] = {"run": 17, "phase": "reviewing", "pr": 35}
         with (
             patch.object(bridge, "api") as api,
+            patch.object(bridge, "journal", return_value=state),
             patch.object(bridge, "canvas", return_value={"execution_status": "error"}) as canvas,
         ):
             api.side_effect = [
@@ -178,7 +224,10 @@ class ReleaseTest(unittest.TestCase):
             "head_sha": "b" * 40,
             "status": "completed",
         }
-        jobs = {"total_count": 1, "jobs": [{"id": 22, "name": "coverage", "conclusion": "failure"}]}
+        jobs = {
+            "total_count": 1,
+            "jobs": [{"id": 22, "name": "coverage", "conclusion": "failure"}],
+        }
         raw = (
             "env:\n  QG_BASE_SHA: "
             + "a" * 40
@@ -212,7 +261,8 @@ class ReleaseTest(unittest.TestCase):
         ):
             try:
                 bridge.annotations(
-                    17, "Artifact quality-result-color-1 successfully finalized. Artifact ID 89"
+                    17,
+                    "Artifact quality-result-color-1 successfully finalized. Artifact ID 89",
                 )
             except ValueError:
                 pass
