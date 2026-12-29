@@ -124,7 +124,7 @@ def verify(archive: Path) -> None:
     """Validate the external --archive render against the reviewed contract."""
     public_argocd_tls.verify(archive)
     if not eligible(yaml.safe_load(CATALOG.read_text())):
-        changed = "Argo owner or external render inputs changed"
+        changed = "Argo owner or external render inputs changed. Review the render before updating VALUES_SHA256."
         raise ValueError(changed)
     args = ["helm", "template", "argo-cd", str(archive), "-n", "argocd", "-f", "-"]
     for path in SHOW_ONLY:
