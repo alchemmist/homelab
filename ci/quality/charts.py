@@ -187,6 +187,10 @@ def argocd_targets() -> tuple[list[RenderTarget], set[str]]:
                 }
             )
     add_stack_targets(result, consumed)
+    target_ids = {target["id"] for target in result}
+    if len(target_ids) != len(result):
+        msg = "Duplicate Helm render target IDs in the Argo and Kosm catalogs"
+        raise ValueError(msg)
     return result, consumed
 
 
