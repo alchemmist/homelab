@@ -1,34 +1,32 @@
 # Boardgames API dev rehearsal
 
-This is an inactive release candidate for [Boardgames #30](https://github.com/Antropophag/my-boardgames/issues/30). The chart renders nothing by default. The [ApplicationSet candidate](../../../deploy/boardgames-dev/application-set.yaml) is outside the root application's watched directory. No Application, public route or production dependency is installed. Keep the existing `boardgames` and `boardgames-content` applications unchanged. Never add dev resources to `deploy/boardgames`.
+This is the database bootstrap phase for [Boardgames #30](https://github.com/Antropophag/my-boardgames/issues/30). The chart renders nothing by default. The [ApplicationSet candidate](../../../deploy/boardgames-dev/application-set.yaml) is outside the root application's watched directory. Only the namespace reconciles automatically. The database Application waits for manual sync. No API Application, public route or production dependency is installed. Keep the existing `boardgames` and `boardgames-content` applications unchanged. Never add dev resources to `deploy/boardgames`.
 
 ## Prerequisites for a separate activation PR
 
 1. Review [the API workflow](https://github.com/Antropophag/my-boardgames/pull/40). On qualifying main pushes it publishes the rehearsed image to `ghcr.io/antropophag/my-boardgames-api` with the repository token, then records `imageDigest` and `sourceCommit` in `api-dev:release.json`. Verify the first registry digest, source revision, package access and scan before activation. Restrict changes to main, the workflow, package and release branch to trusted publishers. A publisher can select code that runs with dev migration privileges.
-2. Provision the dedicated `boardgames-dev` namespace, a pull-only `boardgames-api-ghcr` registry Secret scoped to the API package and a disposable CloudNativePG cluster named `boardgames-dev` there. Use synthetic data only. Do not reuse the production database, credentials, DNS or ingress. Confirm the network plugin enforces policies, DNS uses the selected CoreDNS pods and no other policy broadens access.
+2. Verify the dedicated `boardgames-dev` namespace and prepare a disposable CloudNativePG cluster named `boardgames-dev` there. The GHCR package is public. Verify anonymous pull by digest from the target environment before API activation. If that fails, stop rather than reusing production credentials. Use synthetic data only. Do not reuse the production database, credentials, DNS or ingress. Confirm the network plugin enforces policies, DNS uses the selected CoreDNS pods and no other policy broadens access.
 3. Create database `boardgames` owned by the migration role. Configure `boardgames_api` without DDL or membership in that role. The database must grant no public schema creation to other users. Verify the writer service hostname against the server certificate. Put its trust chain in `boardgames-postgres-ca` under `ca.crt`.
 4. Provision `boardgames-migrate-db` and `boardgames-api-db` Secrets separately. Each contains a `pg_service.conf` file with one `[boardgames]` section, dev writer `host`, `dbname`, appropriate `user` and `password`. Do not override TLS options. The non-secret SQLAlchemy URL selects psycopg; libpq reads the mounted service file and verifies the server using `PGSSLMODE=verify-full` and `PGSSLROOTCERT`. Never put credentials into Helm parameters or submit generated Secrets to Git.
 
 ## Database and registry bootstrap
 
-Use a separate reviewed infrastructure change to create the dev namespace and register only [the database directory](../../../deploy/boardgames-dev/database) as an Argo CD directory Application with manual sync, pruning disabled and no cascading finalizer. Do not register its parent: the ApplicationSet is a later release step. Verify the CNPG operator watches this namespace and `pg-local-retain` has capacity. This single-instance database has no HA or backup guarantee and must not hold user data.
+After root reconciliation confirm [boardgames-dev-namespace](../../../deploy/argocd/apps/boardgames-dev-namespace.yaml) created only the retained namespace. Expect [boardgames-dev-database](../../../deploy/argocd/apps/boardgames-dev-database.yaml) to be OutOfSync until its first manual sync. It targets only [the database directory](../../../deploy/boardgames-dev/database), with no automated pruning or cascading finalizer. Do not register its parent: the ApplicationSet is a later release step. Verify the CNPG operator watches this namespace and `pg-local-retain` has capacity. This single-instance database has no HA or backup guarantee and must not hold user data.
 
-Before the first database sync, use an authorized operator context and an existing protected Docker config containing only a GHCR pull identity for this package. The following is **create-only** for an empty namespace. Verify that none of the three target Secrets exists first. Stop on any error; never regenerate a pair to repair a partial operation. Preserve the private directory until both roles have been verified and the credentials have been secured under the operator's secret handling policy.
+Before the first database sync, use an authorized operator context. The following is **create-only** for an empty namespace. Verify that neither database Secret exists first. Stop on any error; never regenerate a pair to repair a partial operation. Preserve the private directory until both roles have been verified and the credentials have been secured under the operator's secret handling policy.
 
 ```bash
 set -eu
-: "${DEV_CONTEXT:?select the approved context}" "${GHCR_PULL_CONFIG:?private Docker config file}"
+: "${DEV_CONTEXT:?select the approved context}"
 dev() { kubectl --context "$DEV_CONTEXT" -n boardgames-dev "$@"; }
 creds=$(bash scripts/boardgames/dev-credentials.sh)
 for role in migrate api; do
   name="boardgames-$role-db"
   dev create secret generic "$name" --type=kubernetes.io/basic-auth --from-file="$creds/$name"
 done
-dev create secret generic boardgames-api-ghcr --type=kubernetes.io/dockerconfigjson \
-  --from-file=".dockerconfigjson=$GHCR_PULL_CONFIG"
 ```
 
-The helper generates independent passwords offline in a private temporary directory and prints only its path. CNPG reads the `username` and `password` keys; libpq uses the matching service file. The database policy precedes bootstrap. After sync verify `boardgames-dev-rw` and managed role reconciliation before starting migrations. Copy only the public `ca.crt` from the generated `boardgames-dev-ca` Secret into `boardgames-postgres-ca`; never copy the signing key. Test hostname validation, wrong-CA rejection, migration ownership and denial of API DDL. Keep the retained PVC and all role Secrets during rollback. This disposable database is outside the shared pgAdmin catalog; do not grant any shared users access.
+The helper generates independent passwords offline in a private temporary directory and prints only its path. CNPG reads the `username` and `password` keys; libpq uses the matching service file. Once both Secrets are present, manually sync only `boardgames-dev-database` without pruning. The database policy precedes bootstrap. After sync verify `boardgames-dev-rw` and managed role reconciliation before starting migrations. Copy only the public `ca.crt` from the generated `boardgames-dev-ca` Secret into `boardgames-postgres-ca`; never copy the signing key. Test hostname validation, wrong-CA rejection, migration ownership and denial of API DDL. Keep the retained PVC and all role Secrets during rollback. This disposable database is outside the shared pgAdmin catalog; do not grant any shared users access.
 
 ### Database privilege gate
 
@@ -58,4 +56,6 @@ From a disposable client labelled `boardgames-dev-client=smoke` in this namespac
 
 ## Rollback
 
-Pause the publisher and revert the digest-only release commit on `api-dev` only if the previous image and its migration hook are compatible with the current schema. Otherwise first prepare a reviewed rollback revision without the old hook. For the initial release remove the dev Application registration in Git and arrange targeted cleanup of only the dev workloads and policy after reconciliation. Disabling the chart alone does not remove existing resources with pruning off. Preserve the database and volumes. Rehearse `alembic downgrade base` separately only on a verified empty disposable database with the matching image and migration role; never make it an automatic rollback hook.
+For bootstrap rollback, revert only the two dev registrations in Git. Neither has a cascading finalizer. Leave the namespace, database, Secrets and retained storage intact. Before any cleanup, confirm ownership with the operator.
+
+For API rollback, pause the publisher and revert the digest-only release commit on `api-dev` only if the previous image and its migration hook are compatible with the current schema. Otherwise first prepare a reviewed rollback revision without the old hook. For the initial release remove the dev Application registration in Git and arrange targeted cleanup of only the dev workloads and policy after reconciliation. Disabling the chart alone does not remove existing resources with pruning off. Preserve the database and volumes. Rehearse `alembic downgrade base` separately only on a verified empty disposable database with the matching image and migration role; never make it an automatic rollback hook.
