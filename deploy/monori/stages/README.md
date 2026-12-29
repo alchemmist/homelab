@@ -57,3 +57,15 @@ for stage in dev prestable; do
 done
 python -m pytest -q tests/fast/test_monori_stages.py
 ```
+
+### Shared schema request
+
+After Dev acceptance and compatibility review, the release `migrate` job writes
+`charts/monori/files/release-schema.json` on main. Do not populate this file by
+hand. Only the matching production predecessor consumes it. The ServiceAccount
+annotation starts auto-sync without replacing serving Pods; Argo runs the
+transactional PreSync Job with the candidate backend digest. The normal release
+promotion removes the file. On cancellation after push, inspect Argo and the
+schema revision before any new rollout. An applied migration is not undone by
+canceling Actions or reverting Git. Keep the candidate migrator pinned while
+serving the compatible predecessor; never force a downgrade.
