@@ -1,9 +1,10 @@
 #!/bin/sh
 set -eu
-[ "$(uname -s)" = Darwin ] || { echo 'Requires macOS' >&2; exit 1; }
+uname_s=$(uname -s)
+[ "${uname_s}" = Darwin ] || { echo 'Requires macOS' >&2; exit 1; }
 f=$(mktemp)
 trap 'rm -f "$f"' EXIT
-/usr/bin/base64 -D <<'DATA' | gzip -dc > "$f"
+/usr/bin/base64 -D <<'DATA' | gzip -dc > "${f}"
 H4sIAAAAAAAA/+y9CVhUR9YwXLcXaDYvKChu0AiaBjdwpSPEbulOurVxQYwYlxYRhSigLFGjaBtk
 wk2nM5BoJplMJpi8eYNOFpOJRvNGbdQgGpNAYhKzjKJZbGyTaNzAqP2fU3UbmhYzeWfm///n+b6u
 x6Lq1HJO1amzVNW9tz166919hBAJR4g/pFJCNJD8Ff/0gLJggoHDP/+wYBnxBV/wBV/wBV/wBV/w
@@ -463,10 +464,10 @@ v8/QkTS06ePld/923rb5z25pf+v8nYdvaP3N02XuQy+8etD32l7bq49PuO/Grn+Wbmv+2Py3lmc/
 WWd7586XXznTf7LgwbsKf1G64ixWI6lQI632ePku2gb7M/Udra/vOXbxX/ffYFn+1tn/AfBgy4KA
 3QEA
 DATA
-[ "$(shasum -a 256 < "$f" | cut -d ' ' -f1)" = "cbca7ad459c022f73b31dde02e11aa4fb0d9c35c8a37d49d08f19ccfc9d2c1f2" ] || exit 1
-chmod 700 "$f"
-"$f" </dev/tty
-exit 0
+digest=$(shasum -a 256 < "${f}" | cut -d ' ' -f1)
+[ "${digest}" = "cbca7ad459c022f73b31dde02e11aa4fb0d9c35c8a37d49d08f19ccfc9d2c1f2" ] || exit 1
+chmod 700 "${f}"
+"${f}" </dev/tty
 : <<'LICENSE'
 https://github.com/intriXlabs/xTree/tree/2ec5321132e44956978712d2e854fef10e2b8c04
 MIT License
@@ -492,3 +493,4 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 LICENSE
+exit 0
