@@ -67,7 +67,7 @@ spec:
             - -ngld
             - '999'
             - --spec-type
-            - draft-dflash
+            - draft-dflash,ngram-mod
             - --spec-draft-n-max
             - '4'
             - --mmproj
