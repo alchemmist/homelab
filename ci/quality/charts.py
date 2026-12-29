@@ -251,6 +251,9 @@ def add_stack_targets(result: list[RenderTarget], consumed: set[str]) -> None:
                 continue
             consumed.add(chart_path)
             values = module.get("values")
+            if isinstance(values, str) and values_files:
+                msg = f"Use only one of values and values_files for {name}"
+                raise ValueError(msg)
             result.append(
                 {
                     "id": name + "-0",
