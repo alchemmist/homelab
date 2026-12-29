@@ -17,7 +17,7 @@ volumes:
       name: boardgames-postgres-ca
 containers:
   - name: {{ .role }}
-    image: ghcr.io/antropophag/my-boardgames-api@{{ .digest }}
+    image: {{ .image.repository }}@{{ .image.digest }}
     imagePullPolicy: IfNotPresent
     securityContext:
       allowPrivilegeEscalation: false
