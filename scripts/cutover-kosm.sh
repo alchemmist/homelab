@@ -273,6 +273,8 @@ run_job() {
     grep -Fq "${result}" "${backup}/${mode}-${revision}.log" || fail "Job ${job} did not report the expected revision ${revision}."
 }
 
+reviewed_tree=$(gh api "repos/${pr_owner}/socrat/git/commits/${pr_sha}" --jq .tree.sha)
+[[ ${reviewed_tree} =~ ^[0-9a-f]{40}$ ]] || fail "Could not resolve the reviewed Git tree."
 source_config "https://github.com/${pr_owner}/socrat.git" "${pr_branch}"
 run_job check "${pr_sha}"
 
@@ -343,8 +345,10 @@ done
 
 merge_sha=$(jq -er '.mergeCommit.oid' <<<"${current_pr}")
 main_sha=$(gh api "repos/${socrat_repo}/commits/main" --jq .sha)
-ancestry=$(gh api "repos/${socrat_repo}/compare/${merge_sha}...${main_sha}" --jq .status)
-[[ ${ancestry} == identical || ${ancestry} == ahead ]] || fail "Socrat's merge is not on main."
+[[ ${main_sha} == "${merge_sha}" ]] ||
+    fail "Main advanced beyond the Socrat merge. Kosm is suspended. Follow the runbook rollback before retrying."
+[[ $(gh api "repos/${socrat_repo}/git/commits/${merge_sha}" --jq .tree.sha) == "${reviewed_tree}" ]] ||
+    fail "The merged Git tree differs from the reviewed PR tree. Kosm is suspended. Follow the runbook rollback."
 source_config "https://github.com/${socrat_repo}.git" main
 run_job check "${main_sha}"
 touch "${backup}/sync-started"
@@ -364,5 +368,7 @@ kubectl --context "${context}" -n kosm-test rollout status deployment/kosm-mcp -
 for host in socrat argocd.socrat auth.socrat harbor.socrat rancher.socrat; do
     curl -fsSL --max-time 30 -o /dev/null "https://${host}.alchemmist.xyz/"
 done
+[[ $(gh api "repos/${socrat_repo}/commits/main" --jq .sha) == "${merge_sha}" ]] ||
+    fail "Main advanced during first sync. Kosm is suspended. Follow the runbook rollback before retrying."
 "${platform[@]}" patch cronjob kosm-platform --type=merge -p '{"spec":{"suspend":false}}'
 printf 'Kosm applied %s and scheduled reconciliation is enabled. Records: %s\n' "${main_sha}" "${backup}"
