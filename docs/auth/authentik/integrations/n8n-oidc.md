@@ -10,11 +10,19 @@ encrypted identity backup receipt are shared with `spi-queue-oidc.py`.
 - Provider `homelab-n8n`, confidential client `socrat-n8n`,
   per-provider issuer `https://auth.socrat.alchemmist.xyz/application/o/n8n/`.
 - Redirect: `https://n8n.socrat.alchemmist.xyz/rest/sso/oidc/callback`. Strict match.
-- Scopes: `openid profile email`. No `groups` scope; n8n has no group roles here.
-- Admission: either `homelab-owner` or `app-n8n-user`.
-- **No JIT.** n8n accounts must already exist (created by native invitation in
-  n8n itself); OIDC only replaces the password form for those accounts. This
-  preserves the reviewed decision that the app group does not create accounts.
+- Scopes: `openid profile email n8n`. Only the n8n provider receives the
+  `Socrat n8n instance role` scope mapping (`ROLE_EXPRESSION` in the provisioner).
+- Assign `app-n8n-user` for admission and `global:member`. Add `app-n8n-admin`
+  for `global:admin`. The admin group alone never admits a user. Keep both
+  groups non-superuser. `homelab-owner` retains admission without a role claim.
+- Native OIDC creates accounts at first login. SSO disables invitations.
+  Check a new administrator after login and sign in again if necessary: the
+  first role update can run before the user creation transaction commits.
+- Remove admin membership to downgrade at next login. Remove both groups to
+  block new non-owner logins. Existing sessions and API keys require separate
+  revocation. No account deletion, project grants or owner transfer.
+- Before registering a fresh provider, create the two groups and the `n8n`
+  scope mapping above in Authentik. The provisioner validates these prerequisites.
 - n8n is the fully open-source fork image
   (`ghcr.io/alchemmist/n8n@sha256:0ffba3a2…`), so SSO/OIDC is not license-gated.
 
