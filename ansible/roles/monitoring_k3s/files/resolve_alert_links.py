@@ -156,13 +156,8 @@ Json = object
 ALERT_TYPE: Final = "alerting"
 UTF16_UNITS: Final = 2
 KUBECTL_TIMEOUT: Final = 25
-JS_MASK: Final = 0xFFFFFFFF
-JS_LIMIT: Final = 0x80000000
 JS_MODULUS: Final = 0x100000000
 JS_SIGN_BOUNDARY: Final = 0x80000000
-ALERT_SELECTOR: Final = re.compile(r"\bALERTS\s*\{([^}]*)\}")
-ALERT_NAME: Final = re.compile(r'\balertname\s*(=~?)\s*"([^"\\]*)"')
-RULE_IDENTIFIER: Final = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 def compact(value: object) -> str:
