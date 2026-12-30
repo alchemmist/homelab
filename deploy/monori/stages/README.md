@@ -54,8 +54,11 @@ operator or developer role. The shared `charts/monori/files/sso-admission.json`
 must match production `oidc.issuer` and `oidc.onlyUserIds`. Review changes to
 both in the same commit. Never override IDs in stage values. The dedicated
 client secret is required. Before exposure compare the running admission
-sets and verify that the dedicated client returns the same issuer and subject
-for existing linked identities. Reject unmapped identities; never link by email,
+sets. Authentik uses per-provider issuers. Require the dedicated
+`/application/o/monori-prestable/` issuer and verify identical hashed user ID
+subjects for existing linked identities. The backend must validate the stage
+token with its own issuer, audience and JWKS before resolving the subject
+against the production links. Older builds without this lookup must not ship. Reject unmapped identities; never link by email,
 enable passwords or allow registration to compensate for a different subject.
 Use dedicated claims. The chart never runs a Prestable schema job. It requires
 the target revision to be present already. Do not copy the production sync
