@@ -132,8 +132,12 @@ def test_stage_boundaries(stage: str) -> None:
         ).stdout
         prod = backend_environment(production)
         stage_env = backend_environment(result)
-        for key in ("MONORI_SSO_ONLY_USER_IDS", "MONORI_OIDC_ISSUER"):
-            assert stage_env[key]["value"] and stage_env[key] == prod[key]
+        assert stage_env["MONORI_SSO_ONLY_USER_IDS"]["value"]
+        assert stage_env["MONORI_SSO_ONLY_USER_IDS"] == prod["MONORI_SSO_ONLY_USER_IDS"]
+        assert stage_env["MONORI_OIDC_ISSUER"]["value"] == (
+            "https://auth.socrat.alchemmist.xyz/application/o/monori-prestable/"
+        )
+        assert stage_env["MONORI_OIDC_ISSUER"] != prod["MONORI_OIDC_ISSUER"]
         for key in (
             "MONORI_OIDC_CLIENT_ID",
             "MONORI_OIDC_REDIRECT_URI",
@@ -161,6 +165,7 @@ def test_stage_boundaries(stage: str) -> None:
         ("dev", "images.back.tag=" + "a" * 40),
         ("prestable", "oidc.enabled=false"),
         ("prestable", "oidc.issuer=https://wrong.invalid"),
+        ("prestable", "oidc.issuer=https://auth.socrat.alchemmist.xyz/application/o/monori/"),
         ("prestable", "oidc.secretName=monori-oidc"),
         ("prestable", "oidc.clientId=socrat-monori"),
         ("prestable", "oidc.onlyUserIds[0]=1"),

@@ -226,7 +226,8 @@ spec:
         {{- if or $prestable (and (eq .Release.Namespace "monori") (or .Values.oidc.enabled (hasKey .Values.oidc "onlyUserIds"))) }}
         {{- $policy := .Files.Get "files/sso-admission.json" | mustFromJson }}
         {{- $admitted := join "," $policy.onlyUserIds }}
-        {{- if or (not .Values.oidc.enabled) (ne .Values.oidc.issuer $policy.issuer) (not (kindIs "slice" $policy.onlyUserIds)) (not (regexMatch "^[1-9][0-9]*(,[1-9][0-9]*)*$" $admitted)) }}
+        {{- $issuer := ternary "https://auth.socrat.alchemmist.xyz/application/o/monori-prestable/" $policy.issuer $prestable }}
+        {{- if or (not .Values.oidc.enabled) (ne .Values.oidc.issuer $issuer) (not (kindIs "slice" $policy.onlyUserIds)) (not (regexMatch "^[1-9][0-9]*(,[1-9][0-9]*)*$" $admitted)) }}
         {{- fail "A valid shared SSO-only policy and issuer are required" }}
         {{- end }}
         {{- if and (not $prestable) (ne (join "," $ids) $admitted) }}
