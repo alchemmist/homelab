@@ -228,5 +228,5 @@
     "charts/rancher",
     "deploy/wiki-runtime/chart"
   ],
-  "reviewedExceptionDigest": "d645a811e98c6d46f94138044d15429907493ed8023a31498f0a7cbf293a5e7c"
+  "reviewedExceptionDigest": "bcf69e043a0bf7a94bf58a2f8743249cf38a36e7c3efb9380667e4881a9c7b2a"
 }
