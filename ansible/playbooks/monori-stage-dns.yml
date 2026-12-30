@@ -58,7 +58,7 @@
         dest: /usr/local/libexec/public_dns_zone.py
         owner: root
         group: root
-        mode: '0755'
+        mode: "0755"
         backup: true
     - name: Wait for the active writer timer without restarting DNS
       ansible.builtin.command:
