@@ -101,7 +101,7 @@ def test_preview_cleanup_quota() -> None:
         "merged_at": None,
         "base": {"repo": {"full_name": "alchemmist/monori"}},
     }
-    pulls = MagicMock(side_effect=[[], closed])
+    pulls = MagicMock(return_value=closed)
     with (
         patch.dict(cleanup.__globals__, github_pulls=pulls, kube=kube),
         patch("pathlib.Path.is_file", return_value=False),
@@ -124,3 +124,28 @@ def test_only_cleanup_rate_limits_defer_deletion() -> None:
     assert check(HTTPError(url, 403, "Exhausted", headers, None))
     assert check(HTTPError(url, 429, "Retry later", headers, None))
     assert not check(HTTPError("https://kubernetes.default.svc/", 403, "Forbidden", headers, None))
+
+
+def test_preview_cleanup_on_merge_only_after_confirmation() -> None:
+    """Merge needs no grace period, but reopened and foreign PRs must survive."""
+    cleanup = runpy.run_path("deploy/monori-beta/config/reconcile.py")["cleanup_previews"]
+    services = {f"monori-pr-{i}": {"metadata": {"uid": str(i)}} for i in range(1, 5)}
+    kube = MagicMock()
+    merged = {
+        "state": "closed",
+        "merged_at": "2099-12-31T23:59:59Z",
+        "base": {"repo": {"full_name": "alchemmist/monori"}},
+    }
+    pulls = MagicMock(
+        side_effect=[
+            merged,
+            {**merged, "state": "open", "merged_at": None},
+            {**merged, "base": {"repo": {"full_name": "other/monori"}}},
+        ]
+    )
+    with (
+        patch.dict(cleanup.__globals__, github_pulls=pulls, kube=kube),
+        patch("pathlib.Path.is_file", return_value=True),
+    ):
+        cleanup(services, {"monori-pr-4"})
+    kube.assert_called_once_with("/monori-pr-1", "DELETE", {"preconditions": {"uid": "1"}})
