@@ -1,4 +1,4 @@
-"""Install the incident subworkflow first and bind the clock to its actual ID."""
+"""Install release admission independently of optional incident processing."""
 
 import json
 import subprocess
@@ -38,18 +38,22 @@ def main() -> None:
         [match] = [n for n in source["nodes"] if n["name"] == node]
         return match["credentials"][key]
 
+    incident = "--incident-only" in sys.argv
     config = {
-        "chat": 891074228,
-        "child": "PdlHR32OIRaxyFnQ",
+        "clockOnly": not incident,
         "control": json.loads((Path.home() / ".config/n8n/release-control.json").read_text()),
-        "bot": credential("Socrat Alerts", "Post Telegram Message", "httpHeaderAuth"),
-        "station": credential(
-            "Calendar -> Yandex Station Voice Reminder",
-            "Announce via Yandex Station",
-            "yandexStationApi",
-        ),
     }
-    for i in [1] if "--incident-only" in sys.argv else [0]:
+    if incident:
+        config.update(
+            chat=891074228,
+            bot=credential("Socrat Alerts", "Post Telegram Message", "httpHeaderAuth"),
+            station=credential(
+                "Calendar -> Yandex Station Voice Reminder",
+                "Announce via Yandex Station",
+                "yandexStationApi",
+            ),
+        )
+    for i in [1] if incident else [0]:
         body = json.loads(
             subprocess.check_output(
                 ["node", str(Path(__file__).with_name("workflows.cjs"))],
@@ -76,7 +80,6 @@ def main() -> None:
         if not result["active"]:
             msg = "Activation not confirmed"
             raise RuntimeError(msg)
-        config["child"] = wid
 
 
 if __name__ == "__main__":
