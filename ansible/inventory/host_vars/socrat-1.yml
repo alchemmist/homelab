@@ -66,6 +66,6 @@ homelab_kubelet_disk_config:
     nodefs.available: 2m
     imagefs.available: 2m
   evictionMaxPodGracePeriod: 60
-  imageGCHighThresholdPercent: 96
-  imageGCLowThresholdPercent: 95
+  imageGCHighThresholdPercent: 83
+  imageGCLowThresholdPercent: 80
 ...

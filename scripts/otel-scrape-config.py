@@ -317,10 +317,15 @@ def add_moscow_edge_probe(scrape: _JSON) -> _JSON:
 
 
 def select_native_scrape_cost(scrape: _JSON) -> _JSON:
-    """Limit only Grafana internal metrics and verified socrat-5 duplicate counters."""
+    """Bound Grafana and kube-state-metrics polling and filter verified duplicate counters."""
     result = copy.deepcopy(scrape)
     prefix = "serviceMonitor/cattle-monitoring-system/kube-prometheus-stack-"
     for job in cast("list[_JSON]", result["scrape_configs"]):
+        if (
+            job["job_name"] == prefix + "kube-state-metrics/0"
+            and job.get("scrape_interval") == "5s"
+        ):
+            job["scrape_interval"] = "10s"
         if job["job_name"] == prefix + "grafana/0":
             job["scrape_interval"] = "15s"
         if job["job_name"] == prefix + "kubelet/0":

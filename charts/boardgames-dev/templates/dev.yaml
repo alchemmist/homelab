@@ -1,4 +1,10 @@
 {{- if .Values.enabled }}
+{{- if not (kindIs "bool" .Values.oidcPilot) }}
+{{- fail "oidcPilot must be a boolean" }}
+{{- end }}
+{{- if and .Values.oidcPilot (ne .Values.image.digest "sha256:5dfd925108f6bd6ee252ba38e294791d33889bf0300e5ab79960313d1254ef5a") }}
+{{- fail "Review the pilot API digest before mounting the OIDC secret" }}
+{{- end }}
 {{- if ne .Release.Namespace "boardgames-dev" }}
 {{- fail "Use only the dedicated boardgames-dev namespace" }}
 {{- end }}
@@ -91,7 +97,7 @@ spec:
         app.kubernetes.io/part-of: boardgames-dev
         app.kubernetes.io/name: boardgames-api
     spec:
-      {{- include "boardgames-dev.pod" (dict "role" "api" "image" .Values.image) | nindent 6 }}
+      {{- include "boardgames-dev.pod" (dict "role" "api" "image" .Values.image "oidcPilot" .Values.oidcPilot) | nindent 6 }}
 ---
 apiVersion: v1
 kind: Service

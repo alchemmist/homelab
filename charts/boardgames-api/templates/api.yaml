@@ -1,0 +1,113 @@
+{{- if .Values.enabled }}
+{{- if ne .Release.Namespace "boardgames" }}
+{{- fail "Use only the boardgames namespace" }}
+{{- end }}
+{{- if ne .Values.image.repository "ghcr.io/antropophag/my-boardgames-api" }}
+{{- fail "Use the Boardgames API package" }}
+{{- end }}
+{{- if not (regexMatch "^sha256:[a-f0-9]{64}$" .Values.image.digest) }}
+{{- fail "Set image.digest to a verified GHCR sha256 digest" }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: boardgames-prod
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: boardgames-prod
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: boardgames
+          podSelector:
+            matchLabels:
+              boardgames-prod-client: smoke
+      ports:
+        - port: 8080
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: boardgames
+          podSelector:
+            matchLabels:
+              cnpg.io/cluster: boardgames-pg
+      ports:
+        - port: 5432
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: boardgames-migrate
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: boardgames-prod
+        app.kubernetes.io/name: boardgames-migrate
+    spec:
+      restartPolicy: Never
+      {{- include "boardgames-api.pod" (dict "role" "migrate" "image" .Values.image) | nindent 6 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: boardgames-api
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: boardgames-prod
+      app.kubernetes.io/name: boardgames-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: boardgames-prod
+        app.kubernetes.io/name: boardgames-api
+    spec:
+      {{- include "boardgames-api.pod" (dict "role" "api" "image" .Values.image) | nindent 6 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: boardgames-api
+  namespace: {{ .Release.Namespace }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/part-of: boardgames-prod
+    app.kubernetes.io/name: boardgames-api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+{{- end }}
