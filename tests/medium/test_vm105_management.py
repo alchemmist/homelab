@@ -34,7 +34,7 @@ class ManagementMove(unittest.TestCase):
         assert v["workloads"]["controller"]["node"] == "socrat-0"
         assert v["default_node"] == "socrat-0"
         assert v["workloads"]["controller"].get("replicas", 1) == 1
-        assert v["workloads"]["controller"]["memory_max"] == "2Gi"
+        assert v["workloads"]["controller"]["memory_limit"] == "2Gi"
 
     def test_exact_rancher_source_native_route_and_security(self) -> None:
         """Require the pinned Rancher chart, native route, and verified TLS bundle."""

@@ -13,8 +13,8 @@ runtime, password and CA Secrets. Website middleware and Authentik
 blueprints are source assets. The old local Authentik chart and Helm values
 provide an offline render reference for existing quality checks.
 
-Kosm selects the latest stable Argo CD chart from the upstream Helm
-repository and skips initialization hooks when the Redis Secret exists.
+The stack pins the reviewed Argo CD chart version and its archive SHA-256.
+Kosm verifies the archive before rendering it and skips initialization hooks when the Redis Secret exists.
 It derives the Argo OIDC issuer from the Authentik URL, preserves the
 existing client ID and Secret and reconciles the corresponding Authentik
 application. The bootstrap identity needs access to execute in the
@@ -23,7 +23,7 @@ Authentik server pod.
 
 ## Run the one-time cutover
 
-Merge [Kosm PR #100](https://github.com/markmelix/kosm/pull/100) and wait for
+Merge [Kosm PR #106](https://github.com/markmelix/kosm/pull/106) and wait for
 its platform image to publish. Bring
 [Socrat PR #1080](https://github.com/alchemmist/homelab/pull/1080) to a
 mergeable state and keep it open. Run the following from the Socrat PR
@@ -43,8 +43,11 @@ along with the path and tree fingerprint of `deploy/kosm-active`. The
 whole-tree check also covers any overlay inputs referenced elsewhere in
 the repository. Review the saved inputs and log before
 confirming the context. In particular, check the Argo controller, server,
-Application catalog and public Ingress against live state. The Argo CD
-chart can change independently of Git.
+Application catalog and public Ingress against live state. The check log
+includes an inventory and a redacted diff of critical fields from the API.
+It skips credential values. The one-time adoption Job must reproduce
+the approved desired-state fingerprint before transferring ownership.
+Scheduled synchronization reports conflicts for review.
 
 The script stores the old Applications and a reviewed recovery render of
 the legacy Argo CD release under `${XDG_STATE_HOME:-$HOME/.local/state}/socrat-kosm`.
