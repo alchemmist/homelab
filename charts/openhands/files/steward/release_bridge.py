@@ -379,6 +379,32 @@ def launch(state: Doc, key: str | None = None) -> Doc:
 
 
 MAX_RETRIES = 2
+INFRA_DELAYS = (300, 600, 1200)
+
+
+def infrastructure_delay(cid: str, failures: int) -> bool | None:
+    """Delay transient Canvas failures and stop immediately for invalid credentials."""
+    page = canvas(
+        f"conversations/{cid}/events/search?kind=ConversationErrorEvent&limit=1&sort_order=TIMESTAMP_DESC"
+    )
+    events = rows(page["items"])
+    if not events or events[0].get("kind") != "ConversationErrorEvent":
+        return False
+    event = events[0]
+    if event.get("code") not in {
+        "LLMServiceUnavailableError",
+        "LLMRateLimitError",
+        "LLMTimeoutError",
+        "LLMConnectionError",
+        "LLMAPIConnectionError",
+    } or failures >= len(INFRA_DELAYS):
+        return False
+    when = datetime.fromisoformat(str(event["timestamp"]))
+    return (
+        None
+        if (datetime.now(UTC) - when).total_seconds() < INFRA_DELAYS[failures]
+        else True
+    )
 
 
 BLOCKERS = {
@@ -421,7 +447,8 @@ def recover(state: Doc) -> Doc | None:
     key = phase
     cid = identity(run, key)
     reason = "exhausted"
-    for attempt in range(MAX_RETRIES + 1):
+    failures = 0
+    for attempt in range(MAX_RETRIES + 1 + len(INFRA_DELAYS)):
         if attempt:
             key = f"{phase}-{attempt}"
             cid = identity(run, key)
@@ -435,11 +462,25 @@ def recover(state: Doc) -> Doc | None:
             return None
         if session["execution_status"] not in ("finished", "error", "stopped"):
             return None
+        if session["execution_status"] == "error":
+            retry = infrastructure_delay(cid, failures)
+            if retry is None:
+                return None
+            if not retry:
+                reason = "infrastructure"
+                break
+            failures += 1
+            continue
+        if session["execution_status"] == "stopped":
+            reason = "infrastructure"
+            break
         if session["execution_status"] == "finished":
             outcome = terminal_reason(cid)
             if outcome:
                 reason = outcome
                 break
+        if attempt - failures >= MAX_RETRIES:
+            break
     return escalate(state, phase, cid, reason)
 
 
