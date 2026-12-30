@@ -265,3 +265,12 @@ objects. The digest moves from `ada30712ef1f` to `2f5aaf5014ab`. Only the
 construction) and the Deployment's `code-sha` changed. The new annotation
 matches the independently hashed bridge and publisher sources. Routes, TLS,
 OIDC, RBAC and network policies are unchanged.
+
+## OpenHands Canvas outage handling
+
+Independent Helm renders of `5c883ddf4` and `3c9e0c39f` contain 38 objects each.
+The digest moves from `f86a095cbf83` to `6afcc42d8d8c`. Only `release_bridge.py`
+in the `release-bridge` ConfigMap and the Deployment's `code-sha` changed.
+The bridge now counts transient Canvas failures separately from repair attempts.
+Both annotations match independently hashed sources. All other fields, including
+routes, TLS, OIDC, RBAC and network policies, are identical.
