@@ -136,14 +136,6 @@ def as_bool(value: object, label: str = "value") -> bool:
     return value
 
 
-def as_number(value: object, label: str = "value") -> float:
-    """Return one JSON number, rejecting a missing or foreign type."""
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        msg = f"JSON_NUMBER_REQUIRED_{label}"
-        raise TypeError(msg)
-    return float(value)
-
-
 def text(document: object, key: str) -> str:
     """Return one JSON string, rejecting a missing or foreign type."""
     return as_str(as_doc(document)[key], key)

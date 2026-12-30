@@ -53,11 +53,13 @@ data:
     sso.socrat IN A 109.173.40.247
     sso.socrat IN A 109.120.141.60
     compute.socrat IN A 109.173.40.247
+    dev.monori IN A 109.173.40.247
     devsyringe IN A 109.173.40.247
     mail IN A 109.173.40.247
     mariadb.socrat IN A 109.173.40.247
     netbird-relay-vps.socrat IN A 109.120.141.60
     pg.socrat IN A 109.173.40.247
+    prestable.monori IN A 109.173.40.247
     rabbitmq.common.socrat IN A 109.173.40.247
     rabbitmq.critical.socrat IN A 109.173.40.247
     redis.socrat IN A 109.173.40.247
@@ -137,7 +139,7 @@ spec:
         app.kubernetes.io/instance: authority-home
       annotations:
         homelab.alchemmist.xyz/zone-hash: >-
-          6a68eaad7a5825f61bee9d8408ae2c507e466b12015b40e0adba738e25c22b2b
+          204d3715f55d0ed76d892f1e7140802d031155a97b3f4b1e2ade6cf4a97672b1
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-0
@@ -238,11 +240,13 @@ data:
     sso.socrat IN A 109.173.40.247
     sso.socrat IN A 109.120.141.60
     compute.socrat IN A 109.173.40.247
+    dev.monori IN A 109.173.40.247
     devsyringe IN A 109.173.40.247
     mail IN A 109.173.40.247
     mariadb.socrat IN A 109.173.40.247
     netbird-relay-vps.socrat IN A 109.120.141.60
     pg.socrat IN A 109.173.40.247
+    prestable.monori IN A 109.173.40.247
     rabbitmq.common.socrat IN A 109.173.40.247
     rabbitmq.critical.socrat IN A 109.173.40.247
     redis.socrat IN A 109.173.40.247
@@ -322,7 +326,7 @@ spec:
         app.kubernetes.io/instance: authority-moscow
       annotations:
         homelab.alchemmist.xyz/zone-hash: >-
-          a40c8dbbda2affc239e9404a37c9ba007885467cb3fe2f9784b8afde35be48f8
+          4b6b4e4c70e97dc70cc0882278d6333510ff9858adfad7bb44d70cafd598c468
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-4
@@ -423,11 +427,13 @@ data:
     sso.socrat IN A 109.173.40.247
     sso.socrat IN A 109.120.141.60
     compute.socrat IN A 109.173.40.247
+    dev.monori IN A 109.173.40.247
     devsyringe IN A 109.173.40.247
     mail IN A 109.173.40.247
     mariadb.socrat IN A 109.173.40.247
     netbird-relay-vps.socrat IN A 109.120.141.60
     pg.socrat IN A 109.173.40.247
+    prestable.monori IN A 109.173.40.247
     rabbitmq.common.socrat IN A 109.173.40.247
     rabbitmq.critical.socrat IN A 109.173.40.247
     redis.socrat IN A 109.173.40.247
@@ -507,7 +513,7 @@ spec:
         app.kubernetes.io/instance: authority-nl
       annotations:
         homelab.alchemmist.xyz/zone-hash: >-
-          23c59391b467ef52904148c5ca2dc713a82fc97ca273230255505f6dd9bbd642
+          849278242d9e4b1ba3a6f5d50f363404d9c463421a23349422112630a10cc1be
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-2

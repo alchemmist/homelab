@@ -39,7 +39,6 @@ def rows(value: object) -> list[Doc]:
     return [doc(row) for row in value]
 
 
-PROFILE = "monori-release-muse-turbo"
 BRANCH = "release-fix-"
 JOURNAL = "issues/852"
 CLOCK = "issues/853"
@@ -62,13 +61,19 @@ def canvas(path: str, body: Doc | None = None) -> Doc:
         return doc(json.load(r))
 
 
-def profile() -> str:
+def profile(*, fallback: bool = False) -> str:
     """Refuse to silently fall back to another model."""
-    [p] = [p for p in rows(canvas("agent-profiles")["profiles"]) if p["name"] == PROFILE]
-    check(p["llm_profile_ref"] == PROFILE)
+    model = "v-deepseek-uc" if fallback else "muse-turbo"
+    name = "monori-release-" + model
+    [p] = [p for p in rows(canvas("agent-profiles")["profiles"]) if p["name"] == name]
+    check(p["llm_profile_ref"] == name)
+    details = doc(canvas("agent-profiles/" + name)["profile"])
+    check(details["llm_profile_ref"] == name)
+    check({t["name"] for t in rows(details["tools"])} == {"terminal", "file_editor"})
+    check(not any(details.get(k) for k in ("secret_refs", "mcp_server_refs", "integration_refs")))
     check(
         any(
-            m["name"] == PROFILE and m["model"] == "openai/muse-turbo"
+            m["name"] == name and m["model"] == "openai/" + model
             for m in rows(canvas("profiles")["profiles"])
         )
     )
@@ -295,7 +300,7 @@ def identity(run: int, phase: str) -> str:
     )
 
 
-def launch(state: Doc, key: str | None = None) -> Doc:
+def launch(state: Doc, key: str | None = None, *, fallback: bool = False) -> Doc:
     """Create at most one Canvas conversation per stage, even after a lost response."""
     run = cast("int", state["run"])
     phase = cast("str", state["phase"])
@@ -365,7 +370,7 @@ def launch(state: Doc, key: str | None = None) -> Doc:
         {
             "conversation_id": cid,
             "workspace": {"working_dir": "/home/openhands/workspace/release-repair"},
-            "agent_profile_id": profile(),
+            "agent_profile_id": profile(fallback=fallback),
             "autotitle": False,
             "max_iterations": 300,
             "initial_message": {
@@ -379,6 +384,28 @@ def launch(state: Doc, key: str | None = None) -> Doc:
 
 
 MAX_RETRIES = 2
+INFRA_DELAYS = (300, 600, 1200)
+
+
+def infrastructure_delay(cid: str, failures: int) -> bool | None:
+    """Delay transient Canvas failures and stop immediately for invalid credentials."""
+    page = canvas(
+        f"conversations/{cid}/events/search?kind=ConversationErrorEvent&limit=1&sort_order=TIMESTAMP_DESC"
+    )
+    events = rows(page["items"])
+    if not events or events[0].get("kind") != "ConversationErrorEvent":
+        return False
+    event = events[0]
+    if event.get("code") not in {
+        "LLMServiceUnavailableError",
+        "LLMRateLimitError",
+        "LLMTimeoutError",
+        "LLMConnectionError",
+        "LLMAPIConnectionError",
+    } or failures >= len(INFRA_DELAYS):
+        return False
+    when = datetime.fromisoformat(str(event["timestamp"]))
+    return None if (datetime.now(UTC) - when).total_seconds() < INFRA_DELAYS[failures] else True
 
 
 BLOCKERS = {
@@ -409,7 +436,6 @@ def terminal_reason(cid: str) -> str | None:
 
 def recover(state: Doc) -> Doc | None:
     """Retry terminal attempts without racing the watchdog's journal transitions."""
-    run = cast("int", state["run"])
     phase = "fix" if state["phase"] == "authoring" else "review"
     if phase == "fix":
         if api("pulls?state=all&head=alchemmist:" + branch_name(state)):
@@ -418,10 +444,17 @@ def recover(state: Doc) -> Doc | None:
         pr = api("pulls/" + str(state["pr"]))
         if pr["state"] != "open" or not pr["draft"]:
             return None
+    return retry_attempts(state, phase)
+
+
+def retry_attempts(state: Doc, phase: str) -> Doc | None:
+    """Count provider outages separately from completed attempts."""
+    run = cast("int", state["run"])
     key = phase
     cid = identity(run, key)
     reason = "exhausted"
-    for attempt in range(MAX_RETRIES + 1):
+    failures = 0
+    for attempt in range(MAX_RETRIES + 1 + len(INFRA_DELAYS)):
         if attempt:
             key = f"{phase}-{attempt}"
             cid = identity(run, key)
@@ -431,15 +464,28 @@ def recover(state: Doc) -> Doc | None:
             if exc.code != HTTPStatus.NOT_FOUND:
                 raise
             if journal() == state:
-                launch(dict(state, phase=phase), key)
+                launch(dict(state, phase=phase), key, fallback=failures % 2 == 1)
             return None
         if session["execution_status"] not in ("finished", "error", "stopped"):
             return None
-        if session["execution_status"] == "finished":
-            outcome = terminal_reason(cid)
-            if outcome:
-                reason = outcome
+        if session["execution_status"] == "error":
+            retry = infrastructure_delay(cid, failures)
+            if retry is None:
+                return None
+            if not retry:
+                reason = "infrastructure"
                 break
+            failures += 1
+            continue
+        if session["execution_status"] == "stopped":
+            reason = "infrastructure"
+            break
+        outcome = terminal_reason(cid)
+        if outcome:
+            reason = outcome
+            break
+        if attempt - failures >= MAX_RETRIES:
+            break
     return escalate(state, phase, cid, reason)
 
 

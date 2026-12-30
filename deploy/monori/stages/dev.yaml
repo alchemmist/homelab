@@ -1,6 +1,6 @@
 ---
 releaseStage: dev
-internalOnly: true
+internalOnly: false
 host: dev.monori.alchemmist.xyz
 publicWebHost: dev.monori.alchemmist.xyz
 tlsSecret: monori-dev-tls
@@ -15,14 +15,14 @@ imagePullSecrets: [monori-project-pull]
 images:
   front:
     repository: harbor.socrat.alchemmist.xyz/monori/monori
-    tag: d2ee2d6e95dd57be9cb0adaa62d9dbb6b6787592
-    digest: sha256:442796d29e241b30d9cac7ac96cb27f11d736102b335ce7decb7c919120aec5c
+    tag: 565346b31b57e19f63364b8c08ccf84de8b56d1a
+    digest: sha256:8d435e0371c1c8f87ad32015ee54e08614d9c597b9307e8ef26dbaf8bf125e9a
   back:
     repository: harbor.socrat.alchemmist.xyz/monori/monori
-    tag: d2ee2d6e95dd57be9cb0adaa62d9dbb6b6787592
-    digest: sha256:00998fb804e3bf9b6647860a0e06d4ba129beab6078cc9da3a77951352d65d6c
+    tag: 565346b31b57e19f63364b8c08ccf84de8b56d1a
+    digest: sha256:5692bb978c185e34a4660585c1dfded6df807846bee3ecd665ab9c6754408ba4
   sync:
     repository: harbor.socrat.alchemmist.xyz/monori/monori
-    tag: d2ee2d6e95dd57be9cb0adaa62d9dbb6b6787592
-    digest: sha256:379b99c664a39039fd6b7dd72456103df292cedbac90158a9a03663933cc560f
+    tag: 565346b31b57e19f63364b8c08ccf84de8b56d1a
+    digest: sha256:b3d768f45174f0fcc20b7c0e8955194cb2b017fab5886020b723ea84fd93c90c
 ...
