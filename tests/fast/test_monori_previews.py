@@ -5,6 +5,7 @@ from email.message import Message
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
+import pytest
 import yaml
 
 from ci.quality.common import command
@@ -151,3 +152,20 @@ def test_preview_cleanup_on_merge_only_after_confirmation() -> None:
     ):
         cleanup(services, {"monori-pr-4"})
     kube.assert_called_once_with("/monori-pr-3", "DELETE", {"preconditions": {"uid": "3"}})
+
+
+def test_anonymous_page_budget_retains_unconfirmed_services() -> None:
+    """Stop before cleanup if another open page would exceed the sweep budget."""
+    module = runpy.run_path("deploy/monori-beta/config/reconcile.py")
+    reconcile = module["reconcile"]
+    page = [{"number": 1, "draft": True}] * module["GITHUB_PAGE_SIZE"]
+    pulls = MagicMock(return_value=page)
+    kube = MagicMock(return_value={"items": [{"metadata": {"name": "monori-pr-2"}}]})
+    with (
+        patch.dict(reconcile.__globals__, github_pulls=pulls, kube=kube),
+        patch("pathlib.Path.is_file", return_value=False),
+        pytest.raises(RuntimeError, match="Anonymous page budget"),
+    ):
+        reconcile()
+    assert pulls.call_count == module["ANONYMOUS_PAGE_LIMIT"]
+    kube.assert_called_once_with()
