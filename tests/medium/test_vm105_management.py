@@ -32,7 +32,7 @@ class ManagementMove(unittest.TestCase):
         """Keep the controller and global Argo CD selector on socrat-0."""
         v = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]
         assert v["workloads"]["controller"]["node"] == "socrat-0"
-        assert v["default_node"] == "socrat-0"
+        assert v["node"] == "socrat-0"
         assert v["workloads"]["controller"].get("replicas", 1) == 1
         assert v["workloads"]["controller"]["memory_limit"] == "2Gi"
 

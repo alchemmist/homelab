@@ -15,9 +15,7 @@ class ArgoRefreshTests(unittest.TestCase):
     def test_short_tokens_with_refresh_and_native_tls(self) -> None:
         """Require offline access, a short refresh threshold, and native TLS."""
         stack = tomllib.loads((ROOT / "kosm.toml").read_text())
-        argo = stack["argo-cd"]
-        assert argo["ingress_class"] == "traefik"
-        assert argo["tls_issuer"] == "letsencrypt-http01"
+        assert stack["defaults"]["ingress"] == {"class": "traefik", "issuer": "letsencrypt-http01"}
         assert stack["authentik"]["enabled"]
         assert stack["authentik"]["url"] == "https://auth.socrat.alchemmist.xyz"
         source = (ROOT / "ansible/roles/argocd_oidc/files/configure.py").read_text()

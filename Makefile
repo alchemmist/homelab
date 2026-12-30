@@ -48,6 +48,7 @@ graph:
 
 ownership:
 	uv run --locked python -m ci.check_infrastructure_contracts
+	uv run --locked python scripts/build-authentik-pgadmin.py --check
 	uv run --locked python -m ci.check_source_pointers
 	uv run --locked python -m ci.check_operational_entrypoints
 	uv run --locked python -m ci.check_vendor_contracts

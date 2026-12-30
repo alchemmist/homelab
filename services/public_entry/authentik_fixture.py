@@ -10,7 +10,7 @@ import yaml
 from ci.quality.public_web_catalog import CATALOG, ROOT
 
 HOST = "auth.socrat.alchemmist.xyz"
-STACK_DIGEST = "4c3e73395357566cc0be6b958d15d35bd40226c11ad792c9ff1d25d135506eaa"
+STACK_DIGEST = "6a2b075323f06fbbb727410ec2ce933850d5f7561f52179aab21887f05f51f6c"
 PINS = {
     path: digest
     for digest, path in (
@@ -29,7 +29,15 @@ def render() -> "dict[str, object]":
         cast("dict[str, object]", yaml.safe_load(CATALOG.read_text())["hosts"])["identity"],
     )
     stack = tomllib.loads((ROOT / "kosm.toml").read_text())
-    settings = json.dumps(stack["authentik"], sort_keys=True, separators=(",", ":"))
+    settings = json.dumps(
+        {
+            "authentik": stack["authentik"],
+            "ingressDefaults": stack["defaults"]["ingress"],
+            "connection": stack["connections"][stack["authentik"]["database"]["connection"]],
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
     if hashlib.sha256(settings.encode()).hexdigest() != STACK_DIGEST:
         msg = "unreviewed Authentik stack settings"
         raise ValueError(msg)

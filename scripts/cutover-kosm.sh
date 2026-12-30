@@ -276,6 +276,7 @@ source_config() {
     "${platform[@]}" create configmap kosm-platform-source \
         --from-literal=KOSM_STACK_REPOSITORY="$1" --from-literal=KOSM_STACK_BRANCH="$2" \
         --from-literal=KOSM_STACK_RUNTIME_PATH="${runtime_overlay}" \
+        --from-literal=KOSM_STACK_REQUIRE_LOCK=true \
         --from-literal=KOSM_STACK_NAMESPACE= --from-literal=KOSM_STACK_IMAGE_PREFIX= \
         --dry-run=client -o yaml | "${platform[@]}" apply -f -
 }
