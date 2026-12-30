@@ -34,11 +34,14 @@ Prove external bank access is denied and that Dev has no production secrets.
 **All edits are real.** Do not expose this host or supply database access until
 shared-write approval, two-version compatibility, isolated
 SSO and an audited single sync owner are complete. Provision the dedicated
-`socrat-monori-prestable` OIDC client, callback and separate secret. Keep the existing identity issuer and verify account links. No operator
-allowlist: ordinary account holders must be able to use their existing identity.
-Do not activate while Production still restricts admission or if ordinary login
-would create a less protected route to the same records. Prove matching login,
-registration, password and token restrictions before exposure.
+`socrat-monori-prestable` OIDC client, callback and separate secret. Use exactly the production SSO admission policy, without any additional
+operator or developer role. The shared `charts/monori/files/sso-admission.json`
+must match production `oidc.issuer` and `oidc.onlyUserIds`. Review changes to
+both in the same commit. Never override IDs in stage values. The dedicated
+client secret is required. Before exposure compare the running admission
+sets and verify that the dedicated client returns the same issuer and subject
+for existing linked identities. Reject unmapped identities; never link by email,
+enable passwords or allow registration to compensate for a different subject.
 Use dedicated claims. The chart never runs a Prestable schema job. It requires
 the target revision to be present already. Do not copy the production sync
 volume, start a duplicate worker against live state or run Playwright here.
