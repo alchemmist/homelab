@@ -48,3 +48,11 @@ only, the next deterministic retry alternates Muse Turbo and this alternate
 profile. `muse-auto` shares the Muse backend and is not an independent outage
 route. A completed unsuccessful repair does not switch providers. Preserve the
 active personal profile, and never broaden the release profile on lookup failure.
+
+## Clock recovery
+
+Only the serialized, heartbeat-deduplicated `/clock` request retries short
+connection failures (five attempts, five seconds apart). A longer outage
+waits for the next scheduled tick. Do not retry incident delivery or agent
+launch at the HTTP node. Incident classification reads up to ten complete
+100-job pages and fails closed on incomplete results.

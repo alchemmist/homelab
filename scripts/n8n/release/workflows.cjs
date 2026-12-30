@@ -113,6 +113,8 @@ function build(config) {
       "control",
     );
     node.parameters.options.timeout = 90000;
+    if (route === "clock")
+      Object.assign(node, { retryOnFail: true, maxTries: 5, waitBetweenTries: 5000 });
     return node;
   };
   const tick = workflow(
