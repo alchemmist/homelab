@@ -9,6 +9,19 @@
 3. Check discovery at `https://auth.socrat.alchemmist.xyz/application/o/boardgames-dev/.well-known/openid-configuration`. Compare issuer (including trailing slash), authorization, token and JWKS URLs to the rendered API. Verify RS256, a single audience `socrat-boardgames-dev`, confidential client secret basic, code flow with S256, `openid` only and the exact callback `/api/auth/callback` on the proposed origin. Require a unique provider-generated client secret. Stop if missing; never use a shared client. Transfer it directly through the approved private secret channel to `boardgames-dev/boardgames-dev-oidc`, key `client-secret`. Never include the value in Git, shell arguments, receipts or logs.
 4. Assign only a designated synthetic account after the negative check. Use its exact provider `user_uuid` subject and per-provider issuer with the [operator invitation command](https://github.com/Antropophag/my-boardgames/blob/6a0b32e8ec98bc6a41c5e5d09b63547ba4482284/api/README.md#invite-only-accounts-disabled-by-default). Do not use email or BGG. Membership and one-time application admission are independent. Do not enroll real users in the disposable database. A shared client does not isolate new guests; retain the [separate identity and recovery gates](api-dev.md#isolation-and-recovery-gate). If unrelated access cannot be excluded, stop guest onboarding and use an isolated issuer. Changing issuer changes account identity.
 
+## Read-only checks before activation
+
+The [operator report](https://github.com/alchemmist/homelab/issues/1147#issuecomment-8231951311) verified the inactive workload, not login. DNS was unresolved, discovery and the inactive callback returned 404, and the pilot Secret was absent. Database revision `0001` and candidate image head `0004` are different observations. Never replay migrations just to probe login.
+
+After approval and separate provisioning, run the following checks with Bash, curl and jq. Use the reviewed script from this revision; no credentials or cluster API access are needed. Do not mount credentials in a probe pod.
+
+| Check | Where | Required result |
+| --- | --- | --- |
+| `bash scripts/boardgames/oidc-preflight.sh origin` | Tester network, after private DNS, TLS and frontend routing | Direct HTTPS 200 with the staged client entry point, not a redirect or default ingress page |
+| `bash scripts/boardgames/oidc-preflight.sh issuer` | Approved disposable client with the API's effective DNS and egress policy, after isolated provider validation | Exact discovery URLs, S256, RS256, client secret basic and a compatible public key |
+
+Stop on any failure. A workstation success does not prove pod connectivity. Neither check sends tokens or contacts the callback. Separately have the operator confirm the required Secret key exists without printing its value, verify that the migration pod lacks issuer access, and review the schema upgrade. The token exchange and callback require the real browser flow after controlled activation; a bare callback GET is not acceptance. Record only revision and per-check results in #1147.
+
 ## Separate activation review
 
 - Use the [staged client](https://github.com/Antropophag/my-boardgames/tree/6a0b32e8ec98bc6a41c5e5d09b63547ba4482284/rollout/library) at `/` on the private origin with same-origin API routes, TLS, no query/body/cookie logging, login rate limits and no caching. Do not expose probes, metrics, cover routes or the database. Review narrowly scoped API-only egress to Authentik with normal issuer DNS and verified TLS. Never open migration job egress or all HTTPS destinations.
