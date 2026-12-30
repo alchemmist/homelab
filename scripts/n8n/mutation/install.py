@@ -116,7 +116,7 @@ def build(control: object, bot: object, *, probe: bool) -> dict[str, object]:
         for left, right in itertools.pairwise(nodes)
     }
     if not probe:
-        auth = json.loads((Path.home() / ".config/n8n/mutation-gc.json").read_text())
+        auth = json.loads((Path.home() / ".config/n8n/mutation-gc-jwt.json").read_text())
         add(
             "Sandbox cleanup request",
             "webhook",
@@ -124,13 +124,13 @@ def build(control: object, bot: object, *, probe: bool) -> dict[str, object]:
             {
                 "httpMethod": "POST",
                 "path": "monori-851-cleanup",
-                "authentication": "headerAuth",
+                "authentication": "jwtAuth",
                 "responseMode": "lastNode",
                 "responseData": "firstEntryJson",
                 "options": {},
             },
-            auth,
         )
+        nodes[-1]["credentials"] = {"jwtAuth": auth}
         nodes[-1].update(position=[0, 320], webhookId="d5f09f2e-7989-4eba-bbc8-616df477bf74")
         add(
             "Clean mutation artifacts · socrat-1",
@@ -183,6 +183,12 @@ def install_cleanup() -> None:
     settings = cast("dict[str,object]", current["settings"])
     generated = build(None, None, probe=False)
     additions = cast("list[dict[str,object]]", generated["nodes"])[-2:]
+    if [n["name"] for n in nodes[-2:]] == [n["name"] for n in additions] and nodes[-2].get(
+        "webhookId"
+    ) == additions[0]["webhookId"]:
+        for old, new in zip(nodes[-2:], additions, strict=True):
+            new["id"] = old["id"]
+        nodes = nodes[:-2]
     if any(n["name"] in {a["name"] for a in additions} for n in nodes):
         raise ValueError
     key = str(additions[0]["name"])

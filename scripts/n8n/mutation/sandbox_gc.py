@@ -1,6 +1,8 @@
 """Reclaim inactive test fixtures left by a running mutation stage."""
 
+import base64
 import fcntl
+import hmac
 import http.client
 import json
 import os
@@ -106,6 +108,19 @@ def fixtures(root: Path) -> tuple[int, int]:
         os.close(parent)
 
 
+def authorization() -> str:
+    """Use short-lived JWTs because the webhook stores inbound headers."""
+
+    def encode(data: bytes) -> bytes:
+        return base64.urlsafe_b64encode(data).rstrip(b"=")
+
+    now = int(time.time())
+    claims = json.dumps({"iat": now, "exp": now + 30, "sub": "monori-gc"}).encode()
+    payload = encode(b'{"alg":"HS256","typ":"JWT"}') + b"." + encode(claims)
+    signature = hmac.digest((ROOT / "gc.jwt").read_bytes().strip(), payload, "sha256")
+    return "Bearer " + (payload + b"." + encode(signature)).decode("ascii")
+
+
 def request(*, active: bool) -> str:
     """Ask the workflow for a fixed action; never accept paths or commands."""
     previous = ROOT / "gc.json"
@@ -123,7 +138,7 @@ def request(*, active: bool) -> str:
             payload,
             {
                 "Content-Type": "application/json",
-                "Authorization": "Bearer " + (ROOT / "gc.key").read_text().strip(),
+                "Authorization": authorization(),
             },
         )
         response = conn.getresponse()
