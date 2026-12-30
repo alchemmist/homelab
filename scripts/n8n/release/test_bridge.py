@@ -214,7 +214,7 @@ class ReleaseTest(unittest.TestCase):
                     self.fail('Expected bridge.control("/clock", {})["reason"] == "active"')
                 api.assert_called_once()
 
-    def test_clock_one_heartbeat_for_next_sha(self) -> None:
+    def test_clock_one_dispatch_for_next_sha(self) -> None:
         """Check duplicate delivery, cancellation and a competing dispatch."""
         sha = "b" * 40
         page = {
@@ -225,32 +225,79 @@ class ReleaseTest(unittest.TestCase):
         branch = {"protected": True, "commit": {"sha": sha}}
         clock = {"title": "Release clock heartbeat", "state": "open", "body": "old"}
         with patch.object(bridge, "api") as api:
-            api.side_effect = [page, branch, clock, {"workflow_runs": [{"status": "waiting"}]}]
+            api.side_effect = [
+                page,
+                branch,
+                clock,
+                {"workflow_runs": [{"status": "waiting"}]},
+            ]
             if bridge.release_clock()["reason"] != "active-hotfix":
-                self.fail('Expected bridge.release_clock()["reason"] == "active-hotfix"')
-            api.assert_called_with("actions/workflows/hotfix.yml/runs?branch=main&per_page=100")
-            api.side_effect = [page, branch, clock, page, page, {}]
+                self.fail(
+                    'Expected bridge.release_clock()["reason"] == "active-hotfix"'
+                )
+            api.assert_called_with(
+                "actions/workflows/hotfix.yml/runs?branch=main&per_page=100"
+            )
+            api.side_effect = [
+                page,
+                branch,
+                clock,
+                page,
+                page,
+                RuntimeError("rejected"),
+            ]
+            with self.assertRaises(RuntimeError):
+                bridge.release_clock()
+            api.assert_called_with(
+                "dispatches", {"event_type": "monori-release"}, "POST"
+            )
+            api.reset_mock()
+            api.side_effect = [page, branch, clock, page, page, {}, {}]
             if bridge.release_clock()["requested"] != sha:
                 self.fail('Expected bridge.release_clock()["requested"] == sha')
-            api.assert_called_with(
-                "issues/853", {"body": f"Socrat Release requested for main {sha}."}, "PATCH"
+            self.assertEqual(
+                api.call_args_list[-2].args,
+                ("dispatches", {"event_type": "monori-release"}, "POST"),
             )
-            api.side_effect = [page, branch, dict(clock, body=api.call_args.args[1]["body"])]
+            api.assert_called_with(
+                "issues/853",
+                {"body": f"Release dispatch accepted for main {sha}."},
+                "PATCH",
+            )
+            api.side_effect = [
+                page,
+                branch,
+                dict(clock, body=api.call_args.args[1]["body"]),
+            ]
             if bridge.release_clock()["reason"] != "already-requested":
-                self.fail('Expected bridge.release_clock()["reason"] == "already-requested"')
-            api.side_effect = [page, branch, clock, page, {"workflow_runs": [{"status": "queued"}]}]
+                self.fail(
+                    'Expected bridge.release_clock()["reason"] == "already-requested"'
+                )
+            api.side_effect = [
+                page,
+                branch,
+                clock,
+                page,
+                {"workflow_runs": [{"status": "queued"}]},
+            ]
             if bridge.release_clock()["reason"] != "runs-changed":
                 self.fail('Expected bridge.release_clock()["reason"] == "runs-changed"')
             api.side_effect = [
                 {
                     "workflow_runs": [
-                        {"status": "completed", "head_sha": sha, "conclusion": "cancelled"}
+                        {
+                            "status": "completed",
+                            "head_sha": sha,
+                            "conclusion": "cancelled",
+                        }
                     ]
                 },
                 branch,
             ]
             if bridge.release_clock()["reason"] != "already-attempted":
-                self.fail('Expected bridge.release_clock()["reason"] == "already-attempted"')
+                self.fail(
+                    'Expected bridge.release_clock()["reason"] == "already-attempted"'
+                )
 
     def test_blocker_stops_retries(self) -> None:
         """Only a fixed outcome code reaches the journal or notification."""

@@ -3,8 +3,10 @@
 `Monori release clock` calls `/clock` every five minutes. It checks GitHub
 Release runs before reading main. While a run is queued, active or waiting
 for an environment it does nothing, even when several commits land. On an
-idle tick it requests the latest unattempted SHA through issue #853. The
-issue body deduplicates requests before Actions indexes a new run. GitHub
+idle tick it sends a `monori-release` repository dispatch for the latest
+unattempted main. Only after GitHub accepts the dispatch does it write a
+receipt to #853 for deduplication while Actions indexes the run. Editing
+issues does not trigger Release. No Actions write permission is needed. GitHub
 pins its event SHA and verifies main still contains it; later pushes do not
 replace or cancel it. A failed or cancelled SHA requires an explicit manual
 retry or a new candidate. There is no separate watchdog or train workflow.
@@ -57,11 +59,11 @@ active personal profile, and never broaden the release profile on lookup failure
 
 ## Clock recovery
 
-Only the serialized, heartbeat-deduplicated `/clock` request retries short
+Only the serialized, receipt-deduplicated `/clock` request retries short
 connection failures (five attempts, five seconds apart). A longer outage
 waits for the next scheduled tick. Do not retry incident delivery or agent
 launch at the HTTP node. Incident classification reads up to ten complete
 100-job pages and fails closed on incomplete results.
 
-Before writing the heartbeat, defer to active main Hotfix runs. Release admission
+Before dispatching, defer to active main Hotfix runs. Release admission
 remains authoritative if a Hotfix starts after the clock check.

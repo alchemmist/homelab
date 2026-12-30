@@ -117,7 +117,7 @@ def release_clock() -> Doc:
 
 
 def request_release(path: str, runs: list[Doc]) -> Doc:
-    """Request a heartbeat only for an unattempted main with unchanged runs."""
+    """Dispatch only an unattempted main and store a receipt after GitHub accepts it."""
     branch = api("branches/main")
     sha = str(doc(branch["commit"])["sha"])
     check(branch["protected"] is True and re.fullmatch("[0-9a-f]{40}", sha) is not None)
@@ -125,7 +125,7 @@ def request_release(path: str, runs: list[Doc]) -> Doc:
         return {"idle": True, "reason": "already-attempted"}
     clock = api(CLOCK)
     check(clock["title"] == "Release clock heartbeat" and clock["state"] == "open")
-    text = f"Socrat Release requested for main {sha}."
+    text = f"Release dispatch accepted for main {sha}."
     if clock["body"] == text:
         return {"idle": True, "reason": "already-requested"}
     hotfix = api("actions/workflows/hotfix.yml/runs?branch=main&per_page=100")
@@ -133,6 +133,7 @@ def request_release(path: str, runs: list[Doc]) -> Doc:
         return {"idle": True, "reason": "active-hotfix"}
     if api(path)["workflow_runs"] != runs:
         return {"idle": True, "reason": "runs-changed"}
+    api("dispatches", {"event_type": "monori-release"}, "POST")
     api(CLOCK, {"body": text}, "PATCH")
     return {"idle": False, "requested": sha}
 
