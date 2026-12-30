@@ -274,3 +274,11 @@ in the `release-bridge` ConfigMap and the Deployment's `code-sha` changed.
 The bridge now counts transient Canvas failures separately from repair attempts.
 Both annotations match independently hashed sources. All other fields, including
 routes, TLS, OIDC, RBAC and network policies, are identical.
+
+## OpenHands retry helper
+
+Extracting the retry loop and formatting the bridge changes the OpenHands digest
+from `6afcc42d8d8c` to `08f253697f13`. Independent Helm renders against `7e8d1905b`
+and the updated chart contain 38 objects each. Only the `release-bridge` ConfigMap's
+`release_bridge.py` and the Deployment's `code-sha` differ. Both annotations match
+independently hashed sources. All other fields are identical.
