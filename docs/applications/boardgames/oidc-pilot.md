@@ -1,6 +1,6 @@
 # Boardgames dev: existing-account OIDC pilot (inactive)
 
-[Issue #1147](https://github.com/alchemmist/homelab/issues/1147) prepares a synthetic login test, not public enrollment. The [standalone blueprint](../../../deploy/identity/boardgames-dev-oidc.yaml) is not mounted by Authentik and is not part of foundation replay. The [dev chart](../../../charts/boardgames-dev/values.yaml) leaves `oidcPilot` off. No hostname, ingress, egress, membership, Secret or release change is deployed by this preparation. The present network policy cannot reach the token or signing key endpoints. Do not turn on the flag alone.
+[Issue #1147](https://github.com/alchemmist/homelab/issues/1147) prepares a synthetic login test, not public enrollment. The [standalone blueprint](../../../deploy/identity/boardgames-dev-oidc.yaml) is not mounted by Authentik and is not part of foundation replay. The [dev chart](../../../charts/boardgames-dev/values.yaml) leaves `oidcPilot` off. No hostname, ingress, egress, membership, Secret or release change is deployed by this preparation. Both the chart and the blueprint pin `https://boardgames-dev.socrat.alchemmist.xyz` as the private origin for `/api/auth/callback`. The flag does not create DNS or TLS. Verify this exact host from the tester network before activation. The present network policy cannot reach the token or signing key endpoints. Do not turn on the flag alone.
 
 ## Identity administrator
 
