@@ -207,6 +207,24 @@ def sync_preview(existing: dict[str, KubeItem], name: str, sha: str, ref: str) -
         kube("/" + name, "PATCH", obj)
 
 
+def admit_preview(pr: Pull, name: str, existing: dict[str, KubeItem], allocated: set[str]) -> None:
+    """Reserve capacity only for successfully synchronized previews."""
+    if pr["draft"] or (pr["head"]["repo"] or {}).get("full_name") != REPO:
+        return
+    sha = str(pr["head"]["sha"])
+    if not HEAD_SHA_HEX.fullmatch(sha):
+        msg = "Invalid head SHA"
+        raise ValueError(msg)
+    if name not in allocated and len(allocated) >= PREVIEW_CAPACITY:
+        print(f"Preview capacity reached; deferring {name} until a later sweep", flush=True)
+        return
+    ref = image(name, sha)
+    if not ref:
+        return
+    sync_preview(existing, name, sha, ref)
+    allocated.add(name)
+
+
 def reconcile() -> None:
     """Mirror every open pull request onto the beta Kosm services it published."""
     existing = {
@@ -225,20 +243,7 @@ def reconcile() -> None:
         for pr in prs:
             name = "monori-pr-" + str(int(str(pr["number"])))
             opened.add(name)
-            if pr["draft"] or (pr["head"]["repo"] or {}).get("full_name") != REPO:
-                continue
-            sha = str(pr["head"]["sha"])
-            if not HEAD_SHA_HEX.fullmatch(sha):
-                msg = "Invalid head SHA"
-                raise ValueError(msg)
-            if name not in allocated and len(allocated) >= PREVIEW_CAPACITY:
-                print(f"Preview capacity reached; deferring {name} until a later sweep", flush=True)
-                continue
-            ref = image(name, sha)
-            if not ref:
-                continue
-            sync_preview(existing, name, sha, ref)
-            allocated.add(name)
+            admit_preview(pr, name, existing, allocated)
         if len(prs) < GITHUB_PAGE_SIZE:
             break
         if page >= ANONYMOUS_PAGE_LIMIT and not GITHUB_TOKEN_FILE.is_file():

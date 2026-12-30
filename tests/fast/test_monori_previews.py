@@ -2,6 +2,7 @@
 
 import runpy
 from email.message import Message
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
@@ -196,3 +197,15 @@ def test_anonymous_page_budget_retains_unconfirmed_services() -> None:
         reconcile()
     assert pulls.call_count == module["ANONYMOUS_PAGE_LIMIT"]
     kube.assert_called_once_with()
+
+
+def test_preview_cleanup_outside_memory_quota() -> None:
+    """The quota scope uses the pod deadline, not the Job deadline."""
+    root = Path("deploy/monori-beta")
+    platform = yaml.safe_load_all((root / "platform.yaml").read_text())
+    quota = next(doc for doc in platform if doc["kind"] == "ResourceQuota")
+    assert quota["spec"]["scopes"] == ["NotTerminating"]
+    objects = yaml.safe_load_all((root / "reconciler.yaml").read_text())
+    cron = next(doc for doc in objects if doc["kind"] == "CronJob")
+    job = cron["spec"]["jobTemplate"]["spec"]
+    assert job["template"]["spec"]["activeDeadlineSeconds"] == job["activeDeadlineSeconds"] > 0
