@@ -79,6 +79,7 @@ ACCEPT_MANIFESTS = (
 )
 GITHUB_PAGE_SIZE = 100
 ANONYMOUS_CLEANUP_LIMIT = 1
+ANONYMOUS_PAGE_LIMIT = 8
 GITHUB_FORBIDDEN = 403
 GITHUB_THROTTLED = 429
 HTTP_NOT_FOUND = 404
@@ -119,6 +120,9 @@ def github_pulls(suffix: str) -> object:
     """Use a repository-scoped read credential only on the GitHub pulls API."""
     try:
         token = GITHUB_TOKEN_FILE.read_text().strip()
+        if not token:
+            msg = "Empty GitHub read token"
+            raise ValueError(msg)
     except FileNotFoundError:
         token = ""
     headers = {"Authorization": "Bearer " + token} if token else {}
@@ -231,6 +235,9 @@ def reconcile() -> None:
             sync_preview(existing, name, sha, ref)
         if len(prs) < GITHUB_PAGE_SIZE:
             break
+        if page >= ANONYMOUS_PAGE_LIMIT and not GITHUB_TOKEN_FILE.is_file():
+            msg = "Anonymous page budget reached; provision the GitHub read token"
+            raise RuntimeError(msg)
         page += 1
     try:
         cleanup_previews(existing, opened)
@@ -257,7 +264,7 @@ def cleanup_previews(existing: dict[str, KubeItem], opened: set[str]) -> None:
     candidates = existing.keys() - opened
     ordered = sorted(candidates, key=lambda name: int(name.removeprefix("monori-pr-")))
     if ordered and not GITHUB_TOKEN_FILE.is_file():
-        tick = int(datetime.now(UTC).timestamp()) // 120
+        tick = int(datetime.now(UTC).timestamp()) // 600
         start = tick % len(ordered)
         ordered = (ordered[start:] + ordered[:start])[:ANONYMOUS_CLEANUP_LIMIT]
     for name in ordered:
