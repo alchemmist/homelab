@@ -4,7 +4,7 @@ The protected Kosm controller targets `monori-beta` only. Each eligible same-rep
 
 Like `isolate-beta`, `preview-https` selects every pod in `monori-beta` with the `platform.kosm.io/service-uid` label. [Admission](admission.yaml) restricts KosmService names in this namespace to numbered Monori previews. The policy does not verify pod ownership: any other pod carrying that label also gets TCP/443 egress. Keep the label exclusive to preview pods here.
 
-The reconciler runs every two minutes. The main-only `socrat-beta` Actions environment holds the dedicated Harbor writer. The namespace uses a separate pull-only robot via `beta-harbor-pull`. Rotate both robots before expiry.
+The reconciler runs every ten minutes. Anonymous sweeps stop before cleanup if eight full open pages leave discovery incomplete. Six sweeps use at most 54 requests per hour; other clients sharing the IP can still exhaust the quota. The main-only `socrat-beta` Actions environment holds the dedicated Harbor writer. The namespace uses a separate pull-only robot via `beta-harbor-pull`. Rotate both robots before expiry.
 
 Provision `beta-github-pulls-read` in `monori-beta` through the operator secret channel, with key `token` scoped to `alchemmist/monori` and Pull requests: read. Only the reconciler mounts it. Without it, GitHub requests use the shared anonymous quota. Do not copy a personal CLI session or publisher credential.
 
