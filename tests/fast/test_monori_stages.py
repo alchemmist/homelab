@@ -19,9 +19,7 @@ def stage_args(stage: str) -> list[str]:
     app = yaml.safe_load(source.read_text())["spec"]
     name = f"monori-{stage}"
     assert app["source"]["helm"]["valueFiles"] == [f"../../{STAGES}/{stage}.yaml"]
-    assert (
-        app["destination"]["namespace"] == name == app["source"]["helm"]["releaseName"]
-    )
+    assert app["destination"]["namespace"] == name == app["source"]["helm"]["releaseName"]
     assert app["source"]["targetRevision"] == "main"
     assert app["source"]["helm"]["parameters"] == []
     assert app["syncPolicy"]["syncOptions"] == ["CreateNamespace=false"]
@@ -86,9 +84,7 @@ def test_stage_boundaries(stage: str) -> None:
     result = command(stage_args(stage)).stdout
     manifests = list(yaml.safe_load_all(result))
     workloads = [
-        doc["spec"]["template"]["spec"]
-        for doc in manifests
-        if doc["kind"] == "Deployment"
+        doc["spec"]["template"]["spec"] for doc in manifests if doc["kind"] == "Deployment"
     ]
     assert len(workloads) == 3
     images = yaml.safe_load((STAGES / f"{stage}.yaml").read_text())["images"]
@@ -107,13 +103,8 @@ def test_stage_boundaries(stage: str) -> None:
         else "MONORI_OIDC" not in result
     )
     if stage == "dev":
-        [schema] = [
-            doc for doc in manifests if doc["metadata"]["name"] == "monori-schema"
-        ]
-        assert (
-            schema["spec"]["template"]["spec"]["nodeSelector"]
-            == workloads[0]["nodeSelector"]
-        )
+        [schema] = [doc for doc in manifests if doc["metadata"]["name"] == "monori-schema"]
+        assert schema["spec"]["template"]["spec"]["nodeSelector"] == workloads[0]["nodeSelector"]
         assert "ledger-dev" in result
         assert "monori_dev" in result
         assert "monori-pg-migrator" in result
@@ -209,10 +200,7 @@ def test_release_schema_request(tmp_path: Path) -> None:
     assert pod["nodeSelector"] == {"kubernetes.io/hostname": node}
     [container] = pod["containers"]
     assert container["imagePullPolicy"] == "IfNotPresent"
-    assert (
-        container["image"]
-        == "harbor.socrat.alchemmist.xyz/monori/monori@" + request["digest"]
-    )
+    assert container["image"] == "harbor.socrat.alchemmist.xyz/monori/monori@" + request["digest"]
     for stage in ("dev", "prestable"):
         stage_cmd = stage_args(stage)
         stage_cmd[3] = str(chart)
@@ -226,17 +214,13 @@ def test_release_schema_request(tmp_path: Path) -> None:
 def test_dev_public_entry_never_targets_unguarded_port() -> None:
     """The only public backend must require the Dev cookie even for registration."""
     docs = list(
-        yaml.safe_load_all(
-            command([*stage_args("dev"), "--set", "internalOnly=false"]).stdout
-        )
+        yaml.safe_load_all(command([*stage_args("dev"), "--set", "internalOnly=false"]).stdout)
     )
     [entry] = [d for d in docs if d["kind"] == "Ingress"]
     assert entry["spec"]["tls"] == [
         {"hosts": ["dev.monori.alchemmist.xyz"], "secretName": "monori-dev-tls"}
     ]
-    [web] = [
-        d for d in docs if d["kind"] == "Service" and d["metadata"]["name"] == "monori"
-    ]
+    [web] = [d for d in docs if d["kind"] == "Service" and d["metadata"]["name"] == "monori"]
     assert web["spec"]["ports"][0]["targetPort"] == 8001
     [policy] = [d for d in docs if d["metadata"]["name"] == "dev-web"]
     assert policy["spec"]["ingress"][0]["ports"] == [{"protocol": "TCP", "port": 8001}]
@@ -251,24 +235,17 @@ def test_stage_solver_accepts_only_traefik() -> None:
     """Default deny must still allow the temporary HTTP-01 solver, not the API."""
     for stage in ("dev", "prestable"):
         assert (
-            "stage-http01"
-            not in command([*stage_args(stage), "--set", "internalOnly=true"]).stdout
+            "stage-http01" not in command([*stage_args(stage), "--set", "internalOnly=true"]).stdout
         )
         public = command([*stage_args(stage), "--set", "internalOnly=false"]).stdout
         [rule] = [
-            d["spec"]
-            for d in yaml.safe_load_all(public)
-            if d["metadata"]["name"] == "stage-http01"
+            d["spec"] for d in yaml.safe_load_all(public) if d["metadata"]["name"] == "stage-http01"
         ]
-        assert rule["podSelector"]["matchLabels"] == {
-            "acme.cert-manager.io/http01-solver": "true"
-        }
+        assert rule["podSelector"]["matchLabels"] == {"acme.cert-manager.io/http01-solver": "true"}
         [entry] = rule["ingress"]
         assert entry["ports"] == [{"protocol": "TCP", "port": 8089}]
         [source] = entry["from"]
-        assert source["podSelector"]["matchLabels"] == {
-            "app.kubernetes.io/name": "traefik"
-        }
+        assert source["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "traefik"}
         assert source["namespaceSelector"]["matchLabels"] == {
             "kubernetes.io/metadata.name": "kube-system"
         }
