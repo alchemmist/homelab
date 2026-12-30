@@ -187,12 +187,19 @@ class ReleaseTest(unittest.TestCase):
         with patch.object(bridge, "canvas") as canvas:
             details = dict(agent, tools=[{"name": "terminal"}, {"name": "file_editor"}])
             canvas.side_effect = [
-                {"profiles": [agent]}, {"profile": details}, {"profiles": [model]},
+                {"profiles": [agent]},
+                {"profile": details},
+                {"profiles": [model]},
             ]
-            self.assertEqual(bridge.profile(fallback=True), "scoped")
+            if bridge.profile(fallback=True) != "scoped":
+                self.fail("Expected the scoped fallback profile")
             canvas.side_effect = [{"profiles": [dict(agent, llm_profile_ref="personal")]}]
-            with self.assertRaises(ValueError):
+            try:
                 bridge.profile(fallback=True)
+            except ValueError:
+                pass
+            else:
+                self.fail("Fallback accepted a personal profile")
 
     def test_canvas_outages_preserve_all_three_repairs(self) -> None:
         """Three provider failures followed by two failed fixes still allow the third fix."""
