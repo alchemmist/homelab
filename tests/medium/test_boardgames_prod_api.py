@@ -28,9 +28,29 @@ def test_production_api_guards() -> None:
 
 def test_api_database_boundary() -> None:
     """Require isolated roles, verified TLS, restricted clients and no cover access."""
-    db = render("boardgames-db", "--set", "enabled=true")
-    cluster = next(doc for doc in yaml.safe_load_all(db) if doc["kind"] == "Cluster")
-    spec = cluster["spec"]
+    resources = list(
+        yaml.safe_load_all(
+            render("postgres-platform", "--set", "enabled=true", namespace="postgres")
+        )
+    )
+    cluster = next(
+        doc
+        for doc in resources
+        if doc and doc["kind"] == "Cluster" and doc["metadata"]["name"] == "pg-common"
+    )
+    roles = {r["name"]: r for r in cluster["spec"]["managed"]["roles"]}
+    ingress = next(
+        doc["spec"]
+        for doc in resources
+        if doc and doc["metadata"]["name"] == "pg-common-boardgames"
+    )
+    peer = ingress["ingress"][0]["from"][0]
+    assert peer["namespaceSelector"]["matchLabels"] == {"kubernetes.io/metadata.name": "boardgames"}
+    assert peer["podSelector"]["matchLabels"] == {"app.kubernetes.io/part-of": "boardgames-prod"}
+    assert peer["podSelector"]["matchExpressions"][0]["values"] == [
+        "boardgames-api",
+        "boardgames-migrate",
+    ]
     output = render(
         "boardgames-api", "-f", str(CHARTS.parent / "deploy/boardgames-api/values.yaml")
     )
@@ -39,9 +59,14 @@ def test_api_database_boundary() -> None:
     docs = {doc["kind"]: doc for doc in yaml.safe_load_all(output)}
     assert set(docs) == {"NetworkPolicy", "Deployment", "Service", "Job"}
     policy = docs["NetworkPolicy"]["spec"]
+    destination = policy["egress"][1]["to"][0]
+    assert destination["namespaceSelector"]["matchLabels"] == {
+        "kubernetes.io/metadata.name": "postgres"
+    }
     assert (
-        policy["egress"][1]["to"][0]["podSelector"]["matchLabels"]["cnpg.io/cluster"]
-        == cluster["metadata"]["name"]
+        destination["podSelector"]
+        == ingress["podSelector"]
+        == {"matchLabels": {"cnpg.io/cluster": "pg-common", "cnpg.io/instanceRole": "primary"}}
     )
     assert policy["ingress"][0]["from"][0]["podSelector"]["matchLabels"] == {
         "boardgames-prod-client": "smoke"
@@ -54,11 +79,12 @@ def test_api_database_boundary() -> None:
     assert docs["Job"]["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "Sync"
     images = set()
     for kind, secret in (
-        ("Deployment", spec["managed"]["roles"][0]["passwordSecret"]),
-        ("Job", spec["bootstrap"]["initdb"]["secret"]),
+        ("Deployment", roles["boardgames_api"]["passwordSecret"]),
+        ("Job", roles["boardgames_migrator"]["passwordSecret"]),
     ):
         pod = docs[kind]["spec"]["template"]["spec"]
         assert not pod["automountServiceAccountToken"]
+        assert {"name": "postgres-ca", "configMap": {"name": "pg-common-ca"}} in pod["volumes"]
         assert [v["secret"]["secretName"] for v in pod["volumes"] if "secret" in v] == [
             secret["name"]
         ]
