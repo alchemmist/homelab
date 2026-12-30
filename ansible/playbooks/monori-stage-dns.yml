@@ -35,8 +35,10 @@
     - name: Verify the existing serial-aware refresh timer
       ansible.builtin.systemd_service:
         name: public-dns-refresh.timer
+        state: started
+      check_mode: true
       register: refresh_timer
-    - name: Require the existing writer timer to be active
+    - name: Require the refresh timer to be active before writing
       ansible.builtin.assert:
         that:
           - refresh_timer.status.ActiveState == 'active'

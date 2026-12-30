@@ -110,7 +110,11 @@ def test_stage_boundaries(stage: str) -> None:
         assert "monori-pg-migrator" in result
         assert "Wrong Dev bootstrap target" in result
         assert "Refusing to seed a nonempty Dev schema" in result
-        assert "kind: Ingress" not in result
+        assert "kind: Ingress" in result
+        assert (
+            "kind: Ingress"
+            not in command([*stage_args(stage), "--set", "internalOnly=true"]).stdout
+        )
     else:
         assert "monori-pg-migrator" not in result
         assert "MIGRATION_URL" not in result
@@ -128,8 +132,12 @@ def test_stage_boundaries(stage: str) -> None:
         ).stdout
         prod = backend_environment(production)
         stage_env = backend_environment(result)
-        for key in ("MONORI_SSO_ONLY_USER_IDS", "MONORI_OIDC_ISSUER"):
-            assert stage_env[key]["value"] and stage_env[key] == prod[key]
+        assert stage_env["MONORI_SSO_ONLY_USER_IDS"]["value"]
+        assert stage_env["MONORI_SSO_ONLY_USER_IDS"] == prod["MONORI_SSO_ONLY_USER_IDS"]
+        assert stage_env["MONORI_OIDC_ISSUER"]["value"] == (
+            "https://auth.socrat.alchemmist.xyz/application/o/monori-prestable/"
+        )
+        assert stage_env["MONORI_OIDC_ISSUER"] != prod["MONORI_OIDC_ISSUER"]
         for key in (
             "MONORI_OIDC_CLIENT_ID",
             "MONORI_OIDC_REDIRECT_URI",
@@ -157,6 +165,7 @@ def test_stage_boundaries(stage: str) -> None:
         ("dev", "images.back.tag=" + "a" * 40),
         ("prestable", "oidc.enabled=false"),
         ("prestable", "oidc.issuer=https://wrong.invalid"),
+        ("prestable", "oidc.issuer=https://auth.socrat.alchemmist.xyz/application/o/monori/"),
         ("prestable", "oidc.secretName=monori-oidc"),
         ("prestable", "oidc.clientId=socrat-monori"),
         ("prestable", "oidc.onlyUserIds[0]=1"),
@@ -225,3 +234,23 @@ def test_dev_public_entry_never_targets_unguarded_port() -> None:
     assert gate.count("include /etc/monori-gate/access.conf;") == 2
     assert gate.count('proxy_set_header Cookie "";') == 2
     assert "limit_req zone=monori_dev_signup" in gate
+
+
+def test_stage_solver_accepts_only_traefik() -> None:
+    """Default deny must still allow the temporary HTTP-01 solver, not the API."""
+    for stage in ("dev", "prestable"):
+        assert (
+            "stage-http01" not in command([*stage_args(stage), "--set", "internalOnly=true"]).stdout
+        )
+        public = command([*stage_args(stage), "--set", "internalOnly=false"]).stdout
+        [rule] = [
+            d["spec"] for d in yaml.safe_load_all(public) if d["metadata"]["name"] == "stage-http01"
+        ]
+        assert rule["podSelector"]["matchLabels"] == {"acme.cert-manager.io/http01-solver": "true"}
+        [entry] = rule["ingress"]
+        assert entry["ports"] == [{"protocol": "TCP", "port": 8089}]
+        [source] = entry["from"]
+        assert source["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "traefik"}
+        assert source["namespaceSelector"]["matchLabels"] == {
+            "kubernetes.io/metadata.name": "kube-system"
+        }
