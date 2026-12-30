@@ -1,9 +1,24 @@
 # Monori release-stage activation
 
 `monori-foundation` creates three isolated namespaces and a single-instance
-Dev database. `monori-dev` syncs through Argo with no public Ingress while
-`internalOnly` is true. Prestable remains outside the recursive application
-root, and its reserved namespace denies all ingress and egress. The chart renders three workloads with the same immutable
+Dev database. `monori-dev` owns its Traefik Ingress and HTTP-01 certificate.
+Only the gated frontend on port 8001 accepts traffic from Traefik. The internal
+SPA port 8000 is not a public backend. Only `/revision.txt` is anonymous.
+All other requests require the dedicated host-only `__Host-monori_dev` cookie
+(Secure, HttpOnly, SameSite=Strict, Path=/, no Domain), independent of native
+application login. Never put it in a URL, a trace or a cross-origin header.
+The frontend strips cookies before proxying. The namespace Secret
+`monori-dev-gate` supplies the required nginx access check; absent Secret means
+no new frontend pod can start. Rotate via a new reviewed gate version and
+verify both denial and admission on every replacement replica. Do not remove
+access controls to troubleshoot a browser test. When withdrawing ingress,
+verify removal separately because the application does not auto-prune. Both applications are registered under `deploy/argocd/apps/`.
+Prestable is registered for comparison only: `OutOfSync` with missing resources
+is expected until commissioned. Do not manually sync the baseline. Its reserved
+namespace denies all traffic and its values suppress the public Ingress.
+After verifying the credentials, policy and shared schema below, replace the
+baseline with the verified candidate and enable automated sync without pruning
+in the same reviewed change. Do not treat registration as deployment. The chart renders three workloads with the same immutable
 pins. Each stage has its own namespace, ingress, TLS, service account, claims,
 application keys and secret references. The initial pins are a rendering
 baseline, not proof of a release. Update all three from one verified manifest.
@@ -39,8 +54,11 @@ operator or developer role. The shared `charts/monori/files/sso-admission.json`
 must match production `oidc.issuer` and `oidc.onlyUserIds`. Review changes to
 both in the same commit. Never override IDs in stage values. The dedicated
 client secret is required. Before exposure compare the running admission
-sets and verify that the dedicated client returns the same issuer and subject
-for existing linked identities. Reject unmapped identities; never link by email,
+sets. Authentik uses per-provider issuers. Require the dedicated
+`/application/o/monori-prestable/` issuer and verify identical hashed user ID
+subjects for existing linked identities. The backend must validate the stage
+token with its own issuer, audience and JWKS before resolving the subject
+against the production links. Older builds without this lookup must not ship. Reject unmapped identities; never link by email,
 enable passwords or allow registration to compensate for a different subject.
 Use dedicated claims. The chart never runs a Prestable schema job. It requires
 the target revision to be present already. Do not copy the production sync
