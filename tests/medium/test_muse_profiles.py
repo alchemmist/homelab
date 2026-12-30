@@ -22,9 +22,14 @@ GATE = runpy.run_path(str(CHART / "files/muse_gate.py"))
 def test_shared_pool() -> None:
     """The gateway budgets must fit in the rendered pool without tripling it."""
     docs = yaml.safe_load_all(
-        subprocess.check_output(["helm", "template", "vllm", str(CHART)], text=True)
+        subprocess.check_output(
+            ["helm", "template", "vllm", str(CHART), "--set", "museVllm=false"],
+            text=True,
+        )
     )
-    deploy = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "muse")
+    deploy = next(
+        d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "muse"
+    )
     backend, gate = deploy["spec"]["template"]["spec"]["containers"]
     args = backend["args"]
     assert args[args.index("--host") + 1] == "127.0.0.1"
@@ -93,7 +98,11 @@ def test_prompt_budget() -> None:
 
     @contextmanager
     def upstream(path: str, data: object) -> Iterator[io.BytesIO]:
-        result = {"prompt": "formatted"} if path == "/apply-template" else {"tokens": [1] * count}
+        result = (
+            {"prompt": "formatted"}
+            if path == "/apply-template"
+            else {"tokens": [1] * count}
+        )
         response = Response(json.dumps(result).encode())
         yield response
 
@@ -109,3 +118,51 @@ def test_prompt_budget() -> None:
     with pytest.raises(ValueError, match="8192"):
         budget(handler, dict(request, max_completion_tokens=8193), auto=True)
     budget(handler, request, auto=False)
+
+
+def test_vllm_backend() -> None:
+    """The tested backport, private listener and both weight sets travel together."""
+    docs = yaml.safe_load_all(
+        subprocess.check_output(["helm", "template", "vllm", str(CHART)], text=True)
+    )
+    deploy = next(
+        d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "muse"
+    )
+    spec = deploy["spec"]["template"]["spec"]
+    backend, gate = spec["containers"]
+    args = backend["args"]
+    assert not spec["enableServiceLinks"]
+    assert args[args.index("--host") + 1] == "127.0.0.1"
+    assert args[args.index("--port") + 1] == "8001"
+    assert json.loads(args[args.index("--speculative-config") + 1]) == {
+        "method": "dflash",
+        "model": "/assistant",
+        "num_speculative_tokens": 7,
+    }
+    assert gate["env"] == [{"name": "MUSE_ENGINE", "value": "vllm"}]
+    mounts = {m["mountPath"]: m for m in backend["volumeMounts"]}
+    for path in ["/runtime", "/int4", "/assistant"]:
+        assert mounts[path]["readOnly"]
+
+
+def test_vllm_token_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Use vLLM chat tokenization with tools, not llama.cpp endpoints."""
+
+    class Response(io.BytesIO):
+        status = 200
+
+    @contextmanager
+    def upstream(path: str, data: object) -> Iterator[io.BytesIO]:
+        assert path == "/tokenize"
+        assert isinstance(data, dict) and data["tools"] == [{}]
+        yield Response(json.dumps({"count": count}).encode())
+
+    handler = SimpleNamespace(path="/v1/chat/completions", upstream=upstream)
+    budget = GATE["Handler"].budget
+    monkeypatch.setitem(budget.__globals__, "VLLM", True)
+    request = {"messages": [{"role": "user", "content": "ok"}], "tools": [{}]}
+    count = 32768
+    budget(handler, request, auto=True)
+    count += 1
+    with pytest.raises(ValueError, match="32768"):
+        budget(handler, request, auto=True)

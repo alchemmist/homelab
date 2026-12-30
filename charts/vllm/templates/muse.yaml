@@ -5,6 +5,12 @@ apiVersion: v1
 kind: ConfigMap
 metadata: {name: muse-gate, namespace: {{ .Release.Namespace | quote }}}
 data:
+{{- if .Values.museVllm }}
+  muse_runtime.py: |
+{{ .Files.Get "files/muse_runtime.py" | indent 4 }}
+  muse-offsets.json: |
+{{ .Files.Get "files/muse-offsets.json" | indent 4 }}
+{{- end }}
   gate.py: |
 {{ .Files.Get "files/muse_gate.py" | indent 4 }}
 ---
@@ -40,11 +46,83 @@ spec:
       labels: {app: muse}
       annotations:
         checksum/gate: {{ .Files.Get "files/muse_gate.py" | sha256sum | quote }}
+      {{- if .Values.museVllm }}
+        checksum/runtime: {{ printf "%s%s" (.Files.Get "files/muse_runtime.py") (.Files.Get "files/muse-offsets.json") | sha256sum | quote }}
+      {{- end }}
     spec:
+      enableServiceLinks: false
       automountServiceAccountToken: false
       runtimeClassName: nvidia
       nodeSelector: {kubernetes.io/hostname: socrat-0}
       containers:
+        {{- if .Values.museVllm }}
+        - name: muse-vllm
+          image: {{ .Values.image | quote }}
+          command: [python3, -B, /runtime/muse_runtime.py]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: HOME, value: /tmp}
+            - {name: HF_HOME, value: /tmp/hf}
+            - {name: HF_HUB_OFFLINE, value: '1'}
+            - {name: VLLM_NO_USAGE_STATS, value: '1'}
+            - {name: VLLM_WORKER_MULTIPROC_METHOD, value: spawn}
+            - {name: OMP_NUM_THREADS, value: '3'}
+            - name: VLLM_API_KEY
+              valueFrom: {secretKeyRef: {name: muse-api, key: api-key}}
+          args:
+            - --model
+            - /int4
+            - --served-model-name
+            - muse-glimmer-1.5-30b
+            - --host
+            - 127.0.0.1
+            - --port
+            - '8001'
+            - --max-model-len
+            - '131072'
+            - --max-num-seqs
+            - '3'
+            - --max-num-batched-tokens
+            - '2048'
+            - --gpu-memory-utilization
+            - '0.94'
+            - --limit-mm-per-prompt
+            - '{"image":0,"video":0}'
+            - --kv-cache-dtype
+            - fp8
+            - --dtype
+            - bfloat16
+            - --generation-config
+            - vllm
+            - --no-enable-prefix-caching
+            - --enable-auto-tool-choice
+            - --tool-call-parser
+            - muse_glimmer
+            - --reasoning-parser
+            - muse_glimmer
+            - --speculative-config
+            - '{"method":"dflash","model":"/assistant","num_speculative_tokens":7}'
+            - --compilation-config
+            - '{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[8,16,24]}'
+          readinessProbe:
+            exec:
+              command: [python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health',timeout=4).close()"]
+            timeoutSeconds: 6
+            periodSeconds: 15
+          resources:
+            requests: {cpu: '2', memory: 6Gi, nvidia.com/gpu: '1'}
+            limits: {cpu: '8', memory: 11Gi, nvidia.com/gpu: '1'}
+          volumeMounts:
+            - {name: gate, mountPath: /runtime, readOnly: true}
+            - {name: int4, mountPath: /int4, readOnly: true}
+            - {name: assistant, mountPath: /assistant, readOnly: true}
+            - {name: shm, mountPath: /dev/shm}
+        {{- else }}
         - name: llama-server
           image: ghcr.io/ggml-org/llama.cpp:server-cuda-b13499@sha256:be3d4d956db624268f4d5cbe265b699a2b24c0c23e3fb24e578dcae5b06c89d5
           securityContext:
@@ -109,7 +187,11 @@ spec:
           volumeMounts:
             - {name: models, mountPath: /models, readOnly: true}
             - {name: auth, mountPath: /auth, readOnly: true}
+        {{- end }}
         - name: admission
+          {{- if .Values.museVllm }}
+          env: [{name: MUSE_ENGINE, value: vllm}]
+          {{- end }}
           image: python:3.13-alpine@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8
           command: [python, -B, /gate/gate.py]
           ports: [{name: http, containerPort: 8000}]
@@ -131,7 +213,16 @@ spec:
       volumes:
         - name: gate
           configMap: {name: muse-gate}
+        {{- if .Values.museVllm }}
+        - name: int4
+          hostPath: {path: /home/alchemmist/muse-int4/target, type: Directory}
+        - name: assistant
+          hostPath: {path: /home/alchemmist/muse-int4/assistant, type: Directory}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 1Gi}
+        {{- else }}
         - name: models
           hostPath: {path: /home/alchemmist/muse-stage/models, type: Directory}
+        {{- end }}
         - name: auth
           secret: {secretName: muse-api}
