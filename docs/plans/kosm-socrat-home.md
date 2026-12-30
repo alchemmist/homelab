@@ -21,6 +21,20 @@ application. The bootstrap identity needs access to execute in the
 Authentik server pod.
 
 
+## Review the generated platform lock
+
+Run `kosm render --runtime-overlay deploy/kosm-active` after changing
+the platform declarations or its chart and manifest inputs. Run
+`kosm render --check` to compare a fresh render with the checked-in
+lock. Review both files in the same PR. The cutover Job requires the
+lock, and scheduled reconciliation consumes its rendered objects.
+
+The lock records each delegated Argo Application and its digest.
+Argo CD continues to reconcile the child resources from the sources
+in those Applications. For disaster recovery, restore the referenced
+credentials and persistent data from the relevant service backups
+before deploying the lock with operator Kubernetes credentials.
+
 ## Run the one-time cutover
 
 Merge [Kosm PR #106](https://github.com/markmelix/kosm/pull/106) and wait for
