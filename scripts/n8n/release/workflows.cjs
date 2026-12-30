@@ -59,7 +59,7 @@ function prepare(input, config) {
 }
 
 function build(config) {
-  for (const key of ["control", "station", "bot", "chat", "child"]) {
+  for (const key of config.clockOnly ? ["control"] : ["control", "station", "bot", "chat"]) {
     if (!config[key]) throw new Error(`Missing ${key}`);
   }
   const credential = (key, type = "httpHeaderAuth") => ({
@@ -128,20 +128,15 @@ function build(config) {
         jsCode:
           "const data=$input.first().json; if(data.idle!==true && !/^[0-9a-f]{40}$/.test(data.requested)) throw new Error('Invalid clock response');return [{json:data}];",
       }),
-      control("Check terminal failures", "incident"),
-      make("Handle incident", "executeWorkflow", 1, {
-        source: "database",
-        workflowId: config.child,
-        options: { waitForSubWorkflow: true },
-      }),
     ],
     [
       [0, 1],
       [1, 2],
-      [2, 3],
-      [3, 4],
     ],
   );
+  tick.settings.saveDataErrorExecution = "all";
+  tick.settings.saveDataSuccessExecution = "all";
+  if (config.clockOnly) return [tick];
   const voice = template("calendar-voice-reminder").nodes.find(
     (n) => n.type === "CUSTOM.yandexStation",
   );
@@ -238,8 +233,6 @@ function build(config) {
   };
   child.settings.saveDataSuccessExecution = "all";
   child.settings.saveDataErrorExecution = "all";
-  tick.settings.saveDataErrorExecution = "all";
-  tick.settings.saveDataSuccessExecution = "all";
   return [tick, child];
 }
 

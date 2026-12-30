@@ -10,10 +10,16 @@ replace or cancel it. A failed or cancelled SHA requires an explicit manual
 retry or a new candidate. There is no separate watchdog or train workflow.
 
 Install only the clock with `python3 scripts/n8n/release/install.py 7ABuDt86hgzrEh7d`
-after comparing live nodes, connections and settings. Install the incident child first with `--incident-only PdlHR32OIRaxyFnQ`. Do not edit the heartbeat or close #852 or #853. To pause new
+after comparing live nodes, connections and settings. Do not edit the heartbeat or close #852 or #853. To pause new
 admissions deactivate the clock; to stop a rollout cancel its Release run.
 
-After checking admission, the clock calls `/incident`. Only a failed code check
+The clock ends after response validation. It does not call `/incident`,
+launch OpenHands or create repair PRs. Failed checks still stop the Release.
+Fix failures on main; the next eligible tick selects the updated commit.
+
+## Parked repair integration
+
+The following describes the disconnected incident handler. Only a failed code check
 in a terminal run can create a repair. This includes fail-fast cancellations
 with actual failed jobs but not a manual cancellation alone. The bridge records
 the SHA and run in #852 and reuses a deterministic Canvas session. A published
