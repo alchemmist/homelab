@@ -305,7 +305,7 @@ run_job() {
 
 adoption_review() {
     local revision=$1 fingerprint
-    fingerprint=$(awk '/Adoption plan SHA256 [a-f0-9]+$/ {print $NF}' "${backup}/check-adoption-${revision}.log")
+    fingerprint=$(awk '/Adoption plan SHA256 [a-f0-9]+$/ {print $NF}' "${backup}/check-adoption-${revision}.log" | sort -u)
     [[ ${fingerprint} =~ ^[a-f0-9]{64}$ ]] || fail "No unique adoption fingerprint for ${revision}."
     printf '%s\n' "${fingerprint}"
 }
