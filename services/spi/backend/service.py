@@ -301,63 +301,6 @@ class BodyReaderApi(Protocol):
     rfile: BufferedReader
 
 
-class HttpFactory(Protocol):
-    """Constructor of the sealed legacy HTTP client."""
-
-    def __call__(self) -> object:
-        """Create one HTTP client."""
-        ...
-
-
-class GitHubFactory(Protocol):
-    """Constructor of the sealed legacy GitHub adapter."""
-
-    def __call__(self, http: object, token_file: str) -> GitHubApi:
-        """Create one GitHub adapter."""
-        ...
-
-
-class ModelFactory(Protocol):
-    """Constructor of the sealed legacy model adapter."""
-
-    def __call__(self, http: object, key: str) -> ModelApi:
-        """Create one model adapter."""
-        ...
-
-
-class EvidenceFactory(Protocol):
-    """Constructor of the sealed legacy evidence adapter."""
-
-    def __call__(
-        self, http: object, grafana_token: str, grafana_url: str, *, github: GitHubApi
-    ) -> EvidenceApi:
-        """Create one evidence adapter."""
-        ...
-
-
-class DeliveryFactory(Protocol):
-    """Constructor of the sealed legacy delivery worker."""
-
-    def __call__(self, store: Store, token: str, *, enabled: bool) -> DeliveryApi:
-        """Create one delivery worker."""
-        ...
-
-
-class DispatcherFactory(Protocol):
-    """Constructor of the sealed legacy dispatcher worker."""
-
-    def __call__(
-        self,
-        store: Store,
-        token: str,
-        *,
-        enabled: bool,
-        busy: Callable[[], bool],
-    ) -> DispatcherApi:
-        """Create one dispatcher worker."""
-        ...
-
-
 class QueueAdminFactory(Protocol):
     """Constructor of the sealed queue administration facade."""
 

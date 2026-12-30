@@ -107,6 +107,8 @@ def local_web_answers(cohort: str, node: str) -> "dict[str, str] | None":
 
 
 STATIC_A = {
+    "dev.monori": [HOME],
+    "prestable.monori": [HOME],
     "pg.socrat": [HOME],
     "mariadb.socrat": [HOME],
     "redis.socrat": [HOME],
