@@ -1,7 +1,10 @@
 #!/bin/bash
 set -euo pipefail
-export PATH=/tools:/rust/bin:/usr/bin HOME=/work CARGO_HOME=/work/cargo RUSTUP_HOME=/rustup CARGO_BUILD_JOBS=1 TMPDIR=/work UV_PYTHON=3.12 UV_HTTP_TIMEOUT=180 RAYON_NUM_THREADS=1 RUNNER_ENVIRONMENT=self-hosted
+export PATH=/tools:/rust/bin:/usr/bin HOME=/work CARGO_HOME=/work/cargo RUSTUP_HOME=/rustup CARGO_BUILD_JOBS=1 UV_PYTHON=3.12 UV_HTTP_TIMEOUT=180 RAYON_NUM_THREADS=1 RUNNER_ENVIRONMENT=self-hosted
 cd /work
+TMPDIR=$(mktemp -d /work/stage.XXXXXXXXXX)
+export TMPDIR
+trap 'rm -rf -- "$TMPDIR"' EXIT
 rm -rf repo
 mkdir repo
 cd repo

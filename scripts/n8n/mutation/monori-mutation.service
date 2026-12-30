@@ -12,6 +12,7 @@ CPUWeight=10
 MemoryHigh=2500M
 MemoryMax=3G
 MemorySwapMax=0
+LimitCORE=0
 TasksMax=192
 Nice=15
 IOWeight=10

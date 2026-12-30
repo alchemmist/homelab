@@ -1,5 +1,6 @@
 ---
 enabled: false
+oidcPilot: false
 image:
   repository: ghcr.io/antropophag/my-boardgames-api
   tag: a5cfe368f8b646a4ae80519dcd2b2f500c71ae2f

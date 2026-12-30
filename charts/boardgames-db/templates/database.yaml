@@ -2,35 +2,6 @@
 {{- if ne .Release.Namespace "boardgames" }}
 {{- fail "Use the production boardgames namespace" }}
 {{- end }}
-{{- if not (regexMatch "^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?$" .Values.archive.endpoint) }}
-{{- fail "Supply a dedicated HTTPS S3 endpoint" }}
-{{- end }}
-{{- if not (regexMatch "^s3://[a-z0-9][a-z0-9.-]+/boardgames-prod/[a-z0-9-]+$" .Values.archive.destination) }}
-{{- fail "Use a fresh s3://bucket/boardgames-prod/archive-id destination" }}
-{{- end }}
----
-apiVersion: barmancloud.cnpg.io/v1
-kind: ObjectStore
-metadata:
-  name: boardgames-archive
-  namespace: boardgames
-  annotations:
-    argocd.argoproj.io/sync-wave: "-1"
-spec:
-  configuration:
-    destinationPath: {{ .Values.archive.destination | quote }}
-    endpointURL: {{ .Values.archive.endpoint | quote }}
-    s3Credentials:
-      accessKeyId:
-        name: boardgames-archive-s3
-        key: ACCESS_KEY_ID
-      secretAccessKey:
-        name: boardgames-archive-s3
-        key: SECRET_ACCESS_KEY
-    wal:
-      compression: gzip
-    data:
-      compression: gzip
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -77,11 +48,6 @@ spec:
     enablePodAntiAffinity: true
     podAntiAffinityType: required
     topologyKey: kubernetes.io/hostname
-  plugins:
-    - name: barman-cloud.cloudnative-pg.io
-      isWALArchiver: true
-      parameters:
-        barmanObjectName: boardgames-archive
   imageName:
     ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:13f5dc1b42c5d96233724be976740df031136ca013f98a56a2877a62b362b453
   enableSuperuserAccess: false
@@ -116,21 +82,4 @@ spec:
     pg_hba:
       - hostssl boardgames boardgames_migrator,boardgames_api all scram-sha-256
       - host all boardgames_migrator,boardgames_api all reject
----
-apiVersion: postgresql.cnpg.io/v1
-kind: ScheduledBackup
-metadata:
-  name: boardgames-daily
-  namespace: boardgames
-  annotations:
-    argocd.argoproj.io/sync-wave: "1"
-spec:
-  schedule: "0 15 2 * * *"
-  immediate: true
-  backupOwnerReference: none
-  cluster:
-    name: boardgames-pg
-  method: plugin
-  pluginConfiguration:
-    name: barman-cloud.cloudnative-pg.io
 {{- end }}
