@@ -200,7 +200,28 @@ def applications(
             path = source.get("path")
             pointers += _local_source_targets(context, source, path)
             pointers += _value_targets(context, source, local=source["repoURL"] == repo, path=path)
+    _check_stack_owner_names(root, names)
     return len(names), pointers, values_by_owner
+
+
+def _check_stack_owner_names(root: Path, applications: set[tuple[str, str]]) -> None:
+    """Reject legacy Socrat owners in the delegated Argo Application catalog."""
+    stack = root / "kosm.toml"
+    if not stack.is_file():
+        return
+
+    direct = {"root", "kosm"}
+    direct.update(
+        name
+        for name, config in tomllib.loads(stack.read_text()).items()
+        if isinstance(config, dict) and config.get("enabled") is not False
+    )
+    overlap = sorted(
+        name for namespace, name in applications if namespace == "argocd" and name in direct
+    )
+    if overlap:
+        msg = "Delegated Applications overlap with direct Kosm or retired owners: "
+        raise ValueError(msg + ", ".join(overlap))
 
 
 def _check_stack_application_paths(root: Path, files: list[Path]) -> None:
