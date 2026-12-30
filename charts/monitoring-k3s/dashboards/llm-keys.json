@@ -1,7 +1,7 @@
 {
   "uid": "socrat-llm-keys",
   "title": "LLM key activity",
-  "description": "LiteLLM completed requests by API key alias, separately for qwen3.8-27b and v-deepseek-uc, plus combined 30-day tokens and requests. pi is shown as vladislav; antex-agent and pi-agent as alchemmist. No key hashes, emails or client addresses are exposed.",
+  "description": "LiteLLM completed requests by API key alias, separately for muse-glimmer-1.5-30b and v-deepseek-uc, plus combined 30-day tokens and requests. pi is shown as vladislav; antex-agent and pi-agent as alchemmist. No key hashes, emails or client addresses are exposed.",
   "tags": [
     "Primary"
   ],
@@ -31,7 +31,7 @@
   "panels": [
     {
       "id": 1,
-      "title": "Requests by API key — qwen3.8-27b",
+      "title": "Requests by API key — muse-glimmer-1.5-30b",
       "type": "timeseries",
       "description": "Estimated LiteLLM requests over the preceding minute, by API key alias. Fixed rolling 1m window, independent of dashboard range and pixel width; adjacent points overlap and must not be summed. Counter extrapolation can produce fractional estimates. Missing telemetry is not zero activity. Completed request activity only; an unfinished request is not yet visible.",
       "datasource": {
@@ -47,7 +47,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (api_key_alias) (label_replace(label_replace(increase(litellm_requests_metric_total{job=\"litellm\",model=\"qwen3.8-27b\",api_key_alias!=\"\",api_key_alias!=\"None\",api_key_alias!~\"venice-acceptance-.*\"}[1m]), \"api_key_alias\", \"vladislav\", \"api_key_alias\", \"^pi$\"), \"api_key_alias\", \"alchemmist\", \"api_key_alias\", \"^(antex-agent|pi-agent)$\"))",
+          "expr": "sum by (api_key_alias) (label_replace(label_replace(increase(litellm_requests_metric_total{job=\"litellm\",model=\"muse-glimmer-1.5-30b\",api_key_alias!=\"\",api_key_alias!=\"None\",api_key_alias!~\"venice-acceptance-.*\"}[1m]), \"api_key_alias\", \"vladislav\", \"api_key_alias\", \"^pi$\"), \"api_key_alias\", \"alchemmist\", \"api_key_alias\", \"^(antex-agent|pi-agent)$\"))",
           "legendFormat": "{{api_key_alias}}",
           "instant": false,
           "format": "time_series"
