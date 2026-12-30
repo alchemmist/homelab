@@ -136,6 +136,7 @@ spec:
         - name: n8n
           image: {{ include "n8n.image" . | quote }}
           env:
+            - {name: N8N_SSO_SCOPES_PROVISION_INSTANCE_ROLE, value: 'true'}
             {{- if .Values.database.postgresEnabled }}
             - {name: DB_TYPE, value: postgresdb}
             - {name: DB_POSTGRESDB_HOST, value: pg-common-rw.postgres.svc.cluster.local}

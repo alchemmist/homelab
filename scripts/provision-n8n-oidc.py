@@ -4,8 +4,8 @@
 Scoped twin of provision-openhands-oidc.py: same iam module, same rails.
 Default GET-only plan. No users, memberships, flows, outposts or other apps change.
 Apply requires the exact plan hash and a fresh encrypted identity backup receipt.
-n8n keeps native invitations (no JIT); OIDC only replaces the password form for
-accounts that already exist. Credential delivery stays in the operator-only
+Native OIDC creates accounts and synchronizes instance roles at login.
+Credential delivery stays in the operator-only
 Secret automation/socrat-authentik-n8n; it is never printed.
 """
 
@@ -31,16 +31,20 @@ spec.loader.exec_module(iam)
 HOST = "n8n.socrat.alchemmist.xyz"
 CLIENT = "socrat-n8n"
 BACKUP_MAX_AGE_SECONDS = 3600
+ROLE_EXPRESSION = """if ak_is_group_member(request.user, name="homelab-owner"):
+    return {}
+role = "global:member"
+if ak_is_group_member(request.user, name="app-n8n-admin"):
+    role = "global:admin"
+return {"n8n_instance_role": role}"""
+NEW_DESCRIPTION = "Sign in with Authentik. Your n8n role is assigned at login."
 APP: dict[str, object] = {
     "name": "n8n",
     "slug": "n8n",
     "group": "Socrat",
     "meta_launch_url": "https://" + HOST + "/",
     "policy_engine_mode": "any",
-    "meta_description": (
-        "Native n8n OIDC login for invited users. Accounts must already exist in n8n;"
-        " no JIT provisioning."
-    ),
+    "meta_description": NEW_DESCRIPTION,
 }
 PROVIDER = {
     "name": "homelab-n8n",
@@ -128,6 +132,17 @@ def inspect(
             ok=len(found) == 1,
         )
         selected.append(found[0]["pk"])
+    admin = iam.one(api, "core/groups/", "name", "app-n8n-admin")
+    iam.require(
+        "Missing or privileged admin group",
+        ok=bool(admin and not admin["is_superuser"]),
+    )
+    roles = [v for v in mappings if v.get("scope_name") == "n8n"]
+    iam.require(
+        "Missing or unexpected n8n instance role mapping",
+        ok=len(roles) == 1 and roles[0].get("expression") == ROLE_EXPRESSION,
+    )
+    selected.append(roles[0]["pk"])
     settings = {
         **PROVIDER,
         "signing_key": signing["pk"],
@@ -170,19 +185,25 @@ def validate(
         iam.require("OIDC provider drift: " + key, ok=actual == expected_value)
     iam.require(
         "Identity ownership drift",
-        ok=provider["pk"] == journal["provider_pk"] and str(app["pk"]) == str(journal["app_pk"]),
+        ok=provider["pk"] == journal["provider_pk"]
+        and str(app["pk"]) == str(journal["app_pk"]),
     )
     drift = "Client-secret drift; no rotation"
     provider_secret = provider.get("client_secret", "")
     journal_secret = journal.get("client_secret", "")
-    iam.require(drift, ok=isinstance(provider_secret, str) and isinstance(journal_secret, str))
+    iam.require(
+        drift, ok=isinstance(provider_secret, str) and isinstance(journal_secret, str)
+    )
     iam.require(
         drift,
-        ok=secrets.compare_digest(cast("str", provider_secret), cast("str", journal_secret)),
+        ok=secrets.compare_digest(
+            cast("str", provider_secret), cast("str", journal_secret)
+        ),
     )
     iam.require(
         "Application drift",
-        ok=app.get("provider") == provider["pk"] and all(app.get(k) == v for k, v in APP.items()),
+        ok=app.get("provider") == provider["pk"]
+        and all(app.get(k) == v for k, v in APP.items()),
     )
     bindings = api.rows("policies/bindings/?target=" + str(app["pk"]))
     group = iam.one(api, "core/groups/", "name", "app-n8n-user")
@@ -191,7 +212,9 @@ def validate(
     actual = {b.get("group") for b in bindings}
     iam.require(
         "Unexpected application bindings",
-        ok=len(bindings) == len(actual) and owner["pk"] in actual and actual <= expected,
+        ok=len(bindings) == len(actual)
+        and owner["pk"] in actual
+        and actual <= expected,
     )
     for b in bindings:
         iam.require(
@@ -218,7 +241,9 @@ def verify_backup(receipt_path: Path) -> None:
     """Require the fresh private receipt to match the private encrypted backup on disk."""
     iam.private(receipt_path)
     receipt = json.loads(receipt_path.read_text())
-    age = (datetime.now(UTC) - datetime.fromisoformat(receipt["observedAt"])).total_seconds()
+    age = (
+        datetime.now(UTC) - datetime.fromisoformat(receipt["observedAt"])
+    ).total_seconds()
     backup = Path(receipt["encryptedBackup"])
     iam.private(backup)
     iam.require(
@@ -238,9 +263,13 @@ def main() -> None:
     """
     p = argparse.ArgumentParser(description=__doc__)
     private = Path.home() / ".config/homelab/n8n-oidc"
-    p.add_argument("--credentials", type=Path, default=private / "authentik-api-token.json")
+    p.add_argument(
+        "--credentials", type=Path, default=private / "authentik-api-token.json"
+    )
     p.add_argument("--state-dir", type=Path, default=private / "oidc")
-    p.add_argument("--backup-receipt", type=Path, default=private / "oidc-backup-receipt.json")
+    p.add_argument(
+        "--backup-receipt", type=Path, default=private / "oidc-backup-receipt.json"
+    )
     p.add_argument("--apply", action="store_true")
     p.add_argument("--approve-plan-hash")
     a = p.parse_args()
@@ -326,7 +355,9 @@ def main() -> None:
         created_app = api.call(
             "POST", "core/applications/", {**APP, "provider": provider_record["pk"]}
         )
-        iam.require("Application creation response malformed", ok=isinstance(created_app, dict))
+        iam.require(
+            "Application creation response malformed", ok=isinstance(created_app, dict)
+        )
         app_record = cast("dict[str, object]", created_app)
         api.call(
             "POST",
@@ -340,7 +371,9 @@ def main() -> None:
                 "failure_result": False,
             },
         )
-        journal.update(status="active", provider_pk=provider_record["pk"], app_pk=app_record["pk"])
+        journal.update(
+            status="active", provider_pk=provider_record["pk"], app_pk=app_record["pk"]
+        )
         fd = os.open(file, os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW)
         with os.fdopen(fd, "w") as f:
             json.dump(journal, f)
@@ -392,7 +425,9 @@ def main() -> None:
             ok=old["metadata"].get("labels", {}).get("homelab-app") == "n8n",
         )
     if not isinstance(journal, dict):
-        iam.require(ok=False, message="Private client journal required before Secret delivery")
+        iam.require(
+            ok=False, message="Private client journal required before Secret delivery"
+        )
         return
     string_data: dict[str, str] = {
         "client-id": CLIENT,
