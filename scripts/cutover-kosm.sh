@@ -365,6 +365,12 @@ kubectl --context "${context}" -n argocd rollout status statefulset/argo-cd-argo
 kubectl --context "${context}" -n socrat-home rollout status deployment/socrat-home --timeout=180s
 kubectl --context "${context}" -n kosm-test rollout status deployment/kosm-api --timeout=180s
 kubectl --context "${context}" -n kosm-test rollout status deployment/kosm-mcp --timeout=180s
+kubectl --context "${context}" -n identity rollout status \
+    deployment/authentik-server deployment/authentik-worker --timeout=300s
+kubectl --context "${context}" -n harbor rollout status \
+    deployment/harbor-core deployment/harbor-registry --timeout=300s
+kubectl --context "${context}" -n cattle-system rollout status \
+    deployment/rancher deployment/public-web-rancher-proxy --timeout=300s
 for host in socrat argocd.socrat auth.socrat harbor.socrat rancher.socrat; do
     curl -fsSL --max-time 30 -o /dev/null "https://${host}.alchemmist.xyz/"
 done
