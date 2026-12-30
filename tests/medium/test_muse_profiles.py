@@ -33,6 +33,7 @@ def test_shared_pool() -> None:
     backend, gate = deploy["spec"]["template"]["spec"]["containers"]
     args = backend["args"]
     assert args[args.index("--host") + 1] == "127.0.0.1"
+    assert float(args[args.index("--gpu-memory-utilization") + 1]) <= 0.84
     assert gate["ports"][0]["containerPort"] == 8000
     assert "--kv-unified" in args
     slots = int(args[args.index("--parallel") + 1])
@@ -133,6 +134,7 @@ def test_vllm_backend() -> None:
     args = backend["args"]
     assert not spec["enableServiceLinks"]
     assert args[args.index("--host") + 1] == "127.0.0.1"
+    assert float(args[args.index("--gpu-memory-utilization") + 1]) <= 0.84
     assert args[args.index("--port") + 1] == "8001"
     assert json.loads(args[args.index("--speculative-config") + 1]) == {
         "method": "dflash",

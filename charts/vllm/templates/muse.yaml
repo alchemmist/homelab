@@ -90,7 +90,7 @@ spec:
             - --max-num-batched-tokens
             - '2048'
             - --gpu-memory-utilization
-            - '0.94'
+            - '0.84'
             - --limit-mm-per-prompt
             - '{"image":0,"video":0}'
             - --kv-cache-dtype
