@@ -1,8 +1,18 @@
 # Monori release-stage activation
 
 `monori-foundation` creates three isolated namespaces and a single-instance
-Dev database. `monori-dev` syncs through Argo with no public Ingress while
-`internalOnly` is true. Both applications are registered under `deploy/argocd/apps/`.
+Dev database. `monori-dev` owns its Traefik Ingress and HTTP-01 certificate.
+Only the gated frontend on port 8001 accepts traffic from Traefik. The internal
+SPA port 8000 is not a public backend. Only `/revision.txt` is anonymous.
+All other requests require the dedicated host-only `__Host-monori_dev` cookie
+(Secure, HttpOnly, SameSite=Strict, Path=/, no Domain), independent of native
+application login. Never put it in a URL, a trace or a cross-origin header.
+The frontend strips cookies before proxying. The namespace Secret
+`monori-dev-gate` supplies the required nginx access check; absent Secret means
+no new frontend pod can start. Rotate via a new reviewed gate version and
+verify both denial and admission on every replacement replica. Do not remove
+access controls to troubleshoot a browser test. When withdrawing ingress,
+verify removal separately because the application does not auto-prune. Both applications are registered under `deploy/argocd/apps/`.
 Prestable is registered for comparison only: `OutOfSync` with missing resources
 is expected until commissioned. Do not manually sync the baseline. Its reserved
 namespace denies all traffic and its values suppress the public Ingress.

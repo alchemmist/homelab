@@ -119,7 +119,11 @@ def test_stage_boundaries(stage: str) -> None:
         assert "monori-pg-migrator" in result
         assert "Wrong Dev bootstrap target" in result
         assert "Refusing to seed a nonempty Dev schema" in result
-        assert "kind: Ingress" not in result
+        assert "kind: Ingress" in result
+        assert (
+            "kind: Ingress"
+            not in command([*stage_args(stage), "--set", "internalOnly=true"]).stdout
+        )
     else:
         assert "monori-pg-migrator" not in result
         assert "MIGRATION_URL" not in result
