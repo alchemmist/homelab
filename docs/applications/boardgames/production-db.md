@@ -1,42 +1,40 @@
-# Boardgames production database and internal API
+# Boardgames on pg-common
 
-The operator chose **no database backups** for Boardgames. There is no base backup,
-remote WAL archive, point-in-time recovery or restore guarantee. Two retained 5 GiB
-volumes on separate nodes provide replication only. A deletion can propagate to both
-copies. Do not rely on the proposed recovery objectives in the dev rehearsal.
-Keep real user enrollment blocked pending a separate data risk decision. This policy
-does not change any other database or existing archive. RustFS is for covers only.
+Production uses database `boardgames` on the existing `pg-common` CNPG cluster
+in `postgres`. Connect only through `pg-common-rw.postgres.svc.cluster.local:5432`
+with `sslmode=verify-full` and the public `ca.crt` in `boardgames/pg-common-ca`.
+The disposable dev database remains isolated. There is no independent backup or
+PITR. Replication does not protect against accidental deletion.
 
-## Manual bootstrap
+## Identities and network
 
-Both Applications are manual, with no pruning or cascading finalizer. The charts
-remain disabled by default; their individual release values enable them only in
-`boardgames`. Never sync the parent or public catalogue to bootstrap the API.
+The [platform chart](../../../charts/postgres-platform/templates/clusters.yaml)
+manages the restricted `boardgames_api` and owner `boardgames_migrator` logins.
+For each role keep a basic-auth Secret `boardgames-common-api` or
+`boardgames-common-migrator` in `postgres` and a matching Secret of the same name
+in `boardgames` containing only `pg_service.conf` with service name `boardgames`.
+Keep passwords out of Git and logs. Coordinate rotation of both copies and test
+fresh TLS connections. Never give the owner login to the runtime pod.
 
-1. Verify CNPG, two schedulable nodes with retained volume capacity, namespace
-   access and absence of conflicting resources. For a fresh install create distinct
-   basic-auth Secrets `boardgames-prod-migrate-db` and `boardgames-prod-api-db`
-   with `username`, `password` and matching `pg_service.conf` for service
-   `boardgames`, database `boardgames`, host `boardgames-pg-rw.boardgames.svc`.
-   Use roles `boardgames_migrator` and `boardgames_api` respectively. Do not
-   regenerate existing Secrets or reuse dev credentials.
-2. Sync only `boardgames-db` without prune. Confirm the ingress policy, primary,
-   streaming replica on a distinct node, both PVCs and role reconciliation.
-   Copy only `ca.crt` from `boardgames-pg-ca` to `boardgames-prod-postgres-ca`.
-3. Repeat the [database privilege and verified TLS checks](api-dev.md) using the
-   production identities. Verify denial for unrelated clients and review the pinned
-   release before syncing `boardgames-api`. Stop on any failed gate. Never reset
-   a cluster, Secret or PVC to recover from a failed rollout.
+The database must be owned by `boardgames_migrator`, with PUBLIC database access
+revoked. Grant the runtime CONNECT and public schema USAGE, never database or
+schema CREATE or membership in the owner. Verify migration-specific grants after
+each release. Common HBA rejects non-TLS and other database targets for both
+logins. The application policy permits DNS and the common primary only; the
+matching PostgreSQL policy selects production API and migration pods only.
+No pgAdmin user access is enabled by registration.
 
-## Internal API
+## Cutover and verification
 
-The [production API chart](../../../charts/boardgames-api) has a separate release
-pin. Confirm the live digest matches the reviewed release. A full sync installs network policy,
-then runs `alembic upgrade head` before starting one Recreate replica. Do not retry
-an uncertain migration without checking hook history and `alembic_version`.
+The initial dedicated source had no user relations, only the Alembic version
+marker at `0001`. Reproduce that revision with the pinned migration hook on the
+empty target. This is not a data migration procedure for populated databases.
+Use one manual full sync of `boardgames-api` without prune. Check hook history,
+revision, owner, streaming replica, TLS, API readiness and restricted access before
+retiring the old source. If anything differs, stop and retain both sources.
+After writes begin do not switch databases without reconciling changes.
 
-From a disposable client labelled `boardgames-prod-client=smoke`, verify `/healthz`,
-`/readyz` and `/metrics` on `http://boardgames-api:8080`. Verify an unrelated pod
-cannot reach either the API or PostgreSQL. Remove the smoke client. No public
-route, n8n access, writer identity or cover routes are enabled. Roll back only to a
-schema-compatible digest; preserve data and never downgrade automatically.
+Check `/healthz`, `/readyz` and `/metrics` on `http://boardgames-api:8080` from
+an ephemeral `boardgames-prod-client=smoke` pod. Verify an unrelated client cannot
+reach the API or database. Remove test pods after checks. No public API ingress,
+cover writer or n8n access is enabled by this release.

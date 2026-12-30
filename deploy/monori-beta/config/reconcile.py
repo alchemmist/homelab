@@ -3,7 +3,7 @@
 import json
 import re
 import ssl
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 from urllib.error import HTTPError
@@ -29,7 +29,7 @@ class Head(TypedDict):
 class Base(TypedDict):
     """Pull-request base payload naming the target repository."""
 
-    repo: Repo
+    repo: NotRequired[Repo | None]
 
 
 class Pull(TypedDict):
@@ -44,14 +44,7 @@ class ClosedPull(TypedDict):
     """One pull request as served by the single-pull endpoint."""
 
     state: str
-    merged_at: str | None
-    base: Base
-
-
-class ListedClosedPull(ClosedPull):
-    """Closed pull summary used only to defer checks during retention."""
-
-    number: int
+    base: NotRequired[Base | None]
 
 
 class ServiceMetadata(TypedDict):
@@ -86,6 +79,8 @@ ACCEPT_MANIFESTS = (
 )
 GITHUB_PAGE_SIZE = 100
 ANONYMOUS_CLEANUP_LIMIT = 1
+PREVIEW_CAPACITY = 14
+ANONYMOUS_PAGE_LIMIT = 8
 GITHUB_FORBIDDEN = 403
 GITHUB_THROTTLED = 429
 HTTP_NOT_FOUND = 404
@@ -126,6 +121,9 @@ def github_pulls(suffix: str) -> object:
     """Use a repository-scoped read credential only on the GitHub pulls API."""
     try:
         token = GITHUB_TOKEN_FILE.read_text().strip()
+        if not token:
+            msg = "Empty GitHub read token"
+            raise ValueError(msg)
     except FileNotFoundError:
         token = ""
     headers = {"Authorization": "Bearer " + token} if token else {}
@@ -209,12 +207,22 @@ def sync_preview(existing: dict[str, KubeItem], name: str, sha: str, ref: str) -
         kube("/" + name, "PATCH", obj)
 
 
-def cleanup_due(record: ClosedPull, now: datetime) -> bool:
-    """Keep merged previews and their databases for three full days after merge."""
-    if record["state"] != "closed" or record["base"]["repo"]["full_name"] != REPO:
-        return False
-    merged_at = record["merged_at"]
-    return merged_at is None or now >= datetime.fromisoformat(merged_at) + timedelta(days=3)
+def admit_preview(pr: Pull, name: str, existing: dict[str, KubeItem], allocated: set[str]) -> None:
+    """Reserve capacity only for successfully synchronized previews."""
+    if pr["draft"] or (pr["head"]["repo"] or {}).get("full_name") != REPO:
+        return
+    sha = str(pr["head"]["sha"])
+    if not HEAD_SHA_HEX.fullmatch(sha):
+        msg = "Invalid head SHA"
+        raise ValueError(msg)
+    if name not in allocated and len(allocated) >= PREVIEW_CAPACITY:
+        print(f"Preview capacity reached; deferring {name} until a later sweep", flush=True)
+        return
+    ref = image(name, sha)
+    if not ref:
+        return
+    sync_preview(existing, name, sha, ref)
+    allocated.add(name)
 
 
 def reconcile() -> None:
@@ -224,6 +232,7 @@ def reconcile() -> None:
         for x in cast("KubeList", kube())["items"]
         if OPEN_PR_NAME.fullmatch(str(x["metadata"]["name"]))
     }
+    allocated = set(existing)
     opened: set[str] = set()
     page = 1
     while True:
@@ -234,18 +243,12 @@ def reconcile() -> None:
         for pr in prs:
             name = "monori-pr-" + str(int(str(pr["number"])))
             opened.add(name)
-            if pr["draft"] or (pr["head"]["repo"] or {}).get("full_name") != REPO:
-                continue
-            sha = str(pr["head"]["sha"])
-            if not HEAD_SHA_HEX.fullmatch(sha):
-                msg = "Invalid head SHA"
-                raise ValueError(msg)
-            ref = image(name, sha)
-            if not ref:
-                continue
-            sync_preview(existing, name, sha, ref)
+            admit_preview(pr, name, existing, allocated)
         if len(prs) < GITHUB_PAGE_SIZE:
             break
+        if page >= ANONYMOUS_PAGE_LIMIT and not GITHUB_TOKEN_FILE.is_file():
+            msg = "Anonymous page budget reached; provision the GitHub read token"
+            raise RuntimeError(msg)
         page += 1
     try:
         cleanup_previews(existing, opened)
@@ -268,31 +271,21 @@ def cleanup_rate_limited(error: HTTPError) -> bool:
 
 
 def cleanup_previews(existing: dict[str, KubeItem], opened: set[str]) -> None:
-    """Remove previews only after confirming the pull request cleanup window.
-
-    Rotate anonymous checks past retained PRs older than the summary page.
-    """
+    """Confirm closure individually before deleting a preview, including on merge."""
     candidates = existing.keys() - opened
-    if len(candidates) > 1:
-        recent = cast(
-            "list[ListedClosedPull]",
-            github_pulls(f"?state=closed&sort=updated&direction=desc&per_page={GITHUB_PAGE_SIZE}"),
-        )
-        now = datetime.now(UTC)
-        for summary in recent:
-            if not cleanup_due(summary, now):
-                candidates.discard(f"monori-pr-{summary['number']}")
     ordered = sorted(candidates, key=lambda name: int(name.removeprefix("monori-pr-")))
     if ordered and not GITHUB_TOKEN_FILE.is_file():
         tick = int(datetime.now(UTC).timestamp()) // 600
         start = tick % len(ordered)
-        ordered = ordered[start : start + ANONYMOUS_CLEANUP_LIMIT]
+        ordered = (ordered[start:] + ordered[:start])[:ANONYMOUS_CLEANUP_LIMIT]
     for name in ordered:
         record = cast(
             "ClosedPull",
             github_pulls(f"/{name.split('-')[-1]}"),
         )
-        if cleanup_due(record, datetime.now(UTC)):
+        base = record.get("base")
+        repo = base.get("repo") if base else None
+        if record.get("state") == "closed" and repo and repo.get("full_name") == REPO:
             kube(
                 "/" + name,
                 "DELETE",

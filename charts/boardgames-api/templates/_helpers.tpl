@@ -10,11 +10,11 @@ securityContext:
 volumes:
   - name: postgres-service
     secret:
-      secretName: boardgames-prod-{{ .role }}-db
+      secretName: boardgames-common-{{ ternary "migrator" "api" (eq .role "migrate") }}
       defaultMode: 0440
   - name: postgres-ca
     configMap:
-      name: boardgames-prod-postgres-ca
+      name: pg-common-ca
 containers:
   - name: {{ .role }}
     image: {{ .image.repository }}@{{ .image.digest }}
