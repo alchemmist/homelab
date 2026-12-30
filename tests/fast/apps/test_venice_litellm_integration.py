@@ -9,7 +9,7 @@ import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 
-EXPECTED_MAX_PARALLEL_REQUESTS = 4
+EXPECTED_MAX_PARALLEL_REQUESTS = 5
 EXPECTED_QUEUE_TIMEOUT = 180
 REQUEST_TIMEOUT_SECONDS = 900
 
@@ -71,15 +71,20 @@ class VeniceLiteLLMIntegrationTests(unittest.TestCase):
         assert self.values["numWorkers"] == 1
         assert self.values["replicaCount"] == 1
 
-    def test_qwen_route_and_existing_credential_are_preserved(self) -> None:
-        """Preserve the existing Qwen route and its credential reference."""
-        assert self.models["qwen3.8-27b"]["litellm_params"] == {
-            "model": "openai/qwen3.8-27b",
-            "api_base": "http://vllm.llm.svc.cluster.local:8000/v1",
-            "api_key": "os.environ/VLLM_API_KEY",
-            "timeout": 7200,
-            "stream_timeout": 7200,
-        }
+    def test_static_model_catalog(self) -> None:
+        """Expose only the bridge and two profiles on the same Muse server."""
+        config = _g(self.values["proxy_config"])
+        assert _g(config["general_settings"])["store_model_in_db"] is False
+        assert len(_l(config["model_list"])) == 3
+        assert set(self.models) == {"v-deepseek-uc", "muse-auto", "muse-turbo"}
+        for name in ("muse-auto", "muse-turbo"):
+            assert self.models[name]["litellm_params"] == {
+                "model": f"openai/{name}",
+                "api_base": "http://muse.llm.svc.cluster.local:8000/v1",
+                "api_key": "os.environ/MUSE_API_KEY",
+                "timeout": 7200,
+                "stream_timeout": 7200,
+            }
 
     def test_no_database_upgrade_or_synthetic_credit_billing(self) -> None:
         """Keep the image tag and leave migration and synthetic billing off."""

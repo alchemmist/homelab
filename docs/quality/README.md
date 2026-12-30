@@ -22,7 +22,7 @@ Our [graph declaration](../../qg.yaml) defines the blocking nodes. Read `needs` 
 | `ownership` and `javascript` | `dependencies` | Dependency audit, including the JavaScript lockfile smoke check. |
 | `ownership`, `docker`, `workflow`, `shell` | `tests-medium` | Integration tests after the contracts, images, delivery workflow and shell gates. |
 
-`tests-fast` and `manifests` stay [outside this graph](../../ci/quality/local-checks.json). `make check` includes them. The cluster node exercises disposable Kind, not a production rollout.
+`tests-fast` stays [outside this graph](../../ci/quality/local-checks.json). `make check` includes it. The cluster node exercises disposable Kind, not a production rollout.
 
 ### Parallel route and evidence lanes
 
@@ -60,7 +60,7 @@ evidence passes; they do not authorize deployment.
 1. **Define** nodes, runner profiles, prerequisites, policies and report paths in [`qg.yaml`](../../qg.yaml). Each node invokes `make <node>`; its recipe lives in the [Makefile](../../Makefile). The check implementations, tool locks and lint policies live in [`ci/`](../../ci/README.md).
 2. **Generate** with `make graph-generate`. Our adapter uses the compiler pinned in [`uv.lock`](../../uv.lock) and applies repository YAML formatting. Commit the resulting [manifest](../../.quality-graph/manifest.json) and generated workflows; do not edit them by hand.
 3. **Execute** on [pull requests](../../.github/workflows/quality-graph.yml) and [pushes to `main`](../../.github/workflows/quality-graph-push.yml). For a failure, open the named job: `image-cves` writes findings to its log, while nodes with declared outputs also produce native JSON or JUnit reports.
-4. **Publish** separately. The [publisher workflow](../../.github/workflows/quality-graph-publish.yml) handles requested and completed PR execution events from the default branch. It updates the aggregate check and dashboard for the verified PR head. If the dashboard lags, distinguish the execution run from the publisher run before rerunning a check.
+4. **Publish** separately. The [publisher workflow](../../.github/workflows/quality-graph-publish.yml) handles initial requests, rerun starts and completed PR execution events from the default branch. It updates the aggregate check and dashboard for the verified PR head. If the dashboard lags, distinguish the execution run from the publisher run before rerunning a check.
 
 ## Where to start
 
@@ -80,7 +80,7 @@ The five transitional production witnesses (route matrix, client isolation,
 issued leaves, renewal and Syncthing browser) are inventoried by `graph`.
 They are **not PR checks**. Keep the 105-route and three 35-route receipts
 separate from candidate parity. A main push is not Argo rollout completion.
-The pinned provider (0.2.7) has no general post-deployment or cron check
+The pinned provider (0.2.26) has no general post-deployment or cron check
 projection. Its scheduled publisher processes publication commands, not
 production tests. Migrate those triggers before removing the witnesses;
 never dispatch them with production authority from untrusted PR code.
@@ -114,14 +114,14 @@ five trigger adapters and their inventory exceptions. Do not overload the
 release flow, weaken the renewal gate or label a push as a deployment receipt.
 
 
-### QG 0.2.7 recovery shell and reviewed bot render
+### QG 0.2.26 recovery shell and reviewed bot render
 
 The repository renderer binds the recovery job's required GitHub environment
 with explicit parameter guards and braces its local shell variables before
 formatting. The generated job keeps the upstream permissions, trigger,
 conditional recovery and API calls. The shell gate also executes renderer
 regressions; generated workflows must still be produced with `make graph-generate`.
-This compatibility transformation is limited to the upstream 0.2.7 recovery block
+This compatibility transformation is limited to the upstream 0.2.26 recovery block
 and becomes unnecessary when upstream emits a policy-compliant script.
 
 The native bot fixture's complete-render pin includes the reviewed main change
@@ -130,3 +130,7 @@ and changed from Recreate to RollingUpdate with maxSurge 1/maxUnavailable 0.
 Ingress paths, Service routing and application containers were unchanged relative
 to the previously pinned source `32127f7c4`. The exact render pin was refreshed;
 a negative fixture still rejects unreviewed witness placement drift.
+
+## Stale CI runs
+
+Quality Graph concurrency supersedes earlier runs on the same ref. [CI cleanup](../../.github/workflows/ci-cleanup.yml) also checks closed PRs and sweeps every 15 minutes or on manual dispatch. It cancels only obsolete PR executions and superseded `main` push executions. Publishers, releases, manual checks and operational workflows are excluded. If GitHub omits a PR link, cleanup requires matching same-repository branch history and preserves the current head of any open PR.

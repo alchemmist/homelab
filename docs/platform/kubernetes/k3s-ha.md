@@ -62,6 +62,35 @@ alone is not a quorum test. For the preceding voter transfer see the
 [December 6 record](#production-voter-transfer-2026-12-06); earlier topologies
 below are historical, not instructions for restoring current membership.
 
+## Clustered voter starts
+
+`SocratEtcdVoterStartsClustered` is a maintenance stop signal, not a quorum
+verdict. It counts distinct current voter targets reporting process starts in
+one rolling five-minute window. Samples must be less than 90 seconds old.
+The window is a review threshold, not a measured safe restart interval. Normal
+planned starts can also match. Loss of telemetry, clock skew and a stopped
+Prometheus can hide a match. Expiry is **not** evidence of recovery.
+
+1. Pause disruptive work across operators and automation. Identify the owner of
+   any active maintenance. Do not stop a surviving process, reset membership or
+   change restart policies in response to this warning.
+2. Compare `process_start_time_seconds{job="kube-etcd"}` by node against
+   `node_boot_time_seconds` and the API process starts. A K3s process can expose
+   multiple endpoints. Do not count those as separate failures. Check authorized
+   host journals for the **first** service exit, exit code, lease renewal errors
+   and systemd restart sequence. A restart counter alone does not date an exit.
+3. Align leader samples, scrape gaps, WAL latency and API 5xx by instance in UTC.
+   Inspect the non-restarted API separately; counter extrapolation across a
+   restart does not give exact request counts. K3s lease loss is distinct from
+   an etcd Raft election and can be a consequence rather than a trigger.
+4. Before another planned change require fresh evidence for all voters, a stable
+   leader and progressing applied indexes, API readiness and an authorized
+   client read. Check for any other maintenance execution. If evidence is
+   missing keep the hold and use the [recovery guide](../../cluster-recovery-20261109.md).
+   Do not treat a green TCP probe as datastore progress.
+
+See the [December incident timeline](https://github.com/alchemmist/homelab/issues/964#issuecomment-7673501804).
+
 ## Historical topology after retiring the socrat-3 voter (2026-11-01)
 
 Socrat-3 is now an ordinary worker. The HDD/Wi-Fi host no longer runs embedded
@@ -564,3 +593,71 @@ committed; API write on 4 read through 1. Pre-change snapshot on 0:
 Moscow worker role or enable its agent-oriented transit watchdog timer: both
 remain disabled; workload-only automation is a separate cutover. No HOME
 partition was performed in this operation.
+
+## Voter memory stalls
+
+`SocratEtcdVoterMemoryStalls` is a host warning, not an etcd health check.
+On voters 0, 2 and 4, the five-minute rate of Linux full memory PSI measures
+how much time all non-idle tasks were stalled on memory. A stall fraction above 0.1 (10% of wall time) for
+two minutes warrants checking the voter even if the kernel has killed nothing.
+The rate and host identity must both have samples younger than 90 seconds.
+A warning already firing stays active for 15 minutes after the last match to
+bridge intermittent scrapes. A held alert need not reflect current pressure;
+expiry without fresh data is **not** recovery. The independent leader-health
+and quorum rules still apply. Update the voter selector with any membership change.
+
+1. Compare the graph with fresh `node_vmstat_pswpin`, `node_vmstat_pswpout`
+   and `node_pressure_io_stalled_seconds_total` rates on the other voters.
+   Do not add PSI fractions: stalls can overlap. Check sample counts and time
+   of last kubelet scrape before attributing pressure to any container.
+2. Compare Node Lease renewal, API readiness, fresh leader reports, applied
+   progress and failed proposals. If only two voters are verified, protect
+   both and defer maintenance. An active systemd unit is not proof of progress.
+3. Review host headroom and workload placement with the owner. Never reset
+   etcd, drop caches, disable swap or evict workloads in response to PSI alone.
+   Verify sustained pressure relief and independent voter progress before
+   declaring the incident over.
+
+The initial threshold comes from the [December 16 pressure incident](https://github.com/alchemmist/homelab/issues/969#issuecomment-7764918080).
+At one-minute evaluation points the candidate exceeded 10% on voter 2 from
+07:49 through 07:54 UTC; the last Lease was at 07:53:29. This is retrospective
+calibration, not proof of notification lead time. Review repeated warnings and
+scrape gaps before tuning the threshold or hold.
+
+### NL memory stalls and first-start recovery (16 December 2026 UTC)
+
+The 1,966.9 MiB `socrat-2` host advertised its entire 2,014,132 KiB to the
+scheduler. In both incidents local one-minute sysstat records show paging
+before heartbeat loss. Disk reads briefly exceeded 100 MiB/s and then stayed
+near 40,000 KiB/s; this plateau is not proof of a provider limit. At 07:55
+and 14:02, full memory stall averaged 52% and 57%, CPU I/O wait 60% and 64%.
+The last leases were at 07:53:29 and 14:00:32. There was no observed rise
+in `node_vmstat_oom_kill` around either onset. Look at pressure and major
+faults, not just free RAM, CPU or container OOM terminations.
+
+* 07:41: 29 Running/Pending pods requested 1,380 MiB. The x-ui container's
+  working set grew from 167 MiB at 07:30 to 386 MiB at 07:50, still below
+  its 448 MiB request. This is not evidence of a specific process leak.
+* 13:25: 16 Running/Pending pods requested 1,052 MiB. Authentik started on
+  NL at 13:35:10 with a 768 MiB request. The server used 522 MiB at 14:00;
+  at 14:02 total requests were 1,820 MiB. Exclude completed Jobs from sums.
+  The gap in cluster telemetry during the buildup prevents precise attribution.
+* After reboot, available memory exceeded 1 GiB, but the first etcd snapshot
+  took 549 seconds. K3s exited before readiness twice after approximately
+  15 minutes each, reporting deadline exceeded while waiting for the server.
+  This is distinct from paging. Never reset a voter or reboot simply to repeat
+  catch-up. Keep both surviving voters available and verify VPN independently.
+
+Use `ansible/playbooks/socrat-2-memory-reserve.yml` only during healthy native
+fallback with K3s already inactive. It stages a kubelet drop-in for the next
+guarded start, without restart, swap changes or eviction overrides. Reserve
+512 MiB for Kubernetes and 384 MiB for system services; this is a scheduling
+budget, not a measured upper bound for native use. With the observed defaults
+approximately 1,071 MiB remains for pods, enough for the observed 1,052 MiB
+baseline but not either incident mix. Placement order still matters: the
+reserve is not a dedicated slot for VPN or an exclusion policy for Authentik.
+Do not force a return to test it. Verify the effective Node allocatable and
+workload admission after natural rejoin, then monitor pressure under load.
+Rollback only while fenced: verify the staged SHA-256 against the repository,
+remove only `85-homelab-memory-reserve.conf` from the kubelet drop-in directory
+and recheck on the next guarded start. Never edit `00-k3s-defaults.conf`.

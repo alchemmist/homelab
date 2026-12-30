@@ -40,12 +40,31 @@ spec:
       - name: sync
         image: {{ include "monori.image" .Values.images.sync }}
         imagePullPolicy: IfNotPresent
-        {{- if .Values.manualPeriodPilots }}
         env:
+        {{- if .Values.tbankFirefoxTrust }}
+        - { name: MONORI_TBANK_FIREFOX_CERT_DB, value: /etc/monori-tbank/cert9.db }
+        {{- end }}
+        {{- if .Values.manualPeriodPilots }}
         - { name: MONORI_TBANK_RANGE_PILOT, value: "1" }
         - { name: MONORI_YANDEX_HISTORY_PILOT, value: "1" }
-        {{- else }}
-        env: [{ name: MONORI_CONNECTOR_DEBUG, value: "1" }]
+        {{- else if not .Values.releaseStage }}
+        - { name: MONORI_CONNECTOR_DEBUG, value: "1" }
+        {{- end }}
+        {{- if .Values.bankLinks }}
+        - { name: MONORI_BANK_LINKS, value: "1" }
+        {{- end }}
+        {{- if .Values.tbankDom }}
+        - { name: MONORI_TBANK_DOM, value: "1" }
+        {{- end }}
+        {{- if .Values.monoriPreviews }}
+        - name: MONORI_BANK_PREVIEW_KEY
+          valueFrom: {secretKeyRef: {name: monori-bank-preview, key: transport}}
+        {{- end }}
+        {{- if .Values.observability.traces }}
+        - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: {{ .Values.observability.tracesEndpoint | quote }} }
+        - { name: OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE, value: /etc/otel-client/ca.crt }
+        - { name: OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE, value: /etc/otel-client/tls.crt }
+        - { name: OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY, value: /etc/otel-client/tls.key }
         {{- end }}
         # syncHealthPort is the single source of truth for the connector listener.
         # The containerPort, the Service targetPort and both probes all read the
@@ -72,8 +91,24 @@ spec:
           initialDelaySeconds: {{ $.Values.syncInitialDelaySeconds }}
           periodSeconds: 30
           timeoutSeconds: 3
-        volumeMounts: [{ name: data, mountPath: /app/data }]
+        volumeMounts:
+        - { name: data, mountPath: /app/data }
+        {{- if .Values.tbankFirefoxTrust }}
+        - { name: tbank-trust, mountPath: /etc/monori-tbank, readOnly: true }
+        {{- end }}
+        {{- if .Values.observability.traces }}
+        - { name: otel-client, mountPath: /etc/otel-client, readOnly: true }
+        {{- end }}
       volumes:
+      {{- if .Values.tbankFirefoxTrust }}
+      - name: tbank-trust
+        configMap:
+          name: monori-tbank-{{ .Files.Get "files/tbank-cert9.db" | sha256sum | trunc 16 }}
+      {{- end }}
+      {{- if .Values.observability.traces }}
+      - name: otel-client
+        secret: { secretName: otel-app-tls-monori }
+      {{- end }}
       - name: data
         {{- if .Values.syncClaim }}
         persistentVolumeClaim: {claimName: {{ .Values.syncClaim | quote }}}
@@ -111,8 +146,14 @@ spec:
           - |
             import os, pathlib, psycopg
             p=pathlib.Path('/app/data')
+            {{- if ne .Values.releaseStage "dev" }}
             assert all((p/k).stat().st_size for k in ('.auth_secret','.encryption_key'))
+            {{- end }}
             with psycopg.connect(os.environ['MONORI_DATABASE_URL'],connect_timeout=6) as c:
+                {{- if eq .Values.releaseStage "dev" }}
+                if c.execute('SELECT current_database()').fetchone()!=('monori_dev',):
+                    raise RuntimeError('Dev requires monori_dev')
+                {{- end }}
                 marker=pathlib.Path('/app/server/postgres/revision')
                 target=marker.read_text().strip() if marker.exists() else '0022'
                 assert c.execute("SELECT version_num FROM alembic_version").fetchall()==[(target,)]
@@ -141,16 +182,62 @@ spec:
         - secretRef: {name: monori-postgres}
         {{- end }}
         env:
+        {{- if .Values.observability.apiTraces }}
+        - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: {{ .Values.observability.tracesEndpoint | quote }} }
+        - { name: OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE, value: /etc/otel-client/ca.crt }
+        - { name: OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE, value: /etc/otel-client/tls.crt }
+        - { name: OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY, value: /etc/otel-client/tls.key }
+        {{- end }}
         - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
+        {{- if .Values.releaseStage }}
+        {{- if eq .Values.releaseStage "prestable" }}
+        - { name: MONORI_CONNECTIONS_READ_ONLY, value: "1" }
+        {{- end }}
+        - { name: MONORI_SYNC_BACKGROUND, value: "0" }
+        - { name: MONORI_SYNC_SCHEDULES, value: "0" }
+        - { name: MONORI_VERIFIED_REFRESH, value: "0" }
+        {{- end }}
         - { name: MONORI_SYNC_URL, value: "http://monori-sync:{{ $.Values.syncHealthPort }}" }
+        {{- with .Values.adminEmails }}
+        - name: MONORI_ADMIN_EMAILS
+          value: {{ join "," . | quote }}
+        {{- end }}
         {{- if .Values.manualPeriodPilots }}
         - { name: MONORI_MANUAL_PERIODS, value: "1" }
         - { name: MONORI_TBANK_RANGE_PILOT, value: "1" }
         - { name: MONORI_YANDEX_HISTORY_PILOT, value: "1" }
         {{- end }}
-        {{- if hasKey .Values.oidc "onlyUserIds" }}
+        {{- if .Values.bankLinks }}
+        - { name: MONORI_BANK_LINKS, value: "1" }
+        {{- end }}
+        {{- if .Values.monoriPreviews }}
+        - name: MONORI_BANK_PREVIEW_KEY
+          valueFrom: {secretKeyRef: {name: monori-bank-preview, key: transport}}
+        - { name: MONORI_PREVIEW_S3_ENDPOINT, value: rustfs.rustfs.svc.cluster.local:9000 }
+        - name: MONORI_PREVIEW_STORAGE_KEY
+          valueFrom: {secretKeyRef: {name: monori-bank-preview, key: storage}}
+        - name: MONORI_PREVIEW_S3_ACCESS
+          valueFrom: {secretKeyRef: {name: monori-bank-preview, key: access}}
+        - name: MONORI_PREVIEW_S3_SECRET
+          valueFrom: {secretKeyRef: {name: monori-bank-preview, key: secret}}
+        {{- end }}
+        {{- $prestable := eq (.Values.releaseStage | default "") "prestable" }}
+        {{- $ids := .Values.oidc.onlyUserIds }}
+        {{- if or $prestable (and (eq .Release.Namespace "monori") (or .Values.oidc.enabled (hasKey .Values.oidc "onlyUserIds"))) }}
+        {{- $policy := .Files.Get "files/sso-admission.json" | mustFromJson }}
+        {{- $admitted := join "," $policy.onlyUserIds }}
+        {{- $issuer := ternary "https://auth.socrat.alchemmist.xyz/application/o/monori-prestable/" $policy.issuer $prestable }}
+        {{- if or (not .Values.oidc.enabled) (ne .Values.oidc.issuer $issuer) (not (kindIs "slice" $policy.onlyUserIds)) (not (regexMatch "^[1-9][0-9]*(,[1-9][0-9]*)*$" $admitted)) }}
+        {{- fail "A valid shared SSO-only policy and issuer are required" }}
+        {{- end }}
+        {{- if and (not $prestable) (ne (join "," $ids) $admitted) }}
+        {{- fail "Production admission and the shared SSO policy must match" }}
+        {{- end }}
+        {{- $ids = $policy.onlyUserIds }}
+        {{- end }}
+        {{- if or $prestable (hasKey .Values.oidc "onlyUserIds") }}
         - name: MONORI_SSO_ONLY_USER_IDS
-          value: {{ join "," .Values.oidc.onlyUserIds | quote }}
+          value: {{ join "," $ids | quote }}
         {{- end }}
         {{- if .Values.oidc.enabled }}
         - name: MONORI_OIDC_ISSUER
@@ -164,10 +251,13 @@ spec:
             secretKeyRef:
               name: {{ required "OIDC secret name is required" .Values.oidc.secretName | quote }}
               key: client-secret
-              optional: true
+              optional: {{ not $prestable }}
         {{- end }}
         ports: [{ name: http, containerPort: {{ $.Values.backHealthPort }} }]
         volumeMounts:
+        {{- if .Values.observability.apiTraces }}
+        - { name: otel-api-client, mountPath: /etc/otel-client, readOnly: true }
+        {{- end }}
         - {name: data, mountPath: /app/data}
         {{- if .Values.postgresEnabled }}
         - {name: pg-ca, mountPath: /pg-ca, readOnly: true}
@@ -191,6 +281,10 @@ spec:
           periodSeconds: 30
           timeoutSeconds: 3
       volumes:
+      {{- if .Values.observability.apiTraces }}
+      - name: otel-api-client
+        secret: { secretName: otel-app-tls-monori-api }
+      {{- end }}
       {{- if .Values.postgresEnabled }}
       - {name: pg-ca, configMap: {name: pg-common-ca}}
       {{- end }}
@@ -208,7 +302,12 @@ spec:
   replicas: 1
   selector: { matchLabels: { app: monori } }
   template:
-    metadata: { labels: { app: monori } }
+    metadata:
+      labels: { app: monori }
+      {{- if eq .Values.releaseStage "dev" }}
+      annotations:
+        monori.alchemmist.xyz/gate: {{ .Files.Get "files/dev-gate.conf" | sha256sum | quote }}
+      {{- end }}
     spec:
       serviceAccountName: {{ .Release.Name | quote }}
       automountServiceAccountToken: false
@@ -219,8 +318,20 @@ spec:
         {{- end }}
       {{- end }}
       nodeSelector: { kubernetes.io/hostname: {{ .Values.frontNodeName | quote }} }
+      {{- if eq .Values.releaseStage "dev" }}
+      volumes:
+      - name: gate-config
+        configMap: {name: monori-dev-gate}
+      - name: gate-access
+        secret: {secretName: monori-dev-gate, defaultMode: 256}
+      {{- end }}
       containers:
       - name: front
+        {{- if eq .Values.releaseStage "dev" }}
+        volumeMounts:
+        - {name: gate-config, mountPath: /etc/nginx/http.d/dev-gate.conf, subPath: dev-gate.conf, readOnly: true}
+        - {name: gate-access, mountPath: /etc/monori-gate, readOnly: true}
+        {{- end }}
         image: {{ include "monori.image" .Values.images.front }}
         imagePullPolicy: IfNotPresent
         ports: [{ name: http, containerPort: 8000 }]
@@ -231,12 +342,12 @@ spec:
         # The container listens on the fixed front container port, referenced by name
         # so the probe cannot silently diverge from the listener.
         readinessProbe:
-          tcpSocket: {port: http}
+          tcpSocket: {port: {{ if eq .Values.releaseStage "dev" }}8001{{ else }}http{{ end }}}
           initialDelaySeconds: {{ $.Values.frontInitialDelaySeconds }}
           periodSeconds: 10
           timeoutSeconds: 3
         livenessProbe:
-          tcpSocket: {port: http}
+          tcpSocket: {port: {{ if eq .Values.releaseStage "dev" }}8001{{ else }}http{{ end }}}
           initialDelaySeconds: {{ $.Values.frontInitialDelaySeconds }}
           periodSeconds: 30
           timeoutSeconds: 3

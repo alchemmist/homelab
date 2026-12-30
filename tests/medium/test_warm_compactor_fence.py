@@ -21,6 +21,7 @@ def test_fence_preserves_bucket_and_uses_dedicated_workspace() -> None:
                 "cattle-monitoring-system",
                 "--set",
                 f"workshopHold={hold}",
+                "--set=warmColdMove=source",
             ],
             text=True,
         )

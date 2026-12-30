@@ -1,0 +1,28 @@
+---
+releaseStage: dev
+internalOnly: false
+host: dev.monori.alchemmist.xyz
+publicWebHost: dev.monori.alchemmist.xyz
+tlsSecret: monori-dev-tls
+secretName: monori-dev-env
+frontNodeName: socrat-5
+statefulNodeName: socrat-5
+postgresEnabled: true
+statefulRecreate: true
+backClaim: monori-dev-back
+syncClaim: monori-dev-sync
+imagePullSecrets: [monori-project-pull]
+images:
+  front:
+    repository: harbor.socrat.alchemmist.xyz/monori/monori
+    tag: 565346b31b57e19f63364b8c08ccf84de8b56d1a
+    digest: sha256:8d435e0371c1c8f87ad32015ee54e08614d9c597b9307e8ef26dbaf8bf125e9a
+  back:
+    repository: harbor.socrat.alchemmist.xyz/monori/monori
+    tag: 565346b31b57e19f63364b8c08ccf84de8b56d1a
+    digest: sha256:5692bb978c185e34a4660585c1dfded6df807846bee3ecd665ab9c6754408ba4
+  sync:
+    repository: harbor.socrat.alchemmist.xyz/monori/monori
+    tag: 565346b31b57e19f63364b8c08ccf84de8b56d1a
+    digest: sha256:b3d768f45174f0fcc20b7c0e8955194cb2b017fab5886020b723ea84fd93c90c
+...

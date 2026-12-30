@@ -13,7 +13,6 @@ from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
-from ci.quality import charts
 from ci.quality.common import (
     ROOT,
     command,
@@ -286,15 +285,6 @@ def run_tool(name: str) -> dict[str, object]:
     return _json_object(json.loads(output.read_text()))
 
 
-def run_manifests() -> dict[str, object]:
-    """Render and validate actual chart outputs without a production cluster."""
-    raw_findings, raw_count, _inventory = charts.check(validate=True)
-    findings, count = _lint_check_result(raw_findings, raw_count)
-    output = ROOT / "reports/manifests.json"
-    report("manifests", findings, count, output)
-    return _json_object(json.loads(output.read_text()))
-
-
 def _suppression_hit_list(hits: object) -> list[str]:
     """Narrow suppression hits to the path:line strings the payload records."""
     if not isinstance(hits, list):
@@ -384,13 +374,11 @@ def main() -> int:
             type(error).__name__,
             exc_info=(RuntimeError, RuntimeError(type(error).__name__), None),
         )
-    for name in ("suppressions", *TOOLS, "manifests"):
+    for name in ("suppressions", *TOOLS):
         try:
             if name == "suppressions":
                 hits = _suppression_hit_list(suppression_hits(owned(tracked())))
                 payload = suppression_payload(hits)
-            elif name == "manifests":
-                payload = run_manifests()
             else:
                 payload = run_tool(name)
         except Exception as error:

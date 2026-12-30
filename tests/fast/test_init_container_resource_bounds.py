@@ -12,9 +12,9 @@ from ci.quality.common import command
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-def _pod(chart: str, app: str, *, name: str | None = None) -> Obj:
+def _pod(chart: str, app: str, *, name: str | None = None, namespace: str | None = None) -> Obj:
     """Render the chart pod spec of the app's Deployment or StatefulSet."""
-    args = ["helm", "template", app, str(ROOT / "charts" / chart), "--namespace", app]
+    args = ["helm", "template", app, str(ROOT / "charts" / chart), "--namespace", namespace or app]
     if name is not None:
         args.extend(["--values", str(ROOT / "deploy" / name / "values.yaml")])
     output = command(args, timeout=180)
@@ -90,7 +90,7 @@ def test_open_webui_prepare_tool_guard_has_cpu_and_memory() -> None:
 
 def _spi_triage_pod() -> Obj:
     """Render the spi-triage pod spec from its deployed values."""
-    return _pod("spi-triage", "spi-triage", name="spi-triage")
+    return _pod("spi-triage", "spi-triage", name="spi-triage", namespace="automation")
 
 
 def test_spi_triage_init_containers_are_bounded() -> None:

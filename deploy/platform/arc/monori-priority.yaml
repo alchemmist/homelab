@@ -1,0 +1,9 @@
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: socrat-monori-ci
+value: -5
+globalDefault: false
+preemptionPolicy: Never
+description: Ephemeral Monori CI jobs yield to ordinary workloads and never preempt other pods.

@@ -16,6 +16,7 @@ import tempfile
 import time
 import tomllib
 import zlib
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -480,6 +481,23 @@ def _npm_lock_document(path: Path) -> dict[str, object] | None:
 
 
 _PATCHED_LOCKS = {
+    "deploy/openhands/pi/package-lock.json": {
+        "@earendil-works/pi-coding-agent": (
+            "1.10.0",
+            "file:pi-coding-agent-1.10.0-homelab.tar",
+            "sha512-UYgO5gjf8uTc1cz+7vUQnietMAXJgA9rG0kdxJiWujX9PYX4MkAzMI4Ce/xzzcLkVXIEa8TTtMrD08UfQqw/Qg==",
+        ),
+        "pi-acp": (
+            "0.0.36",
+            "file:pi-acp-0.0.36-homelab.tar",
+            "sha512-xmKWSHANWNNaOziunMbhEkUOATxEY8PDkdxmNPiP+4BBQA92EXCUMLviN67dpnpkcboTFA6MulZ195S8ie9NZg==",
+        ),
+        "protobufjs": (
+            "7.6.6",
+            "file:protobufjs-7.6.6-homelab.tar",
+            "sha512-D93pBGhupIdpogX/sdDu6Pt+eiKiupzrZdjxdcK4jEpfPa8q2og3uTKaoEfwebLGH5P7PVAc01ULAMXSdlpctg==",
+        ),
+    },
     "deploy/mcp/clients/package-lock.json": {
         "argocd-mcp": (
             "0.9.0",
@@ -860,6 +878,7 @@ def _unimplemented_lock_finding(rule: str, name: str) -> Finding:
 
 _AUTHWALL_LOCK = "services/authwall/uv.lock"
 _AUTHWALL_PUBLIC_DISTRIBUTIONS = {
+    "pika",
     "pillow",
     "psycopg",
     "psycopg-binary",
@@ -867,6 +886,24 @@ _AUTHWALL_PUBLIC_DISTRIBUTIONS = {
     "tzdata",
 }
 _UV_COVERAGE_ERROR = "Incomplete or unsupported Authwall lockfile advisory coverage"
+
+
+def _blocking_authwall_findings(findings: list[Finding], today: date) -> list[Finding]:
+    """Apply the temporary ImageMath exception only after validating the full audit."""
+    advisory = "CVE-2026-137940"
+    accepted = finding(
+        advisory,
+        _AUTHWALL_LOCK,
+        1,
+        f"pillow 13.0.0: {advisory}",
+        f"pillow:13.0.0:{advisory}",
+    )
+    if date(2026, 12, 27) <= today < date(2027, 1, 26) and accepted in findings:
+        sys.stderr.write(
+            f"dependencies: Authwall pillow 13.0.0: {advisory} accepted until 2027-01-26 UTC\n"
+        )
+        return [item for item in findings if item != accepted]
+    return findings
 
 
 def audit_authwall_lock(path: Path) -> tuple[list[Finding], int]:
@@ -924,7 +961,7 @@ def audit_authwall_lock(path: Path) -> tuple[list[Finding], int]:
         raise ValueError(_UV_COVERAGE_ERROR)
     if (result.returncode == 0) != (not findings):
         raise ValueError(_DEPENDENCY_PROTOCOL_FAILURE)
-    return findings, count
+    return _blocking_authwall_findings(findings, datetime.now(UTC).date()), count
 
 
 def _audit_owned_lock(

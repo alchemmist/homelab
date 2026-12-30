@@ -1,0 +1,92 @@
+# Monori release-stage activation
+
+`monori-foundation` creates three isolated namespaces and a single-instance
+Dev database. `monori-dev` owns its Traefik Ingress and HTTP-01 certificate.
+Only the gated frontend on port 8001 accepts traffic from Traefik. The internal
+SPA port 8000 is not a public backend. Only `/revision.txt` is anonymous.
+All other requests require the dedicated host-only `__Host-monori_dev` cookie
+(Secure, HttpOnly, SameSite=Strict, Path=/, no Domain), independent of native
+application login. Never put it in a URL, a trace or a cross-origin header.
+The frontend strips cookies before proxying. The namespace Secret
+`monori-dev-gate` supplies the required nginx access check; absent Secret means
+no new frontend pod can start. Rotate via a new reviewed gate version and
+verify both denial and admission on every replacement replica. Do not remove
+access controls to troubleshoot a browser test. When withdrawing ingress,
+verify removal separately because the application does not auto-prune. Both applications are registered under `deploy/argocd/apps/`.
+Prestable is registered for comparison only: `OutOfSync` with missing resources
+is expected until commissioned. Do not manually sync the baseline. Its reserved
+namespace denies all traffic and its values suppress the public Ingress.
+After verifying the credentials, policy and shared schema below, replace the
+baseline with the verified candidate and enable automated sync without pruning
+in the same reviewed change. Do not treat registration as deployment. The chart renders three workloads with the same immutable
+pins. Each stage has its own namespace, ingress, TLS, service account, claims,
+application keys and secret references. The initial pins are a rendering
+baseline, not proof of a release. Update all three from one verified manifest.
+
+## Dev
+
+Provision `monori-dev` and dedicated retained `monori-dev-back` and
+`monori-dev-sync` claims with fresh application keys. Set up a dedicated
+`monori_dev` database on ledger-dev with synthetic data, the existing owner,
+migrator, application and console privilege model, verified TLS and an explicit
+inbound policy for the Dev API and schema job only. Verify the roles cannot
+connect to any real ledger. Do not copy production credentials. Bootstrap a
+supported schema and synthetic reviewer ledger once; never replay bootstrap
+on rollout. The Dev-only hook initializes a pristine database once, refuses an unknown
+nonempty schema, then uses the shared migrator. It rejects a different
+DB or cluster and never downgrades. If Dev is ahead, keep its data and roll
+forward with a compatible image; do not rewrite the schema marker.
+
+Before first sync install network restrictions independently of any PreSync
+hook, set disk/connection limits for the database, and verify edge quotas and
+rate limiting. The chart's namespace quota is **not** a PostgreSQL storage limit.
+Verify DNS, HTTP routing, TLS, image pull, `pg-common-ca` (stage-local CA bundle),
+`monori-postgres`, `monori-pg-migrator`, and `monori-dev-env` in this namespace.
+Prove external bank access is denied and that Dev has no production secrets.
+
+## Prestable
+
+**All edits are real.** Do not expose this host or supply database access until
+shared-write approval, two-version compatibility, isolated
+SSO and an audited single sync owner are complete. Provision the dedicated
+`socrat-monori-prestable` OIDC client, callback and separate secret. Use exactly the production SSO admission policy, without any additional
+operator or developer role. The shared `charts/monori/files/sso-admission.json`
+must match production `oidc.issuer` and `oidc.onlyUserIds`. Review changes to
+both in the same commit. Never override IDs in stage values. The dedicated
+client secret is required. Before exposure compare the running admission
+sets. Authentik uses per-provider issuers. Require the dedicated
+`/application/o/monori-prestable/` issuer and verify identical hashed user ID
+subjects for existing linked identities. The backend must validate the stage
+token with its own issuer, audience and JWKS before resolving the subject
+against the production links. Older builds without this lookup must not ship. Reject unmapped identities; never link by email,
+enable passwords or allow registration to compensate for a different subject.
+Use dedicated claims. The chart never runs a Prestable schema job. It requires
+the target revision to be present already. Do not copy the production sync
+volume, start a duplicate worker against live state or run Playwright here.
+Require a backend with `MONORI_CONNECTIONS_READ_ONLY=1` support. Verify that
+manual scheduling, login, cancellation and credential changes return 403 here
+while the production owner remains responsible for bank synchronization.
+Only non-mutating readiness checks are permitted. A stopped candidate is not
+a request to roll back user data.
+
+## Offline checks
+
+```sh
+for stage in dev prestable; do
+  helm template "monori-$stage" charts/monori -n "monori-$stage" \
+    -f "deploy/monori/stages/$stage.yaml" >/dev/null
+done
+python -m pytest -q tests/fast/test_monori_stages.py
+```
+
+### Shared schema request
+
+After Dev acceptance and compatibility review, the release `migrate` job writes
+`charts/monori/files/release-schema.json` on main. Do not populate this file by
+hand. Only the matching production predecessor consumes it. The ServiceAccount
+annotation starts auto-sync without replacing serving Pods; Argo runs the
+transactional PreSync Job with the candidate backend digest. The normal release
+promotion removes the file. On cancellation after push, inspect Argo and the
+schema revision before any new rollout. An applied migration is not undone by
+canceling Actions or reverting Git. Keep the candidate migrator pinned while
+serving the compatible predecessor; never force a downgrade.

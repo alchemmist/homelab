@@ -16,17 +16,8 @@ DRIFT = "unreviewed n8n release"
 def render() -> "dict[str, object]":
     """Render the n8n chart and verify the expected object set and digest.
 
-    The digest pins the exact render produced after the backup CronJob
-    image was resolved through the chart image helper (commit ab3701b8d):
-    ``image: {{ .Values.image | quote }}`` rendered the values map
-    literally ("map[digest:... repository:... tag:...]"), an invalid image
-    reference. The one template line now uses ``{{ include "n8n.image" . }}``,
-    the same helper every other n8n container uses, producing the
-    identical already-verified harbor.socrat.alchemmist.xyz/n8n/n8n@
-    sha256:34bb222f... The render delta is exactly that image string; no
-    version, digest, replica, port, probe, resource, mount, selector or
-    object-set change elsewhere. The owner check pins both native
-    password guards and every machine path.
+    Pin the native password guards, private Boardgames webhook deny and
+    every machine path.
     """
     app = yaml.safe_load((ROOT / "deploy/argocd/apps/n8n.yaml").read_text())["spec"]
     if (
@@ -65,7 +56,7 @@ def render() -> "dict[str, object]":
     )
     if (
         hashlib.sha256(json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        != "22150d817dab36ec38c2ee28d8c66607b6fc99fedfc3dd72a6591a6545fcc4d9"
+        != "a0129cb3b2e29c66a2e8ac458f383fedf1a429e91ee0276d92d5f3994792d815"
     ):
         raise ValueError(DRIFT)
     routers = {"n8n-password-deny": n8n_password_deny()}

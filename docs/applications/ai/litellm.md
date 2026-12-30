@@ -46,14 +46,16 @@ remove its admission binding and revoke active LiteLLM sessions/API keys; deleti
 an allowlist row alone is not complete offboarding. Do not blindly delete a user
 who has acquired data or keys. Earlier owner-only descriptions below describe the
 original rollout and are superseded only for this reviewed subject.
- gateway
 
-The official `oci://ghcr.io/berriai/litellm-helm` chart is pinned to 1.105.1. A single CPU-only proxy on socrat-0 forwards `qwen3.8-27b` directly to the vLLM Service. Open WebUI connects through a dedicated `open-webui` virtual key restricted to Qwen. The credential is stored in Secret `llm/open-webui-litellm`. A NetworkPolicy permits vLLM ingress only from LiteLLM pods; node traffic remains governed by Kubernetes host networking semantics.
+## Local inference gateway
+
+Git defines the complete catalog: `v-deepseek-uc`, `muse-auto` and
+`muse-turbo`. Database model loading is disabled. Check virtual key grants
+and aliases separately when migrating clients to the [Muse profiles](muse.md).
 
 - Admin UI: https://llm.alchemmist.xyz/ui/
 - OpenAI API base: https://llm.alchemmist.xyz/v1
 - Internal API base: http://litellm.llm.svc.cluster.local:4000/v1
-- Models: `qwen3.8-27b`
 - Access: public HTTPS; normal human administration uses Authentik MFA + native Generic OIDC/PKCE. Machine API access continues to require a virtual key. Owner-only database password recovery is retained at `/fallback/login`.
 
 The sole regular account is `anton.ingrish@gmail.com`, with role `proxy_admin` (full administrative access). Passwords are stored in the database and can be changed through the UI. `disable_env_credential_login: true` disables the shared environment/master-key UI login; `UI_USERNAME` and `UI_PASSWORD` are absent. The master key remains an administrative API credential. Create client keys in Virtual Keys, choose their allowed models, and set RPM/TPM limits as needed. Do not distribute the master key. Model costs are zero for local inference, so monetary budgets do not limit GPU usage.
@@ -95,7 +97,8 @@ remains HTTP; never run it from an untrusted network.
 
 Upstream reference: https://docs.litellm.ai/docs/proxy/deploy
 
-The local Qwen deployment uses 7200-second request and streaming timeouts to accommodate long single-GPU requests and queueing. vLLM still has one active sequence; queue saturation can still exceed that deadline.
+The local routes allow long requests, but client deadlines can expire while
+waiting for one of the three Muse slots. See [request budgets](local-llm.md).
 
 ### Maintenance clients
 

@@ -66,6 +66,20 @@ class MonitoringLlmNetworkPolicyTests(unittest.TestCase):
         result = command(args)
         return [doc for doc in yaml.safe_load_all(result.stdout) if isinstance(doc, dict)]
 
+    def test_muse_authenticated_queue_gauges(self) -> None:
+        """Scrape the native Muse vLLM metrics exactly once with authentication."""
+        docs = self.render("monitoring-llm", "charts/monitoring-llm", "llm")
+        monitor = next(d for d in docs if _mapping(d, "metadata")["name"] == "monitoring-muse")
+        (endpoint,) = _sequence(_mapping(monitor, "spec"), "podMetricsEndpoints")
+        assert endpoint["authorization"] == {
+            "type": "Bearer",
+            "credentials": {"name": "muse-api", "key": "api-key"},
+        }
+        assert "metricRelabelings" not in endpoint
+        labels = _mapping(_mapping(monitor, "metadata"), "labels")
+        assert labels["homelab.alchemmist.xyz/scrape-owner"] == "retired-legacy-prometheus"
+        assert not any(_mapping(doc, "metadata")["name"] == "monitoring-vllm" for doc in docs)
+
     def test_vllm_policy_selects_only_the_separately_owned_vllm_pod(self) -> None:
         """The ingress policy matches the actual vLLM release label, not a guess.
 

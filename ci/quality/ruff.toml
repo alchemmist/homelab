@@ -179,7 +179,7 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 "scripts/netbird-stun.py" = ["S108"]
 "scripts/test-public-syncthing-paths.py" = ["S108"]
 "scripts/lms-cpu-profile-verify.py" = ["S608"]
-"scripts/n8n-otel-log-bridge.py" = ["BLE001"]
+"charts/n8n/scripts/n8n-otel-log-bridge.py" = ["BLE001"]
 "scripts/netbird-internal-activate.py" = ["BLE001"]
 "scripts/run-official-mcp.py" = ["S606"]
 # prometheus-memory-repair reassigns its module-level RECEIPT path to a

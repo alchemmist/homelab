@@ -1,0 +1,62 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: uncommissioned
+  namespace: monori-prestable
+  annotations: {argocd.argoproj.io/sync-wave: "-2"}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: monori-dev
+  annotations: {argocd.argoproj.io/sync-wave: "-2"}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dev-migration
+  namespace: monori-dev
+  annotations: {argocd.argoproj.io/sync-wave: "-2"}
+spec:
+  podSelector: {matchLabels: {maintenance: monori-schema}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monori-dev-db}}
+          podSelector: {matchLabels: {cnpg.io/cluster: ledger-dev}}
+      ports: [{protocol: TCP, port: 5432}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ledger-dev-ingress
+  namespace: monori-dev-db
+  annotations: {argocd.argoproj.io/sync-wave: "-2"}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cnpg-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: cloudnative-pg}}
+        - podSelector: {matchLabels: {cnpg.io/cluster: ledger-dev}}
+      ports: [{protocol: TCP, port: 5432}, {protocol: TCP, port: 8000}]
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monori-dev}}
+          podSelector: {matchLabels: {app: monori-back}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monori-dev}}
+          podSelector: {matchLabels: {maintenance: monori-schema}}
+      ports: [{protocol: TCP, port: 5432}]
+...

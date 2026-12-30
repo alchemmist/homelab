@@ -692,7 +692,7 @@ class Model:
             )
             guided = guided_report_schema(self.analysis_reference_ids(data), numbers)
         return {
-            "model": "qwen3.8-27b",
+            "model": "muse-auto",
             "messages": [
                 {"role": "system", "content": SYSTEM},
                 {
@@ -703,7 +703,7 @@ class Model:
                 },
             ],
             "temperature": 0.1,
-            "max_tokens": 768 if schema is MATCH_SCHEMA else 2500,
+            "max_tokens": 768 if schema is MATCH_SCHEMA else 4096,
             "chat_template_kwargs": {"enable_thinking": False},
             "response_format": {
                 "type": "json_schema",
@@ -727,7 +727,7 @@ class Model:
         messages = body.get("messages", [])
         contents: list[str] = []
         if (
-            body.get("model") != "qwen3.8-27b"
+            body.get("model") != "muse-auto"
             or not isinstance(messages, list)
             or [cast("dict[str, object]", m).get("role") for m in messages] != ["system", "user"]
             or body.get("chat_template_kwargs") != {"enable_thinking": False}

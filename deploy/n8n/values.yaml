@@ -3,8 +3,8 @@
 # where ingress.enabled is false. This file remains only as the retired Fleet bundle's values.
 image:
   repository: harbor.socrat.alchemmist.xyz/n8n/n8n
-  tag: 444db57644c734c8c45a4d621888540d597fdbf5
-  digest: sha256:34bb222fb111ffd12c63859cd9b7567d94264b859b1e52ce3967207a637c5755
+  tag: 36c02e7751679cd0d347578708c3a7929bc30327
+  digest: sha256:338ea0935cfc8603b8439c3659c7d91404460ccfadfbc72a729e375d4075a007
 nodeName: socrat-1
 secretName: n8n-secrets
 persistence:
