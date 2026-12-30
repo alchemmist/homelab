@@ -10,6 +10,7 @@ Use English for all project content you commit to this repository or publish on 
 
 - **Git and tracked files:** Write commit subjects and bodies, branch and tag names, documentation, and all other project-authored text in English.
 - **GitHub:** Write pull request and issue titles and descriptions, comments, reviews, review replies, discussions, status updates, labels, and release notes in English.
+- Before submitting any GitHub message, including a Request changes review, verify that the entire message is in English.
 
 ## Source documentation
 

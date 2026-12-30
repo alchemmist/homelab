@@ -1,5 +1,8 @@
 # The `readiness-port` finding on `moscow-direct-owner` is not fixable from chart side
 
+> Historical record: the `make manifests` gate was removed in 51a1fb2. Counts, findings and commands below predate that removal and are not runnable today; the remaining offline checks are `python -m ci.quality.charts --schema-inventory` and the focused tests named in each note.
+
+
 `make manifests` reports one `kube-linter-readiness-port` finding:
 
 ```
@@ -105,7 +108,7 @@ rather than by readiness.
 Reproduce (offline):
 
 ```sh
-python3 -m ci.quality.charts            # 1 readiness-port finding
+python3 -m ci.quality.charts --schema-inventory  # historical finding, gate removed in 51a1fb2
 pytest tests/fast/test_moscow_direct_pair.py # proves "ports" not in c is required
 ```
 

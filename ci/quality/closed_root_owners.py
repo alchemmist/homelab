@@ -274,6 +274,7 @@ def eligible(
     if owner == "blog" and sorted(
         (plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items
     ) != [
+        ("ConfigMap", name + "-tree"),
         ("Deployment", name),
         ("Ingress", name),
         ("Service", name),

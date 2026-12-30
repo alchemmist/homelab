@@ -42,7 +42,6 @@ EXPORT_MODE_MASK = 0o777
 EXPORT_FILE_MODE = 0o600
 UUID = "11111111-2222-4333-8444-555555555555"
 OTHER = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
-SSH_PATH = shutil.which("sshd")
 TIM = yaml.safe_load((ROOT / "ansible/inventory/group_vars/Socrat/users.yml").read_text())[
     "homelab_users"
 ][0]

@@ -11,11 +11,24 @@ const template = (name) =>
 
 function prepare(input, config) {
   const { phase, run, started, pr } = input;
+  const reasons = {
+    infrastructure:
+      "Deployment or infrastructure requires operator intervention",
+    path_rejected: "Publisher rejected a repair path",
+    publisher: "Publisher could not publish the repair",
+    exhausted: "Retry budget exhausted without a completed stage",
+  };
+  const blocked = phase === "blocked";
   const valid = (n) => Number.isSafeInteger(n) && n > 0;
   if (
     !valid(run) ||
-    !["fix", "review", "link"].includes(phase) ||
-    (phase === "fix" ? pr !== undefined : !valid(pr)) ||
+    !["fix", "review", "link", "blocked"].includes(phase) ||
+    (blocked && !Object.hasOwn(reasons, input.reason)) ||
+    (blocked
+      ? pr !== undefined && !valid(pr)
+      : phase === "fix"
+        ? pr !== undefined
+        : !valid(pr)) ||
     !Number.isFinite(Date.parse(started))
   ) {
     throw new Error("Invalid release event");
@@ -23,6 +36,7 @@ function prepare(input, config) {
   const repo = "https://github.com/alchemmist/monori";
   const url = `${repo}/actions/runs/${run}`;
   const link = pr ? `${repo}/pull/${pr}` : "";
+  const reason = blocked ? `${reasons[input.reason]} — ${repo}/issues/852` : "";
   const alert = {
     status: "firing",
     fingerprint: `monori-release-${run}`,
@@ -35,10 +49,10 @@ function prepare(input, config) {
       severity: "critical",
     },
     annotations: {
-      summary: ["🔴 Monori release failed", url, link]
+      summary: ["🔴 Monori release failed", reason, url, link]
         .filter(Boolean)
         .join("\n"),
-      description: [url, link].filter(Boolean).join("\n"),
+      description: [reason, url, link].filter(Boolean).join("\n"),
     },
   };
   return { phase, run, message: { chat_id: config.chat, alert } };
@@ -171,7 +185,7 @@ function build(config) {
   );
   child.nodes.push({
     ...make("Bind session command", "code", 2, {
-      jsCode: `const {run,phase}=$('Prepare').first().json;return [{json:{command:{run,phase}}}];`,
+      jsCode: `const {run,phase}=$('Prepare').first().json;return phase==='blocked' ? [] : [{json:{command:{run,phase}}}];`,
     }),
     position: [720, 180],
   });
