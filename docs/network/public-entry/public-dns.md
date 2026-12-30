@@ -196,3 +196,26 @@ For priority selector or writer replacement, follow the [Ansible restore procedu
 All four public writers use the host CoreDNS unit; HOME, NL and Moscow returned authoritative SOA over both UDP and TCP from node 3 after final retirement cleanup. Old engine state, package configuration, compatibility libraries, service identities and migration rollback bundles were removed on the commissioned writers. Use the pinned CoreDNS runtime and current zone source for recovery, not a historical snapshot.
 
 The three existing WG DNS endpoints on nodes 0, 1 and 2 now also run host CoreDNS under the separate `homelab-private-dns.service`. A unit override compiles the existing mesh record inputs on startup; they are not public-zone inputs. Each node was first exercised on loopback, then switched individually with a scoped rollback guard. Verified UDP and TCP private records, both Wiki addresses and upstream MX resolution. Existing input syntax is retained for compatibility with record publishers. The private Kubernetes API name is not published by this migration. In-cluster CoreDNS, the Moscow DNS relay and host resolver clients are separate roles and were not repurposed.
+
+## Monori stage names
+
+`dev.monori` and `prestable.monori` use the static HOME-only cohort like
+`pg.socrat`. They are not members of the three-site production selector.
+An A record does not grant application access. The stage must own its own
+Ingress, certificate and policy. Never reuse the production TLS secret.
+
+For the initial additive publication only, use the SSH aliases with pinned
+keys from the operator Mac. Use a private local terminal for the become prompt.
+The playbook validates all four renderer hashes and timers before changing
+one writer at a time. It does not restart CoreDNS, change the selector, edit
+an existing zone snapshot or invoke the retired pgAdmin apply script.
+
+```sh
+cd ansible
+ansible-playbook -i 'socrat-0,socrat-1,socrat-2,socrat-4,' playbooks/monori-stage-dns.yml --ask-become-pass
+```
+
+Stop on unexpected drift. After convergence, verify authoritative UDP and TCP
+answers and public resolution, then check certificate readiness and HTTPS.
+Future unrelated renderer versions require their own reviewed change rather
+than replaying this version-bound installation.

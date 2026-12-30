@@ -1,4 +1,4 @@
-"""Offline contracts for the trigger, isolated publisher and private image adapter."""
+"""Offline contracts for the dormant reader, trigger and private image adapter."""
 
 import json
 import re
@@ -21,31 +21,20 @@ WORKER = {
 }
 
 
-def test_publisher_is_the_only_writer_and_has_no_public_route() -> None:
-    publisher = MEDIA["Deployment", "boardgames-publisher"]
-    assert publisher["strategy"] == {"type": "Recreate"}
-    labels = publisher["template"]["metadata"]["labels"]
-    assert labels == {"app": "boardgames-publisher"}
-    assert MEDIA["Service", "boardgames-publisher"] == {
-        "type": "ClusterIP",
-        "selector": labels,
-        "ports": [{"port": 8080, "targetPort": "http"}],
+def test_media_has_no_standalone_writer() -> None:
+    assert set(MEDIA) == {
+        ("Deployment", "boardgames-media"),
+        ("Service", "boardgames-media"),
+        ("CronJob", "boardgames-media-sync"),
     }
-    assert MEDIA["NetworkPolicy", "boardgames-publisher"] == {
-        "podSelector": {"matchLabels": labels},
-        "policyTypes": ["Ingress"],
-        "ingress": [{"from": [WORKER], "ports": [{"port": 8080, "protocol": "TCP"}]}],
-    }
-    assert "boardgames-publisher" not in (ROOT / "deploy/boardgames/web.yaml").read_text()
-    writer = publisher["template"]["spec"]
-    assert {"name": "data", "configMap": {"name": "boardgames-data"}} in writer["volumes"]
-    (container,) = writer["containers"]
-    assert container["command"] == ["python", "/app/media.py", "publish"]
-    assert container["envFrom"] == [
-        {"configMapRef": {"name": "boardgames-media"}},
-        {"secretRef": {"name": "boardgames-media-writer"}},
-    ]
-    (reader,) = MEDIA["Deployment", "boardgames-media"]["template"]["spec"]["containers"]
+    assert "boardgames-media-writer" not in str(MEDIA)
+    web = (ROOT / "deploy/boardgames/web.yaml").read_text()
+    assert "boardgames-publisher" not in web
+    assert "/internal/covers" not in web
+    deployment = MEDIA["Deployment", "boardgames-media"]
+    assert deployment["replicas"] == 0
+    (reader,) = deployment["template"]["spec"]["containers"]
+    assert reader["command"] == ["python", "/app/media.py", "serve"]
     assert reader["envFrom"] == [
         {"configMapRef": {"name": "boardgames-media"}},
         {"secretRef": {"name": "boardgames-media-reader"}},
@@ -53,11 +42,11 @@ def test_publisher_is_the_only_writer_and_has_no_public_route() -> None:
     assert re.fullmatch(
         r"ghcr\.io/antropophag/my-boardgames-media@sha256:[a-f0-9]{64}", reader["image"]
     )
-    assert reader["image"] == container["image"]
 
 
 def test_trigger_only_posts_the_authenticated_internal_webhook() -> None:
     cron = MEDIA["CronJob", "boardgames-media-sync"]
+    assert cron["suspend"] is True
     assert cron["concurrencyPolicy"] == "Forbid"
     job = cron["jobTemplate"]["spec"]
     assert job["backoffLimit"] == 0
@@ -83,7 +72,6 @@ def test_trigger_only_posts_the_authenticated_internal_webhook() -> None:
     assert "'X-Boardgames-Token': os.environ['BOARDGAMES_TOKEN']" in source
     assert "timeout=(5, 1800), allow_redirects=False" in source
     assert "response.status_code != 200" in source
-    assert "boardgames-media-writer" not in str(cron)
 
 
 def test_opt_in_only_adds_the_queue_worker_to_the_optimizer_policy() -> None:

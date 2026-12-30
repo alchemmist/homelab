@@ -1,0 +1,83 @@
+---
+- name: Preflight the existing four commissioned Monori stage writers
+  hosts: socrat-0:socrat-1:socrat-2:socrat-4
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require all four authorities and no unrelated renderer drift
+      ansible.builtin.assert:
+        that:
+          - >-
+            ansible_play_hosts_all | sort ==
+            ['socrat-0', 'socrat-1', 'socrat-2', 'socrat-4']
+          - >-
+            lookup('file', playbook_dir + '/../scripts/public_dns_zone.py',
+            rstrip=false) | hash('sha256') == expected
+      vars:
+        expected: >-
+          ccb8824fd17d281cbe3ff31b9c16f73b552600bc0662dbe9d73fcfab3d75c1ad
+    - name: Read current renderer identity without elevation
+      ansible.builtin.stat:
+        path: /usr/local/libexec/public_dns_zone.py
+        checksum_algorithm: sha256
+      register: current_renderer
+    - name: Stop before writing any host on an unexpected version
+      ansible.builtin.assert:
+        that:
+          - current_renderer.stat.isreg
+          - current_renderer.stat.uid == 0
+          - current_renderer.stat.mode == '0755'
+          - current_renderer.stat.checksum in approved
+      vars:
+        approved:
+          - 5860a3e822aac8b07a6640cbd4f7479b8311aeb20d16031ae4dd67a53c325cb6
+          - ccb8824fd17d281cbe3ff31b9c16f73b552600bc0662dbe9d73fcfab3d75c1ad
+    - name: Verify the existing serial-aware refresh timer
+      ansible.builtin.systemd_service:
+        name: public-dns-refresh.timer
+        state: started
+      check_mode: true
+      register: refresh_timer
+    - name: Require the refresh timer to be active before writing
+      ansible.builtin.assert:
+        that:
+          - refresh_timer.status.ActiveState == 'active'
+    - name: Record this invocation's successful preflight
+      ansible.builtin.set_fact:
+        stage_preflight: true
+
+- name: Apply only the reviewed renderer and verify each ordinary refresh
+  hosts: socrat-0:socrat-1:socrat-2:socrat-4
+  serial: 1
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Verify the full fleet passed before writing a single node
+      ansible.builtin.assert:
+        that:
+          - hostvars[item].stage_preflight | default(false) | bool
+      loop: [socrat-0, socrat-1, socrat-2, socrat-4]
+    - name: Install only the two additional HOME names
+      ansible.builtin.copy:
+        src: ../scripts/public_dns_zone.py
+        dest: /usr/local/libexec/public_dns_zone.py
+        owner: root
+        group: root
+        mode: "0755"
+        backup: true
+    - name: Wait for the active writer timer without restarting DNS
+      ansible.builtin.command:
+        argv:
+          - grep
+          - -Fx
+          - "{{ item }} IN A 109.173.40.247"
+          - /var/lib/public-authoritative-dns/alchemmist.xyz.zone
+      loop: [dev.monori, prestable.monori]
+      register: stage_record
+      until: stage_record.rc == 0
+      retries: 20
+      delay: 6
+      changed_when: false
+      when: not ansible_check_mode
+...
