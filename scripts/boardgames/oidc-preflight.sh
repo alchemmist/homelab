@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -uo pipefail
 
 origin=https://boardgames-dev.socrat.alchemmist.xyz
 base=https://auth.socrat.alchemmist.xyz/application/o
-issuer=$base/boardgames-dev/
+issuer=${base}/boardgames-dev/
 
 fetch() {
   local result
@@ -15,7 +15,7 @@ fetch() {
 
 case "${1:-}" in
   origin)
-    if ! fetch "$origin/" | grep -F 'library.js' >/dev/null; then
+    if ! fetch "${origin}/" | grep -F 'library.js' >/dev/null; then
       echo 'Private origin: check DNS, TLS and the staged library root.' >&2
       exit 1
     fi
@@ -23,7 +23,7 @@ case "${1:-}" in
     ;;
   issuer)
     if ! fetch "${issuer}.well-known/openid-configuration" | jq -es \
-      --arg issuer "$issuer" --arg base "$base" '
+      --arg issuer "${issuer}" --arg base "${base}" '
         length == 1 and (.[0] |
           .issuer == $issuer and
           .authorization_endpoint == ($base + "/authorize/") and
