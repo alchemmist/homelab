@@ -56,3 +56,6 @@ connection failures (five attempts, five seconds apart). A longer outage
 waits for the next scheduled tick. Do not retry incident delivery or agent
 launch at the HTTP node. Incident classification reads up to ten complete
 100-job pages and fails closed on incomplete results.
+
+Before writing the heartbeat, defer to active main Hotfix runs. Release admission
+remains authoritative if a Hotfix starts after the clock check.
