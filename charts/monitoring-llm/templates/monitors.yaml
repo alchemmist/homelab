@@ -1,4 +1,4 @@
-{{- range $monitor := list (dict "name" "muse" "labels" (dict "app" "muse") "port" "http") (dict "name" "vllm" "labels" (dict "app" "vllm") "port" "http") (dict "name" "litellm" "labels" (dict "app.kubernetes.io/instance" "litellm" "app.kubernetes.io/name" "litellm") "port" "http") }}
+{{- range $monitor := list (dict "name" "muse" "labels" (dict "app" "muse") "port" "http") (dict "name" "litellm" "labels" (dict "app.kubernetes.io/instance" "litellm" "app.kubernetes.io/name" "litellm") "port" "http") }}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
@@ -6,6 +6,10 @@ metadata:
   name: monitoring-{{ $monitor.name }}
   labels:
     release: {{ $.Values.prometheusRelease }}
+    {{- if eq $monitor.name "muse" }}
+    # The native Prometheus selector is opt-in. The frozen OTel job only matches app=vllm.
+    homelab.alchemmist.xyz/scrape-owner: retired-legacy-prometheus
+    {{- end }}
 spec:
   selector:
     matchLabels:
@@ -28,19 +32,6 @@ spec:
         credentials:
           name: muse-api
           key: api-key
-      metricRelabelings:
-        - sourceLabels: [__name__]
-          regex: 'llamacpp:requests_processing'
-          targetLabel: __name__
-          replacement: 'vllm:num_requests_running'
-        - sourceLabels: [__name__]
-          regex: 'llamacpp:requests_deferred'
-          targetLabel: __name__
-          replacement: 'vllm:num_requests_waiting'
-        - sourceLabels: [__name__]
-          regex: 'vllm:num_requests_(running|waiting)'
-          targetLabel: model_name
-          replacement: muse-glimmer-1.5-30b
       {{- end }}
       relabelings:
         - targetLabel: job

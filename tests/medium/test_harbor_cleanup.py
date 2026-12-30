@@ -44,7 +44,11 @@ class HarborCleanupTests(unittest.TestCase):
 
     def test_absent_or_changed(self) -> None:
         """Never repeat a write when the artifact vanished or changed."""
-        for item in (None, {**self.old, "id": 2}, {**self.old, "tags": [{"name": "release"}]}):
+        for item in (
+            None,
+            {**self.old, "id": 2},
+            {**self.old, "tags": [{"name": "release"}]},
+        ):
             self.api.reset_mock()
             self.api.side_effect = [self.old, self.error, item]
             self.attempt()
@@ -69,10 +73,39 @@ class HarborCleanupTests(unittest.TestCase):
         api = runpy.run_path(str(SCRIPT))["api"]
         run = Mock(side_effect=["SQLSTATE 40P01\n500", "unknown\n500"])
         with patch.object(
-            Path, "read_text", return_value='{"name":"robot$homelab+agent","secret":"fake"}'
+            Path,
+            "read_text",
+            return_value='{"name":"robot$homelab+agent","secret":"fake"}',
         ):
             api.__globals__["run"] = run
             with pytest.raises(api.__globals__["DeadlockError"]):
                 api("test", "DELETE")
             with pytest.raises(RuntimeError, match="HTTP 500"):
                 api("test", "DELETE")
+
+    def test_masked_deadlock(self) -> None:
+        """Require matching request, artifact and SQLSTATE on a single log line."""
+        api = runpy.run_path(str(SCRIPT))["api"]
+        request = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        path = "spi-triage/artifacts/sha256:" + "1" * 64
+        line = (
+            f'middleware="quota" requestID="{request}" '
+            f'url="/api/v2.0/projects/homelab/repositories/{path}" SQLSTATE 40P01'
+        )
+        response = f"unknown\n500:{request}"
+        with patch.object(
+            Path,
+            "read_text",
+            return_value='{"name":"robot$homelab+agent","secret":"fake"}',
+        ):
+            api.__globals__["run"] = Mock(side_effect=[response, line])
+            with pytest.raises(api.__globals__["DeadlockError"]):
+                api(path, "DELETE")
+            for other in (
+                line.replace(request, "other"),
+                line.replace(path, "other"),
+                line.replace("SQLSTATE", "\nSQLSTATE"),
+            ):
+                api.__globals__["run"] = Mock(side_effect=[response, other])
+                with pytest.raises(RuntimeError, match="HTTP 500"):
+                    api(path, "DELETE")

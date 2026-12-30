@@ -20,8 +20,8 @@
 {{- if and $dev (or .Values.oidc.enabled (hasKey .Values.oidc "onlyUserIds")) }}
 {{- fail "Do not enable production identity on Dev" }}
 {{- end }}
-{{- if and (not $dev) (or (not .Values.oidc.enabled) (hasKey .Values.oidc "onlyUserIds") (ne .Values.oidc.clientId "socrat-monori-prestable")) }}
-{{- fail "Prestable requires dedicated OIDC and normal user admission" }}
+{{- if and (not $dev) (or (not .Values.oidc.enabled) (hasKey .Values.oidc "onlyUserIds") (ne .Values.oidc.clientId "socrat-monori-prestable") (ne .Values.oidc.secretName "monori-prestable-oidc")) }}
+{{- fail "Prestable requires dedicated OIDC without stage-specific admission overrides" }}
 {{- end }}
 {{- range $role := list "front" "back" "sync" }}
 {{- $image := index $.Values.images $role }}
@@ -37,20 +37,20 @@ spec:
     pods: "12"
     persistentvolumeclaims: "2"
     requests.storage: 20Gi
-{{- if $dev }}
 {{- range $role := list "back" "sync" }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: monori-dev-{{ $role }}
-  namespace: monori-dev
+  name: {{ $ns }}-{{ $role }}
+  namespace: {{ $ns }}
   annotations: {argocd.argoproj.io/sync-options: Prune=false}
 spec:
   accessModes: [ReadWriteOnce]
   storageClassName: pg-local-retain
   resources: {requests: {storage: 2Gi}}
 {{- end }}
+{{- if $dev }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -75,7 +75,7 @@ spec:
     - from:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
           podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
-      ports: [{protocol: TCP, port: 8000}]
+      ports: [{protocol: TCP, port: 8001}]
   egress:
     - to: [{podSelector: {matchLabels: {app: monori-back}}}]
       ports: [{protocol: TCP, port: 8000}]

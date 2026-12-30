@@ -24,7 +24,8 @@ test("PR updates the same red Telegram alert, separate runs have separate keys",
 test("clock and guarded voice branch", () => {
   const [clock, child] = build(config);
   assert.equal(clock.nodes[0].parameters.rule.interval[0].minutesInterval, 5);
-  assert.equal(clock.nodes[3].parameters.workflowId, "child");
+  assert.equal(clock.nodes.length, 3);
+  assert.match(clock.nodes[1].parameters.url, /\/clock$/);
   assert.equal(child.connections["Notify or update"].main[0].length, 2);
   const run = (i, data) =>
     Function(
@@ -50,4 +51,23 @@ test("clock and guarded voice branch", () => {
       "={{ JSON.stringify($json.command) }}",
     );
   }
+});
+test("blocked alerts update the original card without voice or session launch", () => {
+  const data = { ...input, phase: "blocked", reason: "path_rejected" };
+  const alert = prepare(data, config).message.alert;
+  assert.equal(
+    alert.fingerprint,
+    prepare(input, config).message.alert.fingerprint,
+  );
+  assert.match(alert.annotations.summary, /Publisher rejected a repair path/);
+  assert.throws(() => prepare({ ...data, reason: "untrusted" }, config));
+  const child = build(config)[1];
+  for (const i of [3, 8])
+    assert.deepEqual(
+      Function(
+        "$",
+        child.nodes[i].parameters.jsCode,
+      )(() => ({ first: () => ({ json: data }) })),
+      [],
+    );
 });

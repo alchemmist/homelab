@@ -1,5 +1,8 @@
 # cert-manager startupapicheck Job: TTL opt-in
 
+> Historical record: the `make manifests` gate was removed in 51a1fb2. Counts, findings and commands below predate that removal and are not runnable today; the remaining offline checks are `python -m ci.quality.charts --schema-inventory` and the focused tests named in each note.
+
+
 `make manifests` reported one `job-ttl-seconds-after-finished` finding under
 `deploy/argocd/apps/cert-manager.yaml`: the standalone `cert-manager-startupapicheck`
 Job set no `ttlSecondsAfterFinished`, so a finished Job object stayed in the

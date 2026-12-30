@@ -27,7 +27,6 @@ STATES = (
     "dry_run",
 )
 PENDING_VIEW = ("processing", "queued", "retry")
-OWNED_PHASES = ("ready", "waiting", "running", "complete")
 QUEUE_HEADER = "X-Queue-Token"
 MIN_QUEUE_TOKEN_CHARS = 32
 MAX_QUEUE_HEADER_CHARS = 128
@@ -53,7 +52,6 @@ CODE_JOB_NOT_FOUND = "JOB_NOT_FOUND"
 CODE_ITEM_CHANGED = "QUEUE_ITEM_CHANGED"
 CODE_NOT_CANCELLABLE = "QUEUE_ITEM_NOT_CANCELLABLE"
 CODE_INVALID_CANCEL_BATCH = "INVALID_QUEUE_CANCEL_BATCH"
-AUDIT_SOURCE = "private-sso-queue-ui"
 
 
 def authorized(headers: Message, token: str) -> bool:
