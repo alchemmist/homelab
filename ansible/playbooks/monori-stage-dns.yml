@@ -33,9 +33,15 @@
           - 5860a3e822aac8b07a6640cbd4f7479b8311aeb20d16031ae4dd67a53c325cb6
           - ccb8824fd17d281cbe3ff31b9c16f73b552600bc0662dbe9d73fcfab3d75c1ad
     - name: Verify the existing serial-aware refresh timer
-      ansible.builtin.command: systemctl is-active public-dns-refresh.timer
-      check_mode: false
-      changed_when: false
+      ansible.builtin.systemd_service:
+        name: public-dns-refresh.timer
+        state: started
+      check_mode: true
+      register: refresh_timer
+    - name: Require the refresh timer to be active before writing
+      ansible.builtin.assert:
+        that:
+          - refresh_timer.status.ActiveState == 'active'
     - name: Record this invocation's successful preflight
       ansible.builtin.set_fact:
         stage_preflight: true
