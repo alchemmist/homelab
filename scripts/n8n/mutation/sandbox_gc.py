@@ -97,12 +97,13 @@ def fixtures(root: Path) -> tuple[int, int]:
                 child = os.open(name, FLAGS, dir_fd=parent)
             except (FileNotFoundError, NotADirectoryError):
                 continue
-            try:
-                n, b = sweep(root / name, child)
-                count += n
-                size += b
-            finally:
-                os.close(child)
+            else:
+                try:
+                    n, b = sweep(root / name, child)
+                    count += n
+                    size += b
+                finally:
+                    os.close(child)
         return count, size
     finally:
         os.close(parent)

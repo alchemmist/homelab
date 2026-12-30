@@ -390,11 +390,6 @@
       "reason": "Internal application only; no direct access to private probes."
     },
     {
-      "application": "boardgames-db",
-      "decision": "infrastructure-covered",
-      "reason": "Inspect CNPG status through Argo CD; no application database credentials."
-    },
-    {
       "application": "boardgames-dev",
       "decision": "no-client",
       "reason": "Internal dev API with manual first sync; no MCP client or direct access to private probes."

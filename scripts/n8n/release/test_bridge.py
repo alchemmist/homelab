@@ -158,7 +158,7 @@ class ReleaseTest(unittest.TestCase):
             "status": "completed",
             "conclusion": "cancelled",
             "path": ".github/workflows/github-release.yml",
-            "head_repository": {"full_name": bridge.pub.REPO},
+            "head_repository": {"full_name": publisher.REPO},
             "created_at": "2026-01-01T00:00:00Z",
             "head_sha": "a" * 40,
         }

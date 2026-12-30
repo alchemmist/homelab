@@ -302,3 +302,15 @@ now validates and selects a fallback profile after transient provider failures.
 Only `release_bridge.py` in the `release-bridge` ConfigMap and the Deployment's
 `code-sha` differ. Both annotations match independently hashed sources. Routes,
 TLS, OIDC, RBAC, network policies and all other fields are unchanged.
+
+## Release bridge lint corrections and Socrat Bot promotion
+
+The OpenHands render moves from `2da35f4f43b4` to `36575b13b955`. Restoring
+only `release_bridge.py` in the release-bridge ConfigMap and the matching
+Deployment pod-template `code-sha` annotation reproduces the previous render.
+The clock still checks outstanding releases before reading main, and voice
+announcement remains conditional on the journal flag.
+
+The Socrat Bot render moves from `aba9b7eb5afa` to `2b2a4e6ec0ce` after
+`10b66a534`. Reversing the promoted image digest and source tag in the
+render reproduces the previous digest. Neither change alters the routes.
