@@ -51,15 +51,9 @@ def test_archive_and_access_contract() -> None:
     assert spec["affinity"]["podAntiAffinityType"] == "required"
     assert not spec["enableSuperuserAccess"]
     assert spec["bootstrap"]["initdb"]["secret"]["name"] == "boardgames-prod-migrate-db"
-    assert (
-        spec["managed"]["roles"][0]["passwordSecret"]["name"]
-        == "boardgames-prod-api-db"
-    )
+    assert spec["managed"]["roles"][0]["passwordSecret"]["name"] == "boardgames-prod-api-db"
     policy = objects["NetworkPolicy"]["spec"]
-    assert (
-        policy["podSelector"]["matchLabels"]["cnpg.io/cluster"]
-        == db["metadata"]["name"]
-    )
+    assert policy["podSelector"]["matchLabels"]["cnpg.io/cluster"] == db["metadata"]["name"]
     client = policy["ingress"][1]["from"][1]["podSelector"]
     assert client["matchLabels"]["app.kubernetes.io/part-of"] == "boardgames-prod"
     assert client["matchExpressions"][0]["values"] == [
