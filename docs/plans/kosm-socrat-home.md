@@ -74,9 +74,8 @@ its configuration. Disabling or removing Harbor stops reconciliation of
 its objects and leaves the registry claim in place. Renaming a component
 can create new resources and leaves the old claim in place. Ownership
 transfer requires a separate handoff. The migration and rollback verify
-that the Bound `harbor/harbor-registry` claim retains its original UID
-and bound volume. Deleting a claim or its data requires a separate
-operator action.
+that the Bound `harbor/harbor-registry` claim reports the same UID and
+volume name. Verify registry data separately from the claim identity.
 
 ## Verify the handoff
 

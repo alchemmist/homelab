@@ -371,8 +371,11 @@ def check_platform_lock(root: Path) -> None:
         if not name or Path(name.decode()).name == "kosm.lock":
             continue
         path = root / name.decode()
-        if path.is_symlink() or not path.is_file():
+        if not path.exists() and not path.is_symlink():
             continue
+        if path.is_symlink() or not path.is_file():
+            msg = "Platform lock input must be a regular file"
+            raise ValueError(msg)
         data = inside(root, path).read_bytes()
         fingerprint.update(
             str(len(name)).encode() + b":" + name + b":" + str(len(data)).encode() + b":"
