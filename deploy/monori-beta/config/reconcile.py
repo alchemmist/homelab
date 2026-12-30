@@ -29,7 +29,7 @@ class Head(TypedDict):
 class Base(TypedDict):
     """Pull-request base payload naming the target repository."""
 
-    repo: Repo
+    repo: NotRequired[Repo | None]
 
 
 class Pull(TypedDict):
@@ -44,7 +44,7 @@ class ClosedPull(TypedDict):
     """One pull request as served by the single-pull endpoint."""
 
     state: str
-    base: Base
+    base: NotRequired[Base | None]
 
 
 class ServiceMetadata(TypedDict):
@@ -265,7 +265,9 @@ def cleanup_previews(existing: dict[str, KubeItem], opened: set[str]) -> None:
             "ClosedPull",
             github_pulls(f"/{name.split('-')[-1]}"),
         )
-        if record["state"] == "closed" and record["base"]["repo"]["full_name"] == REPO:
+        base = record.get("base")
+        repo = base.get("repo") if base else None
+        if record.get("state") == "closed" and repo and repo.get("full_name") == REPO:
             kube(
                 "/" + name,
                 "DELETE",

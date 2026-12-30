@@ -129,7 +129,7 @@ def test_only_cleanup_rate_limits_defer_deletion() -> None:
 def test_preview_cleanup_on_merge_only_after_confirmation() -> None:
     """Merge needs no grace period, but reopened and foreign PRs must survive."""
     cleanup = runpy.run_path("deploy/monori-beta/config/reconcile.py")["cleanup_previews"]
-    services = {f"monori-pr-{i}": {"metadata": {"uid": str(i)}} for i in range(1, 5)}
+    services = {f"monori-pr-{i}": {"metadata": {"uid": str(i)}} for i in range(1, 7)}
     kube = MagicMock()
     merged = {
         "state": "closed",
@@ -138,6 +138,8 @@ def test_preview_cleanup_on_merge_only_after_confirmation() -> None:
     }
     pulls = MagicMock(
         side_effect=[
+            {**merged, "base": None},
+            {**merged, "base": {"repo": None}},
             merged,
             {**merged, "state": "open", "merged_at": None},
             {**merged, "base": {"repo": {"full_name": "other/monori"}}},
@@ -148,4 +150,4 @@ def test_preview_cleanup_on_merge_only_after_confirmation() -> None:
         patch("pathlib.Path.is_file", return_value=True),
     ):
         cleanup(services, {"monori-pr-4"})
-    kube.assert_called_once_with("/monori-pr-1", "DELETE", {"preconditions": {"uid": "1"}})
+    kube.assert_called_once_with("/monori-pr-3", "DELETE", {"preconditions": {"uid": "3"}})
