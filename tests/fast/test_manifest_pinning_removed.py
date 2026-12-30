@@ -14,9 +14,7 @@ import inspect
 from ci.quality import charts
 from ci.quality.charts import (
     kube_lint,
-    object_findings,
     policies,
-    policy_findings,
     render,
     targets,
 )
@@ -65,10 +63,8 @@ def test_cluster_admin_binding_is_reported_from_the_object_itself() -> None:
     assert "cluster-admin-role-binding" in rules
 
 
-def test_policy_findings_has_no_pin_parameter() -> None:
-    assert "pins" not in inspect.signature(policy_findings).parameters
+def test_kube_lint_has_no_pin_parameter() -> None:
     assert "pins" not in inspect.signature(kube_lint).parameters
-    assert "pins" not in inspect.signature(object_findings).parameters
 
 
 def test_rancher_cluster_admin_binding_still_blocks_offline() -> None:

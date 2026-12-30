@@ -208,8 +208,8 @@ byte-identical outside those script bodies:
 - n8n release render,
   5e1f726a4757ae3697d352f5543759aef6cea32d7f8ef2b23b73f30e767043c6 ->
   22150d817dab36ec38c2ee28d8c66607b6fc99fedfc3dd72a6591a6545fcc4d9
-  (n8n_fixture.py; n8n-otel-log-bridge ConfigMap only, chart copy
-  byte-identical to scripts/n8n-otel-log-bridge.py)
+  (n8n_fixture.py; n8n-otel-log-bridge ConfigMap only,
+  charts/n8n/scripts/n8n-otel-log-bridge.py is the sole source)
 
 Owners, aliases, hosts, routes, services and refusal codes are unchanged;
 membership/bridge/probe behavior tests pass byte-identically.

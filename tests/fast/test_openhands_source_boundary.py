@@ -17,7 +17,6 @@ from ci.quality.common import command
 
 ROOT = Path(__file__).resolve().parents[2]
 VOLUME_FIELD_COUNT = 2
-BACKUP_DEADLINE_SECONDS = 2400
 IMAGE = (
     "ghcr.io/openhands/agent-canvas:1.60.0@sha256:"
     "79aa3f1fc18b0dce1d21f075e57c7530ab8fd790ec9b1d68c5388a9cbdb54d1b"
