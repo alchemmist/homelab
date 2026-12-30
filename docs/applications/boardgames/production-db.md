@@ -44,3 +44,20 @@ without credentials before proposing the production API. Keep covers disabled.
 If verification fails, stop before onboarding clients. Preserve the running cluster,
 archive, Secrets, backup resources and volumes; do not prune or reset the archive.
 Revert only the registration after confirming resource retention with the operator.
+
+## Internal API candidate
+
+The [production API chart](../../../charts/boardgames-api) is disabled and not
+registered with Argo CD. It pins the image rehearsed in dev but has an independent
+release lifecycle. After recovery acceptance, copy only the public `ca.crt` into
+`boardgames-prod-postgres-ca`. Check both role Secrets against the writer hostname
+and confirm the live digest matches the reviewed release. Register the API as a
+separate manual application in `boardgames`. A full sync installs network policy,
+then runs `alembic upgrade head` before starting one Recreate replica. Do not retry
+an uncertain migration without checking hook history and `alembic_version`.
+
+From a disposable client labelled `boardgames-prod-client=smoke`, verify `/healthz`,
+`/readyz` and `/metrics` on `http://boardgames-api:8080`. Verify an unrelated pod
+cannot reach either the API or PostgreSQL. Remove the smoke client. No public
+route, n8n access, writer identity or cover routes are enabled. Roll back only to a
+schema-compatible digest; preserve data and never downgrade automatically.
