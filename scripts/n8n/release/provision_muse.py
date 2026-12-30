@@ -3,9 +3,12 @@
 import base64
 import json
 import subprocess
+import sys
 import urllib.request
 
-NAME = "openhands-release-muse"
+FALLBACK = sys.argv[1:] == ["--fallback"]
+MODEL = "v-deepseek-uc" if FALLBACK else "muse-turbo"
+NAME = "openhands-release-deepseek" if FALLBACK else "openhands-release-muse"
 
 
 def kube(ns: str, *args: str, data: bytes | None = None) -> bytes:
@@ -40,6 +43,7 @@ def api(path, body=None):
         return json.load(r)
 
 
+model = sys.argv[1]
 token = sys.stdin.read().strip()
 base = "http://litellm.llm.svc.cluster.local:4000/v1"
 with urllib.request.urlopen(
@@ -49,9 +53,9 @@ with urllib.request.urlopen(
     timeout=10,
 ) as r:
     models = {x["id"] for x in json.load(r)["data"]}
-if models != {"muse-turbo"}:
+if models != {model}:
     raise RuntimeError("Unexpected model scope")
-name = "monori-release-muse-turbo"
+name = "monori-release-" + model
 before = api("agent-profiles")["active_agent_profile_id"]
 connections = [x for x in api("llm/provider-connections") if x["display_name"] == name]
 if not connections:
@@ -64,19 +68,19 @@ if not connections:
 [c] = connections
 if not any(x["name"] == name for x in api("profiles")["profiles"]):
     llm = dict(
-        model="openai/muse-turbo",
+        model="openai/" + model,
         provider_connection_id=c["id"],
         base_url=base,
         api_mode="chat",
         native_tool_calling=True,
-        max_input_tokens=90000,
+        max_input_tokens=16384 if model == "v-deepseek-uc" else 90000,
         max_output_tokens=8192,
         num_retries=2,
         timeout=1800,
     )
     api("profiles/" + name, dict(llm=llm, include_secrets=False))
 if not any(
-    x["name"] == name and x["model"] == "openai/muse-turbo"
+    x["name"] == name and x["model"] == "openai/" + model
     for x in api("profiles")["profiles"]
 ):
     raise RuntimeError("Model drift")
@@ -101,7 +105,7 @@ if (
     or api("agent-profiles")["active_agent_profile_id"] != before
 ):
     raise RuntimeError("Profile drift")
-print("Verified scoped muse-turbo model, release agent and unchanged default")
+print("Verified scoped", model, "model, release agent and unchanged default")
 """
 
 
@@ -123,7 +127,8 @@ def main() -> None:
             data=json.dumps(
                 {
                     "key_alias": NAME,
-                    "models": ["muse-turbo"],
+                    "models": [MODEL],
+                    "rpm_limit": 12,
                     "max_parallel_requests": 1,
                 }
             ).encode(),
@@ -150,6 +155,7 @@ def main() -> None:
             "python",
             "-c",
             CANVAS,
+            MODEL,
             data=key.encode(),
         )
         .decode()

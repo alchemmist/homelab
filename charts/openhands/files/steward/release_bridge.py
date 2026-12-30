@@ -39,7 +39,6 @@ def rows(value: object) -> list[Doc]:
     return [doc(row) for row in value]
 
 
-PROFILE = "monori-release-muse-turbo"
 BRANCH = "release-fix-"
 JOURNAL = "issues/852"
 CLOCK = "issues/853"
@@ -62,13 +61,19 @@ def canvas(path: str, body: Doc | None = None) -> Doc:
         return doc(json.load(r))
 
 
-def profile() -> str:
+def profile(*, fallback: bool = False) -> str:
     """Refuse to silently fall back to another model."""
-    [p] = [p for p in rows(canvas("agent-profiles")["profiles"]) if p["name"] == PROFILE]
-    check(p["llm_profile_ref"] == PROFILE)
+    model = "v-deepseek-uc" if fallback else "muse-turbo"
+    name = "monori-release-" + model
+    [p] = [p for p in rows(canvas("agent-profiles")["profiles"]) if p["name"] == name]
+    check(p["llm_profile_ref"] == name)
+    details = doc(canvas("agent-profiles/" + name)["profile"])
+    check(details["llm_profile_ref"] == name)
+    check({t["name"] for t in rows(details["tools"])} == {"terminal", "file_editor"})
+    check(not any(details.get(k) for k in ("secret_refs", "mcp_server_refs", "integration_refs")))
     check(
         any(
-            m["name"] == PROFILE and m["model"] == "openai/muse-turbo"
+            m["name"] == name and m["model"] == "openai/" + model
             for m in rows(canvas("profiles")["profiles"])
         )
     )
@@ -295,7 +300,7 @@ def identity(run: int, phase: str) -> str:
     )
 
 
-def launch(state: Doc, key: str | None = None) -> Doc:
+def launch(state: Doc, key: str | None = None, *, fallback: bool = False) -> Doc:
     """Create at most one Canvas conversation per stage, even after a lost response."""
     run = cast("int", state["run"])
     phase = cast("str", state["phase"])
@@ -365,7 +370,7 @@ def launch(state: Doc, key: str | None = None) -> Doc:
         {
             "conversation_id": cid,
             "workspace": {"working_dir": "/home/openhands/workspace/release-repair"},
-            "agent_profile_id": profile(),
+            "agent_profile_id": profile(fallback=fallback),
             "autotitle": False,
             "max_iterations": 300,
             "initial_message": {
@@ -459,7 +464,7 @@ def retry_attempts(state: Doc, phase: str) -> Doc | None:
             if exc.code != HTTPStatus.NOT_FOUND:
                 raise
             if journal() == state:
-                launch(dict(state, phase=phase), key)
+                launch(dict(state, phase=phase), key, fallback=failures % 2 == 1)
             return None
         if session["execution_status"] not in ("finished", "error", "stopped"):
             return None
