@@ -11,8 +11,11 @@ workflow snapshots and child execution IDs; never export credentials.
 
 Do not change the mode alone: startup requires a licensed multi-main
 configuration in queue mode. Verify entitlement and worker connectivity
-before a platform migration. A single scheduler would reduce availability
-for unrelated workflows and needs a platform decision.
+before a platform migration. The emergency configuration runs one main with Recreate and keeps both
+nodes eligible. This trades seamless main upgrades for a single scheduler.
+Do not scale out until licensed leader election is verified. After scaling
+in, verify the surviving process executes the current graph, not just that
+the API returns the current definition.
 
 ## Historical 28 Nov — intended multi-main queue configuration
 

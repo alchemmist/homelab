@@ -17,7 +17,7 @@ if not ONBOARD.exists():
     ONBOARD = REPO / "deploy" / "platform" / "redis-common" / "onboard-n8n.py"
 CONSUMER_NET = REPO / "deploy" / "platform" / "redis-common" / "resources" / "consumer-net.yaml"
 
-MAIN_REPLICA_COUNT = 2
+MAIN_REPLICA_COUNT = 1
 N8N_NETPOL_ENTRIES = 2
 
 Document = dict[str, object]
@@ -118,18 +118,14 @@ class N8nQueueMultimain(unittest.TestCase):
             http_get = cast("Document", probe_doc["httpGet"])
             assert http_get["port"] == "healthcheck"
 
-    def test_multimain_topology(self) -> None:
-        """Verify the multi-main topology drops the node-local PVC.
-
-        A node-local PVC cannot host two mains; queue mode uses
-        emptyDir instead.
-        """
+    def test_single_scheduler_topology(self) -> None:
+        """Keep one scheduler with two eligible nodes and no overlapping rollout."""
         enabled = render([])
         main = _main(enabled)
         main_doc = cast("Document", main["spec"])
         assert main_doc["replicas"] == MAIN_REPLICA_COUNT
         strategy = cast("Document", main_doc["strategy"])
-        assert strategy["type"] == "RollingUpdate"
+        assert strategy["type"] == "Recreate"
         spec = _pod_spec(main)
         affinity = cast("Document", spec["affinity"])
         anti_aff = cast("Document", affinity["podAntiAffinity"])
