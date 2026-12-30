@@ -30,6 +30,9 @@ spec:
     metadata:
       labels: {maintenance: monori-schema}
     spec:
+      {{- if .Values.statefulRecreate }}
+      nodeSelector: {kubernetes.io/hostname: {{ required "statefulNodeName is required" .Values.statefulNodeName | quote }}}
+      {{- end }}
       restartPolicy: Never
       automountServiceAccountToken: false
       {{- with .Values.imagePullSecrets }}
@@ -41,6 +44,9 @@ spec:
       containers:
         - name: migrate
           image: {{ $image }}
+          {{- if contains "@sha256:" $image }}
+          imagePullPolicy: IfNotPresent
+          {{- end }}
           command: [/app/.venv/bin/python, -c]
           args:
             - |

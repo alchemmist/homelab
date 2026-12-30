@@ -62,6 +62,8 @@ def test_stage_boundaries(stage: str) -> None:
         else "MONORI_OIDC" not in result
     )
     if stage == "dev":
+        [schema] = [doc for doc in manifests if doc["metadata"]["name"] == "monori-schema"]
+        assert schema["spec"]["template"]["spec"]["nodeSelector"] == workloads[0]["nodeSelector"]
         assert "ledger-dev" in result
         assert "monori_dev" in result
         assert "monori-pg-migrator" in result
@@ -118,7 +120,11 @@ def test_release_schema_request(tmp_path: Path) -> None:
     [job] = [r for r in changes if r["kind"] == "Job"]
     assert job["metadata"]["name"] == "monori-schema"
     assert job["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PreSync"
-    [container] = job["spec"]["template"]["spec"]["containers"]
+    pod = job["spec"]["template"]["spec"]
+    node = yaml.safe_load(values.read_text())["statefulNodeName"]
+    assert pod["nodeSelector"] == {"kubernetes.io/hostname": node}
+    [container] = pod["containers"]
+    assert container["imagePullPolicy"] == "IfNotPresent"
     assert container["image"] == "harbor.socrat.alchemmist.xyz/monori/monori@" + request["digest"]
     for stage in ("dev", "prestable"):
         stage_cmd = stage_args(stage)
