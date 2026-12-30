@@ -150,6 +150,27 @@ class ReleaseTest(unittest.TestCase):
             else:
                 self.fail("Unsafe path accepted")
 
+    def test_incident_only_for_failed_check_even_after_fast_cancel(self) -> None:
+        """Never interpret an operator cancellation alone as a broken check."""
+        run = {"id": 71, "status": "completed", "conclusion": "cancelled",
+               "path": ".github/workflows/github-release.yml", "head_repository": {"full_name": bridge.pub.REPO},
+               "created_at": "2026-01-01T00:00:00Z", "head_sha": "a" * 40}
+        page = {"workflow_runs": [run]}
+        with (
+            patch.object(bridge, "journal", return_value={"resolved": 70}),
+            patch.object(bridge, "api") as api,
+            patch.object(bridge, "save") as save,
+        ):
+            for name, result in [("Web coverage", "cancelled"), ("production-maintenance", "failure")]:
+                api.side_effect = [page, {"total_count": 1, "jobs": [{"name": name, "conclusion": result}]}]
+                self.assertTrue(bridge.incident()["idle"])
+            save.assert_not_called()
+            api.side_effect = [page, {"total_count": 1, "jobs": [{"name": "Web coverage", "conclusion": "failure"}]}, []]
+            self.assertEqual(bridge.incident()["run"], 71)
+            state = save.call_args.args[0]
+            self.assertEqual(state["phase"], "fix")
+            self.assertTrue(bridge.tick(state)["idle"])
+
     def test_clock_never_reads_main_during_release(self) -> None:
         """A busy lock includes queued jobs and environment soak waits."""
         for status in ("queued", "requested", "waiting", "pending", "in_progress", "unknown"):

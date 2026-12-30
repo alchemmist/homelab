@@ -10,11 +10,16 @@ replace or cancel it. A failed or cancelled SHA requires an explicit manual
 retry or a new candidate. There is no separate watchdog or train workflow.
 
 Install only the clock with `python3 scripts/n8n/release/install.py 7ABuDt86hgzrEh7d`
-after comparing live nodes, connections and settings. Keep the incident child
-inactive. Do not edit the heartbeat or close #852 or #853. To pause new
+after comparing live nodes, connections and settings. Install the incident child first with `--incident-only PdlHR32OIRaxyFnQ`. Do not edit the heartbeat or close #852 or #853. To pause new
 admissions deactivate the clock; to stop a rollout cancel its Release run.
 
-The remaining incident procedures are historical and not called by the clock.
+After checking admission, the clock calls `/incident`. Only a failed code check
+in a terminal run can create a repair. This includes fail-fast cancellations
+with actual failed jobs but not a manual cancellation alone. The bridge records
+the SHA and run in #852 and reuses a deterministic Canvas session. A published
+PR ends authoring, not CI or review; verify the diff and checks before merging.
+`resolved` is the consumed incident cursor, not a claim that CI passed. Terminal
+blockers retain their explanation and release the cursor for future incidents.
 
 ## Canvas model
 
@@ -22,7 +27,7 @@ The remaining incident procedures are historical and not called by the clock.
 
 ## Blocked repairs
 
-Install the incident child first (`install.py --incident-only <existing-id>`), then reconcile the chart after review. The clock stays unchanged. `blocked` is a notification, never a journal phase or launch command. A terminal Canvas `FinishAction` may report `OUTCOME: infrastructure`, `OUTCOME: path_rejected` or `OUTCOME: publisher` on its first line to stop retries. Only mapped reasons leave the bridge. `published` never proves success: GitHub must show the expected PR or ready state. Missing markers and `unresolved` keep the existing retry budget. A journal comment deduplicates notification attempts, not confirmed Telegram delivery. Inspect the referenced run and session before recovery; do not reset the journal. An operator can publish the verified fix as a draft on the expected branch; the watchdog then advances to review.
+Install the incident child first (`install.py --incident-only <existing-id>`), then reconcile the chart after review. The clock stays unchanged. `blocked` is a notification, never a journal phase or launch command. A terminal Canvas `FinishAction` may report `OUTCOME: infrastructure`, `OUTCOME: path_rejected` or `OUTCOME: publisher` on its first line to stop retries. Only mapped reasons leave the bridge. `published` never proves success: GitHub must show the expected PR or ready state. Missing markers and `unresolved` keep the existing retry budget. A journal comment deduplicates notification attempts, not confirmed Telegram delivery. Inspect the referenced run and session before recovery; do not reset the journal. Do not publish on behalf of the agent as evidence of an autonomous repair.
 
 For Canvas `error` sessions the bridge reads the latest `ConversationErrorEvent`
 via GET `events/search`. Transient LLM service, timeout, connection and rate
