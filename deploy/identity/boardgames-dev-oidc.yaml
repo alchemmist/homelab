@@ -1,0 +1,52 @@
+---
+version: 1
+metadata:
+  name: Socrat Boardgames dev pilot
+entries:
+  - model: authentik_core.group
+    id: testers
+    identifiers: {name: app-boardgames-dev-tester}
+    attrs:
+      is_superuser: false
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider
+    identifiers: {name: homelab-boardgames-dev}
+    attrs:
+      client_id: socrat-boardgames-dev
+      client_type: confidential
+      grant_types: [authorization_code]
+      sub_mode: user_uuid
+      issuer_mode: per_provider
+      access_token_validity: minutes=5
+      authentication_flow: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      authorization_flow: !Find
+        - authentik_flows.flow
+        - [slug, default-provider-authorization-explicit-consent]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      signing_key: !Find
+        - authentik_crypto.certificatekeypair
+        - [name, authentik Self-signed Certificate]
+      redirect_uris:
+        - matching_mode: strict
+          url: https://boardgames-dev.socrat.alchemmist.xyz/api/auth/callback
+      property_mappings:
+        - !Find
+          - authentik_providers_oauth2.scopemapping
+          - [managed, goauthentik.io/providers/oauth2/scope-openid]
+  - model: authentik_core.application
+    id: boardgames
+    identifiers: {slug: boardgames-dev}
+    attrs:
+      name: Boardgames dev
+      provider: !KeyOf provider
+      policy_engine_mode: all
+      meta_launch_url: blank://blank
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf boardgames
+      group: !KeyOf testers
+      order: 0
+    attrs:
+      enabled: true
+      failure_result: false
+...
