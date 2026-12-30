@@ -19,7 +19,7 @@ correctly with the pinned vLLM release. Do not send images or advertise vision.
 
 `charts/vllm` owns the gate and one loopback engine on socrat-0. Keep the
 separate legacy `vllm` deployment at zero. The primary server uses Marlin,
-DFlash with seven speculative tokens, decode graphs and FP8 KV storage. The
+DFlash with seven speculative tokens, decode graphs, FlashAttention and BF16 KV storage. The
 API permits a maximum sequence length of 131,072; this is not a latency or
 accuracy guarantee. The offline 8K speed test used different cache settings.
 Do not treat prompt copying or repeated prompts as fresh decode measurements.

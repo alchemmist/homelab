@@ -125,7 +125,8 @@ def test_vllm_backend() -> None:
     args = backend["args"]
     assert not spec["enableServiceLinks"]
     assert args[args.index("--host") + 1] == "127.0.0.1"
-    assert float(args[args.index("--gpu-memory-utilization") + 1]) <= 0.84
+    assert float(args[args.index("--gpu-memory-utilization") + 1]) <= 0.89
+    assert args[args.index("--attention-backend") + 1] == "FLASH_ATTN"
     assert args[args.index("--port") + 1] == "8001"
     assert json.loads(args[args.index("--speculative-config") + 1]) == {
         "method": "dflash",
