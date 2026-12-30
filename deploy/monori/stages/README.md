@@ -2,8 +2,13 @@
 
 `monori-foundation` creates three isolated namespaces and a single-instance
 Dev database. `monori-dev` syncs through Argo with no public Ingress while
-`internalOnly` is true. Prestable remains outside the recursive application
-root, and its reserved namespace denies all ingress and egress. The chart renders three workloads with the same immutable
+`internalOnly` is true. Both applications are registered under `deploy/argocd/apps/`.
+Prestable is registered for comparison only: `OutOfSync` with missing resources
+is expected until commissioned. Do not manually sync the baseline. Its reserved
+namespace denies all traffic and its values suppress the public Ingress.
+After verifying the credentials, policy and shared schema below, replace the
+baseline with the verified candidate and enable automated sync without pruning
+in the same reviewed change. Do not treat registration as deployment. The chart renders three workloads with the same immutable
 pins. Each stage has its own namespace, ingress, TLS, service account, claims,
 application keys and secret references. The initial pins are a rendering
 baseline, not proof of a release. Update all three from one verified manifest.

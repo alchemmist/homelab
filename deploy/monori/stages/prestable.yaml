@@ -1,5 +1,6 @@
 ---
 releaseStage: prestable
+internalOnly: true
 host: prestable.monori.alchemmist.xyz
 publicWebHost: prestable.monori.alchemmist.xyz
 tlsSecret: monori-prestable-tls
