@@ -14,7 +14,6 @@ import time
 from collections.abc import Callable
 from typing import Protocol, cast
 
-DISPATCH_URL = "http://n8n.automation.svc.cluster.local/webhook/spi-incident-triage-dispatch"
 _DISPATCH_HOST = "n8n.automation.svc.cluster.local"
 _DISPATCH_PORT = 80
 _DISPATCH_PATH = "/webhook/spi-incident-triage-dispatch"
@@ -65,6 +64,7 @@ class Dispatcher:
         self.store = store
         self.token = token
         self.enabled = enabled
+        self.publish: Callable[[str], None] | None = None
         self.post = post or self._post
         self.busy = busy or (lambda: False)
         self.wake = threading.Event()
@@ -126,6 +126,8 @@ class Dispatcher:
             return None
         reservation, deadline = cast("_StoreContract", self.store).reserve_dispatch()
         if reservation:
+            if self.publish is not None:
+                self.publish(reservation)
             self._dispatch_reserved()
             return 0
         return deadline

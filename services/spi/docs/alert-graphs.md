@@ -250,3 +250,122 @@ commit to avoid an automatic stateful release, then dispatch this existing CI
 workflow with the explicit stateless target. Its full native constrained tests
 and protected publication environment still apply. Do not manually override live
 images, invoke a stateful target as a shortcut, or bypass environment approval.
+
+## Private checkpoint format (staged, not enabled)
+
+`GraphCheckpoints` targets `spi-evidence/spi-checkpoints/v1/<event_key>/capture`
+and `spi-evidence/spi-checkpoints/v1/<event_key>/<render_digest>`. Both identifiers
+are lowercase SHA-256 hex. Neither key is under the published `spi/v1/` prefix.
+Do not expand the evidence reader, console reader or existing writer grants.
+Before use, require a dedicated worker identity limited to GetObject and PutObject
+on the checkpoint prefix. Verify conditional creation, private transport, missing
+object semantics and negative access for the evidence identities on an isolated
+fixture. A denied read must not be interpreted as a missing checkpoint.
+
+Each object starts with 32 raw SHA-256 bytes over the ASCII object key (without
+bucket or leading slash) followed by the remaining payload. Capture payloads start with one LF
+and the exact canonical `capture.json` bytes. The timestamp slot is empty:
+`observed_at` comes only from the JSON. PNG payloads start with a required
+UTC ISO timestamp, one LF and the exact PNG bytes. This timestamp preserves
+the historical `collected_at` computed from
+file mtime, not the upload time. A mismatch is a conflict, not an overwrite.
+The checksum detects corruption or misplacement, not malicious writes.
+
+The production worker still uses its PVC. Backfill, independent readback of
+all bytes and timestamps, final reconciliation with writes quiesced, and a
+reviewed runtime switch must precede detaching the volume. Keep the original
+claim. Never expose these objects through evidence links or the public gateway.
+
+### Historical checkpoint transfer (library only)
+
+`graph_backfill.inventory(path)` validates the entire service-owned graph
+spool without changing permissions or following event or file symlinks.
+Use only a trusted, read-only mount with trusted parent directories and
+the worker's UID and GID. Capture-only events are valid. Missing captures,
+unknown files, hard links, nonregular files, invalid images and empty
+inventories stop the operation. Only one event directory is opened at a time.
+The inventory retains per-object metadata, not image bodies. Treat the
+inventory, digest and exceptions as private; never log source paths or bytes.
+
+A separately approved runner must record `digest(entries)` alongside the
+source PVC UID, snapshot identity, revision and counts in a private receipt.
+Check an independent backup and quiesce writes before the final transfer.
+Pass that reviewed digest as `expected` to `transfer` with an isolated
+`GraphCheckpoints` client. The module has no credentials, CLI or startup hook.
+It does not replace the required IAM, transport and recovery reviews.
+
+- `mode="copy"` recomputes the inventory before writing, compares each
+  item again before conditional creation and verifies bytes and timestamps
+  via a separate read. Original observation records are copied first.
+- `mode="verify"` uses only reads. Run it independently with the same
+  receipt. Both modes rescan the source before returning success. This
+  verifies the specified references, not the absence of other bucket keys.
+- A mismatch or interrupted copy can leave a verified subset in storage.
+  Stop, retain both sides and inspect private receipts before resuming.
+  Never regenerate the expected digest to bypass a difference. A successful
+  scan is not a write lock, deletion authorization or runtime acceptance.
+
+### Operator runner for private snapshots
+
+`graph_migration` is an explicit operator command, never run by the worker.
+It does not export the PVC or establish a tunnel. Work only on a trusted
+operator machine with encrypted storage. Use a reviewed, quiesced read-only
+snapshot and a separately restored private backup with original PNG mtimes.
+Verify PVC UID, snapshot provenance, independent storage and the merged
+revision separately: the receipt binds supplied values, not Kubernetes API
+attestations. Use absolute physical paths, trusted parents, owner-only 0700
+roots and receipt directory, 0600 files. Nested filesystems are rejected;
+same-device bind mounts cannot be distinguished by device number. Inspect
+mounts independently. Never place private material in the checkout.
+
+From `services/spi/backend`, first run without network access:
+
+```sh
+python3 -B -m graph_migration --source "$SNAPSHOT" --receipt "$PRIVATE/receipt.json" \
+  --pvc-uid "$PVC_UID" --snapshot-id "$SNAPSHOT_ID" --revision "$MERGED_SHA"
+```
+
+Use the immutable snapshot identifier from the independently reviewed source
+record, not a mutable mount path. The receipt binds `snapshot_id` alongside
+PVC UID and revision. Copy and verify reject a different ID even if the bytes
+match. Receipts without an ID are not accepted. Review counts, total bytes
+and digest privately against the source. Never
+replace a receipt on mismatch. After separate approval use only a dedicated
+operator host with a fresh, exclusive loopback `kubectl --context Socrat`
+port-forward to the verified RustFS pod on `127.0.0.1:19000` to port 9000.
+Reject an occupied port or changed pod UID. Keep the tunnel under supervision
+throughout; abort on any disconnect. The operator client signs the fixed
+service Host but connects only to this loopback port. SigV4 is not encryption;
+the trusted tunnel and local host are part of the confidentiality boundary.
+
+Repeat the same command with `--mode copy --backup "$RESTORED"` and `--identity`
+pointing at `"$CHECKPOINT_DIR"`. The identity directory must contain the dedicated
+`checkpoint-credentials.json` and `checkpoint-journal.json` only, copied
+privately from the operator inventory. Never stage foundation credentials.
+The copy requires a distinct matching backup tree. Run a separate process
+with `--mode verify --identity "$CHECKPOINT_DIR"` and the same receipt.
+No network calls occur during inventory. Verification makes no PUT requests.
+A partial run does not authorize cutover; keep the PVC and verify any later
+delta under a separate reviewed receipt before switching the worker.
+
+### Worker checkpoint selection (default PVC)
+
+`SPI_GRAPH_CHECKPOINT_BACKEND` defaults to `pvc`. The opt-in `rustfs`
+backend requires PostgreSQL, S3 evidence publication and a distinct
+`/graph-checkpoints/credentials.json` projected credential. Startup checks
+both credential pairs before job recovery. A missing, malformed or reused
+identity is not permission to fall back to disk. The worker reopens the
+projected credential when selecting a store, so a failed rotation also
+cannot redirect private bytes to the evidence writer.
+
+The remote path preserves the original two-field reference, reads the saved
+observation before resolving a graph, and reuses a stored PNG and collection
+time without another render. Only a missing object during capture allows
+creation. Reading a missing published reference is an integrity failure.
+Checkpoint RPCs have a five-second cap and respect earlier collection deadlines.
+Storage errors are worker failures rather than optional renderer gaps.
+
+This code does not activate the backend. Require a reviewed confidential
+transport, private credential delivery, a verified final snapshot and an
+idle cutover before selecting it. Do not select `pvc` again after new remote
+writes without first reconciling all new references, bytes and timestamps.

@@ -123,10 +123,11 @@ def prepare(template: Snapshot, runtime: Snapshot) -> Snapshot:
 
 HOME_AUTHORITIES = (
     "alchemmist.xyz",
+    "antropophag.ru",
     "argocd.socrat.alchemmist.xyz",
     "auth.socrat.alchemmist.xyz",
     "bot.socrat.alchemmist.xyz",
-    "canary.apps.socrat.alchemmist.xyz",
+    "canary.kosm.socrat.alchemmist.xyz",
     "cats.alchemmist.xyz",
     "chat.alchemmist.xyz",
     "fq.alchemmist.xyz",
@@ -134,7 +135,7 @@ HOME_AUTHORITIES = (
     "grafana.socrat.alchemmist.xyz",
     "harbor.socrat.alchemmist.xyz",
     "img.alchemmist.xyz",
-    "kosm.apps.socrat.alchemmist.xyz",
+    "api.kosm.socrat.alchemmist.xyz",
     "kuma.socrat.alchemmist.xyz",
     "litellm.socrat.alchemmist.xyz",
     "llm.alchemmist.xyz",
@@ -163,6 +164,7 @@ HOME_AUTHORITIES = (
     "wiki.socrat.alchemmist.xyz",
     "wishlist.alchemmist.xyz",
     "www.alchemmist.xyz",
+    "www.antropophag.ru",
 )
 
 

@@ -211,11 +211,11 @@ def eligible(
             (
                 "Deployment",
                 candidate,
-            ): "4430a4c9ff1d1c7d34c0a98c9b643f6b65d279536058a6a48232203b0b7463d5",
+            ): "0b279dac03133c033fe47e51464b258ba01c6925243bfdb524a87a68fe72c01d",
             (
                 "Deployment",
                 name,
-            ): "a5368ef5565848ea7879f09381b4908f24984e80d6e5c78139fdafb256409336",
+            ): "d1a9e9d132a880a312d3130ea3e06b65eb10ff570b33d8fcb993dcd64b6af61f",
             (
                 "NetworkPolicy",
                 candidate,
@@ -248,6 +248,8 @@ def eligible(
                 ("Deployment", name),
                 ("CronJob", redelivery),
                 ("ConfigMap", redelivery),
+                ("ConfigMap", name + "-routing"),
+                ("PersistentVolumeClaim", name + "-routes"),
             ]
         ):
             return False
@@ -272,6 +274,7 @@ def eligible(
     if owner == "blog" and sorted(
         (plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items
     ) != [
+        ("ConfigMap", name + "-tree"),
         ("Deployment", name),
         ("Ingress", name),
         ("Service", name),
@@ -401,7 +404,7 @@ def _named_runtime(
             and hashlib.sha256(
                 json.dumps(workloads[0], sort_keys=True, separators=(",", ":")).encode()
             ).hexdigest()
-            == "c02c3da3bc5294469eefcbe35c4e9335b69efbcdcbaaa52a97a4922d9dd412f4"
+            == "4c6179b588f75111d0baf76a4b4981280daf326eb347a262f905887b09f70467"
         )
     if ns == "umami":
         return (

@@ -106,7 +106,11 @@ if TYPE_CHECKING:
     from socket import socket
     from types import FrameType
 
-    from services.spi.backend.managed_catalog import ManagedCatalog
+
+if TYPE_CHECKING:
+    from services.spi.backend.managed_catalog import TOPIC_NAMES, ManagedCatalog
+else:
+    from managed_catalog import TOPIC_NAMES, ManagedCatalog
 
 RUN_DEADLINE_SECONDS = 1800.0
 MAX_BODY_BYTES = 512_000
@@ -140,6 +144,7 @@ LOG_ALLOWED_FIELDS = frozenset(
         "recovered_jobs",
         "oldest_pending_seconds",
         "dead_jobs",
+        "topic",
         "telegram_links_pending",
         "n8n_execution_id",
     )
@@ -296,63 +301,6 @@ class BodyReaderApi(Protocol):
     rfile: BufferedReader
 
 
-class HttpFactory(Protocol):
-    """Constructor of the sealed legacy HTTP client."""
-
-    def __call__(self) -> object:
-        """Create one HTTP client."""
-        ...
-
-
-class GitHubFactory(Protocol):
-    """Constructor of the sealed legacy GitHub adapter."""
-
-    def __call__(self, http: object, token_file: str) -> GitHubApi:
-        """Create one GitHub adapter."""
-        ...
-
-
-class ModelFactory(Protocol):
-    """Constructor of the sealed legacy model adapter."""
-
-    def __call__(self, http: object, key: str) -> ModelApi:
-        """Create one model adapter."""
-        ...
-
-
-class EvidenceFactory(Protocol):
-    """Constructor of the sealed legacy evidence adapter."""
-
-    def __call__(
-        self, http: object, grafana_token: str, grafana_url: str, *, github: GitHubApi
-    ) -> EvidenceApi:
-        """Create one evidence adapter."""
-        ...
-
-
-class DeliveryFactory(Protocol):
-    """Constructor of the sealed legacy delivery worker."""
-
-    def __call__(self, store: Store, token: str, *, enabled: bool) -> DeliveryApi:
-        """Create one delivery worker."""
-        ...
-
-
-class DispatcherFactory(Protocol):
-    """Constructor of the sealed legacy dispatcher worker."""
-
-    def __call__(
-        self,
-        store: Store,
-        token: str,
-        *,
-        enabled: bool,
-        busy: Callable[[], bool],
-    ) -> DispatcherApi:
-        """Create one dispatcher worker."""
-        ...
-
-
 class QueueAdminFactory(Protocol):
     """Constructor of the sealed queue administration facade."""
 
@@ -381,6 +329,9 @@ def log_event(event: str, level: str = "info", **fields: object) -> None:
                 valid = True
             if not valid:
                 record[key] = "REDACTED"
+    topic = record.get("topic")
+    if not isinstance(topic, str) or topic not in TOPIC_NAMES:
+        record.pop("topic", None)
     execution_id = record.get("n8n_execution_id")
     if not isinstance(execution_id, str) or not re.fullmatch("[1-9][0-9]{0,14}", execution_id):
         record.pop("n8n_execution_id", None)
@@ -985,6 +936,21 @@ class Engine:
         existing = cast("GitHubApi", self.github).request("GET", "/issues/" + str(number))
         return bool(existing.get("state") == "open")
 
+    def _primary_observation(self, topic: str | None, failure: Failure | None = None) -> None:
+        """Record only the current managed topic and a bounded primary request outcome."""
+        if self.catalog is None:
+            return
+        with suppress(OSError, ValueError):
+            if failure is None:
+                log_event("primary_post_returned", topic=topic)
+            else:
+                code = (
+                    failure.code
+                    if re.fullmatch(r"HTTP_[45][0-9]{2}", failure.code)
+                    else "OTHER_FAILURE"
+                )
+                log_event("primary_post_failed", "error", topic=topic, code=code)
+
     def _publish_post(
         self,
         key: str,
@@ -999,6 +965,11 @@ class Engine:
         the POST is never blindly repeated.
         """
         title, body, number = targets
+        topic = (
+            self.catalog.by_issue.get(number)
+            if self.catalog is not None and type(number) is int
+            else None
+        )
         github = cast("GitHubApi", self.github)
         posted: dict[str, object]
         kind: str
@@ -1013,9 +984,11 @@ class Engine:
                 number = posted["number"]
                 kind = "issue"
         except Failure as e:
+            self._primary_observation(topic, e)
             if e.code.startswith("HTTP_4") and e.code != "HTTP_408":
                 self.store.save(key, 3, record, intent=None)
             raise
+        self._primary_observation(topic)
         if self.delivery is not None:
             publication = {
                 "kind": kind,
@@ -1525,12 +1498,24 @@ def serve() -> None:
     dispatch can run.
     """
     os.umask(0o077)
+    rabbit = os.environ.get("SPI_RABBITMQ_DISPATCH", "false")
+    if rabbit not in {"true", "false"} or (
+        rabbit == "true"
+        and not (
+            os.environ.get("SPI_POSTGRES_URL")
+            and os.environ.get("SPI_DURABLE_WAIT_ENABLED") == "true"
+            and os.environ.get("SPI_DISPATCH_ENABLED") in {"true", "false"}
+        )
+    ):
+        msg = "INVALID_RABBITMQ_DISPATCH_CONFIGURATION"
+        raise ValueError(msg)
     storage, storage_backend = load_storage()
     model = Model(HTTP(), os.environ["LITELLM_KEY"])
     http = HTTP()
     store = Store(
         os.environ.get("SPI_DATABASE", "/data/spi.sqlite"),
         minute_token_limit=int(os.environ.get("SPI_LLM_MINUTE_TOKENS", "30000")),
+        rabbit_dispatch=rabbit == "true",
     )
     model.store = store
     admin: QueueAdminApi | None = None
@@ -1558,10 +1543,6 @@ def serve() -> None:
     )
     delivery_factory = cast("DeliveryApi", delivery)
     token_file = os.environ.get("GITHUB_TOKEN_FILE", "/github/token")
-    if TYPE_CHECKING:
-        from services.spi.backend.managed_catalog import ManagedCatalog
-    else:
-        from managed_catalog import ManagedCatalog
 
     engine = Engine(
         store,
@@ -1586,6 +1567,12 @@ def serve() -> None:
         enabled=os.environ.get("SPI_DISPATCH_ENABLED", "false") == "true",
         busy=engine.lock.locked,
     )
+    if rabbit == "true":
+        if TYPE_CHECKING:
+            from services.spi.backend.alert_transport import dispatch
+        else:
+            from alert_transport import dispatch
+        dispatcher.publish = lambda ticket: dispatch(ticket, store.dispatch_current)
     dispatcher.start()
     delivery.start()
     threading.Thread(target=_heartbeat, args=(store,), name="spi-health", daemon=True).start()

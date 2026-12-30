@@ -63,6 +63,8 @@ spec:
                   key: API_KEY
             - name: HOST
               value: "0.0.0.0"
+            - name: MODEL_MATCH
+              value: '^deepseek\s+v?4[.\-]1\s+flash\s+(?:uncensored|unrestricted)$'
             - name: CDP_URL
               value: http://127.0.0.1:9224
             - name: AUTO_GOOGLE_LOGIN

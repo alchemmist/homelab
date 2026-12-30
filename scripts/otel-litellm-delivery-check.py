@@ -56,7 +56,6 @@ CANARY_WINDOW: Final = "[2h]"
 NAMESPACE_SELECTOR: Final = '{k8s_namespace_name="llm"}'
 POD_LABEL: Final = "k8s_pod_name="
 CONTAINER_LABEL: Final = "k8s_container_name="
-QUOTE: Final = chr(34)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):

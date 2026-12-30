@@ -17,6 +17,19 @@ cast(
 MONORI_RECHECK_SECONDS = 3.5
 
 
+@pytest.mark.parametrize(
+    ("home", "vps"), [(True, True), (True, False), (False, True), (False, False)]
+)
+def test_stage_addresses_do_not_inherit_public_failover(*, home: bool, vps: bool) -> None:
+    """Serve the exact stage names on HOME only, never on a production fallback."""
+    records = zone.render(1, home_up=home, vps_up=vps).splitlines()
+    for owner in ("dev.monori", "prestable.monori"):
+        assert [line for line in records if line.startswith(owner + " ")] == [
+            f"{owner} IN A {zone.HOME}"
+        ]
+        assert owner not in zone.SELF_IP_OWNERS
+
+
 def test_both_entrances_stay_published_while_both_are_healthy() -> None:
     text = zone.render(1, home_up=True, vps_up=True)
     assert text.count(f"chat IN A {zone.HOME}") == 1
@@ -111,9 +124,20 @@ def test_rustfs_names_additive_without_changes_to_existing_records() -> None:
     for home, vps in [(True, True), (False, True), (True, False), (False, False)]:
         new = zone.render(123, home_up=home, vps_up=vps).splitlines()
         new = _reviewed_openhands_addition(new, zone.healthy_addresses(home_up=home, vps_up=vps))
+        for tier in ("common", "critical"):
+            rabbit = f"rabbitmq.{tier}.socrat IN A "
+            assert [r for r in new if r.startswith(rabbit)] == [rabbit + zone.HOME]
+            new = [r for r in new if not r.startswith(rabbit)]
+        for stage in ("dev", "prestable"):
+            record = f"{stage}.monori IN A {zone.HOME}"
+            assert new.count(record) == 1
+            new.remove(record)
         mariadb_prefix = "mariadb.socrat IN A "
         assert [r for r in new if r.startswith(mariadb_prefix)] == [mariadb_prefix + zone.HOME]
         new = [r for r in new if not r.startswith(mariadb_prefix)]
+        compute_prefix = "compute.socrat IN A "
+        assert [r for r in new if r.startswith(compute_prefix)] == [compute_prefix + zone.HOME]
+        new = [r for r in new if not r.startswith(compute_prefix)]
         redis_prefix = "redis.socrat IN A "
         assert [r for r in new if r.startswith(redis_prefix)] == [redis_prefix + zone.HOME]
         new = [r for r in new if not r.startswith(redis_prefix)]
@@ -311,7 +335,7 @@ def test_site_cohort_matches_managed_catalog_and_reverses_without_neighbor_chang
 
 def test_kosm_wildcard_requires_managed_decision() -> None:
     """Only a successful or retained managed decision can publish the wildcard."""
-    wildcard = "*.apps.socrat"
+    wildcard = "*.kosm.socrat"
     cohort = f"www,{wildcard}"
     assert zone.managed_web_owners(cohort) == ["www", wildcard]
     local = zone.local_web_answers(cohort, "socrat-0")
@@ -336,11 +360,11 @@ def test_kosm_wildcard_probes_api_canary(monkeypatch: pytest.MonkeyPatch) -> Non
         return "matched" if ip == priority.SITES["moscow"] else "tls-verification-failed"
 
     monkeypatch.setattr(priority, "check", probe)
-    assert priority.choose("*.apps.socrat") == ("*.apps.socrat", "moscow")
+    assert priority.choose("*.kosm.socrat") == ("*.kosm.socrat", "moscow")
     assert attempted == [
-        ("kosm.apps.socrat.alchemmist.xyz", priority.SITES["home"]),
-        ("kosm.apps.socrat.alchemmist.xyz", priority.SITES["moscow"]),
-        ("canary.apps.socrat.alchemmist.xyz", priority.SITES["moscow"]),
+        ("api.kosm.socrat.alchemmist.xyz", priority.SITES["home"]),
+        ("api.kosm.socrat.alchemmist.xyz", priority.SITES["moscow"]),
+        ("canary.kosm.socrat.alchemmist.xyz", priority.SITES["moscow"]),
     ]
 
 
@@ -353,7 +377,7 @@ def test_kosm_wildcard_retains_verified_cache(
     from tools.public_web_dns import fetch
 
     monkeypatch.setattr(fetch, "Path", lambda *_args: tmp_path)
-    wildcard = "*.apps.socrat"
+    wildcard = "*.kosm.socrat"
     owners = ["www", wildcard]
     local = {"www": zone.HOME}
 
@@ -364,7 +388,7 @@ def test_kosm_wildcard_retains_verified_cache(
     monkeypatch.setattr(subprocess, "check_output", unavailable)
     assert fetch.answers(local, owners) == local
 
-    raw = b'{"www":"home","*.apps.socrat":"moscow"}'
+    raw = b'{"www":"home","*.kosm.socrat":"moscow"}'
     monkeypatch.setattr(subprocess, "check_output", lambda *_args, **_kwargs: raw)
     expected = {"www": zone.HOME, wildcard: zone.MOSCOW}
     assert fetch.answers(local, owners) == expected

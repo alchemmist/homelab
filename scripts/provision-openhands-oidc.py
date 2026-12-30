@@ -56,7 +56,7 @@ PROVIDER = {
     "grant_types": ["authorization_code", "refresh_token"],
     "include_claims_in_id_token": True,
     "access_token_validity": "minutes=5",
-    "refresh_token_validity": "hours=8",
+    "refresh_token_validity": "days=30",
     "issuer_mode": "per_provider",
     "redirect_uris": [{"matching_mode": "strict", "url": "https://" + HOST + "/oauth2/callback"}],
 }

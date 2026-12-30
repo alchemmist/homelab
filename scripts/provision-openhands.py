@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Explicit operator bootstrap of OpenHands' native settings; never prints secrets.
 
-Requires kubectl access. Creates a distinct LiteLLM v-deepseek-uc-only virtual
+Requires kubectl access. Creates a distinct LiteLLM muse-turbo-only virtual
 key, NOT a personal Pi key. Uses the already running native settings API; model
 credentials and policy are persisted by OpenHands, not a custom runtime service.
 """
@@ -101,7 +101,7 @@ def create_model_secret() -> None:
             data=json.dumps(
                 {
                     "key_alias": "openhands-monori",
-                    "models": ["v-deepseek-uc", "qwen3.8-27b"],
+                    "models": ["muse-turbo"],
                     "max_parallel_requests": 3,
                     "metadata": {"purpose": "owner-approved OpenHands; no paid fallback"},
                 }
@@ -143,15 +143,14 @@ def create_model_secret() -> None:
 def main() -> None:
     """Provision the scoped OpenHands model key and native agent settings.
 
-    o-deepseek rpm is shared: the scoped key must not hold
-    that model, parallelism stays at least 3 and is never
+    Parallelism stays at least three and is never
     lowered below the live key. Input travels on a private
     exec stream, not argv, logs, chat or Git.
     """
     dry = os.environ.get("PROVISION_OPENHANDS_DRY_RUN") == "1"
     current = kube_secret("openhands", "openhands-model")
     if dry and not monori_secret_current(current):
-        print("dry-run: would create openhands-monori without o-deepseek, max_parallel_requests 3")
+        print("dry-run: would create openhands-monori, max_parallel_requests 3")
         return
     if not monori_secret_current(current):
         create_model_secret()
@@ -202,7 +201,7 @@ def main() -> None:
         )
         live_parallel = int(info.get("max_parallel_requests") or 0)
         parallel = max(live_parallel, 3)
-        models = ["v-deepseek-uc", "qwen3.8-27b"]
+        models = ["muse-turbo"]
         if dry:
             print(
                 "dry-run openhands-monori models",
@@ -234,7 +233,7 @@ def main() -> None:
         "agent_settings_diff": {
             "agent_kind": "openhands",
             "llm": {
-                "model": "openai/v-deepseek-uc",
+                "model": "openai/muse-turbo",
                 "base_url": "http://litellm.llm.svc.cluster.local:4000/v1",
                 "api_key": key,
                 "api_mode": "chat",
@@ -264,9 +263,9 @@ def api(path,body=None,method=None):
   headers={'X-Session-API-Key':key,'Content-Type':'application/json'})
  with urllib.request.urlopen(r,timeout=30) as response:return json.load(response)
 api('/api/settings',settings,'PATCH')
-name='socrat-deepseek'
+name='muse-turbo'
 provs=api('/api/llm/provider-connections')
-match='Socrat LiteLLM (Venice only)'
+match='Socrat LiteLLM'
 connections=[c for c in provs if c['display_name']==match]
 if len(connections)>1:raise RuntimeError('Ambiguous provider connections; stop')
 base=settings['agent_settings_diff']['llm']['base_url']

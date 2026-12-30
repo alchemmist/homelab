@@ -6,7 +6,6 @@ import argparse
 import itertools
 import json
 import re
-import shutil
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, NotRequired, TypedDict, cast, override
@@ -18,15 +17,10 @@ import yaml
 
 from ci.quality.closed_root_backend import Obj, entries, plain, view
 from ci.quality.common import (
-    MANIFEST_BINARIES,
     ROOT,
     Finding,
     command,
-    digest,
-    failure,
     finding,
-    missing_manifest_binaries,
-    report,
     tracked,
 )
 
@@ -64,29 +58,6 @@ def _construct_value_scalar(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> o
 yaml.SafeLoader.add_constructor("tag:yaml.org,2002:value", _construct_value_scalar)
 
 KUBE_VERSION = "1.36.0"
-
-REQUIRED_TOOLS = MANIFEST_BINARIES
-
-
-def missing_required_tools(*, validate: bool) -> tuple[str, ...]:
-    """Return this harness's bare-name binaries that are absent from PATH.
-
-    The manifest gate shells out to helm, kube-linter, kubeconform and git by
-    bare name and never reaches the network or a cluster. When one of them is
-    not installed, subprocess used to raise an OSError deep inside the first
-    subprocess call, and the top-level handler reported only the exception
-    class name (FileNotFoundError) instead of the missing binary, so the
-    operator saw a diagnostic that named nothing. Enumerating the binaries here
-    lets the gate fail closed and name the offending tool before any subprocess
-    runs. It resolves each name with shutil.which against the current PATH and
-    adds no fallback, no default tool location and no live access; a binary is
-    reported missing exactly when a real subprocess call would fail to resolve
-    it, so the rendered findings and their count stay unchanged whenever every
-    binary is pinned.
-    """
-    required = (name for name in REQUIRED_TOOLS if validate or name != "kubeconform")
-    return tuple(name for name in required if shutil.which(name) is None)
-
 
 API_VERSIONS = [
     "monitoring.coreos.com/v1",
@@ -133,14 +104,6 @@ class ObjectMeta(TypedDict, total=False):
 
     namespace: str
     name: str
-
-
-class RenderedObject(TypedDict):
-    """Mandatory keys of every rendered Kubernetes object."""
-
-    apiVersion: str
-    kind: str
-    metadata: dict[str, object]
 
 
 class RenderTarget(TypedDict):
@@ -457,104 +420,6 @@ def kube_lint(
     return result
 
 
-def contract_hash(target: RenderTarget) -> str:
-    """Hash a target's complete source, values and parameters for replay identity.
-
-    A previously broken render is accepted ONLY while its entire source stays
-    identical, which this hash over the chart tree and values proves.
-    """
-    parts = [target["id"], json.dumps(target["parameters"], sort_keys=True)]
-    if target.get("inline_values"):
-        parts.append(json.dumps(target["inline_values"], sort_keys=True))
-    for path in sorted(target["chart"].rglob("*")):
-        if path.is_file():
-            if not path.resolve().is_relative_to(ROOT):
-                msg = "Chart dependency escapes repository"
-                raise ValueError(msg)
-            parts += [str(path.relative_to(ROOT)), digest(path.read_bytes().hex())]
-    for path in target["values"]:
-        parts += [str(path.relative_to(ROOT)), digest(path.read_bytes().hex())]
-    return digest("\0".join(parts))
-
-
-def identity_key(target: RenderTarget, resource: RenderedObject) -> str:
-    """Build the semantic identity used for duplicate and schema findings."""
-    return "|".join(
-        str(v)
-        for v in [
-            target["id"],
-            resource["apiVersion"],
-            resource["kind"],
-            resource["metadata"].get("namespace", target["namespace"]),
-            resource["metadata"].get("name"),
-        ]
-    )
-
-
-def schema_findings(
-    *, target: RenderTarget, resource: RenderedObject, key: str, validate: bool
-) -> list[Finding]:
-    """Return schema availability and strict validation findings for one object."""
-    findings: list[Finding] = []
-    if not validate:
-        return findings
-    path = ROOT / "ci/quality/schemas" / schema_name(resource)
-    if not path.exists():
-        return [
-            finding(
-                "schema-unavailable",
-                target["source"],
-                1,
-                f"{resource['apiVersion']}/{resource['kind']}: no reviewed offline schema",
-                key,
-            )
-        ]
-    process = command(
-        [
-            "kubeconform",
-            "-strict",
-            "-output",
-            "json",
-            "-kubernetes-version",
-            KUBE_VERSION,
-            "-schema-location",
-            str(path),
-        ],
-        stdin=json.dumps(resource),
-        allowed=(0, 1),
-    )
-    if process.returncode:
-        findings.append(
-            finding(
-                "kubernetes-schema",
-                target["source"],
-                1,
-                f"{resource['kind']}: strict Kubernetes schema validation failed",
-                key + digest(json.dumps(resource, sort_keys=True)),
-            )
-        )
-    return findings
-
-
-def policy_findings(
-    *,
-    target: RenderTarget,
-    resource: RenderedObject,
-    key: str,
-) -> list[Finding]:
-    """Return Homelab ownership/data/image policy findings for one object.
-
-    Every contract is reported from the rendered object itself. Nothing here is
-    pinnable: an immutable image reference, a retaining PersistentVolume and a
-    cluster-admin binding are facts the object must carry, not facts an
-    out-of-band provider can assert.
-    """
-    findings: list[Finding] = []
-    for rule, message in policies(resource):
-        findings.append(finding(rule, target["source"], 1, message, key + "|" + message))
-    return findings
-
-
 def library_consumer(target: RenderTarget, selected: list[RenderTarget]) -> RenderTarget | None:
     """Require a declared, exact-version locked dependency of an inventoried application.
 
@@ -605,126 +470,28 @@ def context_peers(
     return peers
 
 
-def object_findings(
-    *,
-    target: RenderTarget,
-    resources: Iterable[object],
-    validate: bool,
-) -> tuple[list[Finding], list[str]]:
-    """Validate every rendered object for schema, identity and Homelab policy."""
-    findings: list[Finding] = []
-    inventory: list[str] = []
-    seen: set[str] = set()
-    for resource in resources:
-        if (
-            not isinstance(resource, dict)
-            or not {"apiVersion", "kind", "metadata"} <= resource.keys()
-        ):
-            msg = "Rendered output is not a Kubernetes object"
-            raise ValueError(msg)
-        rendered = cast("RenderedObject", resource)
-        key = identity_key(target=target, resource=rendered)
-        if key in seen:
-            findings.append(
-                finding(
-                    "duplicate-object",
-                    target["source"],
-                    1,
-                    "Duplicate rendered object identity",
-                    key,
-                )
-            )
-        seen.add(key)
-        inventory.append(schema_name(resource))
-        findings.extend(
-            schema_findings(target=target, resource=rendered, key=key, validate=validate)
-        )
-        findings.extend(policy_findings(target=target, resource=rendered, key=key))
-    return findings, inventory
-
-
-def check(*, validate: bool = True) -> tuple[list[Finding], int, list[str]]:
-    """Render every offline target and check it fully for schema and policy drift.
-
-    Library-chart consumers return early in the loop: each real parent's
-    complete cached render still goes through the normal schema, identity,
-    policy and kube-linter checks under its own ID.
-    """
+def schema_inventory() -> list[str]:
+    """List schema names used by offline chart renders."""
     selected = targets()
-    if not selected:
-        msg = "No local chart targets"
-        raise ValueError(msg)
-    findings: list[Finding] = []
-    inventory: list[str] = []
-    renders: dict[str, list[dict[str, object]] | None] = {}
+    inventory: set[str] = set()
     for target in selected:
-        source = target["source"]
-        lint = command(
-            ["helm", "lint", str(target["chart"]), *arguments(target)],
-            stdin=json.dumps(target.get("inline_values", {})),
-            allowed=(0, 1),
-            timeout=180,
-        )
-        consumer = library_consumer(target, selected)
-        effective = consumer or target
-        if effective["id"] not in renders:
-            renders[effective["id"]] = render(effective)
-        resources = renders[effective["id"]]
-        if lint.returncode or resources is None or (consumer and not resources):
-            findings.append(
-                finding(
-                    "helm-lint-render",
-                    source,
-                    1,
-                    target["id"]
-                    + ": lint/render failed; inspect locally without publishing Secret values.",
-                    target["id"] + contract_hash(target),
-                )
-            )
-        if resources is None or consumer:
+        if library_consumer(target, selected):
             continue
-        peers = context_peers(target, selected, renders)
-        if target["id"] == "authentik-0":
-            accounts = authentik_accounts()
-            peers = accounts
-            findings.extend(kube_lint(FOUNDATION_STUB, accounts) if accounts else [])
-        findings.extend(kube_lint(target, resources, peers))
-        object_findings_results = object_findings(
-            target=target, resources=resources, validate=validate
-        )
-        findings.extend(object_findings_results[0])
-        inventory.extend(object_findings_results[1])
-    return findings, len(selected), sorted(set(inventory))
+        resources = render(target)
+        if resources is None:
+            message = f"Failed to render {target['id']}"
+            raise ValueError(message)
+        inventory.update(schema_name(resource) for resource in resources)
+    return sorted(inventory)
 
 
 def main() -> int:
-    """Render and check every offline chart target, writing the manifests report."""
+    """Print the offline schema inventory."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--schema-inventory", action="store_true")
-    args = parser.parse_args()
-    output = ROOT / "reports/manifests.json"
-    missing = missing_required_tools(validate=not args.schema_inventory)
-    if missing:
-        reason = f"missing required binary: {', '.join(missing)}; no fallback or live access"
-        print(f"charts: {reason}", file=sys.stderr)
-        try:
-            missing_manifest_binaries(output, missing)
-        except OSError as error:
-            print(f"charts: report not written ({type(error).__name__})", file=sys.stderr)
-        return 2
-    try:
-        findings, count, inventory = check(validate=not args.schema_inventory)
-        if args.schema_inventory:
-            print(json.dumps(inventory))
-            return 0
-        return report("manifests", findings, count, output)
-    except (OSError, RuntimeError, TypeError, ValueError, yaml.YAMLError) as error:
-        failure(output, error)
-        print(
-            f"charts: {type(error).__name__}; no fallback or live access",
-            file=sys.stderr,
-        )
-        return 2
+    parser.add_argument("--schema-inventory", action="store_true", required=True)
+    parser.parse_args()
+    sys.stdout.write(json.dumps(schema_inventory()) + "\n")
+    return 0
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ def kubectl(*args: str) -> str:
     return subprocess.check_output(["kubectl", "-n", "llm", *args], text=True)
 
 
-MODEL = os.environ.get("LLM_MODEL", "qwen3.8-27b")
+MODEL = os.environ.get("LLM_MODEL", "muse-glimmer-1.5-30b")
 
 SERVICE = "litellm.llm.svc.cluster.local"
 PORT = 4000

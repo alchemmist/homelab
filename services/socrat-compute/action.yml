@@ -1,0 +1,36 @@
+name: Socrat Compute
+description: Submit a registered template to Socrat Compute from a trusted push
+inputs:
+  token:
+    required: true
+    description: Scoped project bearer token
+  endpoint:
+    required: false
+    default: https://compute.socrat.alchemmist.xyz
+    description: Trusted HTTPS origin
+  template:
+    required: true
+    description: Registered template name
+  revision:
+    required: false
+    default: ${{ github.sha }}
+    description: Reviewed source revision registered by the operator
+  base:
+    required: false
+    description: Optional enrolled base revision
+  timeout:
+    required: false
+    description: Client deadline in seconds
+    default: "900"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        COMPUTE_TOKEN: ${{ inputs.token }}
+        COMPUTE_URL: ${{ inputs.endpoint }}
+        COMPUTE_TEMPLATE: ${{ inputs.template }}
+        COMPUTE_REVISION: ${{ inputs.revision }}
+        COMPUTE_BASE: ${{ inputs.base }}
+        COMPUTE_TIMEOUT: ${{ inputs.timeout }}
+      run: python3 -I "$GITHUB_ACTION_PATH/compute/direct.py"

@@ -86,6 +86,8 @@ server:
     - {name: AUTHENTIK_POSTGRESQL__CONN_OPTIONS, value: eyJvcHRpb25zIjoiLWMgaml0PW9mZiJ9}
   # Remove a slow backend from routing on the normal readiness budget. Avoid
   # recycling its warm workers during a transient shared latency spike.
+  startupProbe:
+    timeoutSeconds: 8
   livenessProbe:
     timeoutSeconds: 8
     failureThreshold: 9
@@ -133,6 +135,13 @@ server:
 serviceAccount:
   create: false
 worker:
+  volumes:
+    - name: blueprints-cm-authentik-rabbitmq-common
+      configMap: {name: authentik-rabbitmq-common, optional: true}
+  volumeMounts:
+    - name: blueprints-cm-authentik-rabbitmq-common
+      mountPath: /blueprints/mounted/cm-authentik-rabbitmq-common
+      readOnly: true
   # Both platform manifests of the pinned image start as numeric UID 1000.
   containerSecurityContext:
     runAsNonRoot: true

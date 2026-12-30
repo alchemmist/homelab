@@ -1,0 +1,160 @@
+{
+  "vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors.py": {
+    "original": "e30bb40ecbfa2a021889e2eed5755cc8180bc7932069d43c037cc12c51fd944d",
+    "result": "b676b5ff4eb106c5534e8b99f82abd2482738c8482b8a66bfd251d114c06b328",
+    "changes": [
+      [
+        829,
+        829,
+        [
+          "                # fractional per-group offset (W = u * scale + corr), see `offset_group`\n",
+          "                offset_group=int((weight_quant.observer_kwargs or {}).get(\"offset_group\", 0)),\n"
+        ]
+      ]
+    ]
+  },
+  "vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_embedding.py": {
+    "original": "a91b193d42cfb70a872ce4e97d55da0249a106b04a42178a3555c8814224b4cb",
+    "result": "7e474ae6598379bd12e8a55d7b4c35505fe35b98cec260f523caa4ec8f6d3d5e",
+    "changes": [
+      [
+        103,
+        103,
+        [
+          "        # fractional per-group offset added to the dequantized rows (see WNA16)\n",
+          "        self.offset_group = int(\n",
+          "            (weight_quant.observer_kwargs or {}).get(\"offset_group\", 0)\n",
+          "        )\n"
+        ]
+      ],
+      [
+        154,
+        154,
+        [
+          "        if self.offset_group:\n",
+          "            if hidden % self.offset_group:\n",
+          "                raise ValueError(\n",
+          "                    f\"embedding width {hidden} not divisible by offset group \"\n",
+          "                    f\"{self.offset_group}\"\n",
+          "                )\n",
+          "            layer.register_parameter(\n",
+          "                \"weight_offset_corr\",\n",
+          "                GroupQuantScaleParameter(\n",
+          "                    output_dim=0,\n",
+          "                    input_dim=1,\n",
+          "                    weight_loader=weight_loader,\n",
+          "                    data=torch.empty(\n",
+          "                        vocab_pp, hidden // self.offset_group, dtype=torch.float32\n",
+          "                    ),\n",
+          "                ),\n",
+          "            )\n"
+        ]
+      ],
+      [
+        164,
+        164,
+        [
+          "        if self.offset_group:\n",
+          "            corr = layer.weight_offset_corr[ids].repeat_interleave(\n",
+          "                self.offset_group, dim=-1\n",
+          "            )\n",
+          "            deq = (deq.float() + corr).to(deq.dtype)\n"
+        ]
+      ]
+    ]
+  },
+  "vllm/model_executor/layers/quantization/compressed_tensors/schemes/compressed_tensors_wNa16.py": {
+    "original": "56a1f965be85a995d27da5daecca4dc611d0a7bceedf13374128eb55f064ab41",
+    "result": "fc1a9e045f6cb79c2a6bda70dc8c7464df95123f26e64a7893cdae219f0a92d5",
+    "changes": [
+      [
+        66,
+        66,
+        [
+          "        offset_group: int = 0,\n"
+        ]
+      ],
+      [
+        67,
+        67,
+        [
+          "        # offset_group > 0: every group of `offset_group` input columns carries a constant\n",
+          "        # added to the weights (a fractional zero point). The kernel computes the symmetric\n",
+          "        # part; apply_weights adds group_sum(x) @ weight_offset_corr.T.\n",
+          "        self.offset_group = offset_group\n"
+        ]
+      ],
+      [
+        225,
+        225,
+        [
+          "        if self.offset_group:\n",
+          "            if input_size_per_partition % self.offset_group:\n",
+          "                raise ValueError(\n",
+          "                    f\"{self.layer_name}: in_features per partition \"\n",
+          "                    f\"{input_size_per_partition} not divisible by offset group \"\n",
+          "                    f\"{self.offset_group}\"\n",
+          "                )\n",
+          "            layer.register_parameter(\n",
+          "                \"weight_offset_corr\",\n",
+          "                GroupQuantScaleParameter(\n",
+          "                    output_dim=0,\n",
+          "                    input_dim=1,\n",
+          "                    weight_loader=weight_loader,\n",
+          "                    data=torch.empty(\n",
+          "                        output_size_per_partition,\n",
+          "                        input_size_per_partition // self.offset_group,\n",
+          "                        dtype=torch.float32,\n",
+          "                    ),\n",
+          "                ),\n",
+          "            )\n"
+        ]
+      ],
+      [
+        244,
+        245,
+        [
+          "        out = self.kernel.apply_weights(layer, x, bias)\n",
+          "        if self.offset_group:\n",
+          "            sums = x.float().unflatten(-1, (-1, self.offset_group)).sum(-1)\n",
+          "            out = out + torch.nn.functional.linear(sums, layer.weight_offset_corr).to(out.dtype)\n",
+          "        return out\n"
+        ]
+      ]
+    ]
+  },
+  "vllm/model_executor/models/muse_glimmer.py": {
+    "original": "84260f0f268054f492244ac3054fa0dbbce94423aafcc893b521376efd2e9c2c",
+    "result": "891a095e4075a745c9b7f83da596dd4556e501de19e3e0d0b67569d5e55462bd",
+    "changes": [
+      [
+        1301,
+        1301,
+        [
+          "    # The forward below relays this stage's aux hidden states to the next PP stage.\n",
+          "    supports_aux_hidden_states_over_pp = True\n",
+          "\n"
+        ]
+      ],
+      [
+        1312,
+        1312,
+        [
+          "            quant_config=quant_config,\n",
+          "            prefix=maybe_prefix(prefix, \"embed_tokens\"),\n"
+        ]
+      ],
+      [
+        1363,
+        1364,
+        [
+          "                {\n",
+          "                    \"hidden_states\": hidden_states,\n",
+          "                    \"residual\": residual,\n",
+          "                    **self.pack_local_aux_hidden_states(aux_hidden_states),\n",
+          "                }\n"
+        ]
+      ]
+    ]
+  }
+}

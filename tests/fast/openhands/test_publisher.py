@@ -47,9 +47,11 @@ class Publisher(unittest.TestCase):
             ".github/workflows/a.yml",
             "server/tests/x.sh",
             "server/app/.git/a.py",
+            "server/tests/../" + "a" * 240 + ".py",
         ]:
-            with pytest.raises(ValueError, match="Invalid or disallowed operation"):
+            with pytest.raises(m.InvalidChangePathError) as exc:
                 m.changes({path: "x"})
+            assert str(exc.value) == path[:240]
 
     def test_other_branch(self) -> None:
         """Verify foreign branches are never pushed to."""

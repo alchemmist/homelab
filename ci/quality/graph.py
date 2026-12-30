@@ -43,16 +43,32 @@ def workflow_style(source: str) -> str:
                 replacement = json.dumps(value, ensure_ascii=False)
         result = result[:start] + replacement + result[end:]
     result = result.rstrip("\n") + "\n...\n"
+    if "operation: approval-gate" in result:
+        result = result.replace(
+            "      pull-requests: read\n",
+            "      pull-requests: read  # Read the PR approval ledger before running this check.\n",
+        )
     if json.dumps(yaml.safe_load(source)) != json.dumps(yaml.safe_load(result)):
         msg = "Formatting changed the generated workflow"
         raise ValueError(msg)
-    return result.replace("and run qg generate.", "and run make graph-generate.", 1)
+    return workflow_header(result)
+
+
+def workflow_header(source: str) -> str:
+    """Use the repository regeneration command in both output and ownership marker."""
+    return source.replace("and run qg generate.", "and run make graph-generate.", 1)
 
 
 def workflow_shell_policy(source: str) -> str:
     """Serialize QG recovery and bind its context without changing permissions."""
     result = source
     workflow = yaml.safe_load(source)
+    if workflow.get("name") == "Quality Graph Push Publisher":
+        return (
+            source.replace("  publish:\n", "  publish:\n    name: Publish push status\n", 1)
+            .replace("      actions: read\n", "      actions: read  # Inspect push runs.\n", 1)
+            .replace("      checks: write\n", "      checks: write  # Report push status.\n", 1)
+        )
     recover = workflow.get("jobs", {}).get("recover", {})
     if recover.get("needs") == "command" and "concurrency" not in recover:
         result = result.replace(
@@ -101,7 +117,13 @@ class RepositoryGraph(Project):
         return replace(
             generated,
             files=tuple(
-                replace(item, content=workflow_style(workflow_shell_policy(item.content)))
+                replace(
+                    item,
+                    content=workflow_style(workflow_shell_policy(item.content)),
+                    overwrite_marker=workflow_header(item.overwrite_marker)
+                    if item.overwrite_marker is not None
+                    else None,
+                )
                 if item.path.suffix == ".yml"
                 else item
                 for item in generated.files

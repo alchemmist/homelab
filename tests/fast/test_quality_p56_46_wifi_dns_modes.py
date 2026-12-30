@@ -81,6 +81,7 @@ _MODE_FILES: dict[str, tuple[str, ...]] = {
     "ansible/roles/public_authoritative_dns/tasks/main.yml": (
         "0755",
         "0755",
+        "0644",
         "0755",
         "0644",
     ),

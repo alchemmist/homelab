@@ -78,7 +78,7 @@ class DurableRetryTests(unittest.TestCase):
     def test_model_route_survives_worker_restarts(self) -> None:
         """Alternate admitted requests even when transport fails and the store reopens."""
         good = {"issue_number": 0, "reason": "Different", "confidence": "low"}
-        for index, expected in enumerate(["qwen3.8-27b", "v-deepseek-uc"] * 3):
+        for index, expected in enumerate(["muse-auto", "v-deepseek-uc"] * 3):
             http = Mock()
             http.request.return_value = {"choices": [{"message": {"content": json.dumps(good)}}]}
             with patch.dict("os.environ", SPI_LLM_RETRY_MODEL="v-deepseek-uc"):

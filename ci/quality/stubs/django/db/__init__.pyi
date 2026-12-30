@@ -5,6 +5,7 @@ from contextlib import AbstractContextManager
 from typing import Protocol
 
 class _TransactionModule(Protocol):
+    def set_rollback(self, rollback: bool) -> None: ...
     def atomic(self) -> AbstractContextManager[None]: ...
 
 transaction: _TransactionModule

@@ -17,9 +17,6 @@ import yaml
 
 from tests.support.public_entry_contract import CHARTS, ROOT, assert_status_upstream, render
 
-PUBLIC_HANDOFF = "c6121e1975eb6218804a9be43d7c2a8e99584838"
-
-
 _Annotations = TypedDict("_Annotations", {"checksum/config": str})
 
 

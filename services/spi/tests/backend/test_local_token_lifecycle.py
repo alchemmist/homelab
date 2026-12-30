@@ -38,7 +38,7 @@ class Lifecycle(unittest.TestCase):
         assert len({id(cast("lc.LocalCounter", m.counter).tokenizer) for m in models}) == 1
         bodies = [
             {
-                "model": "qwen3.8-27b",
+                "model": "muse-auto",
                 "messages": [
                     {"role": "system", "content": "system"},
                     {"role": "user", "content": ("hello " + str(i)) * 10},
@@ -106,7 +106,7 @@ class Lifecycle(unittest.TestCase):
             with patch.dict(os.environ, mode):
                 m = Model(Mock(), "unused")
         base = {
-            "model": "qwen3.8-27b",
+            "model": "muse-auto",
             "messages": [
                 {"role": "system", "content": "s"},
                 {"role": "user", "content": "u"},

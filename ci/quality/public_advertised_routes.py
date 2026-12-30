@@ -116,25 +116,25 @@ JSON_FIELDS = {
     (WEBUI, "/api/models"): (b"401", {"detail": "Not authenticated"}),
 }
 KOSM_PILOT = {
-    "kosm.apps.socrat.alchemmist.xyz": "/healthz",
-    "canary.apps.socrat.alchemmist.xyz": "/healthz",
-    "hello.apps.socrat.alchemmist.xyz": "/",
+    "api.kosm.socrat.alchemmist.xyz": "/healthz",
+    "canary.kosm.socrat.alchemmist.xyz": "/healthz",
+    "hello.kosm.socrat.alchemmist.xyz": "/",
 }
 KOSM_RESPONSES = {
-    ("kosm.apps.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
-    ("canary.apps.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
-    ("hello.apps.socrat.alchemmist.xyz", "/"): (b"200", b"text/html", b"Hello world"),
+    ("api.kosm.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
+    ("canary.kosm.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
+    ("hello.kosm.socrat.alchemmist.xyz", "/"): (b"200", b"text/html", b"Hello world"),
 }
 
 KOSM_PILOT = {
-    "kosm.apps.socrat.alchemmist.xyz": "/healthz",
-    "canary.apps.socrat.alchemmist.xyz": "/healthz",
-    "hello.apps.socrat.alchemmist.xyz": "/",
+    "api.kosm.socrat.alchemmist.xyz": "/healthz",
+    "canary.kosm.socrat.alchemmist.xyz": "/healthz",
+    "hello.kosm.socrat.alchemmist.xyz": "/",
 }
 KOSM_RESPONSES = {
-    ("kosm.apps.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
-    ("canary.apps.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
-    ("hello.apps.socrat.alchemmist.xyz", "/"): (b"200", b"text/html", b"Hello world"),
+    ("api.kosm.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
+    ("canary.kosm.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
+    ("hello.kosm.socrat.alchemmist.xyz", "/"): (b"200", b"text/html", b"Hello world"),
 }
 PATHS = {
     syncthing_browser_wire.HOST: "/",
@@ -196,9 +196,7 @@ DENIALS = {
     MONORI: "Not authenticated",
 }
 LIMIT = 131072
-CURL_TIMEOUT_STATUS = 28
 WISHLIST_CSS_LENGTH = 23325
-EXPECTED_FAMILIES = ("A", "AAAA")
 DNS_PROTOCOLS = ("udp", "tcp")
 EXPECTED_SITES = {"home", "nl", "moscow"}
 ENTRANCE_WORKERS = 3

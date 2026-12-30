@@ -9,7 +9,7 @@ spec:
     privateKeySecretRef: {name: kosm-public-acme-account}
     solvers:
       - selector:
-          dnsNames: ["*.apps.socrat.alchemmist.xyz"]
+          dnsNames: ["*.kosm.socrat.alchemmist.xyz"]
         dns01:
           rfc2136:
             nameserver: kosm-acme-dns.kosm-test.svc.cluster.local:53

@@ -7,18 +7,17 @@ from unittest.mock import patch
 import pytest
 
 TABLE_PANEL_ID = 4
-REQUEST_TARGET_COUNT = 5
-DASHBOARD_PANEL_COUNT = 4
-TABLE_GRID_Y = 16
+REQUEST_TARGET_COUNT = 4
+DASHBOARD_PANEL_COUNT = 3
+TABLE_GRID_Y = 8
 REQUEST_PANEL_HEIGHT = 8
 REQUEST_MODELS = (
-    "qwen3.8-27b",
+    "muse-glimmer-1.5-30b",
     "venice-agentic-deepseek-v4.1-flash-uncensored",
-    "o-deepseek",
 )
 
 
-@pytest.mark.parametrize("panel_id", [1, 2, 3])
+@pytest.mark.parametrize("panel_id", [1, 2])
 def test_requests_window_is_independent_of_time_picker(panel_id: int) -> None:
     """Both model panels retain every original fixed-window and missing-data guard."""
     d = json.loads(
@@ -59,18 +58,18 @@ def test_models_are_separate_and_public_content_is_aggregate() -> None:
         ).read_text()
     )
     assert len(d["panels"]) == DASHBOARD_PANEL_COUNT
-    assert [p["id"] for p in d["panels"]] == [1, 2, 3, TABLE_PANEL_ID]
+    assert [p["id"] for p in d["panels"]] == [1, 2, TABLE_PANEL_ID]
     assert d["annotations"] == {"list": []}
     assert d["time"]["from"] == "now-1h"
-    for panel, model in zip(d["panels"][:3], REQUEST_MODELS, strict=True):
+    for panel, model in zip(d["panels"][:2], REQUEST_MODELS, strict=True):
         expr = panel["targets"][0]["expr"]
-        label = "requested_model" if model == "o-deepseek" else "model"
+        label = "model"
         assert label + '="' + model + '"' in expr
         assert "sum by (api_key_alias)" in expr
         assert "[1m]" in expr
         assert "$__interval" not in expr
     assert next(p for p in d["panels"] if p["id"] == TABLE_PANEL_ID)["gridPos"]["y"] == TABLE_GRID_Y
-    assert all(p["gridPos"]["h"] == REQUEST_PANEL_HEIGHT for p in d["panels"][:3])
+    assert all(p["gridPos"]["h"] == REQUEST_PANEL_HEIGHT for p in d["panels"][:2])
 
 
 @pytest.mark.parametrize("violation", ["zero-fill", "span-nulls", "picker-window", "wrong-model"])
@@ -108,10 +107,9 @@ def test_chart_titles_use_litellm_route_names() -> None:
             Path(__file__).resolve().parents[2] / "charts/monitoring-k3s/dashboards/llm-keys.json"
         ).read_text()
     )
-    assert [p["title"] for p in d["panels"][:3]] == [
-        "Requests by API key — qwen3.8-27b",
+    assert [p["title"] for p in d["panels"][:2]] == [
+        "Requests by API key — muse-glimmer-1.5-30b",
         "Requests by API key — v-deepseek-uc",
-        "Requests by API key — o-deepseek",
     ]
 
 
@@ -122,14 +120,14 @@ def test_key_colors_are_stable_across_model_charts() -> None:
             Path(__file__).resolve().parents[2] / "charts/monitoring-k3s/dashboards/llm-keys.json"
         ).read_text()
     )
-    for panel in d["panels"][:3]:
+    for panel in d["panels"][:2]:
         assert panel["fieldConfig"]["defaults"]["color"]["mode"] == "palette-classic-by-name"
         assert panel["targets"][0]["legendFormat"] == "{{api_key_alias}}"
         assert panel["fieldConfig"]["overrides"] == []
 
 
-def test_owner_three_chart_grid_and_legend() -> None:
-    """Retain incoming exact two-column grid and all three bottom legends."""
+def test_owner_two_chart_grid_and_legend() -> None:
+    """Retain incoming exact two-column grid and both bottom legends."""
     d = json.loads(
         (
             Path(__file__).resolve().parents[2] / "charts/monitoring-k3s/dashboards/llm-keys.json"
@@ -138,7 +136,6 @@ def test_owner_three_chart_grid_and_legend() -> None:
     assert [p["gridPos"] for p in d["panels"]] == [
         {"x": 0, "y": 0, "w": 12, "h": 8},
         {"x": 12, "y": 0, "w": 12, "h": 8},
-        {"x": 0, "y": 8, "w": 12, "h": 8},
-        {"x": 0, "y": 16, "w": 24, "h": 8},
+        {"x": 0, "y": 8, "w": 24, "h": 8},
     ]
-    assert all(p["options"]["legend"]["placement"] == "bottom" for p in d["panels"][:3])
+    assert all(p["options"]["legend"]["placement"] == "bottom" for p in d["panels"][:2])

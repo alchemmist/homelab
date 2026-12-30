@@ -6,13 +6,43 @@ measured delta its render digest moved on and the reviewed reason; no
 image, port, probe, arg, env, mount, volume, selector, credential
 reference or object set changed unless the text says otherwise.
 
+## LiteLLM Muse profiles
+
+In `9f67d2a41`, adding `muse-auto` and `muse-turbo` to the proxy model
+list changes the LiteLLM render digest from `2d6cbb2f606c` to `d521badd17a5`.
+Both profiles use the internal Muse gateway. Public routes and the
+primary-only branding prefix are unchanged.
+
+## LiteLLM bridge retirement and Muse input budget
+
+In `d2c8bc251`, the eight-object LiteLLM render in `litellm_fixture.py`
+moves from `fa5ffb79cb72` to `2d6cbb2f606c`. The `litellm-config` ConfigMap
+removes `o-deepseek` and reduces `qwen3.8-27b` max input tokens from 114688
+to 49152. The Deployment drops `DEEPSEEK_PROXY_API_KEY` (the
+`deeperseeker-upstream` Secret reference) and updates `checksum/config`.
+Restoring only those fields reproduces the previous digest exactly. The
+other six objects, public routes and branding prefix are unchanged.
+
+## Socrat bot image promotion 12d18200d
+
+The bot owner digest moves from `90762f8309e8` to `9e0426ef8376`.
+Replacing the single rendered `9ab36b302e73` image digest with its prior
+`df6da29b4e21` value exactly reproduces the previous pin. The tag is not
+rendered; routes, credentials and all other manifest fields are unchanged.
+
 ## spi-triage
 
-The broker CronJob changes its preferred hostname from `socrat-0` to
-`socrat-1` after four missed refreshes on a Ready but frozen host. Restoring
-only that preference in the production render reproduces all 15 prior
-objects and digest `27d1963b0d72`. The required host set, HTTP routes and
-worker are unchanged. The new digest starts with `aea495ae4c11`.
+The broker CronJob now prefers `socrat-1` instead of `socrat-0`. Restoring
+only the preferred hostname in the 15-object production render reproduces
+`c8d2c457c60e` from `b63ab73c50f2`. Required hosts and routes are unchanged.
+
+The Common dispatch promotion moves `27d1963b0d72` to `c8d2c457c60e`.
+The worker, its two init containers, the queue UI and the GitHub broker
+CronJob move to the shared `2930296b6058` image index. Only the worker gets
+`SPI_RABBITMQ_DISPATCH=true`, a read-only projection of the SPI tenant CA,
+username and password at `/rabbitmq`, and TCP 5671 egress to RabbitMQ Common.
+The previous values reproduce the previous pin. The rendered HTTP entry,
+selectors, ingress rules, ports and service identities are unchanged.
 
 The worker NetworkPolicy adds `10.250.0.41/32` (socrat-5) to the existing
 Kubernetes API egress rule on TCP 6443 for evidence reads. Removing just
@@ -182,10 +212,86 @@ byte-identical outside those script bodies:
 - n8n release render,
   5e1f726a4757ae3697d352f5543759aef6cea32d7f8ef2b23b73f30e767043c6 ->
   22150d817dab36ec38c2ee28d8c66607b6fc99fedfc3dd72a6591a6545fcc4d9
-  (n8n_fixture.py; n8n-otel-log-bridge ConfigMap only, chart copy
-  byte-identical to scripts/n8n-otel-log-bridge.py)
+  (n8n_fixture.py; n8n-otel-log-bridge ConfigMap only,
+  charts/n8n/scripts/n8n-otel-log-bridge.py is the sole source)
 
 Owners, aliases, hosts, routes, services and refusal codes are unchanged;
 membership/bridge/probe behavior tests pass byte-identically.
 
 SPI release promotion and transport adapter: full render `86d0ec815aa0e9a11adcebeefecbd8fe9b35c4925e19900fd048abedb7a57c02` → `cafdce7613ed93972ca1de50723cd8065131a2c6bc38d3f0d29590d1767c2751`. Comparison against `a71586d40` changes five image references and only the retarget-bot init command argument; route, auth and Service objects are identical.
+
+## Socrat bot Quality Graph upgrade
+
+The image rollout in `e7c181394` follows the CI dependency update in
+`socrat-bot@5db2360`. The complete render moves to `41059ebe85af`.
+Substituting only the previous image tag and digest reproduces the exact
+prior `9e0426ef8376` render. Routing, ports and workload placement are unchanged.
+
+## Socrat bot Wishlist verifier
+
+The complete render moves from `5b07132f8d45` to `aba9b7eb5afa`. Only the
+bot Deployment gains the `wishlist-notifications` Secret volume and its
+read-only `/run/notify` mount. Setting `wishlistNotifications=false`
+reproduces the previous digest exactly. Public routes are unchanged.
+
+## OpenHands mutation report delivery
+
+The complete Helm render at `ebdfeb456` moves from `8181a0ba333a` to
+`4dff5f118450`. Rendering `da281775e` with the same Helm binary and its
+Git values reproduces the previous digest. The new objects are the spool
+PV and claim, upload ConfigMap and Deployment, and two NetworkPolicies for
+upload traffic to RustFS. The release bridge and publisher change their code
+ConfigMaps and Deployment checksums. The pod quota rises from four to five;
+CPU and memory limits stay fixed. No Service, Ingress or public route changes.
+
+## OpenHands mutation bridge typing
+
+The complete render moves from `4dff5f118450` to `ff15b7a64e88` after typing
+the mutation bridge, socket handler and release dispatcher. The diff is
+limited to the two code ConfigMaps and their Deployment checksum annotations.
+Network policies, storage, quotas and public routing are unchanged.
+
+## OpenHands session duration and Authentik startup probe
+
+Comparing `e097d8b17` with `7486300bf`, the full OpenHands render moves from
+`ff15b7a64e88` to `27728c7dbcf3`. The only changed field is the OIDC proxy
+cookie lifetime, from 8 to 720 hours in `identity/openhands-oidc`. The refresh
+period, session store, cookie security flags and public routes are unchanged.
+The Authentik values digest moves from `e0142a4b032f` to `5f3edd49dc27`. The sole
+change adds `server.startupProbe.timeoutSeconds: 8`. All other fixture files
+match their previous pins. This review records existing settings only.
+
+## OpenHands release diagnostics cleanup
+
+Independent Helm renders of `207093a9f` and `b1762caf9` contain the same 38
+objects. The digest moves from `ada30712ef1f` to `2f5aaf5014ab`. Only the
+`release-bridge` ConfigMap's `release_bridge.py` (typing, formatting and list
+construction) and the Deployment's `code-sha` changed. The new annotation
+matches the independently hashed bridge and publisher sources. Routes, TLS,
+OIDC, RBAC and network policies are unchanged.
+
+## OpenHands Canvas outage handling
+
+Independent Helm renders of `5c883ddf4` and `3c9e0c39f` contain 38 objects each.
+The digest moves from `f86a095cbf83` to `6afcc42d8d8c`. Only `release_bridge.py`
+in the `release-bridge` ConfigMap and the Deployment's `code-sha` changed.
+The bridge now counts transient Canvas failures separately from repair attempts.
+Both annotations match independently hashed sources. All other fields, including
+routes, TLS, OIDC, RBAC and network policies, are identical.
+
+## OpenHands retry helper
+
+Extracting the retry loop and formatting the bridge changes the OpenHands digest
+from `6afcc42d8d8c` to `08f253697f13`. Independent Helm renders against `7e8d1905b`
+and the updated chart contain 38 objects each. Only the `release-bridge` ConfigMap's
+`release_bridge.py` and the Deployment's `code-sha` differ. Both annotations match
+independently hashed sources. All other fields are identical.
+
+## OpenHands Canvas fallback
+
+Independent Helm renders of `e12730a97` and `925d1c8b5` contain 38 objects each.
+The digest moves from `08f253697f13` to `5cc651cd34f7` because the release bridge
+now validates and selects a fallback profile after transient provider failures.
+Only `release_bridge.py` in the `release-bridge` ConfigMap and the Deployment's
+`code-sha` differ. Both annotations match independently hashed sources. Routes,
+TLS, OIDC, RBAC, network policies and all other fields are unchanged.

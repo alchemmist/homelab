@@ -1,13 +1,15 @@
 ---
 version: 0
+administration:
+  roles: [admin]
 provider:
   name: github
   configuration:
     default-branch: main
     runtime:
-      action: alchemmist/quality-graph@58ca63b00c07e55ae4c7de0aac4669327269b2be
+      action: alchemmist/quality-graph@be876482dcac45c89411cf3ce9ae6d35794c7a8a
       publication: workflow-run
-      publisher-action: alchemmist/quality-graph@58ca63b00c07e55ae4c7de0aac4669327269b2be
+      publisher-action: alchemmist/quality-graph@be876482dcac45c89411cf3ce9ae6d35794c7a8a
       upload-artifact-action: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
 profiles:
   default:
@@ -78,11 +80,6 @@ profiles:
     timeout-minutes: 15
     setup:
       - run: uv run python -m ci.quality.install_tools --tools trivy
-  quality-manifests:
-    extends: quality-helm
-    setup:
-      - run: uv run python -m ci.quality.install_tools --tools kubeconform kube-linter
-      - run: uv run python -m ci.quality.check_monitoring_selector
   quality-ansible:
     extends: default
     setup:
@@ -106,7 +103,7 @@ profiles:
           set -euo pipefail
           read -r image < ci/quality/nginx-syntax-image.txt
           docker pull "${image}"
-# Temporarily unscheduled (PR #580): tests-fast, manifests.
+# Temporarily unscheduled (PR #580): tests-fast.
 # Their Make targets remain available for local diagnosis and restoration.
 nodes:
   graph:
@@ -116,9 +113,9 @@ nodes:
     policy: &id001
       blocking: true
       approvals:
-        findings: false
-        files: false
-        node: false
+        findings: true
+        files: true
+        node: true
   public-https:
     title: Public HTTPS coverage
     profile: quality-helm

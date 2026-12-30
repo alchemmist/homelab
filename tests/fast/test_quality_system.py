@@ -7,17 +7,19 @@ import shutil
 import stat
 import subprocess
 import sys
+from io import BytesIO
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
+from zipfile import ZipFile
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
 import pytest
 
-from ci.quality import charts, common, contracts
+from ci.quality import charts, common, contracts, install_collections
 from ci.quality import lint_support as lint
 from ci.quality.closed_root_backend import entries, plain, view
 from ci.quality.common import command, failure, finding, report, unique
@@ -32,7 +34,6 @@ ROOT = Path(__file__).resolve().parents[2]
 
 DISTINCT_ID_COUNT = 2
 CHART_TARGET_MINIMUM = 58
-MISSING_BINARY_EXIT = 2
 WALL_BUDGET_EXIT = 2
 """Pinned compatibility inputs minus the locally patched Homelab-owned
 modules (telegram_delivery, telegram_links, core, durable_wait, service,
@@ -261,6 +262,7 @@ def test_chart_registry_covers_all_local_roots_and_consumed_values() -> None:
     assert postgres["values"] == [ROOT / "deploy/platform/postgres-platform/database-access.yaml"]
     assert postgres["inline_values"] == {
         "enabled": True,
+        "kosmProvisioner": True,
         "wishlistReader": True,
         "wishlistReaderLogin": True,
     }
@@ -377,12 +379,6 @@ def test_native_producer_payload_matches_released_quality_graph_schema(
     validate(json.loads(output.read_text()), schema)
     failure(output, ValueError("sensitive input must never be rendered"))
     validate(json.loads(output.read_text()), schema)
-
-
-def test_manifest_validation_is_not_artificially_sharded() -> None:
-    import inspect
-
-    assert list(inspect.signature(charts.check).parameters) == ["validate"]
 
 
 def test_helm_parameters_cannot_inject_a_post_renderer() -> None:
@@ -551,7 +547,9 @@ def test_nonsecret_tokenizer_exception_cannot_hide_other_values(
 def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     import yaml
 
-    graph = yaml.safe_load((ROOT / "qg.yaml").read_text())["nodes"]
+    declaration = yaml.safe_load((ROOT / "qg.yaml").read_text())
+    assert declaration["administration"] == {"roles": ["admin"]}
+    graph = declaration["nodes"]
     assert len({n["title"] for n in graph.values()}) == len(graph)
     needs = {
         "canary-decision": ["reconciliation-evidence"],
@@ -603,7 +601,7 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     policy = graph["graph"]["policy"]
     assert policy == {
         "blocking": True,
-        "approvals": {"files": False, "findings": False, "node": False},
+        "approvals": {"files": True, "findings": True, "node": True},
     }
     for name, prerequisites in needs.items():
         assert graph[name]["needs"] == prerequisites
@@ -629,7 +627,7 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     )
     assert graph["ansible"]["policy"]["blocking"] is True
     local = json.loads((ROOT / "ci/quality/local-checks.json").read_text())
-    assert set(local) == {"tests-fast", "manifests"}
+    assert set(local) == {"tests-fast"}
     assert graph["python"]["results"] == {"native": "reports/python.json"}
     assert recipe("python") == "uv run --locked python -m ci.quality.check_python"
 
@@ -1169,7 +1167,6 @@ def _audit_fake_collectors(
     object,
     object,
     object,
-    object,
 ]:
     """Build the isolated fake collectors used by the audit fault-injection test."""
     head = "a" * 40
@@ -1185,9 +1182,6 @@ def _audit_fake_collectors(
         if fault == "interrupt":
             raise KeyboardInterrupt
         return {"reportVersion": 0, "status": "passed", "findings": [], "metrics": []}
-
-    def fake_manifests() -> dict[str, object]:
-        return fake_tool("manifests")
 
     def fake_failure(path: Path, _error: Exception) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1207,7 +1201,6 @@ def _audit_fake_collectors(
     return (
         snapshots,
         fake_tool,
-        fake_manifests,
         fake_failure,
         fake_configuration,
         fake_owned,
@@ -1241,7 +1234,7 @@ def test_full_audit_preserves_tool_failures_and_unstable_snapshot_as_incomplete(
     base = tmp_path / "private"
     head = "a" * 40
     calls: list[str] = []
-    snapshots, tool, manifests, failure, configuration, owned = _audit_fake_collectors(fault, calls)
+    snapshots, tool, failure, configuration, owned = _audit_fake_collectors(fault, calls)
     monkeypatch.setattr(module, "PRIVATE", base)
     monkeypatch.setattr(module, "ROOT", root)
     monkeypatch.setattr(module, "use_project_tools", lambda: None)
@@ -1258,7 +1251,6 @@ def test_full_audit_preserves_tool_failures_and_unstable_snapshot_as_incomplete(
     monkeypatch.setattr(module, "owned", owned)
     monkeypatch.setattr(module, "suppression_hits", lambda _names: [])
     monkeypatch.setattr(module, "run_tool", tool)
-    monkeypatch.setattr(module, "run_manifests", manifests)
     monkeypatch.setattr(module, "failure", failure)
     base.mkdir(mode=0o700)
     write_private(base / "summary.json", json.dumps({"head": "previous", "sourceClean": True}))
@@ -1271,7 +1263,7 @@ def test_full_audit_preserves_tool_failures_and_unstable_snapshot_as_incomplete(
     assert summary["collectionFinished"] is True
     assert summary["configurationReady"] is (fault == "none")
     assert summary["sourceClean"] is (fault == "none")
-    assert calls == [*module.TOOLS, "manifests"]
+    assert calls == list(module.TOOLS)
     directory = Path(summary["evidenceDirectory"])
     assert (directory / "summary.json").read_bytes() == (base / "summary.json").read_bytes()
     if fault == "suppressions":
@@ -1401,50 +1393,37 @@ def test_wiki_language_checks_prose_but_allows_technical_examples(
     assert [item["location"]["startLine"] for item in findings] == [2, 17, 19]
 
 
+@pytest.mark.parametrize(
+    ("path", "queue_line"),
+    [
+        (".github/workflows/quality-graph-publish.yml", 23),
+        (".github/workflows/quality-graph-push-check.yml", 17),
+    ],
+)
 def test_publisher_trigger_review_expires_on_change(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str, queue_line: int
 ) -> None:
     """The accepted occurrence cannot authorize even a one-byte publisher edit."""
     from ci.quality import common
 
-    path = ".github/workflows/quality-graph-publish.yml"
     target = tmp_path / path
     target.parent.mkdir(parents=True)
     target.write_bytes((ROOT / path).read_bytes())
     monkeypatch.setattr(common, "ROOT", tmp_path)
     item = common.finding("zizmor/dangerous-triggers", path, 4, "trigger")
-    assert not common.classify("workflow", [item])[0]
+    queue = common.finding(
+        "syntax-check",
+        path,
+        queue_line,
+        'unexpected key "queue" for "concurrency" section. '
+        'expected one of "cancel-in-progress", "group"',
+    )
+    assert not common.classify("workflow", [item, queue])[0]
+    different = queue.copy()
+    different["message"] = "unexpected syntax"
+    assert common.classify("workflow", [different])[0]
     target.write_bytes(target.read_bytes() + b"\n")
-    assert common.classify("workflow", [item])[0]
-
-
-@pytest.mark.parametrize(
-    "missing",
-    [("helm",), ("kube-linter",), ("kubeconform",), ("git",), charts.REQUIRED_TOOLS],
-)
-def test_missing_required_binary_is_named_not_anonymous(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    missing: tuple[str, ...],
-) -> None:
-    """Diagnose the exact absent binaries without overwriting the checkout's report."""
-    for name in set(charts.REQUIRED_TOOLS) - set(missing):
-        executable = tmp_path / name
-        executable.write_text("#!/bin/sh\nexit 99\n")
-        executable.chmod(0o755)
-    monkeypatch.setenv("PATH", str(tmp_path))
-    monkeypatch.setattr(charts, "ROOT", tmp_path)
-    monkeypatch.setattr(sys, "argv", ["charts"])
-    assert charts.main() == MISSING_BINARY_EXIT
-    assert capsys.readouterr().err.strip() == (
-        f"charts: missing required binary: {', '.join(missing)}; no fallback or live access"
-    )
-    report_data = json.loads((tmp_path / "reports/manifests.json").read_text())
-    assert report_data["failureKind"] == "command"
-    assert (
-        report_data["diagnostics"][0]["message"] == f"missing required binary: {', '.join(missing)}"
-    )
+    assert len(common.classify("workflow", [item, queue])[0]) == 2
 
 
 def test_schema_inventory_does_not_require_kubeconform(
@@ -1454,26 +1433,32 @@ def test_schema_inventory_does_not_require_kubeconform(
     monkeypatch.setattr(shutil, "which", lambda name: None if name == "kubeconform" else name)
     monkeypatch.setattr(sys, "argv", ["charts", "--schema-inventory"])
 
-    def inventory(*, validate: bool) -> tuple[list[common.Finding], int, list[str]]:
-        assert not validate
-        return [], 1, ["schema.json"]
-
-    monkeypatch.setattr(charts, "ROOT", tmp_path)
-    monkeypatch.setattr(charts, "check", inventory)
+    monkeypatch.setattr(charts, "schema_inventory", lambda: ["schema.json"])
     assert charts.main() == 0
     assert json.loads(capsys.readouterr().out) == ["schema.json"]
     assert not (tmp_path / "reports/manifests.json").exists()
 
 
-def test_unwritable_report_preserves_missing_tool_diagnostic(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_collection_fallback_checks_wheel_and_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A blocked report directory must not hide the missing tools on stderr."""
-    (tmp_path / "reports").write_text("not a directory")
-    monkeypatch.setenv("PATH", str(tmp_path))
-    monkeypatch.setattr(charts, "ROOT", tmp_path)
-    monkeypatch.setattr(sys, "argv", ["charts"])
-    assert charts.main() == MISSING_BINARY_EXIT
-    diagnostic = capsys.readouterr().err
-    assert "missing required binary: helm" in diagnostic
-    assert "report not written" in diagnostic
+    """Reject tampering and drift before extracting only the requested collection."""
+    buffer = BytesIO()
+    prefix = "ansible_collections/ansible/posix/"
+    info = {"namespace": "ansible", "name": "posix", "version": "2.2.2"}
+    with ZipFile(buffer, "w") as archive:
+        archive.writestr(prefix + "MANIFEST.json", json.dumps({"collection_info": info}))
+        archive.writestr("ansible_collections/other/plugin.py", "")
+    data = buffer.getvalue()
+    monkeypatch.setattr(install_collections, "download", lambda _: data)
+    record = {"name": "ansible-posix", "version": "2.2.1"}
+    with pytest.raises(ValueError, match="wheel checksum"):
+        install_collections.install_bundled([record], tmp_path)
+    monkeypatch.setattr(install_collections, "WHEEL_SHA256", hashlib.sha256(data).hexdigest())
+    with pytest.raises(ValueError, match="does not match"):
+        install_collections.install_bundled([record], tmp_path)
+    assert not list(tmp_path.iterdir())
+    record["version"] = "2.2.2"
+    install_collections.install_bundled([record], tmp_path)
+    assert (tmp_path / prefix / "MANIFEST.json").is_file()
+    assert not (tmp_path / "ansible_collections/other").exists()

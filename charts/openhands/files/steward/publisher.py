@@ -141,7 +141,11 @@ def existing_issue(marker: str) -> Doc | None:
                 and text(one(item, "user")["login"]) == "alchemmist"
                 and marker in text(item.get("body") or "")
             ):
-                return {"issue": item["number"], "url": item["html_url"], "existing": True}
+                return {
+                    "issue": item["number"],
+                    "url": item["html_url"],
+                    "existing": True,
+                }
         if len(items) < MAX_PAGE_ITEMS:
             return None
     msg = "Incomplete duplicate scan"
@@ -274,33 +278,40 @@ def qa_issue(x: Doc) -> Doc:
     return {"issue": issue["number"], "url": text(issue["html_url"]), "evidence": links}
 
 
-def changes(files: object, *, qa: bool = False) -> list[Doc]:
+class InvalidChangePathError(ValueError):
+    """Expose only a bounded rejected filename to the requesting client."""
+
+
+def changes(files: object, *, qa: bool = False, release_tests: bool = False) -> list[Doc]:
     """Encode allow-listed repository paths into GitHub commit additions."""
     check(isinstance(files, dict) and 1 <= len(files) <= MAX_CHANGES)
     allowed = cast("dict[str, object]", files)
     result: list[Doc] = []
     for p, value in allowed.items():
-        check(
-            (
-                re.fullmatch(r"server/(?:tests|app)/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.py", p)
-                or (
-                    qa
-                    and re.fullmatch(
-                        r"web/(?:src|e2e|tests)/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+(?:\.(?:spec|test))?\.(?:tsx?|jsx?|css)",
-                        p,
-                    )
+        suffix = r"(?:\.[A-Za-z0-9_-]+)*" if release_tests else r"(?:\.(?:spec|test))?"
+        if not (
+            re.fullmatch(r"server/(?:tests|app)/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.py", p)
+            or (release_tests and re.fullmatch(r"ci/tests/test_[A-Za-z0-9_]+\.py", p))
+            or (
+                qa
+                and re.fullmatch(
+                    rf"web/(?:src|e2e|tests)/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+{suffix}\.(?:tsx?|jsx?|css)",
+                    p,
                 )
             )
-            and isinstance(value, str)
-            and "\x00" not in value
-        )
+        ):
+            raise InvalidChangePathError(p[:240])
+        check(isinstance(value, str) and "\x00" not in value)
         result.append(
-            {"path": p, "contents": base64.b64encode(cast("str", value).encode()).decode()}
+            {
+                "path": p,
+                "contents": base64.b64encode(cast("str", value).encode()).decode(),
+            }
         )
     return result
 
 
-def owned_pr(n: object, sha: object) -> Doc:
+def owned_pr(n: object, sha: object, release: int | str | None = None) -> Doc:
     """Return the pull request only when its head, base, owner and branch are ours.
 
     Each helper refuses an answer that lost one of these blocks, so the
@@ -318,7 +329,11 @@ def owned_pr(n: object, sha: object) -> Doc:
         and text(head_repo["full_name"]) == REPO
         and text(author["login"]) == "alchemmist"
         and re.fullmatch(
-            QA + "[0-9]+/[a-f0-9]{32}",
+            QA + "[0-9]+/[a-f0-9]{32}"
+            if release is None
+            else re.escape(release)
+            if isinstance(release, str)
+            else f"release-fix-{release}",
             head_ref(p),
         )
         and text(head["sha"]) == sha
@@ -326,9 +341,9 @@ def owned_pr(n: object, sha: object) -> Doc:
     return p
 
 
-def review(x: Doc) -> Doc:
+def review(x: Doc, release: int | str | None = None) -> Doc:
     """List threads, report on, or resolve one thread of an owned pull request."""
-    p = owned_pr(x["pr"], x["head"])
+    p = owned_pr(x["pr"], x["head"], release)
     a = text(x["action"])
     sha = x["head"]
     if a == "threads":
@@ -403,7 +418,7 @@ def review(x: Doc) -> Doc:
         {"t": t, "b": body},
     )
     check(one(one(reply, "addPullRequestReviewThreadReply"), "comment")["id"])
-    owned_pr(x["pr"], sha)
+    owned_pr(x["pr"], sha, release)
     resolved = gql(
         "mutation($t:ID!){resolveReviewThread(input:{threadId:$t}){thread{isResolved}}}",
         {"t": t},
