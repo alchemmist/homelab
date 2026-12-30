@@ -1,6 +1,6 @@
 ---
 releaseStage: dev
-internalOnly: true
+internalOnly: false
 host: dev.monori.alchemmist.xyz
 publicWebHost: dev.monori.alchemmist.xyz
 tlsSecret: monori-dev-tls

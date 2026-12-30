@@ -573,10 +573,10 @@
       "panels": []
     },
     {
-      "id": 61,
-      "title": "Decode speed · Active generation",
-      "type": "timeseries",
-      "description": "Inverse mean time between output tokens. Not aggregate throughput. Includes repeated text, not a fresh-text benchmark.",
+      "id": 64,
+      "title": "Muse · Live generation",
+      "type": "stat",
+      "description": "Generated output tokens per second between the two latest scrapes (normally 5 s apart), including reasoning and accepted drafts. Excludes input tokens. With one active request this is its speed; otherwise it is total throughput. Idle is zero. Missing telemetry is not zero.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -584,15 +584,68 @@
       "gridPos": {
         "x": 0,
         "y": 2,
-        "w": 8,
+        "w": 5,
         "h": 8
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(vllm:inter_token_latency_seconds_count{job=\"muse\",model_name=~\"${model:regex}\"}[$__rate_interval])) / sum(rate(vllm:inter_token_latency_seconds_sum{job=\"muse\",model_name=~\"${model:regex}\"}[$__rate_interval]))",
-          "legendFormat": "Decode speed",
-          "range": true
+          "expr": "sum(irate(vllm:generation_tokens_total{job=\"muse\",model_name=~\"${model:regex}\"}[20s]) and on(job,instance) (up{job=\"muse\"} == 1))",
+          "instant": true,
+          "range": false,
+          "legendFormat": "Output"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: tok/s",
+          "decimals": 1,
+          "min": 0,
+          "noValue": "No data",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "last"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 61,
+      "title": "Generation speed · History",
+      "type": "timeseries",
+      "description": "Generated output tokens per second between the two latest scrapes (normally 5 s apart), including reasoning and accepted drafts. Excludes input tokens. With one active request this is its speed; otherwise it is total throughput. Idle is zero. Missing telemetry is not zero.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 5,
+        "y": 2,
+        "w": 7,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(irate(vllm:generation_tokens_total{job=\"muse\",model_name=~\"${model:regex}\"}[20s]) and on(job,instance) (up{job=\"muse\"} == 1))",
+          "legendFormat": "Output",
+          "range": true,
+          "interval": "5s"
         }
       ],
       "fieldConfig": {
@@ -605,11 +658,13 @@
           "custom": {
             "drawStyle": "line",
             "lineInterpolation": "linear",
-            "lineWidth": 1,
-            "fillOpacity": 10,
+            "lineWidth": 2,
+            "fillOpacity": 18,
             "showPoints": "never",
             "spanNulls": false
-          }
+          },
+          "min": 0,
+          "decimals": 1
         },
         "overrides": []
       },
@@ -626,7 +681,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "maxDataPoints": 2400
     },
     {
       "id": 62,
@@ -638,9 +694,9 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 8,
+        "x": 12,
         "y": 2,
-        "w": 8,
+        "w": 6,
         "h": 8
       },
       "targets": [
@@ -694,9 +750,9 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 16,
+        "x": 18,
         "y": 2,
-        "w": 8,
+        "w": 6,
         "h": 8
       },
       "targets": [

@@ -70,8 +70,12 @@ Latency panels may have no recent observations when inference is idle.
 ## Meaning of the metrics
 
 - **Muse queue**: the authenticated gate exposes waiting work including admission.
-- **Decode speed**: inverse mean inter-token latency; aggregate throughput sums
-  tokens across all users. Neither separates repeated from novel text.
+- **Muse · Live generation** (panel 64) and **Generation speed · History** use
+  `irate` on the generated-token counter over the last two scrapes, normally
+  five seconds apart. This counts accepted drafts and reasoning, not prompt
+  tokens or streaming chunks. With concurrent users this is the combined rate.
+  A partial interval at the start or end of a request can show a lower value.
+  The instant panel reports the rate at the end of the selected time range.
 - **LiteLLM pre-call latency**: time before invoking the model, including
   authentication/ASGI handling. It is not instantaneous queue length.
 - **GPU memory-controller activity** and **allocated VRAM** are distinct metrics.
