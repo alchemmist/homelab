@@ -100,16 +100,32 @@ def save(state: Doc) -> None:
     api(JOURNAL, {"body": json.dumps(state)}, "PATCH")
 
 
-def heartbeat() -> int:
-    """Wake only the dedicated Actions workflow, without an Actions write token."""
-    now = datetime.now(UTC)
-    slot = int(now.timestamp()) // 300
-    heartbeat = api(CLOCK)
-    check(heartbeat["title"] == "Release clock heartbeat" and heartbeat["state"] == "open")
-    text = f"Socrat release clock: five-minute slot {slot}."
-    if heartbeat["body"] != text:
-        api(CLOCK, {"body": text}, "PATCH")
-    return slot
+def release_clock() -> Doc:
+    """Only read main after proving all Release runs terminal, including timer waits."""
+    path = "actions/workflows/github-release.yml/runs?per_page=100"
+    page = api(path)
+    runs = rows(page["workflow_runs"])
+    for run in runs:
+        if run["status"] != "completed":
+            return {"idle": True, "reason": "active", "run": run["id"]}
+    if len(runs) == 100:
+        for status in ("requested", "pending", "queued", "waiting", "in_progress"):
+            if api(path + "&status=" + status)["total_count"] != 0:
+                return {"idle": True, "reason": "active"}
+    branch = api("branches/main")
+    sha = str(doc(branch["commit"])["sha"])
+    check(branch["protected"] is True and re.fullmatch("[0-9a-f]{40}", sha) is not None)
+    if any(r["head_sha"] == sha and r["conclusion"] != "skipped" for r in runs):
+        return {"idle": True, "reason": "already-attempted"}
+    clock = api(CLOCK)
+    check(clock["title"] == "Release clock heartbeat" and clock["state"] == "open")
+    text = f"Socrat Release requested for main {sha}."
+    if clock["body"] == text:
+        return {"idle": True, "reason": "already-requested"}
+    if api(path)["workflow_runs"] != runs:
+        return {"idle": True, "reason": "runs-changed"}
+    api(CLOCK, {"body": text}, "PATCH")
+    return {"idle": False, "requested": sha}
 
 
 MAX_LOG = 12 * 1024 * 1024
@@ -521,7 +537,7 @@ def escalate(state: Doc, phase: str, cid: str, reason: str) -> Doc | None:
 
 def tick(s: Doc) -> Doc:
     """Advance only the current repair or return a notification."""
-    slot = heartbeat()
+    slot = int(datetime.now(UTC).timestamp()) // 300
     if s.get("phase") in ("authoring", "reviewing"):
         alert = recover(s)
         if alert:
@@ -536,6 +552,8 @@ def control(path: str, data: Doc) -> Doc:
     """Prevent the timer from providing prompts or choosing a GitHub operation."""
     if path == "/health":
         return {"profile": bool(profile()), "journal": isinstance(journal(), dict)}
+    if path == "/clock":
+        return release_clock()
     s = journal()
     if path == "/tick":
         return tick(s)
