@@ -148,3 +148,7 @@ requires a separate authorized manual reconciliation.
 For rollback, revert the frontend first. Suspend the CronJob in Git and wait for
 any active job to finish before scaling readers down. Retain the bucket, Service
 and policy while the web configuration depends on them. Do not prune storage.
+
+## Production database
+
+See the [inactive database chart and recovery prerequisites](production-db.md) before registering a production API.
