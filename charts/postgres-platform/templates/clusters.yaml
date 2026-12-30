@@ -29,6 +29,19 @@ spec:
         ensure: present
         login: true
         passwordSecret: {name: "pgadmin-browser-{{ $tier }}"}
+      {{- if eq $tier "common" }}
+      {{- range $role := list "migrator" "api" }}
+      - name: boardgames_{{ $role }}
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        replication: false
+        bypassrls: false
+        passwordSecret: {name: boardgames-common-{{ $role }}}
+      {{- end }}
+      {{- end }}
       {{- if and (eq $tier "common") $.Values.wishlistReader }}
       - name: wishlist_reader
         ensure: present
@@ -69,6 +82,8 @@ spec:
       - hostssl {{ $db }} {{ $db }}_app all scram-sha-256
       - host all {{ $db }}_app all reject
       {{- end }}
+      - hostssl boardgames boardgames_migrator,boardgames_api all scram-sha-256
+      - host all boardgames_migrator,boardgames_api all reject
   {{- else if eq $tier "critical" }}
   postgresql:
     parameters:
