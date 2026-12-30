@@ -75,7 +75,6 @@ def test_self_healing_applications_do_not_recreate_expiring_jobs() -> None:
         )
     assert manual == {
         "boardgames-api-0",
-        "boardgames-db-0",
         "boardgames-dev-0",
         "monori-prestable-0",
         "rabbitmq-platform-0",

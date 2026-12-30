@@ -102,16 +102,22 @@ def save(state: Doc) -> None:
 
 def release_clock() -> Doc:
     """Only read main after proving all Release runs terminal, including timer waits."""
-    path = "actions/workflows/github-release.yml/runs?per_page=100"
+    page_size = 100
+    path = f"actions/workflows/github-release.yml/runs?per_page={page_size}"
     page = api(path)
     runs = rows(page["workflow_runs"])
     for run in runs:
         if run["status"] != "completed":
             return {"idle": True, "reason": "active", "run": run["id"]}
-    if len(runs) == 100:
+    if len(runs) == page_size:
         for status in ("requested", "pending", "queued", "waiting", "in_progress"):
             if api(path + "&status=" + status)["total_count"] != 0:
                 return {"idle": True, "reason": "active"}
+    return request_release(path, runs)
+
+
+def request_release(path: str, runs: list[Doc]) -> Doc:
+    """Request a heartbeat only for an unattempted main with unchanged runs."""
     branch = api("branches/main")
     sha = str(doc(branch["commit"])["sha"])
     check(branch["protected"] is True and re.fullmatch("[0-9a-f]{40}", sha) is not None)
@@ -564,7 +570,8 @@ def incident_failures(run: int) -> list[Doc]:
         failures.extend(job for job in batch if job["conclusion"] == "failure")
         if total <= page * 100:
             return failures
-    raise ValueError("Release job limit exceeded")
+    msg = "Release job limit exceeded"
+    raise ValueError(msg)
 
 
 def incident() -> Doc:
@@ -599,13 +606,22 @@ def incident() -> Doc:
         if not failures:
             continue
         if not any(
-            re.match(r"^(Web |Python |Frontend |Backend |Hardcoded color|Visual regression|Disabled tests|Mypy|Flaky test|dev / browser)", str(j["name"]))
+            re.match(
+                r"^(Web |Python |Frontend |Backend |Hardcoded color|Visual regression|"
+                r"Disabled tests|Mypy|Flaky test|dev / browser)",
+                str(j["name"]),
+            )
             for j in failures
         ):
             break
         if api(f"pulls?state=all&head=alchemmist:{BRANCH}{rid}"):
             break
-        pending: Doc = {"run": rid, "sha": item["head_sha"], "started": item["created_at"], "phase": "fix"}
+        pending: Doc = {
+            "run": rid,
+            "sha": item["head_sha"],
+            "started": item["created_at"],
+            "phase": "fix",
+        }
         check(journal() == state)
         save(pending)
         return tick(pending)
@@ -630,10 +646,10 @@ def control(path: str, data: Doc) -> Doc:
     )
     if path == "/voice":
         check(s["phase"] == "fix")
-        if s.get("voice"):
-            return {"announce": False}
-        save(dict(s, voice=True))
-        return {"announce": True}
+        announce = not s.get("voice")
+        if announce:
+            save(dict(s, voice=True))
+        return {"announce": announce}
     check(s["phase"] in ("fix", "review", "link"))
     result = launch(s) if s["phase"] != "link" else {}
     save(dict(s, phase="authoring" if s["phase"] == "fix" else "reviewing"))
