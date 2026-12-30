@@ -179,6 +179,37 @@ class ReleaseTest(unittest.TestCase):
                 self.fail("Duplicate alert")
             launch.assert_not_called()
 
+    def test_canvas_outages_preserve_all_three_repairs(self) -> None:
+        """Three provider failures followed by two failed fixes still allow the third fix."""
+        state = {"run": 17, "phase": "authoring"}
+        event = {
+            "kind": "ConversationErrorEvent",
+            "code": "LLMServiceUnavailableError",
+            "timestamp": "2020-01-01T00:00:00Z",
+        }
+        outage = [{"execution_status": "error"}, {"items": [event]}]
+        fix = [{"execution_status": "finished"}, {"items": []}]
+        with (
+            patch.object(bridge, "api", return_value=[]),
+            patch.object(bridge, "journal", return_value=state),
+            patch.object(bridge, "launch") as launch,
+            patch.object(bridge, "escalate") as escalate,
+            patch.object(bridge, "canvas") as canvas,
+        ):
+            canvas.side_effect = (
+                outage * 3 + fix * 2 + [HTTPError("", 404, "", Message(), None)]
+            )
+            bridge.recover(state)
+            launch.assert_called_once_with({"run": 17, "phase": "fix"}, "fix-5")
+            canvas.side_effect = outage * 4
+            bridge.recover(state)
+            self.assertEqual(escalate.call_args.args[-1], "infrastructure")
+            event["timestamp"] = "2099-01-01T00:00:00Z"
+            canvas.side_effect = outage
+            bridge.recover(state)
+            launch.assert_called_once()
+            escalate.assert_called_once()
+
     def test_terminal_retry(self) -> None:
         """Never retry a live agent or an author who already published."""
         state: dict[str, object] = {"run": 17, "phase": "authoring"}
@@ -197,7 +228,6 @@ class ReleaseTest(unittest.TestCase):
             launch.assert_called_once_with({"run": 17, "phase": "fix"}, "fix-1")
             launch.reset_mock()
             canvas.side_effect = [
-                {"execution_status": "error"},
                 {"execution_status": "running"},
             ]
             bridge.recover(state)
@@ -211,7 +241,7 @@ class ReleaseTest(unittest.TestCase):
         with (
             patch.object(bridge, "api") as api,
             patch.object(bridge, "journal", return_value=state),
-            patch.object(bridge, "canvas", return_value={"execution_status": "error"}) as canvas,
+            patch.object(bridge, "canvas") as canvas,
         ):
             api.side_effect = [
                 {"state": "open", "draft": False},
@@ -221,6 +251,7 @@ class ReleaseTest(unittest.TestCase):
             ]
             bridge.recover(state)
             canvas.assert_not_called()
+            canvas.side_effect = [{"execution_status": "finished"}, {"items": []}] * 3
             bridge.recover(state)
             if api.call_args.args[0] != bridge.JOURNAL + "/comments":
                 self.fail("Expected escalation in the release journal")
