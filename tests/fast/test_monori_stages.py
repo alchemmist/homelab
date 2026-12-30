@@ -1,4 +1,4 @@
-"""Verify rendered release stages before they can enter the Argo root."""
+"""Verify both registered release stages and their commissioning boundaries."""
 
 import json
 import shutil
@@ -15,17 +15,18 @@ STAGES = Path("deploy/monori/stages")
 
 def stage_args(stage: str) -> list[str]:
     """Use exactly the values and destination declared in each application."""
-    source = (
-        Path("deploy/argocd/apps/monori-dev.yaml")
-        if stage == "dev"
-        else STAGES / "prestable-application.yaml"
-    )
+    source = Path(f"deploy/argocd/apps/monori-{stage}.yaml")
     app = yaml.safe_load(source.read_text())["spec"]
     name = f"monori-{stage}"
     assert app["source"]["helm"]["valueFiles"] == [f"../../{STAGES}/{stage}.yaml"]
     assert app["destination"]["namespace"] == name == app["source"]["helm"]["releaseName"]
+    assert app["source"]["targetRevision"] == "main"
+    assert app["source"]["helm"]["parameters"] == []
+    assert app["syncPolicy"]["syncOptions"] == ["CreateNamespace=false"]
     if stage == "prestable":
         assert "automated" not in app["syncPolicy"]
+    else:
+        assert app["syncPolicy"]["automated"] == {"prune": False, "selfHeal": True}
     return [
         "helm",
         "template",
