@@ -1,7 +1,7 @@
 # LLM monitoring
 
 The **LLM** dashboard (`socrat-llm`) is a primary dashboard with detailed views for
-LiteLLM, the model switcher, vLLM, NVIDIA GPU telemetry and container resources.
+LiteLLM, Muse Glimmer on vLLM, NVIDIA GPU telemetry and container resources.
 Use the existing authenticated Grafana entry at
 `https://grafana.socrat.alchemmist.xyz/`; native SSO/admission still applies.
 This is not an anonymously published dashboard.
@@ -55,12 +55,10 @@ printed. First-time provisioning/rotation is a separate explicitly authorized
 operation, not a fallback from verification. The obsolete `--idle-timeout` argument
 is accepted only for CLI compatibility and no longer triggers an idle wait.
 
-The `monitoring-llm` chart installs three PodMonitors in `llm` and narrowly scoped
-network policies. Only matching Prometheus pods can scrape vLLM and the queue
-collector. LiteLLM metrics use the restricted bearer key. The status collector
-reads the authenticated switcher `/status` endpoint using the existing vLLM key;
-it never submits inference or changes the loaded model. Its ingress is restricted
-to Prometheus. Model switching and application access policies remain in place.
+The `monitoring-llm` chart owns two PodMonitors. The native Prometheus selector
+is enabled for Muse only. The frozen OTel LiteLLM job stays authoritative for
+that gateway. The old OTel app=vllm selector does not match app=muse. Verify
+that only one target produces each model series before changing either job.
 
 ## Verify
 
@@ -71,17 +69,19 @@ Latency panels may have no recent observations when inference is idle.
 
 ## Meaning of the metrics
 
-- **Switcher queue**: requests waiting for the one-GPU scheduler; its running
-  indicator also includes model loading. The model label is the last confirmed
-  loaded model from the switcher, not a separate hardware probe.
-- **vLLM queue**: requests waiting inside the inference engine. It is distinct
-  from requests still queued at the switcher.
+- **Muse queue**: the authenticated gate exposes waiting work including admission.
+- **Muse · Live generation** (panel 64) and **Generation speed · History** use
+  `irate` on the generated-token counter over the last two scrapes, normally
+  five seconds apart. This counts accepted drafts and reasoning, not prompt
+  tokens or streaming chunks. With concurrent users this is the combined rate.
+  A partial interval at the start or end of a request can show a lower value.
+  The instant panel reports the rate at the end of the selected time range.
 - **LiteLLM pre-call latency**: time before invoking the model, including
   authentication/ASGI handling. It is not instantaneous queue length.
 - **GPU memory-controller activity** and **allocated VRAM** are distinct metrics.
 - vLLM `request_success_total` has finish reasons including `error` and `abort`;
   the dashboard preserves these distinctions.
-- All latency percentiles, prefix cache hit ratio and LiteLLM error ratio are
+- Latency summaries, DFlash acceptance and LiteLLM error ratio are
   summary values over the selected dashboard time range. They show
   `No observations` when undefined, rather than fragmented time-series graphs.
   Load, queues, throughput and GPU metrics retain their time-series views.

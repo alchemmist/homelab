@@ -33,11 +33,6 @@ class _ItemCtx(TypedDict):
     ingressClass: object
 
 
-def _plain_host(policy: object) -> str:
-    """Narrow one catalog host entry's route policy to its plain form."""
-    return str(view(policy).get("route", "web"))
-
-
 def _item_ctx(item: dict[str, object]) -> _ItemCtx:
     """Narrow one item's metadata and opt-in label into the review context."""
     meta = view(item["metadata"])
