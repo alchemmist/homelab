@@ -282,3 +282,12 @@ from `6afcc42d8d8c` to `08f253697f13`. Independent Helm renders against `7e8d190
 and the updated chart contain 38 objects each. Only the `release-bridge` ConfigMap's
 `release_bridge.py` and the Deployment's `code-sha` differ. Both annotations match
 independently hashed sources. All other fields are identical.
+
+## OpenHands Canvas fallback
+
+Independent Helm renders of `e12730a97` and `925d1c8b5` contain 38 objects each.
+The digest moves from `08f253697f13` to `5cc651cd34f7` because the release bridge
+now validates and selects a fallback profile after transient provider failures.
+Only `release_bridge.py` in the `release-bridge` ConfigMap and the Deployment's
+`code-sha` differ. Both annotations match independently hashed sources. Routes,
+TLS, OIDC, RBAC, network policies and all other fields are unchanged.
