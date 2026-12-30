@@ -23,6 +23,7 @@ argo=("${kube[@]}" -n argocd)
 apps=(root argo-cd socrat-home authentik harbor kosm rancher)
 socrat_repo=alchemmist/homelab
 kosm_repo=markmelix/kosm
+kosm_rollout_pr=106
 image_repository=ghcr.io/markmelix/kosm/platform
 runtime_overlay=deploy/kosm-active
 application=applications.argoproj.io
@@ -211,9 +212,9 @@ for dependency in docker curl helm sha256sum yq; do
     command -v "${dependency}" >/dev/null || fail "Missing dependency: ${dependency}"
 done
 
-kosm_pr=$(pr "${kosm_repo}" 100)
+kosm_pr=$(pr "${kosm_repo}" "${kosm_rollout_pr}")
 kosm_sha=$(jq -er 'select(.state == "MERGED") | .mergeCommit.oid' <<<"${kosm_pr}") ||
-    fail "Merge Kosm PR #100 and wait for its image first."
+    fail "Merge Kosm PR #${kosm_rollout_pr} and wait for its image first."
 socrat_pr=$(pr "${socrat_repo}" 1080)
 pr_sha=$(jq -er 'select(.state == "OPEN" and (.isDraft | not) and .mergeStateStatus == "CLEAN") | .headRefOid' <<<"${socrat_pr}") ||
     fail "Socrat PR #1080 must be open and ready to merge."
@@ -280,24 +281,32 @@ source_config() {
 }
 
 run_job() {
-    local mode=$1 revision=$2 job result
+    local mode=$1 revision=$2 approval=${3:-} job result
     job="cutover-${mode}-${backup##*.}"
     "${platform[@]}" create job "${job}" --from=cronjob/kosm-platform --dry-run=client -o json |
-        jq --arg mode "${mode}" --arg revision "${revision}" '
+        jq --arg mode "${mode}" --arg revision "${revision}" --arg approval "${approval}" '
             .spec.template.spec.containers[0] |= (
                 .args = [$mode] |
-                .env += [{name:"KOSM_STACK_EXPECTED_REVISION",value:$revision}]
+                .env += [{name:"KOSM_STACK_EXPECTED_REVISION",value:$revision},
+                         {name:"KOSM_STACK_ADOPTION_PLAN",value:$approval}]
             )' |
         "${platform[@]}" create -f -
     kubectl --context "${context}" -n kosm-platform wait --for=condition=complete "job/${job}" --timeout=330s ||
         fail "Job ${job} did not complete. Inspect its logs."
     "${platform[@]}" logs "job/${job}" >"${backup}/${mode}-${revision}.log"
     case "${mode}" in
-        check) result="Server dry run passed for stack at ${revision}" ;;
-        sync) result="Applied stack at ${revision}" ;;
+        check-adoption) result="Server dry run passed for stack at ${revision}" ;;
+        adopt) result="Applied stack at ${revision}" ;;
         *) fail "Unsupported cutover job mode: ${mode}" ;;
     esac
     grep -Fq "${result}" "${backup}/${mode}-${revision}.log" || fail "Job ${job} did not report the expected revision ${revision}."
+}
+
+adoption_review() {
+    local revision=$1 fingerprint
+    fingerprint=$(awk '/Adoption plan SHA256 [a-f0-9]+$/ {print $NF}' "${backup}/check-adoption-${revision}.log")
+    [[ ${fingerprint} =~ ^[a-f0-9]{64}$ ]] || fail "No unique adoption fingerprint for ${revision}."
+    printf '%s\n' "${fingerprint}"
 }
 
 reviewed_tree=$(gh api "repos/${pr_owner}/socrat/git/commits/${pr_sha}" --jq .tree.sha)
@@ -309,9 +318,10 @@ jq -n --arg revision "${pr_sha}" --arg tree "${reviewed_tree}" \
     >"${backup}/reviewed-inputs.json"
 printf 'Reviewed runtime overlay and Git fingerprints: %s\n' "${backup}/reviewed-inputs.json"
 source_config "https://github.com/${pr_owner}/socrat.git" "${pr_branch}"
-run_job check "${pr_sha}"
+run_job check-adoption "${pr_sha}"
+approval=$(adoption_review "${pr_sha}")
 
-read -r -p "Dry run passed. Review ${backup}/check-${pr_sha}.log and type ${context} to retire the old Argo owners: " confirmation
+read -r -p "Dry run passed. Review ${backup}/check-adoption-${pr_sha}.log and type ${context} to retire the old Argo owners: " confirmation
 [[ ${confirmation} == "${context}" ]] || fail "Cutover cancelled."
 current_pr=$(pr "${socrat_repo}" 1080)
 jq -e --arg sha "${pr_sha}" '.state == "OPEN" and .mergeStateStatus == "CLEAN" and .headRefOid == $sha' <<<"${current_pr}" >/dev/null ||
@@ -385,9 +395,12 @@ merged_tree=$(gh api "repos/${socrat_repo}/git/commits/${merge_sha}" --jq .tree.
 [[ ${merged_tree} == "${reviewed_tree}" ]] ||
     fail "The merged Git tree differs from the reviewed PR tree. Kosm is suspended. Follow the runbook rollback."
 source_config "https://github.com/${socrat_repo}.git" main
-run_job check "${main_sha}"
+run_job check-adoption "${main_sha}"
+merged_approval=$(adoption_review "${main_sha}")
+[[ ${merged_approval} == "${approval}" ]] ||
+    fail "The merged adoption plan differs from the reviewed plan. Kosm is suspended. Follow the runbook rollback."
 touch "${backup}/sync-started"
-run_job sync "${main_sha}"
+run_job adopt "${main_sha}" "${approval}"
 verify_harbor_registry_claim
 
 for name in "${apps[@]}"; do
