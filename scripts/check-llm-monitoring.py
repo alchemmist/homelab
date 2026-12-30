@@ -20,10 +20,9 @@ JOBS = {"muse", "litellm"}
 
 
 def main() -> None:
-    """Run the command-line entry point."""
+    """Check LiteLLM scraped by OTel and Muse scraped via an authenticated PodMonitor."""
     deadline = time.monotonic() + 120
     while True:
-        # LiteLLM is scraped by OTel; Muse is a native authenticated PodMonitor.
         values = MONITORING.query(HOST, 'max by (job) (up{job=~"muse|litellm"})')
         if {v["metric"]["job"] for v in values if float(v["value"][1]) == 1} == JOBS:
             break
