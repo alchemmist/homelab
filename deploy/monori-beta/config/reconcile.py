@@ -259,7 +259,7 @@ def cleanup_previews(existing: dict[str, KubeItem], opened: set[str]) -> None:
     if ordered and not GITHUB_TOKEN_FILE.is_file():
         tick = int(datetime.now(UTC).timestamp()) // 120
         start = tick % len(ordered)
-        ordered = ordered[start : start + ANONYMOUS_CLEANUP_LIMIT]
+        ordered = (ordered[start:] + ordered[:start])[:ANONYMOUS_CLEANUP_LIMIT]
     for name in ordered:
         record = cast(
             "ClosedPull",
