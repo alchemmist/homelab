@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import runpy
 import shutil
 import sys
 import tempfile
@@ -21,14 +22,22 @@ class SourcePatch(TypedDict):
 def patch(source: bytes, entry: SourcePatch) -> bytes:
     """Reject any source or result that differs from the tested image."""
     if hashlib.sha256(source).hexdigest() != entry["original"]:
-        raise RuntimeError("Unexpected vLLM source; check the pinned image")
+        msg = "Unexpected vLLM source; check the pinned image"
+        raise RuntimeError(msg)
     lines = source.decode().splitlines(keepends=True)
     for first, last, replacement in reversed(entry["changes"]):
         lines[first:last] = replacement
     result = "".join(lines).encode()
     if hashlib.sha256(result).hexdigest() != entry["result"]:
-        raise RuntimeError("Muse overlay checksum mismatch")
+        msg = "Muse overlay checksum mismatch"
+        raise RuntimeError(msg)
     return result
+
+
+def link_source(src: str, dst: str) -> str:
+    """Link unmodified files into the private import tree."""
+    Path(dst).symlink_to(src)
+    return dst
 
 
 def main() -> None:
@@ -40,21 +49,20 @@ def main() -> None:
         root / "vllm",
         symlinks=True,
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-        copy_function=lambda src, dst: os.symlink(src, dst),
+        copy_function=link_source,
     )
     for name, entry in json.loads(Path("/runtime/muse-offsets.json").read_text()).items():
         target = root / name
         if not target.is_symlink() or not target.parent.resolve().is_relative_to(root / "vllm"):
-            raise RuntimeError("Invalid overlay target")
+            msg = "Invalid overlay target"
+            raise RuntimeError(msg)
         result = patch(target.read_bytes(), entry)
         target.unlink()
         target.write_bytes(result)
     os.chdir(root)
     os.environ["PYTHONPATH"] = str(root) + os.pathsep + os.environ.get("PYTHONPATH", "")
-    os.execv(
-        sys.executable,
-        [sys.executable, "-m", "vllm.entrypoints.openai.api_server", *sys.argv[1:]],
-    )
+    sys.path.insert(0, str(root))
+    runpy.run_module("vllm.entrypoints.openai.api_server", run_name="__main__", alter_sys=True)
 
 
 if __name__ == "__main__":

@@ -27,9 +27,7 @@ def test_shared_pool() -> None:
             text=True,
         )
     )
-    deploy = next(
-        d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "muse"
-    )
+    deploy = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "muse")
     backend, gate = deploy["spec"]["template"]["spec"]["containers"]
     args = backend["args"]
     assert args[args.index("--host") + 1] == "127.0.0.1"
@@ -98,11 +96,7 @@ def test_prompt_budget() -> None:
 
     @contextmanager
     def upstream(path: str, data: object) -> Iterator[io.BytesIO]:
-        result = (
-            {"prompt": "formatted"}
-            if path == "/apply-template"
-            else {"tokens": [1] * count}
-        )
+        result = {"prompt": "formatted"} if path == "/apply-template" else {"tokens": [1] * count}
         response = Response(json.dumps(result).encode())
         yield response
 
@@ -125,9 +119,7 @@ def test_vllm_backend() -> None:
     docs = yaml.safe_load_all(
         subprocess.check_output(["helm", "template", "vllm", str(CHART)], text=True)
     )
-    deploy = next(
-        d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "muse"
-    )
+    deploy = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "muse")
     spec = deploy["spec"]["template"]["spec"]
     backend, gate = spec["containers"]
     args = backend["args"]
