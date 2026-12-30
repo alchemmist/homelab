@@ -661,3 +661,22 @@ workload admission after natural rejoin, then monitor pressure under load.
 Rollback only while fenced: verify the staged SHA-256 against the repository,
 remove only `85-homelab-memory-reserve.conf` from the kubelet drop-in directory
 and recheck on the next guarded start. Never edit `00-k3s-defaults.conf`.
+
+## socrat-1: image cache on the PostgreSQL filesystem
+
+Kubelet image GC starts at 83% usage and targets 80%. On the shared 369 GiB
+filesystem this leaves about 63 GiB at trigger and aims for 74 GiB available,
+ahead of the 15% free-space warning. This is not a reservation: only unused
+images can be reclaimed. Do not remove PVCs, WAL, snapshots or active images.
+
+Merging inventory does not apply the policy. Before the next site or disk
+reserve run, schedule a maintenance window: the role also pauses the
+`pg-mdb-backups` Syncthing folder and restarts `k3s.service` on config change.
+Stop if that pause is not intended, an API server is unstable, a PostgreSQL
+cluster is degraded, or the remaining authentication replicas are not ready.
+From `ansible/`, limit `playbooks/node-disk-reserve.yml` to `socrat-1` only.
+Check the live kubelet `configz`, node readiness, database replication and
+`nodefs` free bytes across two GC cycles. If space stays low, inspect non-image
+consumers and collection errors rather than lowering the threshold repeatedly.
+To roll back, revert these inventory values and reapply under the same gates;
+collected images must be pulled again. Verify the folder state separately.

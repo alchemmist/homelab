@@ -12,6 +12,7 @@ SOURCES = (
     "charts/grafana-mcp/values.yaml",
     "deploy/netbird/values.yaml",
     "deploy/boardgames-dev/values.yaml",
+    "deploy/boardgames-api/values.yaml",
 )
 SCAN_BUDGET_SECONDS = 1800
 
@@ -19,12 +20,16 @@ SCAN_BUDGET_SECONDS = 1800
 def main() -> int:
     """List HIGH/CRITICAL CVEs and block CRITICAL findings with an available fix."""
     blocked = False
+    scanned: set[str] = set()
     for source in SOURCES:
         image = yaml.safe_load(Path(source).read_text())["image"]
         if not re.fullmatch(r"sha256:[a-f0-9]{64}", image["digest"]):
             msg = f"Missing immutable image digest in {source}"
             raise ValueError(msg)
         ref = f"{image['repository']}@{image['digest']}"
+        if ref in scanned:
+            continue
+        scanned.add(ref)
         print(f"Scanning {source}: {ref}", flush=True)
         output = command(
             [

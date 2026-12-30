@@ -1,7 +1,7 @@
 ---
 apiVersion: v2
 name: boardgames-db
-description: Isolated production Boardgames database and remote WAL archive
+description: Isolated production Boardgames database with streaming replication
 type: application
 version: 0.1.0
 ...

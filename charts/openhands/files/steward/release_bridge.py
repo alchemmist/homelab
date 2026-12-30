@@ -122,6 +122,9 @@ def release_clock() -> Doc:
     text = f"Socrat Release requested for main {sha}."
     if clock["body"] == text:
         return {"idle": True, "reason": "already-requested"}
+    hotfix = api("actions/workflows/hotfix.yml/runs?branch=main&per_page=100")
+    if any(item["status"] != "completed" for item in rows(hotfix["workflow_runs"])):
+        return {"idle": True, "reason": "active-hotfix"}
     if api(path)["workflow_runs"] != runs:
         return {"idle": True, "reason": "runs-changed"}
     api(CLOCK, {"body": text}, "PATCH")
@@ -548,10 +551,73 @@ def tick(s: Doc) -> Doc:
     return {k: v for k, v in s.items() if k in ("phase", "run", "started", "pr", "voice")}
 
 
+def incident_failures(run: int) -> list[Doc]:
+    """Require complete, consistently sized pages before classifying a cancellation."""
+    failures: list[Doc] = []
+    total = None
+    for page in range(1, 11):
+        data = api(f"actions/runs/{run}/jobs?per_page=100&page={page}")
+        if total is None:
+            total = cast("int", data["total_count"])
+        batch = rows(data["jobs"])
+        check(data["total_count"] == total and len(batch) == min(100, total - (page - 1) * 100))
+        failures.extend(job for job in batch if job["conclusion"] == "failure")
+        if total <= page * 100:
+            return failures
+    raise ValueError("Release job limit exceeded")
+
+
+def incident() -> Doc:
+    """Consume terminal Release check failures independently of admission."""
+    state = journal()
+    if "run" in state:
+        if state["phase"] == "authoring":
+            prs = rows(api("pulls?state=all&head=alchemmist:" + branch_name(state)))
+            if prs:
+                check(len(prs) == 1)
+                save({"resolved": state["run"], "published_pr": prs[0]["number"]})
+                return {"idle": True}
+        notice = tick(state)
+        if notice.get("phase") == "blocked" and journal() == state:
+            save({"resolved": state["run"], "blocked": notice["reason"]})
+        return notice
+    cursor = int(str(state.get("resolved", 0)))
+    page = api("actions/workflows/github-release.yml/runs?branch=main&per_page=100")
+    for item in rows(page["workflow_runs"]):
+        rid = int(str(item["id"]))
+        if rid <= cursor:
+            break
+        if item["status"] != "completed" or item["conclusion"] == "skipped":
+            continue
+        if item["conclusion"] == "success":
+            break
+        if item["conclusion"] not in ("failure", "cancelled", "timed_out"):
+            continue
+        check(item["path"] == ".github/workflows/github-release.yml")
+        check(doc(item["head_repository"])["full_name"] == pub.REPO)
+        failures = incident_failures(rid)
+        if not failures:
+            continue
+        if not any(
+            re.match(r"^(Web |Python |Frontend |Backend |Hardcoded color|Visual regression|Disabled tests|Mypy|Flaky test|dev / browser)", str(j["name"]))
+            for j in failures
+        ):
+            break
+        if api(f"pulls?state=all&head=alchemmist:{BRANCH}{rid}"):
+            break
+        pending: Doc = {"run": rid, "sha": item["head_sha"], "started": item["created_at"], "phase": "fix"}
+        check(journal() == state)
+        save(pending)
+        return tick(pending)
+    return {"idle": True}
+
+
 def control(path: str, data: Doc) -> Doc:
     """Prevent the timer from providing prompts or choosing a GitHub operation."""
     if path == "/health":
         return {"profile": bool(profile()), "journal": isinstance(journal(), dict)}
+    if path == "/incident":
+        return incident()
     if path == "/clock":
         return release_clock()
     s = journal()

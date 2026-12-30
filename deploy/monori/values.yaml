@@ -11,18 +11,18 @@ frontNodeName: socrat-5
 images:
   front:
     repository: harbor.socrat.alchemmist.xyz/monori/monori
-    tag: ef2374f1e8edec022bdc1436446c9f599e4ac416
-    digest: sha256:ec047e61a3d1d62d55a3fc136fa764255ea4fe01d087c2903be0569f5a940529
+    tag: e495c088112432d49f1af4c2b2ba9519d8af1447
+    digest: sha256:a3fbde0478f4a1b5be303432fda70fb1f062ee0f3593bac32ef45659633889a2
     fallback: ghcr.io/alchemmist/homelab-monori-front:latest
   back:
     repository: harbor.socrat.alchemmist.xyz/monori/monori
-    tag: ef2374f1e8edec022bdc1436446c9f599e4ac416
-    digest: sha256:b188916d1003dc72f1a301784d877606eb6eb8e2ba9bfff9b0c17e3ba2ab40e4
+    tag: e495c088112432d49f1af4c2b2ba9519d8af1447
+    digest: sha256:ba196e8476d618585a7a6726b188d5da895a9bcfd211c23e94fec6765116e6c6
     fallback: ghcr.io/alchemmist/homelab-monori-back:latest
   sync:
     repository: harbor.socrat.alchemmist.xyz/monori/monori
-    tag: ef2374f1e8edec022bdc1436446c9f599e4ac416
-    digest: sha256:50fac46d783a2b0ba551c69bef74a1c7c952cddc7bf5a0d9e863a1a2e117989c
+    tag: e495c088112432d49f1af4c2b2ba9519d8af1447
+    digest: sha256:ccc713676cb5c6d2047b0090641bd934bfb4bfbdf6a5b1b6269b5db74bfa33a0
     fallback: ghcr.io/alchemmist/homelab-monori-sync:latest
 
 
