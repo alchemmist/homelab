@@ -39,13 +39,18 @@ def rendered(*extra: str | Path) -> dict[tuple[object, ...], dict[str, object]]:
 
 
 def test_extra_mount_changes_only_worker_and_preserves_every_other_object() -> None:
-    authentik = tomllib.loads((ROOT / "kosm.toml").read_text())["authentik"]
+    stack = tomllib.loads((ROOT / "kosm.toml").read_text())
+    authentik = stack["authentik"]
     assert "chart" not in authentik
     assert "values_files" not in authentik
-    assert authentik["database"]["host"] == "pg-critical-rw.postgres.svc.cluster.local"
-    assert authentik["extensions"]["pgadmin_databases"] == (
-        "deploy/platform/postgres-platform/database-access.yaml"
+    assert authentik["database"]["connection"] == "pg-critical"
+    assert (
+        stack["connections"]["pg-critical"]["host"] == "pg-critical-rw.postgres.svc.cluster.local"
     )
+    assert {
+        "name": "authentik-pgadmin-groups",
+        "file": "deploy/platform/authentik/blueprints/pgadmin-groups.yaml",
+    } in authentik["extensions"]["blueprints"]
     original = rendered()
     modified = rendered("-f", CANDIDATE / "worker-values.yaml")
     assert original.keys() == modified.keys()

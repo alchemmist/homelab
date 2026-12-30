@@ -25,7 +25,7 @@ from ci.quality.common import (
     finding,
     tracked,
 )
-from ci.quality.native_values import harbor_values, rancher_public_values, rancher_values
+from ci.quality.native_values import harbor_values, rancher_values
 
 
 class ManifestLoader(yaml.SafeLoader):
@@ -202,39 +202,28 @@ def add_stack_targets(result: list[RenderTarget], consumed: set[str]) -> None:
             if not isinstance(module, dict) or not module.get("enabled", True):
                 continue
             native = {
-                "harbor": [("harbor-0", "charts/harbor", "harbor", "harbor", "settings")],
-                "rancher": [
-                    ("rancher-0", "charts/rancher", "cattle-system", "rancher", "settings"),
-                    (
-                        "rancher-2",
-                        "deploy/platform/rancher/public-entry",
-                        "cattle-system",
-                        "rancher-public-entry",
-                        "public_entry",
-                    ),
-                ],
+                "harbor": ("charts/harbor", "harbor"),
+                "rancher": ("charts/rancher", "cattle-system"),
             }
             if name in native:
-                for target, chart_source, namespace, release, key in native[name]:
-                    consumed.add(chart_source)
-                    result.append(
-                        {
-                            "id": target,
-                            "source": "kosm.toml",
-                            "chart": local_path(chart_source),
-                            "namespace": namespace,
-                            "release": release,
-                            "values": [],
-                            "parameters": [],
-                            "inline_values": (
-                                harbor_values(ROOT)
-                                if name == "harbor"
-                                else rancher_values(ROOT, config=module)
-                                if key == "settings"
-                                else rancher_public_values(ROOT, config=module)
-                            ),
-                        }
-                    )
+                chart_source, namespace = native[name]
+                consumed.add(chart_source)
+                result.append(
+                    {
+                        "id": name + "-0",
+                        "source": "kosm.toml",
+                        "chart": local_path(chart_source),
+                        "namespace": namespace,
+                        "release": name,
+                        "values": [],
+                        "parameters": [],
+                        "inline_values": (
+                            harbor_values(ROOT)
+                            if name == "harbor"
+                            else rancher_values(ROOT, config=module)
+                        ),
+                    }
+                )
                 continue
             chart_path = module.get("chart")
             values_files = module.get("values_files", [])
@@ -256,7 +245,7 @@ def add_stack_targets(result: list[RenderTarget], consumed: set[str]) -> None:
                 raise ValueError(msg)
             result.append(
                 {
-                    "id": name + "-0",
+                    "id": "rancher-2" if name == "rancher-public-entry" else name + "-0",
                     "source": "kosm.toml",
                     "chart": chart,
                     "namespace": str(module.get("namespace", "identity")),
@@ -266,6 +255,7 @@ def add_stack_targets(result: list[RenderTarget], consumed: set[str]) -> None:
                         if isinstance(values, str)
                         else [local_path(str(file)) for file in values_files]
                     ),
+                    "inline_values": module.get("settings", {}),
                     "parameters": [],
                 }
             )

@@ -15,6 +15,8 @@ from typing import NamedTuple, TypedDict, cast
 
 import yaml
 
+from ci.quality.common import command
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -332,8 +334,58 @@ def check(root: Path = ROOT) -> tuple[int, int]:
     return count, pointers
 
 
+def check_platform_lock(root: Path) -> None:
+    """Verify the checked-in stack lock against its declared repository inputs."""
+    lock = json.loads((root / "kosm.lock").read_text())
+    inputs = lock.get("inputs")
+    required = {"kosm.toml", "deploy/argocd/apps", "deploy/kosm-active"}
+    if (
+        lock.get("schemaVersion") != 1
+        or not isinstance(inputs, list)
+        or not required.issubset(inputs)
+    ):
+        msg = "Invalid Socrat platform lock"
+        raise ValueError(msg)
+    for path in inputs:
+        inside(root, root / path)
+        if path in {".", "kosm.lock"} or path.startswith(("/", ":")):
+            msg = "Invalid platform lock input path"
+            raise ValueError(msg)
+
+    raw = command(
+        [
+            "git",
+            "--literal-pathspecs",
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+            *inputs,
+        ],
+        cwd=root,
+    ).stdout.encode()
+    fingerprint = hashlib.sha256()
+    for name in sorted(raw.split(b"\0")):
+        if not name or Path(name.decode()).name == "kosm.lock":
+            continue
+        path = root / name.decode()
+        if path.is_symlink() or not path.is_file():
+            continue
+        data = inside(root, path).read_bytes()
+        fingerprint.update(
+            str(len(name)).encode() + b":" + name + b":" + str(len(data)).encode() + b":"
+        )
+        fingerprint.update(data)
+    if fingerprint.hexdigest() != lock.get("inputSha256"):
+        msg = "Stale kosm.lock. Run kosm render --runtime-overlay deploy/kosm-active."
+        raise ValueError(msg)
+
+
 if __name__ == "__main__":
     count, pointers = check()
+    check_platform_lock(ROOT)
     print(
         f"Source pointers OK: {count} Applications, "
         f"{pointers} local source/value pointers and registered current docs"

@@ -18,7 +18,7 @@ def render(name: str, catalog: dict[str, object]) -> list[dict[str, object]]:
         settings = tomllib.loads((ROOT / "kosm.toml").read_text())[name]
         assert settings["enabled"] is True
         files = [
-            ROOT / settings["extensions"]["pgadmin_databases"],
+            CATALOG,
             ROOT / "deploy/platform/authentik/values.yaml",
         ]
         args = [

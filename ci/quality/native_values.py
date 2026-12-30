@@ -1,15 +1,45 @@
 """Render the production Harbor and Rancher chart inputs for offline checks."""
 
+import json
 import tomllib
 from pathlib import Path
+from typing import cast
 
 import yaml
 
 
+def _locked_images(root: Path) -> dict[str, str]:
+    """Read the reviewed image resolutions produced by Kosm."""
+    return cast("dict[str, str]", json.loads((root / "kosm.lock").read_text())["images"])
+
+
+def _harbor_repositories(root: Path) -> dict[str, str]:
+    """Read default component repositories from the reviewed Harbor chart."""
+    chart = yaml.safe_load((root / "charts/harbor/values.yaml").read_text())
+    repositories = {
+        name: chart[name]["image"]["repository"]
+        for name in ("core", "jobservice", "portal", "trivy")
+    }
+    repositories.update(
+        redis=chart["redis"]["internal"]["image"]["repository"],
+        registry=chart["registry"]["registry"]["image"]["repository"],
+    )
+    repositories["registry-controller"] = chart["registry"]["controller"]["image"]["repository"]
+    return repositories
+
+
+def _resolved_tag(images: dict[str, str], repository: str, tag: str) -> str:
+    """Return the reviewed image selector and digest without its repository."""
+    return images[repository + ":" + tag].removeprefix(repository + ":")
+
+
 def harbor_values(root: Path) -> dict[str, object]:
     """Build the same Harbor deployment inputs as the Kosm platform."""
-    config = tomllib.loads((root / "kosm.toml").read_text())["harbor"]
+    stack = tomllib.loads((root / "kosm.toml").read_text())
+    config = stack["harbor"]
+    ingress = {**stack["defaults"]["ingress"], **config.get("ingress", {})}
     db = config["database"]
+    connection = stack["connections"][db["connection"]]
     storage = config["storage"]
     values: dict[str, object] = {
         "externallyManagedRuntimeSecrets": True,
@@ -23,13 +53,13 @@ def harbor_values(root: Path) -> dict[str, object]:
             "maxOpenConns": db["max_open"],
             "maxIdleConns": db["max_idle"],
             "external": {
-                "host": db["host"],
+                "host": connection["host"],
                 "port": "5432",
                 "username": "harbor",
                 "coreDatabase": "registry",
-                "existingSecret": db["secret"],
+                "existingSecret": db["credential_secret"],
                 "sslmode": "verify-full",
-                "caConfigMap": db["ca"],
+                "caConfigMap": connection["ca_secret"],
             },
         },
         "persistence": {
@@ -43,11 +73,11 @@ def harbor_values(root: Path) -> dict[str, object]:
         "expose": {
             "type": "ingress",
             "ingress": {
-                "className": "traefik",
+                "className": ingress["class"],
                 "hosts": {"core": config["host"]},
-                "labels": config["ingress_labels"],
+                "labels": ingress["labels"],
                 "annotations": {
-                    "cert-manager.io/cluster-issuer": config["tls_issuer"],
+                    "cert-manager.io/cluster-issuer": ingress["issuer"],
                     "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
                     "traefik.ingress.kubernetes.io/router.tls": "true",
                 },
@@ -59,6 +89,9 @@ def harbor_values(root: Path) -> dict[str, object]:
             },
         },
     }
+    images = _locked_images(root)
+    repositories = _harbor_repositories(root)
+    tag = f"v{config['version']}"
     registry: dict[str, object] = {"nodeSelector": {"kubernetes.io/hostname": config["node"]}}
     for name, workload in config["workloads"].items():
         requests = {"cpu": workload["cpu"], "memory": workload["memory"]}
@@ -69,7 +102,11 @@ def harbor_values(root: Path) -> dict[str, object]:
         if "cpu_limit" in workload:
             limits["cpu"] = workload["cpu_limit"]
         component: dict[str, object] = {
-            "image": {"tag": f"v{config['version']}@{workload['digest']}"},
+            "image": {
+                "tag": f"{tag}@{workload['digest']}"
+                if "digest" in workload
+                else _resolved_tag(images, repositories[name], tag)
+            },
             "resources": {"requests": requests, "limits": limits},
         }
         if name in {"registry", "registry-controller"}:
@@ -122,7 +159,9 @@ def rancher_values(root: Path, *, config: dict[str, object] | None = None) -> di
         "antiAffinity": "preferred",
         "hostname": config["host"],
         "replicas": 1,
-        "image": {"tag": config["image"]},
+        "image": {
+            "tag": _resolved_tag(_locked_images(root), "rancher/rancher", f"v{config['version']}")
+        },
         "preUpgrade": hooks,
         "postDelete": hooks,
         "extraNodeSelectorTerms": [
@@ -139,31 +178,11 @@ def rancher_values(root: Path, *, config: dict[str, object] | None = None) -> di
     }
 
 
-def rancher_public_values(
-    root: Path, *, config: dict[str, object] | None = None
-) -> dict[str, object]:
-    """Build the Rancher public entry chart inputs and linked alert graphs."""
-    config = _rancher_settings(root) if config is None else config
-    chart = root / "deploy/platform/rancher/public-entry"
-    generated = yaml.safe_load((chart / "alert-graphs.values.yaml").read_text())
-    return {
-        **generated,
-        "issuer": config["tls_issuer"],
-        "routes": [
-            {
-                "name": "rancher",
-                "host": config["host"],
-                "namespace": "cattle-system",
-                "service": "public-web-rancher-proxy",
-                "port": 80,
-                "authorization": "rancher-native",
-            }
-        ],
-        "rancherPolicyProxy": {"enabled": True, "image": config["proxy_image"]},
-        "observerAccess": {
-            "enabled": bool(config["observer_group"]),
-            "privateEntranceServiceIP": config["private_entrance_ip"],
-            "group": config["observer_group"],
-            "cluster": "local",
-        },
-    }
+def rancher_public_values(root: Path) -> dict[str, object]:
+    """Build the Socrat-owned Rancher public entry chart inputs."""
+    module = tomllib.loads((root / "kosm.toml").read_text()).get("rancher-public-entry")
+    if not isinstance(module, dict) or module.get("enabled") is False:
+        msg = "Rancher public entry requires the Socrat chart declaration"
+        raise ValueError(msg)
+    generated = yaml.safe_load((root / module["values"]).read_text())
+    return {**generated, **module["settings"]}
