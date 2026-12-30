@@ -66,3 +66,20 @@ livenessProbe:
   periodSeconds: 10
   failureThreshold: 6
 {{- end -}}
+
+{{- define "socrat-bot.registry" -}}
+{{- $forum := .Values.forum -}}
+{{- $targets := dict -}}
+{{- range $name, $thread := $forum.topics -}}
+{{- $_ := set $targets $name (dict "chat_id" "$(FORUM_CHAT_ID)" "message_thread_id" $thread) -}}
+{{- end -}}
+{{- $registry := dict "version" 1 "destinations" $targets "mode" $forum.mode "paused" $forum.paused -}}
+{{- if ne $forum.mode "dm" -}}
+{{- $_ := set $registry "default" $forum.default -}}
+{{- $_ := set $registry "rules" $forum.rules -}}
+{{- end -}}
+{{- if eq $forum.mode "mixed" -}}
+{{- $_ := set $registry "exclude_dm" (list "$(TELEGRAM_OWNER_ID)") -}}
+{{- end -}}
+{{- mustToJson $registry | replace "\"$(FORUM_CHAT_ID)\"" "$(FORUM_CHAT_ID)" | replace "\"$(TELEGRAM_OWNER_ID)\"" "$(TELEGRAM_OWNER_ID)" -}}
+{{- end -}}

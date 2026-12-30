@@ -1,5 +1,33 @@
 ---
 botChannels: [bot-wishlist, bot-spi]
+forum:
+  enabled: true
+  chatSecret: socrat-bot-forum-v1
+  mode: mixed
+  topics:
+    alerts.asap: 6
+    infra.events: 12
+    releases.events: 4
+    socrat.news: 14
+    gpu.events: 13
+    monori.events: 9
+  default: [infra.events]
+  rules:
+    - {labels: {severity: critical}, targets: [alerts.asap]}
+    - {labels: {service_id: monori}, targets: [monori.events]}
+    - {labels: {service_id: monori-api}, targets: [monori.events]}
+    - {labels: {service_id: monori-sync}, targets: [monori.events]}
+    - {labels: {namespace: monori}, targets: [monori.events]}
+    - {labels: {namespace: monori-beta}, targets: [monori.events]}
+    - {labels: {namespace: monori-dev}, targets: [monori.events]}
+    - {labels: {namespace: monori-dev-db}, targets: [monori.events]}
+    - {labels: {namespace: monori-prestable}, targets: [monori.events]}
+    - {labels: {service_id: vllm}, targets: [gpu.events]}
+    - {labels: {namespace: llm}, targets: [gpu.events]}
+    - {labels: {daemonset: nvidia-device-plugin}, targets: [gpu.events]}
+    - {labels: {namespace: argocd}, targets: [releases.events]}
+    - {labels: {service_id: argocd}, targets: [releases.events]}
+    - {labels: {alertname: KubeDeploymentRolloutStuck}, targets: [releases.events]}
 wishlistNotifications: true
 databaseSecret: socrat-bot-pg-common
 publicApiEnabled: true
