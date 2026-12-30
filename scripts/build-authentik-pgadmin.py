@@ -38,7 +38,7 @@ def render(inventory: Mapping[str, Sequence[str]]) -> str:
                     [
                         "  - model: authentik_core.group",
                         "    state: created",
-                        f'    identifiers: {{name: "pgadmin-{role}-{key}"}}',
+                        f'    identifiers: {{name: pgadmin-{role}-{key}}}',
                         "    attrs: {is_superuser: false}",
                     ]
                 )

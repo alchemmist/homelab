@@ -17,7 +17,9 @@ cast(
 MONORI_RECHECK_SECONDS = 3.5
 
 
-@pytest.mark.parametrize("home,vps", [(True, True), (True, False), (False, True), (False, False)])
+@pytest.mark.parametrize(
+    ("home", "vps"), [(True, True), (True, False), (False, True), (False, False)]
+)
 def test_stage_addresses_do_not_inherit_public_failover(*, home: bool, vps: bool) -> None:
     """Serve the exact stage names on HOME only, never on a production fallback."""
     records = zone.render(1, home_up=home, vps_up=vps).splitlines()
