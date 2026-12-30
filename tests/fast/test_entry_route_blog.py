@@ -31,6 +31,11 @@ def test_owner_render_and_drift() -> None:
         {"url": "http://blog.blog.svc.cluster.local:80"}
     ]
     changed = deepcopy(objects)
+    config = next(o for o in changed if o["kind"] == "ConfigMap")
+    cast("Doc", config["metadata"])["name"] = "blog-other"
+    with pytest.raises(ValueError, match=REJECTED):
+        compile_route(changed, catalog)
+    changed = deepcopy(objects)
     ingress = next(o for o in changed if o["kind"] == "Ingress")
     backend = cast("Doc", path_of(ingress, 1)["backend"])
     service = cast("Doc", backend["service"])

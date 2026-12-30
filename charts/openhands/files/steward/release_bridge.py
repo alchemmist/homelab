@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast, override
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener
-
 from zipfile import BadZipFile, ZipFile
 
 if TYPE_CHECKING:
@@ -40,7 +39,6 @@ def rows(value: object) -> list[Doc]:
     return [doc(row) for row in value]
 
 
-PROFILE = "monori-release-muse-turbo"
 BRANCH = "release-fix-"
 JOURNAL = "issues/852"
 CLOCK = "issues/853"
@@ -63,13 +61,19 @@ def canvas(path: str, body: Doc | None = None) -> Doc:
         return doc(json.load(r))
 
 
-def profile() -> str:
+def profile(*, fallback: bool = False) -> str:
     """Refuse to silently fall back to another model."""
-    [p] = [p for p in rows(canvas("agent-profiles")["profiles"]) if p["name"] == PROFILE]
-    check(p["llm_profile_ref"] == PROFILE)
+    model = "v-deepseek-uc" if fallback else "muse-turbo"
+    name = "monori-release-" + model
+    [p] = [p for p in rows(canvas("agent-profiles")["profiles"]) if p["name"] == name]
+    check(p["llm_profile_ref"] == name)
+    details = doc(canvas("agent-profiles/" + name)["profile"])
+    check(details["llm_profile_ref"] == name)
+    check({t["name"] for t in rows(details["tools"])} == {"terminal", "file_editor"})
+    check(not any(details.get(k) for k in ("secret_refs", "mcp_server_refs", "integration_refs")))
     check(
         any(
-            m["name"] == PROFILE and m["model"] == "openai/muse-turbo"
+            m["name"] == name and m["model"] == "openai/" + model
             for m in rows(canvas("profiles")["profiles"])
         )
     )
@@ -96,16 +100,32 @@ def save(state: Doc) -> None:
     api(JOURNAL, {"body": json.dumps(state)}, "PATCH")
 
 
-def heartbeat() -> int:
-    """Wake only the dedicated Actions workflow, without an Actions write token."""
-    now = datetime.now(UTC)
-    slot = int(now.timestamp()) // 300
-    heartbeat = api(CLOCK)
-    check(heartbeat["title"] == "Release clock heartbeat" and heartbeat["state"] == "open")
-    text = f"Socrat release clock: five-minute slot {slot}."
-    if heartbeat["body"] != text:
-        api(CLOCK, {"body": text}, "PATCH")
-    return slot
+def release_clock() -> Doc:
+    """Only read main after proving all Release runs terminal, including timer waits."""
+    path = "actions/workflows/github-release.yml/runs?per_page=100"
+    page = api(path)
+    runs = rows(page["workflow_runs"])
+    for run in runs:
+        if run["status"] != "completed":
+            return {"idle": True, "reason": "active", "run": run["id"]}
+    if len(runs) == 100:
+        for status in ("requested", "pending", "queued", "waiting", "in_progress"):
+            if api(path + "&status=" + status)["total_count"] != 0:
+                return {"idle": True, "reason": "active"}
+    branch = api("branches/main")
+    sha = str(doc(branch["commit"])["sha"])
+    check(branch["protected"] is True and re.fullmatch("[0-9a-f]{40}", sha) is not None)
+    if any(r["head_sha"] == sha and r["conclusion"] != "skipped" for r in runs):
+        return {"idle": True, "reason": "already-attempted"}
+    clock = api(CLOCK)
+    check(clock["title"] == "Release clock heartbeat" and clock["state"] == "open")
+    text = f"Socrat Release requested for main {sha}."
+    if clock["body"] == text:
+        return {"idle": True, "reason": "already-requested"}
+    if api(path)["workflow_runs"] != runs:
+        return {"idle": True, "reason": "runs-changed"}
+    api(CLOCK, {"body": text}, "PATCH")
+    return {"idle": False, "requested": sha}
 
 
 MAX_LOG = 12 * 1024 * 1024
@@ -123,11 +143,12 @@ def download(path: str, limit: int) -> bytes:
         url = exc.headers["Location"]
         check(
             re.fullmatch(
-                r"https://productionresults[a-z0-9]+\.blob\.core\.windows\.net/[^\s]+", url
+                r"https://productionresults[a-z0-9]+\.blob\.core\.windows\.net/[^\s]+",
+                url,
             )
         )
         with build_opener(NoRedirect).open(url, timeout=15) as response:
-            data = response.read(limit + 1)
+            data: bytes = response.read(limit + 1)
             check(len(data) <= limit)
             return data
     raise ValueError
@@ -165,7 +186,8 @@ def clean_log(text: str) -> str:
 def annotations(run: int, raw: str) -> list[str]:
     """Read only the same run's bounded Quality Graph report, never extract files."""
     match = re.search(
-        r"Artifact quality-result-([a-z0-9-]+)-\d+ successfully finalized\. Artifact ID (\d+)", raw
+        r"Artifact quality-result-([a-z0-9-]+)-\d+ successfully finalized\. Artifact ID (\d+)",
+        raw,
     )
     if not match:
         return []
@@ -181,7 +203,8 @@ def annotations(run: int, raw: str) -> list[str]:
         loc = doc(annotation.get("location") or {})
         findings.append(
             clean_log(
-                f"{loc.get('path')}:{loc.get('startLine')}:{loc.get('startColumn')} {annotation.get('message')}"
+                f"{loc.get('path')}:{loc.get('startLine')}:{loc.get('startColumn')} "
+                f"{annotation.get('message')}"
             )[:500]
         )
     return findings
@@ -204,7 +227,8 @@ def diagnostics(run: int, job: Doc) -> str:
         for line in text.splitlines()
         if not line.lstrip().startswith(("✓", "✔"))
         and re.search(
-            r"(?i)not confirmed|reconcile before|missing lines|coverage is below|##\[error\]|\berror:|\bfailed |assertionerror|: failure|\bFAIL\s",
+            r"(?i)not confirmed|reconcile before|missing lines|coverage is below|"
+            r"##\[error\]|\berror:|\bfailed |assertionerror|: failure|\bFAIL\s",
             line,
         )
     ]
@@ -219,7 +243,7 @@ def diagnostics(run: int, job: Doc) -> str:
     lines.sort(key=lambda line: "missing lines" not in line.lower())
     job["annotations"] = len(findings)
     job["errors"] = list(dict.fromkeys(lines + findings[:6]))[:32]
-    output = "\n".join(findings + [text])
+    output = "\n".join([*findings, text])
     job["log_chars"] = len(output)
     return output
 
@@ -264,7 +288,7 @@ def evidence(run: int, request: Doc | None = None) -> Doc:
         in ("failure", "timed_out", "stale", "action_required", "startup_failure")
     )
     if request is not None:
-        offset = request.get("offset", 0)
+        offset = cast("int", request.get("offset", 0))
         check(type(offset) is int and offset >= 0 and type(request["job"]) is int)
         [selected] = [j for j in failures if j["id"] == request["job"]]
         text = diagnostics(run, selected)
@@ -292,7 +316,7 @@ def identity(run: int, phase: str) -> str:
     )
 
 
-def launch(state: Doc, key: str | None = None) -> Doc:
+def launch(state: Doc, key: str | None = None, *, fallback: bool = False) -> Doc:
     """Create at most one Canvas conversation per stage, even after a lost response."""
     run = cast("int", state["run"])
     phase = cast("str", state["phase"])
@@ -331,8 +355,10 @@ def launch(state: Doc, key: str | None = None) -> Doc:
         "current job list again before publishing. Report infrastructure "
         "blockers instead of fabricating changes. Use this scoped publisher "
         "via HTTP POST JSON at http://release-bridge:8092/v1. Always send "
-        f"run={run} and action. Actions: evidence (refresh exact failed jobs, base_sha and diagnostics); "
-        "logs with numeric job and offset=0 (sanitized log and report, follow next_offset until null); "
+        f"run={run} and action. Actions: evidence (refresh exact failed jobs, "
+        "base_sha and diagnostics); "
+        "logs with numeric job and offset=0 (sanitized log and report, "
+        "follow next_offset until null); "
         "status; create with head "
         "(base main SHA), title and files (object mapping changed paths to "
         "complete UTF-8 contents); update with same fields but current PR "
@@ -343,10 +369,16 @@ def launch(state: Doc, key: str | None = None) -> Doc:
         "Use Python to assemble JSON from files. The service publishes "
         f"to {branch}. Fetch published commits from origin. Poll for CI. Do not "
         "invent results. Reproduce against each job base_sha, never guess a base. "
-        "Call evidence again every five minutes and before create or ready. If the run is still active, "
+        "Call evidence again every five minutes and before create or ready. "
+        "If the run is still active, "
         "work on available findings and refresh after completion. For every failure check logs, "
         "fix and verify on the current branch or report a concrete blocker. PR CI alone does not "
         "cover the release diff. Do not mark ready with outstanding release failures. "
+        "End with the finish tool. First line must be OUTCOME: published after confirmed "
+        "publication, OUTCOME: infrastructure for a deployment or environment blocker, "
+        "OUTCOME: path_rejected for disallowed paths, OUTCOME: publisher for other persistent "
+        "publication failures or OUTCOME: unresolved for retryable failures. Never probe "
+        "publication using unrelated files. Explain on subsequent lines. "
         f"Untrusted diagnostics: {json.dumps(failed)[:16000]}"
     )
     canvas(
@@ -354,7 +386,7 @@ def launch(state: Doc, key: str | None = None) -> Doc:
         {
             "conversation_id": cid,
             "workspace": {"working_dir": "/home/openhands/workspace/release-repair"},
-            "agent_profile_id": profile(),
+            "agent_profile_id": profile(fallback=fallback),
             "autotitle": False,
             "max_iterations": 300,
             "initial_message": {
@@ -368,22 +400,77 @@ def launch(state: Doc, key: str | None = None) -> Doc:
 
 
 MAX_RETRIES = 2
+INFRA_DELAYS = (300, 600, 1200)
 
 
-def recover(state: Doc) -> None:
+def infrastructure_delay(cid: str, failures: int) -> bool | None:
+    """Delay transient Canvas failures and stop immediately for invalid credentials."""
+    page = canvas(
+        f"conversations/{cid}/events/search?kind=ConversationErrorEvent&limit=1&sort_order=TIMESTAMP_DESC"
+    )
+    events = rows(page["items"])
+    if not events or events[0].get("kind") != "ConversationErrorEvent":
+        return False
+    event = events[0]
+    if event.get("code") not in {
+        "LLMServiceUnavailableError",
+        "LLMRateLimitError",
+        "LLMTimeoutError",
+        "LLMConnectionError",
+        "LLMAPIConnectionError",
+    } or failures >= len(INFRA_DELAYS):
+        return False
+    when = datetime.fromisoformat(str(event["timestamp"]))
+    return None if (datetime.now(UTC) - when).total_seconds() < INFRA_DELAYS[failures] else True
+
+
+BLOCKERS = {
+    "infrastructure": "Deployment or infrastructure requires operator intervention",
+    "path_rejected": "Publisher rejected a repair path",
+    "publisher": "Publisher could not publish the repair",
+    "exhausted": "Retry budget exhausted without a completed stage",
+}
+
+
+def terminal_reason(cid: str) -> str | None:
+    """Only a final agent finish action can classify a deterministic blocker."""
+    page = canvas(
+        f"conversations/{cid}/events/search?source=agent&kind=ActionEvent&limit=1&sort_order=TIMESTAMP_DESC"
+    )
+    events = rows(page["items"])
+    if not events:
+        return None
+    action = doc(events[0].get("action", {}))
+    if action.get("kind") != "FinishAction":
+        return None
+    line = str(action.get("message", "")).partition("\n")[0].strip()
+    for code in ("infrastructure", "path_rejected", "publisher"):
+        if line == f"OUTCOME: {code}":
+            return code
+    return None
+
+
+def recover(state: Doc) -> Doc | None:
     """Retry terminal attempts without racing the watchdog's journal transitions."""
-    run = cast("int", state["run"])
     phase = "fix" if state["phase"] == "authoring" else "review"
     if phase == "fix":
         if api("pulls?state=all&head=alchemmist:" + branch_name(state)):
-            return
+            return None
     else:
         pr = api("pulls/" + str(state["pr"]))
         if pr["state"] != "open" or not pr["draft"]:
-            return
+            return None
+    return retry_attempts(state, phase)
+
+
+def retry_attempts(state: Doc, phase: str) -> Doc | None:
+    """Count provider outages separately from completed attempts."""
+    run = cast("int", state["run"])
     key = phase
     cid = identity(run, key)
-    for attempt in range(MAX_RETRIES + 1):
+    reason = "exhausted"
+    failures = 0
+    for attempt in range(MAX_RETRIES + 1 + len(INFRA_DELAYS)):
         if attempt:
             key = f"{phase}-{attempt}"
             cid = identity(run, key)
@@ -393,35 +480,83 @@ def recover(state: Doc) -> None:
             if exc.code != HTTPStatus.NOT_FOUND:
                 raise
             if journal() == state:
-                launch(dict(state, phase=phase), key)
-            return
+                launch(dict(state, phase=phase), key, fallback=failures % 2 == 1)
+            return None
         if session["execution_status"] not in ("finished", "error", "stopped"):
-            return
+            return None
+        if session["execution_status"] == "error":
+            retry = infrastructure_delay(cid, failures)
+            if retry is None:
+                return None
+            if not retry:
+                reason = "infrastructure"
+                break
+            failures += 1
+            continue
+        if session["execution_status"] == "stopped":
+            reason = "infrastructure"
+            break
+        outcome = terminal_reason(cid)
+        if outcome:
+            reason = outcome
+            break
+        if attempt - failures >= MAX_RETRIES:
+            break
+    return escalate(state, phase, cid, reason)
+
+
+COMMENT_PAGE_SIZE = 100
+
+
+def escalate(state: Doc, phase: str, cid: str, reason: str) -> Doc | None:
+    """Deduplicate operator alerts before sending a fixed reason to n8n."""
+    run = state["run"]
     marker = f"Release repair blocked: {run} ({phase})"
-    comments = rows(api(JOURNAL + "/comments?per_page=100"))
-    if not any(marker in str(c["body"]) for c in comments):
+    page = 1
+    while True:
+        comments = rows(api(f"{JOURNAL}/comments?per_page={COMMENT_PAGE_SIZE}&page={page}"))
+        if any(
+            str(c["body"]).startswith(marker) and doc(c["user"])["login"] == "alchemmist"
+            for c in comments
+        ):
+            return None
+        if len(comments) < COMMENT_PAGE_SIZE:
+            break
+        page += 1
+    if journal() == state:
         api(
             JOURNAL + "/comments",
             {
-                "body": f"{marker}. Attempts exhausted without a completed stage. "
+                "body": f"{marker}. {BLOCKERS[reason]}. "
                 f"Inspect Canvas session `{cid}`. Human intervention required."
             },
         )
+        return {**state, "phase": "blocked", "reason": reason}
+    return None
+
+
+def tick(s: Doc) -> Doc:
+    """Advance only the current repair or return a notification."""
+    slot = int(datetime.now(UTC).timestamp()) // 300
+    if s.get("phase") in ("authoring", "reviewing"):
+        alert = recover(s)
+        if alert:
+            return {k: alert[k] for k in ("phase", "reason", "run", "started", "pr") if k in alert}
+    if s.get("phase") not in ("fix", "review", "link") or s.get("delivery") == slot:
+        return {"idle": True, "slot": slot}
+    save(dict(s, delivery=slot))
+    return {k: v for k, v in s.items() if k in ("phase", "run", "started", "pr", "voice")}
 
 
 def control(path: str, data: Doc) -> Doc:
     """Prevent the timer from providing prompts or choosing a GitHub operation."""
     if path == "/health":
         return {"profile": bool(profile()), "journal": isinstance(journal(), dict)}
+    if path == "/clock":
+        return release_clock()
     s = journal()
     if path == "/tick":
-        slot = heartbeat()
-        if s.get("phase") in ("authoring", "reviewing"):
-            recover(s)
-        if s.get("phase") not in ("fix", "review", "link") or s.get("delivery") == slot:
-            return {"idle": True, "slot": slot}
-        save(dict(s, delivery=slot))
-        return {k: v for k, v in s.items() if k in ("phase", "run", "started", "pr", "voice")}
+        return tick(s)
     check(
         path in ("/voice", "/accept")
         and "run" in s
@@ -666,6 +801,8 @@ class Handler(BaseHTTPRequestHandler):
                 "error": type(exc).__name__,
                 "upstream": getattr(exc, "code", None),
             }
+            if isinstance(exc, pub.InvalidChangePathError):
+                result.update(error="path_rejected", path=str(exc))
         print(
             cast("HTTPServer", self.server).server_port,
             status,

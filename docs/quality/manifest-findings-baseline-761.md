@@ -1,5 +1,8 @@
 # The 761: per-rule counts, re-derived from the gate's own report
 
+> Historical record: the `make manifests` gate was removed in 51a1fb2. Counts, findings and commands below predate that removal and are not runnable today; the remaining offline checks are `python -m ci.quality.charts --schema-inventory` and the focused tests named in each note.
+
+
 Every count in this table was read out of `reports/manifests.json` produced by
 `make manifests` on `fix/manifests-use-namespace-placeholder` at `2f8e95c15`
 (merged with `origin/main` at `40bb48f9f`). It is the authoritative cross-check

@@ -11,11 +11,24 @@ const template = (name) =>
 
 function prepare(input, config) {
   const { phase, run, started, pr } = input;
+  const reasons = {
+    infrastructure:
+      "Deployment or infrastructure requires operator intervention",
+    path_rejected: "Publisher rejected a repair path",
+    publisher: "Publisher could not publish the repair",
+    exhausted: "Retry budget exhausted without a completed stage",
+  };
+  const blocked = phase === "blocked";
   const valid = (n) => Number.isSafeInteger(n) && n > 0;
   if (
     !valid(run) ||
-    !["fix", "review", "link"].includes(phase) ||
-    (phase === "fix" ? pr !== undefined : !valid(pr)) ||
+    !["fix", "review", "link", "blocked"].includes(phase) ||
+    (blocked && !Object.hasOwn(reasons, input.reason)) ||
+    (blocked
+      ? pr !== undefined && !valid(pr)
+      : phase === "fix"
+        ? pr !== undefined
+        : !valid(pr)) ||
     !Number.isFinite(Date.parse(started))
   ) {
     throw new Error("Invalid release event");
@@ -23,6 +36,7 @@ function prepare(input, config) {
   const repo = "https://github.com/alchemmist/monori";
   const url = `${repo}/actions/runs/${run}`;
   const link = pr ? `${repo}/pull/${pr}` : "";
+  const reason = blocked ? `${reasons[input.reason]} — ${repo}/issues/852` : "";
   const alert = {
     status: "firing",
     fingerprint: `monori-release-${run}`,
@@ -35,10 +49,10 @@ function prepare(input, config) {
       severity: "critical",
     },
     annotations: {
-      summary: ["🔴 Monori release failed", url, link]
+      summary: ["🔴 Monori release failed", reason, url, link]
         .filter(Boolean)
         .join("\n"),
-      description: [url, link].filter(Boolean).join("\n"),
+      description: [reason, url, link].filter(Boolean).join("\n"),
     },
   };
   return { phase, run, message: { chat_id: config.chat, alert } };
@@ -93,7 +107,7 @@ function build(config) {
     const node = post(
       name,
       "http://release-bridge.openhands.svc.cluster.local:8091/" + route,
-      ["tick", "health"].includes(route)
+      ["clock", "health"].includes(route)
         ? "{}"
         : "={{ JSON.stringify($json.command) }}",
       "control",
@@ -107,21 +121,15 @@ function build(config) {
       make("Every five minutes", "scheduleTrigger", 1.2, {
         rule: { interval: [{ field: "minutes", minutesInterval: 5 }] },
       }),
-      control("Check release", "tick"),
+      control("Check release", "clock"),
       make("Validate clock response", "code", 2, {
         jsCode:
-          "const data=$input.first().json; if(data.idle!==true && !(data.run && data.phase)) throw new Error('Invalid bridge response');return [{json:data}];",
-      }),
-      make("Handle incident", "executeWorkflow", 1, {
-        source: "database",
-        workflowId: config.child,
-        options: { waitForSubWorkflow: true },
+          "const data=$input.first().json; if(data.idle!==true && !/^[0-9a-f]{40}$/.test(data.requested)) throw new Error('Invalid clock response');return [{json:data}];",
       }),
     ],
     [
       [0, 1],
       [1, 2],
-      [2, 3],
     ],
   );
   const voice = template("calendar-voice-reminder").nodes.find(
@@ -171,7 +179,7 @@ function build(config) {
   );
   child.nodes.push({
     ...make("Bind session command", "code", 2, {
-      jsCode: `const {run,phase}=$('Prepare').first().json;return [{json:{command:{run,phase}}}];`,
+      jsCode: `const {run,phase}=$('Prepare').first().json;return phase==='blocked' ? [] : [{json:{command:{run,phase}}}];`,
     }),
     position: [720, 180],
   });

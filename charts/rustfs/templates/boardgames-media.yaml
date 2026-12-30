@@ -15,6 +15,6 @@ spec:
             matchExpressions:
               - key: app
                 operator: In
-                values: [boardgames-media, boardgames-publisher]
+                values: [boardgames-media]
       ports: [{port: 9000, protocol: TCP}]
 {{- end }}

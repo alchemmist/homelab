@@ -31,7 +31,7 @@ uses the same synchronous Execute Workflow pattern as the release workflows.
    no Wishlist profile or client change is needed. The intermediate master is
    not published by this workflow.
 2. `BoardgameCovers1` uses the n8n execution ID, not webhook input, to acquire a
-   publisher lease at `/begin`. Busy returns immediately without publishing.
+   Boardgames API lease at `/internal/covers/begin`. Busy returns immediately without publishing.
    Only missing IDs enter the one-at-a-time loop. Each iteration gets the source,
    waits for the child, then sends one preview to the publisher. Both an empty
    list and the loop's done output reach a single `/finish` call. Only this call
@@ -39,7 +39,7 @@ uses the same synchronous Execute Workflow pattern as the release workflows.
    response; `busy` is not proof of completion. On source, transform, upload or
    commit failure, the error branch attempts `/abort` and fails the execution.
    Crashes, lost responses and timeouts rely on lease expiry. The workflow timeout
-   is 28 minutes, shorter than the publisher's 30-minute idle lease. Do not retry
+   is 28 minutes, shorter than the API's 30-minute idle lease. Do not retry
    individual items or override the lease. Verify the manifest after an ambiguous
    response. Check binary storage capacity for first import: serial processing
    limits concurrent requests, not total in-flight execution history.
@@ -48,15 +48,18 @@ uses the same synchronous Execute Workflow pattern as the release workflows.
 
 1. Follow the [rollout runbook](../../../docs/applications/boardgames/README.md).
    Keep the CronJob suspended. Verify public routes cannot dispatch the webhook,
-   the publisher is private, and n8n can reach it and the Wishlist optimizer.
+   the production `boardgames-api.boardgames.svc.cluster.local:8080` backend has
+   its private `/internal/covers` routes enabled and workers can reach both those
+   routes and the Wishlist optimizer. The dev API is not a production target.
+   Do not import or schedule against a missing backend.
    Use the same restricted n8n project and owner for both workflows. Check the
    failure handler `iZn7biFh6321a1w8` is available. Do not use the calendar sync.
 2. Provision two independent **Header Auth** (`httpHeaderAuth`) credentials in n8n:
    `Boardgames trigger` (`X-Boardgames-Token`, matching the trigger Secret) and
-   `Boardgames publisher` (`X-Publisher-Token`, matching the publisher Secret).
+   `Boardgames publisher` (`X-Publisher-Token`, matching the API cover token).
    Do not include their values in JSON. In a private import copy, replace credential
    references `boardgamesTrigger` and `boardgamesPublisher` with the actual IDs
-   and names. Restrict publisher authentication to the publisher host. Never give
+   and names. Restrict publisher authentication to the internal API host. Never give
    n8n or the optimizer S3 writer credentials.
 3. The generated JSON array is ordered child then parent. Use the authorized
    native importer. The stable IDs are for a fresh isolated import; **do not**

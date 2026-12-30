@@ -26,9 +26,6 @@ EXPECTED_SITES = {"home", "nl", "moscow"}
 LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 
 
-OBJ = dict[str, object]
-
-
 def questions(catalog: object) -> list[str]:
     """Return the sorted managed web names, refusing anything outside the zone."""
     shape = "catalog is not the reviewed inventory"

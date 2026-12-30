@@ -1,0 +1,7 @@
+{
+  "issuer": "https://auth.socrat.alchemmist.xyz/application/o/monori/",
+  "onlyUserIds": [
+    1,
+    3
+  ]
+}
