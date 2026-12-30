@@ -90,11 +90,11 @@ spec:
             - --max-num-batched-tokens
             - '2048'
             - --gpu-memory-utilization
-            - '0.84'
+            - '0.89'
             - --limit-mm-per-prompt
             - '{"image":0,"video":0}'
-            - --kv-cache-dtype
-            - fp8
+            - --attention-backend
+            - FLASH_ATTN
             - --dtype
             - bfloat16
             - --generation-config
