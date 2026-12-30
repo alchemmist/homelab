@@ -150,6 +150,31 @@ class ReleaseTest(unittest.TestCase):
             else:
                 self.fail("Unsafe path accepted")
 
+    def test_clock_never_reads_main_during_release(self) -> None:
+        """A busy lock includes queued jobs and environment soak waits."""
+        for status in ("queued", "requested", "waiting", "pending", "in_progress", "unknown"):
+            page = {"workflow_runs": [{"id": 88, "status": status}]}
+            with patch.object(bridge, "api", return_value=page) as api:
+                self.assertEqual(bridge.control("/clock", {})["reason"], "active")
+                api.assert_called_once()
+
+    def test_clock_one_heartbeat_for_next_sha(self) -> None:
+        """Check duplicate delivery, cancellation and a competing dispatch."""
+        sha = "b" * 40
+        page = {"workflow_runs": [{"status": "completed", "head_sha": "a" * 40, "conclusion": "success"}]}
+        branch = {"protected": True, "commit": {"sha": sha}}
+        clock = {"title": "Release clock heartbeat", "state": "open", "body": "old"}
+        with patch.object(bridge, "api") as api:
+            api.side_effect = [page, branch, clock, page, {}]
+            self.assertEqual(bridge.release_clock()["requested"], sha)
+            api.assert_called_with("issues/853", {"body": f"Socrat Release requested for main {sha}."}, "PATCH")
+            api.side_effect = [page, branch, dict(clock, body=api.call_args.args[1]["body"])]
+            self.assertEqual(bridge.release_clock()["reason"], "already-requested")
+            api.side_effect = [page, branch, clock, {"workflow_runs": [{"status": "queued"}]}]
+            self.assertEqual(bridge.release_clock()["reason"], "runs-changed")
+            api.side_effect = [{"workflow_runs": [{"status": "completed", "head_sha": sha, "conclusion": "cancelled"}]}, branch]
+            self.assertEqual(bridge.release_clock()["reason"], "already-attempted")
+
     def test_blocker_stops_retries(self) -> None:
         """Only a fixed outcome code reaches the journal or notification."""
         state = {"run": 17, "phase": "authoring", "started": "2026-01-01"}
@@ -159,7 +184,6 @@ class ReleaseTest(unittest.TestCase):
         }
         with (
             patch.object(bridge, "journal", return_value=state),
-            patch.object(bridge, "heartbeat", return_value=12),
             patch.object(bridge, "api", return_value=[]) as api,
             patch.object(bridge, "launch") as launch,
             patch.object(bridge, "canvas") as canvas,

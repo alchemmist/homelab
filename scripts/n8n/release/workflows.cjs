@@ -107,7 +107,7 @@ function build(config) {
     const node = post(
       name,
       "http://release-bridge.openhands.svc.cluster.local:8091/" + route,
-      ["tick", "health"].includes(route)
+      ["clock", "health"].includes(route)
         ? "{}"
         : "={{ JSON.stringify($json.command) }}",
       "control",
@@ -121,21 +121,15 @@ function build(config) {
       make("Every five minutes", "scheduleTrigger", 1.2, {
         rule: { interval: [{ field: "minutes", minutesInterval: 5 }] },
       }),
-      control("Check release", "tick"),
+      control("Check release", "clock"),
       make("Validate clock response", "code", 2, {
         jsCode:
-          "const data=$input.first().json; if(data.idle!==true && !(data.run && data.phase)) throw new Error('Invalid bridge response');return [{json:data}];",
-      }),
-      make("Handle incident", "executeWorkflow", 1, {
-        source: "database",
-        workflowId: config.child,
-        options: { waitForSubWorkflow: true },
+          "const data=$input.first().json; if(data.idle!==true && !/^[0-9a-f]{40}$/.test(data.requested)) throw new Error('Invalid clock response');return [{json:data}];",
       }),
     ],
     [
       [0, 1],
       [1, 2],
-      [2, 3],
     ],
   );
   const voice = template("calendar-voice-reminder").nodes.find(
