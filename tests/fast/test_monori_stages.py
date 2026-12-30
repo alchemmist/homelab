@@ -1,4 +1,4 @@
-"""Verify rendered release stages before they can enter the Argo root."""
+"""Verify both registered release stages and their commissioning boundaries."""
 
 import json
 import shutil
@@ -15,17 +15,18 @@ STAGES = Path("deploy/monori/stages")
 
 def stage_args(stage: str) -> list[str]:
     """Use exactly the values and destination declared in each application."""
-    source = (
-        Path("deploy/argocd/apps/monori-dev.yaml")
-        if stage == "dev"
-        else STAGES / "prestable-application.yaml"
-    )
+    source = Path(f"deploy/argocd/apps/monori-{stage}.yaml")
     app = yaml.safe_load(source.read_text())["spec"]
     name = f"monori-{stage}"
     assert app["source"]["helm"]["valueFiles"] == [f"../../{STAGES}/{stage}.yaml"]
     assert app["destination"]["namespace"] == name == app["source"]["helm"]["releaseName"]
+    assert app["source"]["targetRevision"] == "main"
+    assert app["source"]["helm"]["parameters"] == []
+    assert app["syncPolicy"]["syncOptions"] == ["CreateNamespace=false"]
     if stage == "prestable":
         assert "automated" not in app["syncPolicy"]
+    else:
+        assert app["syncPolicy"]["automated"] == {"prune": False, "selfHeal": True}
     return [
         "helm",
         "template",
@@ -109,7 +110,11 @@ def test_stage_boundaries(stage: str) -> None:
         assert "monori-pg-migrator" in result
         assert "Wrong Dev bootstrap target" in result
         assert "Refusing to seed a nonempty Dev schema" in result
-        assert "kind: Ingress" not in result
+        assert "kind: Ingress" in result
+        assert (
+            "kind: Ingress"
+            not in command([*stage_args(stage), "--set", "internalOnly=true"]).stdout
+        )
     else:
         assert "monori-pg-migrator" not in result
         assert "MIGRATION_URL" not in result
@@ -127,8 +132,12 @@ def test_stage_boundaries(stage: str) -> None:
         ).stdout
         prod = backend_environment(production)
         stage_env = backend_environment(result)
-        for key in ("MONORI_SSO_ONLY_USER_IDS", "MONORI_OIDC_ISSUER"):
-            assert stage_env[key]["value"] and stage_env[key] == prod[key]
+        assert stage_env["MONORI_SSO_ONLY_USER_IDS"]["value"]
+        assert stage_env["MONORI_SSO_ONLY_USER_IDS"] == prod["MONORI_SSO_ONLY_USER_IDS"]
+        assert stage_env["MONORI_OIDC_ISSUER"]["value"] == (
+            "https://auth.socrat.alchemmist.xyz/application/o/monori-prestable/"
+        )
+        assert stage_env["MONORI_OIDC_ISSUER"] != prod["MONORI_OIDC_ISSUER"]
         for key in (
             "MONORI_OIDC_CLIENT_ID",
             "MONORI_OIDC_REDIRECT_URI",
@@ -156,6 +165,7 @@ def test_stage_boundaries(stage: str) -> None:
         ("dev", "images.back.tag=" + "a" * 40),
         ("prestable", "oidc.enabled=false"),
         ("prestable", "oidc.issuer=https://wrong.invalid"),
+        ("prestable", "oidc.issuer=https://auth.socrat.alchemmist.xyz/application/o/monori/"),
         ("prestable", "oidc.secretName=monori-oidc"),
         ("prestable", "oidc.clientId=socrat-monori"),
         ("prestable", "oidc.onlyUserIds[0]=1"),
@@ -204,3 +214,43 @@ def test_release_schema_request(tmp_path: Path) -> None:
     assert command(args).stdout == baseline
     path.write_text(json.dumps(request | {"digest": "latest"}))
     command(args, allowed=(1,))
+
+
+def test_dev_public_entry_never_targets_unguarded_port() -> None:
+    """The only public backend must require the Dev cookie even for registration."""
+    docs = list(
+        yaml.safe_load_all(command([*stage_args("dev"), "--set", "internalOnly=false"]).stdout)
+    )
+    [entry] = [d for d in docs if d["kind"] == "Ingress"]
+    assert entry["spec"]["tls"] == [
+        {"hosts": ["dev.monori.alchemmist.xyz"], "secretName": "monori-dev-tls"}
+    ]
+    [web] = [d for d in docs if d["kind"] == "Service" and d["metadata"]["name"] == "monori"]
+    assert web["spec"]["ports"][0]["targetPort"] == 8001
+    [policy] = [d for d in docs if d["metadata"]["name"] == "dev-web"]
+    assert policy["spec"]["ingress"][0]["ports"] == [{"protocol": "TCP", "port": 8001}]
+    [config] = [d for d in docs if d["metadata"]["name"] == "monori-dev-gate"]
+    gate = config["data"]["dev-gate.conf"]
+    assert gate.count("include /etc/monori-gate/access.conf;") == 2
+    assert gate.count('proxy_set_header Cookie "";') == 2
+    assert "limit_req zone=monori_dev_signup" in gate
+
+
+def test_stage_solver_accepts_only_traefik() -> None:
+    """Default deny must still allow the temporary HTTP-01 solver, not the API."""
+    for stage in ("dev", "prestable"):
+        assert (
+            "stage-http01" not in command([*stage_args(stage), "--set", "internalOnly=true"]).stdout
+        )
+        public = command([*stage_args(stage), "--set", "internalOnly=false"]).stdout
+        [rule] = [
+            d["spec"] for d in yaml.safe_load_all(public) if d["metadata"]["name"] == "stage-http01"
+        ]
+        assert rule["podSelector"]["matchLabels"] == {"acme.cert-manager.io/http01-solver": "true"}
+        [entry] = rule["ingress"]
+        assert entry["ports"] == [{"protocol": "TCP", "port": 8089}]
+        [source] = entry["from"]
+        assert source["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "traefik"}
+        assert source["namespaceSelector"]["matchLabels"] == {
+            "kubernetes.io/metadata.name": "kube-system"
+        }

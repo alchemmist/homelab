@@ -443,6 +443,11 @@
       "application": "monori-dev",
       "decision": "not-selected",
       "reason": "Internal development instance; no interactive management or database connector selected."
+    },
+    {
+      "application": "monori-prestable",
+      "decision": "not-selected",
+      "reason": "Prestable is registered for Argo CD comparison with manual sync; no separate management or database connector is needed."
     }
   ],
   "workloads": [
