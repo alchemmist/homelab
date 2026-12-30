@@ -28,14 +28,13 @@ def test_production_api_guards() -> None:
 
 def test_api_database_boundary() -> None:
     """Require isolated roles, verified TLS, restricted clients and no cover access."""
-    db = render(
-        "boardgames-db",
-        "--set",
-        "enabled=true,archive.endpoint=https://backup.example.org,archive.destination=s3://example/boardgames-prod/test",
-    )
+    db = render("boardgames-db", "--set", "enabled=true")
     cluster = next(doc for doc in yaml.safe_load_all(db) if doc["kind"] == "Cluster")
     spec = cluster["spec"]
-    output = render("boardgames-api", "--set", "enabled=true")
+    output = render(
+        "boardgames-api", "-f", str(CHARTS.parent / "deploy/boardgames-api/values.yaml")
+    )
+    assert output == render("boardgames-api", "--set", "enabled=true")
     assert "boardgames-dev" not in output
     docs = {doc["kind"]: doc for doc in yaml.safe_load_all(output)}
     assert set(docs) == {"NetworkPolicy", "Deployment", "Service", "Job"}

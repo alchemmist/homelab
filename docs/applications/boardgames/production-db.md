@@ -1,58 +1,37 @@
-# Boardgames production database rehearsal
+# Boardgames production database and internal API
 
-[The database chart](../../../charts/boardgames-db) is **unregistered and disabled**.
-It is not a child of the public catalogue application. Do not install it manually,
-point production at dev, or accept real data during rehearsal. The two retained
-5 GiB volumes on distinct nodes provide replication, not an independent backup.
+The operator chose **no database backups** for Boardgames. There is no base backup,
+remote WAL archive, point-in-time recovery or restore guarantee. Two retained 5 GiB
+volumes on separate nodes provide replication only. A deletion can propagate to both
+copies. Do not rely on the proposed recovery objectives in the dev rehearsal.
+Keep real user enrollment blocked pending a separate data risk decision. This policy
+does not change any other database or existing archive. RustFS is for covers only.
 
-## Before registration
+## Manual bootstrap
 
-1. Review and install a compatible CloudNativePG Barman Cloud plugin separately.
-   Verify the `ObjectStore` CRD, operator connectivity and sidecar pull. Check two
-   eligible nodes and retained volume capacity. No plugin means no activation.
-2. Obtain an independent, encrypted S3 destination outside the cluster failure
-   domain. Confirm HTTPS trust, owner, cost, retention and deletion protection.
-   Set `archive.endpoint` and a fresh empty `archive.destination` of the form
-   `s3://bucket/boardgames-prod/archive-id` in reviewed values. Syntax validation
-   does not establish independence. Do not reuse the media bucket. Provision
-   `boardgames-archive-s3` with `ACCESS_KEY_ID` and `SECRET_ACCESS_KEY` scoped to
-   this archive. Keep independent recovery credentials outside the cluster. The
-   chart deliberately does not expire backups; approve a retention policy before
-   activation that preserves the required WAL chain.
-3. Create independent `kubernetes.io/basic-auth` Secrets `boardgames-prod-migrate-db`
-   (`boardgames_migrator`) and `boardgames-prod-api-db` (`boardgames_api`) in
-   `boardgames`, with matching `pg_service.conf` entries for database `boardgames`
-   at `boardgames-pg-rw.boardgames.svc`. Do not reuse the dev helper or Secrets.
-   Review who can create pods, assign labels or read Secrets in this namespace.
-4. In a separate PR register only this chart as a manual Argo CD Application,
-   without pruning or cascading deletion. Verify rendered manifests against the
-   installed schemas and confirm the archive is empty. Sync only that Application.
-   Check the policy and ObjectStore first, then both database instances, continuous
-   WAL archiving, and the initial and daily base backups. Alert on archive failure,
-   stale backups, storage pressure and replica lag before production use.
+Both Applications are manual, with no pruning or cascading finalizer. The charts
+remain disabled by default; their individual release values enable them only in
+`boardgames`. Never sync the parent or public catalogue to bootstrap the API.
 
-## Acceptance and rollback
+1. Verify CNPG, two schedulable nodes with retained volume capacity, namespace
+   access and absence of conflicting resources. For a fresh install create distinct
+   basic-auth Secrets `boardgames-prod-migrate-db` and `boardgames-prod-api-db`
+   with `username`, `password` and matching `pg_service.conf` for service
+   `boardgames`, database `boardgames`, host `boardgames-pg-rw.boardgames.svc`.
+   Use roles `boardgames_migrator` and `boardgames_api` respectively. Do not
+   regenerate existing Secrets or reuse dev credentials.
+2. Sync only `boardgames-db` without prune. Confirm the ingress policy, primary,
+   streaming replica on a distinct node, both PVCs and role reconciliation.
+   Copy only `ca.crt` from `boardgames-pg-ca` to `boardgames-prod-postgres-ca`.
+3. Repeat the [database privilege and verified TLS checks](api-dev.md) using the
+   production identities. Verify denial for unrelated clients and review the pinned
+   release before syncing `boardgames-api`. Stop on any failed gate. Never reset
+   a cluster, Secret or PVC to recover from a failed rollout.
 
-Repeat the [TLS, access and recovery checks](api-dev.md) with production-specific
-names and synthetic markers. Require a timed restore to a separate cluster using
-independent credentials, verified recovery point and application reads. Verify
-that the public frontend and n8n cannot reach PostgreSQL. Only the API and migration
-workloads labelled `app.kubernetes.io/part-of=boardgames-prod` may be application
-clients. Mount only the public CA certificate for verified TLS. Record evidence
-without credentials before proposing the production API. Keep covers disabled.
+## Internal API
 
-If verification fails, stop before onboarding clients. Preserve the running cluster,
-archive, Secrets, backup resources and volumes; do not prune or reset the archive.
-Revert only the registration after confirming resource retention with the operator.
-
-## Internal API candidate
-
-The [production API chart](../../../charts/boardgames-api) is disabled and not
-registered with Argo CD. It pins the image rehearsed in dev but has an independent
-release lifecycle. After recovery acceptance, copy only the public `ca.crt` into
-`boardgames-prod-postgres-ca`. Check both role Secrets against the writer hostname
-and confirm the live digest matches the reviewed release. Register the API as a
-separate manual application in `boardgames`. A full sync installs network policy,
+The [production API chart](../../../charts/boardgames-api) has a separate release
+pin. Confirm the live digest matches the reviewed release. A full sync installs network policy,
 then runs `alembic upgrade head` before starting one Recreate replica. Do not retry
 an uncertain migration without checking hook history and `alembic_version`.
 

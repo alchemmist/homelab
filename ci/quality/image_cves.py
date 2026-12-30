@@ -12,7 +12,7 @@ SOURCES = (
     "charts/grafana-mcp/values.yaml",
     "deploy/netbird/values.yaml",
     "deploy/boardgames-dev/values.yaml",
-    "charts/boardgames-api/values.yaml",
+    "deploy/boardgames-api/values.yaml",
 )
 SCAN_BUDGET_SECONDS = 1800
 
