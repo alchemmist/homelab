@@ -122,6 +122,9 @@ def release_clock() -> Doc:
     text = f"Socrat Release requested for main {sha}."
     if clock["body"] == text:
         return {"idle": True, "reason": "already-requested"}
+    hotfix = api("actions/workflows/hotfix.yml/runs?branch=main&per_page=100")
+    if any(item["status"] != "completed" for item in rows(hotfix["workflow_runs"])):
+        return {"idle": True, "reason": "active-hotfix"}
     if api(path)["workflow_runs"] != runs:
         return {"idle": True, "reason": "runs-changed"}
     api(CLOCK, {"body": text}, "PATCH")

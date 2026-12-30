@@ -197,12 +197,15 @@ class ReleaseTest(unittest.TestCase):
         branch = {"protected": True, "commit": {"sha": sha}}
         clock = {"title": "Release clock heartbeat", "state": "open", "body": "old"}
         with patch.object(bridge, "api") as api:
-            api.side_effect = [page, branch, clock, page, {}]
+            api.side_effect = [page, branch, clock, {"workflow_runs": [{"status": "waiting"}]}]
+            self.assertEqual(bridge.release_clock()["reason"], "active-hotfix")
+            api.assert_called_with("actions/workflows/hotfix.yml/runs?branch=main&per_page=100")
+            api.side_effect = [page, branch, clock, page, page, {}]
             self.assertEqual(bridge.release_clock()["requested"], sha)
             api.assert_called_with("issues/853", {"body": f"Socrat Release requested for main {sha}."}, "PATCH")
             api.side_effect = [page, branch, dict(clock, body=api.call_args.args[1]["body"])]
             self.assertEqual(bridge.release_clock()["reason"], "already-requested")
-            api.side_effect = [page, branch, clock, {"workflow_runs": [{"status": "queued"}]}]
+            api.side_effect = [page, branch, clock, page, {"workflow_runs": [{"status": "queued"}]}]
             self.assertEqual(bridge.release_clock()["reason"], "runs-changed")
             api.side_effect = [{"workflow_runs": [{"status": "completed", "head_sha": sha, "conclusion": "cancelled"}]}, branch]
             self.assertEqual(bridge.release_clock()["reason"], "already-attempted")
