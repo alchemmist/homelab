@@ -93,7 +93,7 @@ The current reserved groups include
 They were created empty without new admission. Existing native staff permissions
 were not changed. Their contracts remain blocked:
 
-- n8n: `app-n8n-user` admits native OIDC sign-in. A native invitation is still required.
+- n8n: `app-n8n-user` admits members; add `app-n8n-admin` for admin at login.
 - Harbor observer access remains gated (#134). The separate `app-harbor-user`
   group admits personal OIDC login only. On offboarding remove any native Harbor
   project grants separately; IdP removal alone does not revoke cached CLI access.
