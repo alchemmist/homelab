@@ -27,7 +27,6 @@ else:
 
 BASE = "http://socrat-bot.socrat-bot.svc:8080"
 CARDS_PATH_PREFIX = "/v1/cards"
-CARDS_LINKS_PATH = "/v1/cards/links"
 DEFAULT_TIMEOUT = 30
 BODY_READ_LIMIT = 2_000_001
 BODY_SIZE_LIMIT = 2_000_000

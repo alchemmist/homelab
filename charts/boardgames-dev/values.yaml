@@ -1,4 +1,7 @@
 ---
 enabled: false
-imageDigest: ""
+image:
+  repository: ghcr.io/antropophag/my-boardgames-api
+  tag: a5cfe368f8b646a4ae80519dcd2b2f500c71ae2f
+  digest: sha256:31ceb3d1e5914e2caabfa77e65e893b71843e52cb5ad3a94eb06ecb58d592e4e
 ...

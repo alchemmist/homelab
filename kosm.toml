@@ -87,7 +87,7 @@ ingress.labels = { "homelab.alchemmist.xyz/public-web" = "true" }
 transport_labels = { "homelab.alchemmist.xyz/edge-transport" = "argocd" }
 node = "socrat-0"
 oidc.client_id = "socrat-argocd"
-api_accounts = ["monori-observer"]
+api_accounts = ["monori-observer", "monori-dev-observer", "monori-prestable-observer"]
 redis_image = "docker.io/library/redis:8.2-alpine"
 
 access.default_role = "role:unassigned"
@@ -104,6 +104,8 @@ access.permissions = [
   ["role:kosm-operator", "applications", "sync", "default/kosm", "allow"],
   ["mcp", "applications", "sync", "*/*", "allow"],
   ["monori-observer", "applications", "get", "default/monori", "allow"],
+  ["monori-dev-observer", "applications", "get", "default/monori-dev", "allow"],
+  ["monori-prestable-observer", "applications", "get", "default/monori-prestable", "allow"],
 ]
 
 workloads.application-set = { cpu = "25m", memory = "64Mi", memory_limit = "256Mi" }

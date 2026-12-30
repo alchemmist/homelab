@@ -2,6 +2,7 @@
 
 import hmac
 import json
+import os
 import select
 import socket
 import threading
@@ -14,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast, override
 
+VLLM = os.environ.get("MUSE_ENGINE") == "vllm"
 SLOTS = 3
 OUTPUT_LIMIT = 8192
 PROMPT_LIMIT = 32768
@@ -138,6 +140,14 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError(msg)
         data.pop("n_predict", None)
         data["max_tokens"] = limit
+        if VLLM:
+            with self.upstream("/tokenize", data) as response:
+                if response.status != HTTPStatus.OK or not (
+                    0 < json.load(response)["count"] <= PROMPT_LIMIT
+                ):
+                    msg = "muse-auto allows 32768 prompt tokens including template and tools"
+                    raise ValueError(msg)
+            return
         with self.upstream("/apply-template", data) as response:
             if response.status != HTTPStatus.OK:
                 msg = "Invalid chat template input"
@@ -167,6 +177,10 @@ class Handler(BaseHTTPRequestHandler):
                     if line.startswith(b"llamacpp:requests_deferred "):
                         waiting = int(float(line.split()[1])) + len(admission.queue)
                         line = f"llamacpp:requests_deferred {waiting}\n".encode()
+                    elif line.startswith(b"vllm:num_requests_waiting{"):
+                        labels, _, value = line.rpartition(b" ")
+                        waiting = int(float(value)) + len(admission.queue)
+                        line = labels + f" {waiting}\n".encode()
                     self.wfile.write(line)
                 return
             while chunk := response.read1(65536):
@@ -181,8 +195,20 @@ class Handler(BaseHTTPRequestHandler):
             cast("MuseServer", self.server).authorization,
         ):
             return self.reply(401, "Unauthorized")
+        if VLLM and self.path not in {
+            "/v1/chat/completions",
+            "/v1/completions",
+            "/metrics",
+            "/v1/models",
+            "/health",
+        }:
+            return self.reply(404, "Unknown endpoint")
         if self.command == "GET":
             return self.forward()
+        return self.handle_completion()
+
+    def handle_completion(self) -> None:
+        """Validate and forward a completion while holding a queue slot."""
         if not capacity.acquire(blocking=False):
             return self.reply(429, "Muse queue full")
         try:
@@ -194,6 +220,16 @@ class Handler(BaseHTTPRequestHandler):
             del raw
             if not isinstance(data, dict):
                 return self.reply(400, "Expected a JSON object")
+            if VLLM:
+                for message in data.get("messages", []):
+                    parts = message.get("content") if isinstance(message, dict) else None
+                    if isinstance(parts, list) and any(
+                        not isinstance(part, dict) or part.get("type") != "text" for part in parts
+                    ):
+                        return self.reply(400, "Muse INT4 accepts text only")
+                data.pop("chat_template", None)
+                data.pop("chat_template_kwargs", None)
+                data.pop("kv_transfer_params", None)
             auto = data.get("model") == "muse-auto"
             data["model"] = "muse-glimmer-1.5-30b"
             with admission.acquire(self.disconnected, auto=auto):

@@ -17,3 +17,23 @@ Offline verification: `node --test workflows.test.cjs` and `python3 -m unittest 
 ## Blocked repairs
 
 Install the incident child first (`install.py --incident-only <existing-id>`), then reconcile the chart after review. The clock stays unchanged. `blocked` is a notification, never a journal phase or launch command. A terminal Canvas `FinishAction` may report `OUTCOME: infrastructure`, `OUTCOME: path_rejected` or `OUTCOME: publisher` on its first line to stop retries. Only mapped reasons leave the bridge. `published` never proves success: GitHub must show the expected PR or ready state. Missing markers and `unresolved` keep the existing retry budget. A journal comment deduplicates notification attempts, not confirmed Telegram delivery. Inspect the referenced run and session before recovery; do not reset the journal. An operator can publish the verified fix as a draft on the expected branch; the watchdog then advances to review.
+
+For Canvas `error` sessions the bridge reads the latest `ConversationErrorEvent`
+via GET `events/search`. Transient LLM service, timeout, connection and rate
+errors share three infrastructure retries per stage, after 5, 10 and 20 minutes
+(measured from the error timestamp, checked on clock ticks). These sessions do
+not consume the three completed repair attempts. A fourth outage, unknown error
+or explicit stop escalates as infrastructure without launching another agent.
+Session suffixes count all launches, not completed repairs. Inspect the event
+code in Canvas; never paste its free-form detail into GitHub or Telegram.
+
+Provision the alternate profile separately with
+`ssh socrat-0 'python3 - --fallback' < scripts/n8n/release/provision_muse.py`.
+The non-default `monori-release-v-deepseek-uc` profile uses a distinct
+single-model LiteLLM key, concurrency one, and only terminal and file editor.
+It routes through the Venice bridge, not the local GPU; never include private
+records or credentials in tasks or diagnostics. On transient provider errors
+only, the next deterministic retry alternates Muse Turbo and this alternate
+profile. `muse-auto` shares the Muse backend and is not an independent outage
+route. A completed unsuccessful repair does not switch providers. Preserve the
+active personal profile, and never broaden the release profile on lookup failure.

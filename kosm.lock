@@ -40,7 +40,7 @@
     "deploy/socrat-home/values.yaml",
     "kosm.toml"
   ],
-  "inputSha256": "166871c2a4b6e84b63589dbf7a5e8f138dbaab32c1cae0bd138e85bd72a4ebdd",
+  "inputSha256": "6c4c7ce3a14457bfd00adb1f1a12531da22c8908b19f262795d37be9b144599d",
   "runtimePath": "deploy/kosm-active",
   "argoApplications": {
     "argoproj.io/Application/argocd/alertmanager": "a267dfc258a352052b3d246f1e46f411f5e9b26cee2af730705d8788116134e5",
@@ -48,6 +48,7 @@
     "argoproj.io/Application/argocd/arc-monori": "b56a88fbb6d72bdcf5a1714b77a1b2a9207f98efdaf4682da01c4a134d0a5602",
     "argoproj.io/Application/argocd/blog": "19c4ad410173a617e9de9ee901cdbbafa55fcf85f38f672e1a4fb9734e6b5d78",
     "argoproj.io/Application/argocd/boardgames": "48548639dde01550845356fafe039784dd39f85ff661c1e4559c61872fac1f40",
+    "argoproj.io/Application/argocd/boardgames-dev": "d1abc08c857c867d939acd3ea120c266f6dd9cb449ec8d0ffee58f74c1456681",
     "argoproj.io/Application/argocd/boardgames-dev-database": "d1f186097e510d114dce070563c21267cf93a7efe58056e9c69d811f4fd9f1ce",
     "argoproj.io/Application/argocd/boardgames-dev-namespace": "500658108e57b46c99ca14929f50eb7f5ac0a710d9e07ada0f6496cf17e4f203",
     "argoproj.io/Application/argocd/cats": "9285da97fb6b5f1652d2e61cef546c3524fb0a9ab9114abc6181e4eec7206de7",
@@ -73,6 +74,7 @@
     "argoproj.io/Application/argocd/monori-beta": "f253c09c6eccff1a5514fa7592c6ed0b70fba60a8320862d71f73c821cb4260d",
     "argoproj.io/Application/argocd/monori-dev": "2915cda17275a45c36efb76102d372f2e8661b5df5ea3e2b16e9ce483016aa15",
     "argoproj.io/Application/argocd/monori-foundation": "a0477a9ce7e587855e906e4adcc59c19be03271c8ba2569c933d3440d80799eb",
+    "argoproj.io/Application/argocd/monori-prestable": "03de65ee097b50d43ed3b309fd11603b0d1e55dca1ef996826afa54fe121ca8f",
     "argoproj.io/Application/argocd/moscow-ingress-canary": "885901e63877aaac28c45157514a596fd2dafdb218f08b2510c07944ec2544f4",
     "argoproj.io/Application/argocd/n8n": "d80dec21ed514546ca07e443f96d826cd99182c394aa9c08d11f80b5d7a6129f",
     "argoproj.io/Application/argocd/netbird": "bfd5ba64af66617878703e9555d3365a661d883567e839c7a920d09fa3284448",
@@ -4590,7 +4592,9 @@
         "apiVersion": "v1",
         "data": {
           "accounts.mcp": "apiKey",
+          "accounts.monori-dev-observer": "apiKey",
           "accounts.monori-observer": "apiKey",
+          "accounts.monori-prestable-observer": "apiKey",
           "admin.enabled": "true",
           "application.instanceLabelKey": "argocd.argoproj.io/instance",
           "application.sync.impersonation.enabled": "false",
@@ -4728,7 +4732,7 @@
       "object": {
         "apiVersion": "v1",
         "data": {
-          "policy.csv": "g, homelab-owner, role:admin\ng, homelab-platform-operator, role:admin\ng, homelab-project-maintainer, role:readonly\ng, homelab-observer, role:readonly\ng, argocd-kosm-operator, role:kosm-operator\ng, mcp, role:readonly\np, role:kosm-operator, applications, get, default/kosm, allow\np, role:kosm-operator, applications, sync, default/kosm, allow\np, mcp, applications, sync, */*, allow\np, monori-observer, applications, get, default/monori, allow\n",
+          "policy.csv": "g, homelab-owner, role:admin\ng, homelab-platform-operator, role:admin\ng, homelab-project-maintainer, role:readonly\ng, homelab-observer, role:readonly\ng, argocd-kosm-operator, role:kosm-operator\ng, mcp, role:readonly\np, role:kosm-operator, applications, get, default/kosm, allow\np, role:kosm-operator, applications, sync, default/kosm, allow\np, mcp, applications, sync, */*, allow\np, monori-observer, applications, get, default/monori, allow\np, monori-dev-observer, applications, get, default/monori-dev, allow\np, monori-prestable-observer, applications, get, default/monori-prestable, allow\n",
           "policy.default": "role:unassigned",
           "policy.matchMode": "glob",
           "scopes": "[groups]"
@@ -55209,7 +55213,7 @@
           "template": {
             "metadata": {
               "annotations": {
-                "checksum/cm": "c899bb72b6156c72d0d7129002c8c8759292502d65b0e20142e1bd533339158e",
+                "checksum/cm": "985eaef7ebb597b6188b571487a3e99afac4343d81981d10c589e3c29e8c1364",
                 "checksum/cmd-params": "746b15a6b757389cd8c3b6fb5c5dff06c68982815edf3f68cfb9a8214ffcf9fb"
               },
               "labels": {
@@ -55997,7 +56001,7 @@
           "template": {
             "metadata": {
               "annotations": {
-                "checksum/cm": "c899bb72b6156c72d0d7129002c8c8759292502d65b0e20142e1bd533339158e",
+                "checksum/cm": "985eaef7ebb597b6188b571487a3e99afac4343d81981d10c589e3c29e8c1364",
                 "checksum/cmd-params": "746b15a6b757389cd8c3b6fb5c5dff06c68982815edf3f68cfb9a8214ffcf9fb"
               },
               "labels": {
@@ -56989,7 +56993,7 @@
           "template": {
             "metadata": {
               "annotations": {
-                "checksum/cm": "c899bb72b6156c72d0d7129002c8c8759292502d65b0e20142e1bd533339158e",
+                "checksum/cm": "985eaef7ebb597b6188b571487a3e99afac4343d81981d10c589e3c29e8c1364",
                 "checksum/cmd-params": "746b15a6b757389cd8c3b6fb5c5dff06c68982815edf3f68cfb9a8214ffcf9fb"
               },
               "labels": {
@@ -58385,6 +58389,43 @@
     },
     {
       "component": "argo-cd.apps",
+      "identity": "argoproj.io/Application/argocd/boardgames-dev",
+      "namespace": "argocd",
+      "object": {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Application",
+        "metadata": {
+          "name": "boardgames-dev",
+          "namespace": "argocd"
+        },
+        "spec": {
+          "destination": {
+            "namespace": "boardgames-dev",
+            "server": "https://kubernetes.default.svc"
+          },
+          "project": "default",
+          "source": {
+            "helm": {
+              "parameters": [],
+              "releaseName": "boardgames-dev",
+              "valueFiles": [
+                "../../deploy/boardgames-dev/values.yaml"
+              ]
+            },
+            "path": "charts/boardgames-dev",
+            "repoURL": "https://github.com/alchemmist/homelab.git",
+            "targetRevision": "main"
+          },
+          "syncPolicy": {
+            "syncOptions": [
+              "FailOnSharedResource=true"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "component": "argo-cd.apps",
       "identity": "argoproj.io/Application/argocd/boardgames",
       "namespace": "argocd",
       "object": {
@@ -59442,6 +59483,46 @@
               "prune": false,
               "selfHeal": true
             },
+            "syncOptions": [
+              "CreateNamespace=false"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "component": "argo-cd.apps",
+      "identity": "argoproj.io/Application/argocd/monori-prestable",
+      "namespace": "argocd",
+      "object": {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Application",
+        "metadata": {
+          "finalizers": [
+            "resources-finalizer.argocd.argoproj.io"
+          ],
+          "name": "monori-prestable",
+          "namespace": "argocd"
+        },
+        "spec": {
+          "destination": {
+            "namespace": "monori-prestable",
+            "server": "https://kubernetes.default.svc"
+          },
+          "project": "default",
+          "source": {
+            "helm": {
+              "parameters": [],
+              "releaseName": "monori-prestable",
+              "valueFiles": [
+                "../../deploy/monori/stages/prestable.yaml"
+              ]
+            },
+            "path": "charts/monori",
+            "repoURL": "https://github.com/alchemmist/homelab.git",
+            "targetRevision": "main"
+          },
+          "syncPolicy": {
             "syncOptions": [
               "CreateNamespace=false"
             ]

@@ -208,8 +208,8 @@ byte-identical outside those script bodies:
 - n8n release render,
   5e1f726a4757ae3697d352f5543759aef6cea32d7f8ef2b23b73f30e767043c6 ->
   22150d817dab36ec38c2ee28d8c66607b6fc99fedfc3dd72a6591a6545fcc4d9
-  (n8n_fixture.py; n8n-otel-log-bridge ConfigMap only, chart copy
-  byte-identical to scripts/n8n-otel-log-bridge.py)
+  (n8n_fixture.py; n8n-otel-log-bridge ConfigMap only,
+  charts/n8n/scripts/n8n-otel-log-bridge.py is the sole source)
 
 Owners, aliases, hosts, routes, services and refusal codes are unchanged;
 membership/bridge/probe behavior tests pass byte-identically.
@@ -265,3 +265,29 @@ objects. The digest moves from `ada30712ef1f` to `2f5aaf5014ab`. Only the
 construction) and the Deployment's `code-sha` changed. The new annotation
 matches the independently hashed bridge and publisher sources. Routes, TLS,
 OIDC, RBAC and network policies are unchanged.
+
+## OpenHands Canvas outage handling
+
+Independent Helm renders of `5c883ddf4` and `3c9e0c39f` contain 38 objects each.
+The digest moves from `f86a095cbf83` to `6afcc42d8d8c`. Only `release_bridge.py`
+in the `release-bridge` ConfigMap and the Deployment's `code-sha` changed.
+The bridge now counts transient Canvas failures separately from repair attempts.
+Both annotations match independently hashed sources. All other fields, including
+routes, TLS, OIDC, RBAC and network policies, are identical.
+
+## OpenHands retry helper
+
+Extracting the retry loop and formatting the bridge changes the OpenHands digest
+from `6afcc42d8d8c` to `08f253697f13`. Independent Helm renders against `7e8d1905b`
+and the updated chart contain 38 objects each. Only the `release-bridge` ConfigMap's
+`release_bridge.py` and the Deployment's `code-sha` differ. Both annotations match
+independently hashed sources. All other fields are identical.
+
+## OpenHands Canvas fallback
+
+Independent Helm renders of `e12730a97` and `925d1c8b5` contain 38 objects each.
+The digest moves from `08f253697f13` to `5cc651cd34f7` because the release bridge
+now validates and selects a fallback profile after transient provider failures.
+Only `release_bridge.py` in the `release-bridge` ConfigMap and the Deployment's
+`code-sha` differ. Both annotations match independently hashed sources. Routes,
+TLS, OIDC, RBAC, network policies and all other fields are unchanged.
