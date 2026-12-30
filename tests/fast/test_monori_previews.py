@@ -5,6 +5,7 @@ from email.message import Message
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
+import pytest
 import yaml
 
 from ci.quality.common import command
@@ -101,7 +102,7 @@ def test_preview_cleanup_quota() -> None:
         "merged_at": None,
         "base": {"repo": {"full_name": "alchemmist/monori"}},
     }
-    pulls = MagicMock(side_effect=[[], closed])
+    pulls = MagicMock(return_value=closed)
     with (
         patch.dict(cleanup.__globals__, github_pulls=pulls, kube=kube),
         patch("pathlib.Path.is_file", return_value=False),
@@ -151,3 +152,47 @@ def test_preview_capacity_preserves_updates_and_cleanup() -> None:
     cleanup.assert_called_once_with(
         {"monori-pr-1": existing}, {f"monori-pr-{n}" for n in (1, 2, 3)}
     )
+
+
+def test_preview_cleanup_on_merge_only_after_confirmation() -> None:
+    """Merge needs no grace period, but reopened and foreign PRs must survive."""
+    cleanup = runpy.run_path("deploy/monori-beta/config/reconcile.py")["cleanup_previews"]
+    services = {f"monori-pr-{i}": {"metadata": {"uid": str(i)}} for i in range(1, 7)}
+    kube = MagicMock()
+    merged = {
+        "state": "closed",
+        "merged_at": "2099-12-31T23:59:59Z",
+        "base": {"repo": {"full_name": "alchemmist/monori"}},
+    }
+    pulls = MagicMock(
+        side_effect=[
+            {**merged, "base": None},
+            {**merged, "base": {"repo": None}},
+            merged,
+            {**merged, "state": "open", "merged_at": None},
+            {**merged, "base": {"repo": {"full_name": "other/monori"}}},
+        ]
+    )
+    with (
+        patch.dict(cleanup.__globals__, github_pulls=pulls, kube=kube),
+        patch("pathlib.Path.is_file", return_value=True),
+    ):
+        cleanup(services, {"monori-pr-4"})
+    kube.assert_called_once_with("/monori-pr-3", "DELETE", {"preconditions": {"uid": "3"}})
+
+
+def test_anonymous_page_budget_retains_unconfirmed_services() -> None:
+    """Stop before cleanup if another open page would exceed the sweep budget."""
+    module = runpy.run_path("deploy/monori-beta/config/reconcile.py")
+    reconcile = module["reconcile"]
+    page = [{"number": 1, "draft": True}] * module["GITHUB_PAGE_SIZE"]
+    pulls = MagicMock(return_value=page)
+    kube = MagicMock(return_value={"items": [{"metadata": {"name": "monori-pr-2"}}]})
+    with (
+        patch.dict(reconcile.__globals__, github_pulls=pulls, kube=kube),
+        patch("pathlib.Path.is_file", return_value=False),
+        pytest.raises(RuntimeError, match="Anonymous page budget"),
+    ):
+        reconcile()
+    assert pulls.call_count == module["ANONYMOUS_PAGE_LIMIT"]
+    kube.assert_called_once_with()

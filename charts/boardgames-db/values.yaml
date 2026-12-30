@@ -1,6 +1,3 @@
 ---
 enabled: false
-archive:
-  endpoint: ""
-  destination: ""
 ...

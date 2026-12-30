@@ -32,6 +32,10 @@ rendered; routes, credentials and all other manifest fields are unchanged.
 
 ## spi-triage
 
+The broker CronJob now prefers `socrat-1` instead of `socrat-0`. Restoring
+only the preferred hostname in the 15-object production render reproduces
+`c8d2c457c60e` from `b63ab73c50f2`. Required hosts and routes are unchanged.
+
 The Common dispatch promotion moves `27d1963b0d72` to `c8d2c457c60e`.
 The worker, its two init containers, the queue UI and the GitHub broker
 CronJob move to the shared `2930296b6058` image index. Only the worker gets
@@ -256,6 +260,13 @@ period, session store, cookie security flags and public routes are unchanged.
 The Authentik values digest moves from `e0142a4b032f` to `5f3edd49dc27`. The sole
 change adds `server.startupProbe.timeoutSeconds: 8`. All other fixture files
 match their previous pins. This review records existing settings only.
+
+To verify the previous Authentik pin, remove both lines added by #1128 from
+a temporary copy of `deploy/platform/authentik/values.yaml`: `startupProbe:`
+under `server` and its child `timeoutSeconds: 8`. Compare the result byte for
+byte with the file at `e097d8b17`. In the OpenHands render, replace the single
+`--cookie-expire=720h` argument from `a37e3a577` with `--cookie-expire=8h`
+before recomputing the full render digest.
 
 ## OpenHands release diagnostics cleanup
 

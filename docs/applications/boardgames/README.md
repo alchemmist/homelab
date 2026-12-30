@@ -151,4 +151,4 @@ and policy while the web configuration depends on them. Do not prune storage.
 
 ## Production database
 
-See the [inactive database chart and recovery prerequisites](production-db.md) before registering a production API.
+See the [manual production database and API runbook](production-db.md) before registering a production API.

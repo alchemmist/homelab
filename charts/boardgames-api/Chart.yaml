@@ -1,0 +1,7 @@
+---
+apiVersion: v2
+name: boardgames-api
+description: Internal Boardgames production API with a separate migration job
+type: application
+version: 0.1.0
+...

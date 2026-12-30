@@ -1,9 +1,28 @@
-## CURRENT 28Nov — multi-main queue mode LIVE (HA, second main on socrat-0)
+## 30 Dec — duplicate scheduling on the shared instance
 
-n8n now runs `N8N_EXECUTIONS_MODE=queue` with
+Do not infer leader election from replica count or the November rehearsal.
+On 1.123.87, `@n8n/config/dist/configs/executions.config.js` reads
+`EXECUTIONS_MODE` (default `regular`); the deployed chart supplies
+`N8N_EXECUTIONS_MODE` instead. `commands/start.js` marks each regular
+main as leader. Clock executions 310433 and 310434 used the same ID but
+different graphs (three vs five nodes). A workflow GET or successful PUT
+alone does not verify the schedules held in memory. Compare execution
+workflow snapshots and child execution IDs; never export credentials.
+
+Do not change the mode alone: startup requires a licensed multi-main
+configuration in queue mode. Verify entitlement and worker connectivity
+before a platform migration. The emergency configuration runs one main with Recreate and keeps both
+nodes eligible. This trades seamless main upgrades for a single scheduler.
+Do not scale out until licensed leader election is verified. After scaling
+in, verify the surviving process executes the current graph, not just that
+the API returns the current definition.
+
+## Historical 28 Nov — intended multi-main queue configuration
+
+The chart specified `N8N_EXECUTIONS_MODE=queue` with
 `N8N_MULTI_MAIN_SETUP_ENABLED=true`: two main instances pinned to socrat-5 and
 socrat-0 (required one-main-per-node pod anti-affinity + node affinity), plus
-a dedicated `n8n-worker` Deployment on socrat-1 that actually executes flows
+a dedicated `n8n-worker` Deployment on socrat-1 intended to execute flows
 (concurrency 10, healthcheck on 9230, service-vpn sidecar and yandex extensions
 carried over). The frontend/leader survives either main crashing — verified
 with a live kill: the pod was replaced and the UI served 200 throughout.
