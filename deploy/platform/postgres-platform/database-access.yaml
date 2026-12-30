@@ -3,6 +3,7 @@ pgadminDatabases:
   pg-common:
     - app
     - authentik_wallpapers
+    - boardgames
     - certification
     - gatus
     - grafana
