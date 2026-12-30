@@ -94,8 +94,7 @@ The reserved `app-harbor-user`, `app-rancher-user`,
 granted new access. Their presence in the list does not mean a working native
 account/role.
 
-- n8n: `app-n8n-user` admits native OIDC sign-in but does not create an
-  n8n account.
+- n8n: `app-n8n-user` creates a member at OIDC login; add `app-n8n-admin` for admin.
 - Harbor: needs project grants and a separate check of CLI/session revocation (#134).
 - Rancher/Argo CD: staff infrastructure and separate native RBAC/cache adapters,
   not automatic B2C cluster privileges.
