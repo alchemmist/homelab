@@ -62,6 +62,8 @@ def main() -> None:
             if row["id"] not in sys.argv[1:]:
                 msg = "Specify exact workflow ID for update"
                 raise RuntimeError(msg)
+            current = api("GET", "workflows/" + row["id"])
+            body["settings"] = current["settings"]
             result = api("PUT", "workflows/" + row["id"], body)
         else:
             result = api("POST", "workflows", body)
