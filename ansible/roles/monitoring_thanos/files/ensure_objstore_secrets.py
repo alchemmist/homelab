@@ -1,11 +1,9 @@
 """Ensure Thanos object-store credential secrets exist in Kubernetes."""
 
-import base64
 import json
 import secrets
 import subprocess
 import sys
-from typing import cast
 
 
 def kubectl(
@@ -33,13 +31,6 @@ def exists(binary: str, kubeconfig: str, namespace: str, name: str) -> bool:
         check=False,
     )
     return result.returncode == 0
-
-
-def read_secret(binary: str, kubeconfig: str, namespace: str, name: str) -> dict[str, str]:
-    """Execute the read_secret operation."""
-    raw = kubectl(binary, kubeconfig, namespace, ["get", "secret", name, "-o", "json"])
-    data = cast("dict[str, str]", json.loads(raw)["data"])
-    return {key: base64.b64decode(value).decode() for key, value in data.items()}
 
 
 def apply_secret(

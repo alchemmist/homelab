@@ -11,4 +11,13 @@ spec: { selector: { app: monori-back }, ports: [{ name: http, port: {{ $.Values.
 apiVersion: v1
 kind: Service
 metadata: {namespace: {{ $.Release.Namespace | quote }}, name: monori }
-spec: { selector: { app: monori }, ports: [{ name: http, port: 80, targetPort: http }] }
+spec: { selector: { app: monori }, ports: [{ name: http, port: 80, targetPort: {{ if eq .Values.releaseStage "dev" }}8001{{ else }}http{{ end }} }] }
+{{- if eq .Values.releaseStage "dev" }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: monori-dev-gate, namespace: monori-dev}
+data:
+  dev-gate.conf: |
+{{ .Files.Get "files/dev-gate.conf" | indent 4 }}
+{{- end }}

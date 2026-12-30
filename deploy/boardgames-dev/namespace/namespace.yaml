@@ -1,0 +1,8 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: boardgames-dev
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+...

@@ -1,7 +1,7 @@
 {
   "uid": "socrat-llm",
   "title": "LLM",
-  "description": "GPU, model switcher queue, vLLM and LiteLLM metrics. The model filter applies to vLLM. Latency metrics appear after requests; missing latency data is not replaced with zero.",
+  "description": "Muse Glimmer 1.5 on socrat-0 · vLLM, DFlash, LiteLLM and GPU telemetry. Rates exclude idle time only when explicitly noted.",
   "tags": [
     "Primary"
   ],
@@ -53,15 +53,15 @@
     "list": [
       {
         "name": "model",
-        "label": "vLLM model",
+        "label": "Muse model",
         "type": "query",
         "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
         },
-        "definition": "label_values(vllm:num_requests_running{job=\"vllm\"},model_name)",
+        "definition": "label_values(vllm:num_requests_running{job=\"muse\"},model_name)",
         "query": {
-          "query": "label_values(vllm:num_requests_running{job=\"vllm\"},model_name)",
+          "query": "label_values(vllm:num_requests_running{job=\"muse\"},model_name)",
           "refId": "StandardVariableQuery"
         },
         "refresh": 1,
@@ -341,7 +341,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "up{job=\"vllm\"}",
+          "expr": "up{job=\"muse\"}",
           "legendFormat": "vLLM",
           "instant": true,
           "format": "time_series"
@@ -562,7 +562,7 @@
     {
       "id": 6,
       "type": "row",
-      "title": "Model switcher · Queue and active model",
+      "title": "Muse Glimmer 1.5 · Live inference",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -571,6 +571,230 @@
         "h": 1
       },
       "panels": []
+    },
+    {
+      "id": 64,
+      "title": "Muse · Live generation",
+      "type": "stat",
+      "description": "Generated output tokens per second between the two latest scrapes (normally 5 s apart), including reasoning and accepted drafts. Excludes input tokens. With one active request this is its speed; otherwise it is total throughput. Idle is zero. Missing telemetry is not zero.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 2,
+        "w": 5,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(irate(vllm:generation_tokens_total{job=\"muse\",model_name=~\"${model:regex}\"}[20s]) and on(job,instance) (up{job=\"muse\"} == 1))",
+          "instant": true,
+          "range": false,
+          "legendFormat": "Output"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: tok/s",
+          "decimals": 1,
+          "min": 0,
+          "noValue": "No data",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "last"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 61,
+      "title": "Generation speed · History",
+      "type": "timeseries",
+      "description": "Generated output tokens per second between the two latest scrapes (normally 5 s apart), including reasoning and accepted drafts. Excludes input tokens. With one active request this is its speed; otherwise it is total throughput. Idle is zero. Missing telemetry is not zero.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 5,
+        "y": 2,
+        "w": 7,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(irate(vllm:generation_tokens_total{job=\"muse\",model_name=~\"${model:regex}\"}[20s]) and on(job,instance) (up{job=\"muse\"} == 1))",
+          "legendFormat": "Output",
+          "range": true,
+          "interval": "5s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: tok/s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 18,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "min": 0,
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "maxDataPoints": 2400
+    },
+    {
+      "id": 62,
+      "title": "First token · p50",
+      "type": "timeseries",
+      "description": "Median time to first token at the engine. Excludes client network latency.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 2,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{job=\"muse\",model_name=~\"${model:regex}\"}[$__rate_interval])))",
+          "legendFormat": "First token",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 63,
+      "title": "DFlash · Accepted tokens per draft",
+      "type": "timeseries",
+      "description": "Average accepted draft length. The configured maximum is seven.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 2,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(vllm:spec_decode_num_accepted_tokens_total{job=\"muse\",model_name=~\"${model:regex}\"}[$__rate_interval])) / sum(rate(vllm:spec_decode_num_drafts_total{job=\"muse\",model_name=~\"${model:regex}\"}[$__rate_interval]))",
+          "legendFormat": "DFlash",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No data",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
     },
     {
       "id": 9,
@@ -1207,7 +1431,7 @@
       "id": 21,
       "title": "vLLM requests · Running and waiting",
       "type": "timeseries",
-      "description": "Number of requests executing or waiting inside vLLM for each selected model. This is separate from the upstream switcher queue. Persistent waiting with running requests can indicate that demand exceeds the engine capacity.",
+      "description": "Running engine requests and waiting work, including the admission queue.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1221,14 +1445,14 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "vllm:num_requests_running{job=\"vllm\",model_name=~\"${model:regex}\"}",
+          "expr": "vllm:num_requests_running{job=\"muse\",model_name=~\"${model:regex}\"}",
           "legendFormat": "{{model_name}} · running",
           "instant": false,
           "format": "time_series"
         },
         {
           "refId": "B",
-          "expr": "vllm:num_requests_waiting{job=\"vllm\",model_name=~\"${model:regex}\"}",
+          "expr": "vllm:num_requests_waiting{job=\"muse\",model_name=~\"${model:regex}\"}",
           "legendFormat": "{{model_name}} · waiting",
           "instant": false,
           "format": "time_series"
@@ -1285,7 +1509,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "vllm:kv_cache_usage_perc{job=\"vllm\",model_name=~\"${model:regex}\"}",
+          "expr": "vllm:kv_cache_usage_perc{job=\"muse\",model_name=~\"${model:regex}\"}",
           "legendFormat": "{{model_name}}",
           "instant": false,
           "format": "time_series"
@@ -1328,7 +1552,7 @@
     },
     {
       "id": 23,
-      "title": "Token throughput",
+      "title": "Aggregate throughput · All concurrent requests",
       "type": "timeseries",
       "description": "Input prompt and generated output tokens per second for each selected model, averaged over the automatic rate interval. This is aggregate engine throughput, not the speed of an individual response.",
       "datasource": {
@@ -1344,14 +1568,14 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(model_name) (rate(vllm:prompt_tokens_total{job=\"vllm\",model_name=~\"${model:regex}\"}[$__rate_interval]))",
+          "expr": "sum by(model_name) (rate(vllm:prompt_tokens_total{job=\"muse\",model_name=~\"${model:regex}\"}[$__rate_interval]))",
           "legendFormat": "{{model_name}} · input",
           "instant": false,
           "format": "time_series"
         },
         {
           "refId": "B",
-          "expr": "sum by(model_name) (rate(vllm:generation_tokens_total{job=\"vllm\",model_name=~\"${model:regex}\"}[$__rate_interval]))",
+          "expr": "sum by(model_name) (rate(vllm:generation_tokens_total{job=\"muse\",model_name=~\"${model:regex}\"}[$__rate_interval]))",
           "legendFormat": "{{model_name}} · output",
           "instant": false,
           "format": "time_series"
@@ -1408,7 +1632,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(model_name,finished_reason) (rate(vllm:request_success_total{job=\"vllm\",model_name=~\"${model:regex}\"}[$__rate_interval]))",
+          "expr": "sum by(model_name,finished_reason) (rate(vllm:request_success_total{job=\"muse\",model_name=~\"${model:regex}\"}[$__rate_interval]))",
           "legendFormat": "{{model_name}} · {{finished_reason}}",
           "instant": false,
           "format": "time_series"
@@ -1449,9 +1673,9 @@
     },
     {
       "id": 25,
-      "title": "Prefix cache hit ratio",
+      "title": "DFlash · Draft acceptance",
       "type": "stat",
-      "description": "Percentage of queried prefix-cache tokens served from the cache during the entire selected time range, by selected model. Higher values mean more previously processed prompt content was reused. Without cache queries, the ratio is undefined and no estimate is shown.",
+      "description": "Accepted speculative tokens divided by proposed tokens. No observations while idle.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1465,8 +1689,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(model_name) (rate(vllm:prefix_cache_hits_total{job=\"vllm\",model_name=~\"${model:regex}\"}[$__range])) / sum by(model_name) (rate(vllm:prefix_cache_queries_total{job=\"vllm\",model_name=~\"${model:regex}\"}[$__range]))",
-          "legendFormat": "{{model_name}}",
+          "expr": "sum(rate(vllm:spec_decode_num_accepted_tokens_total{job=\"muse\",model_name=~\"${model:regex}\"}[$__range])) / sum(rate(vllm:spec_decode_num_draft_tokens_total{job=\"muse\",model_name=~\"${model:regex}\"}[$__range]))",
+          "legendFormat": "Accepted",
           "instant": true,
           "format": "time_series",
           "range": false
@@ -1535,7 +1759,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(model_name) (rate(vllm:num_preemptions_total{job=\"vllm\",model_name=~\"${model:regex}\"}[$__rate_interval]))",
+          "expr": "sum by(model_name) (rate(vllm:num_preemptions_total{job=\"muse\",model_name=~\"${model:regex}\"}[$__rate_interval]))",
           "legendFormat": "{{model_name}}",
           "instant": false,
           "format": "time_series"
@@ -1605,7 +1829,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by(le,model_name) (rate(vllm:time_to_first_token_seconds_bucket{job=\"vllm\",model_name=~\"${model:regex}\"}[$__range])))",
+          "expr": "histogram_quantile(0.5, sum by(le,model_name) (rate(vllm:time_to_first_token_seconds_bucket{job=\"muse\",model_name=~\"${model:regex}\"}[$__range])))",
           "legendFormat": "{{model_name}} · p50",
           "instant": true,
           "format": "time_series",
@@ -1613,7 +1837,7 @@
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by(le,model_name) (rate(vllm:time_to_first_token_seconds_bucket{job=\"vllm\",model_name=~\"${model:regex}\"}[$__range])))",
+          "expr": "histogram_quantile(0.95, sum by(le,model_name) (rate(vllm:time_to_first_token_seconds_bucket{job=\"muse\",model_name=~\"${model:regex}\"}[$__range])))",
           "legendFormat": "{{model_name}} · p95",
           "instant": true,
           "format": "time_series",
@@ -1681,7 +1905,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by(le,model_name) (rate(vllm:e2e_request_latency_seconds_bucket{job=\"vllm\",model_name=~\"${model:regex}\"}[$__range])))",
+          "expr": "histogram_quantile(0.5, sum by(le,model_name) (rate(vllm:e2e_request_latency_seconds_bucket{job=\"muse\",model_name=~\"${model:regex}\"}[$__range])))",
           "legendFormat": "{{model_name}} · p50",
           "instant": true,
           "format": "time_series",
@@ -1689,7 +1913,7 @@
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by(le,model_name) (rate(vllm:e2e_request_latency_seconds_bucket{job=\"vllm\",model_name=~\"${model:regex}\"}[$__range])))",
+          "expr": "histogram_quantile(0.95, sum by(le,model_name) (rate(vllm:e2e_request_latency_seconds_bucket{job=\"muse\",model_name=~\"${model:regex}\"}[$__range])))",
           "legendFormat": "{{model_name}} · p95",
           "instant": true,
           "format": "time_series",
@@ -1757,7 +1981,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by(le,model_name) (rate(vllm:inter_token_latency_seconds_bucket{job=\"vllm\",model_name=~\"${model:regex}\"}[$__range])))",
+          "expr": "histogram_quantile(0.5, sum by(le,model_name) (rate(vllm:inter_token_latency_seconds_bucket{job=\"muse\",model_name=~\"${model:regex}\"}[$__range])))",
           "legendFormat": "{{model_name}} · p50",
           "instant": true,
           "format": "time_series",
@@ -1765,7 +1989,7 @@
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by(le,model_name) (rate(vllm:inter_token_latency_seconds_bucket{job=\"vllm\",model_name=~\"${model:regex}\"}[$__range])))",
+          "expr": "histogram_quantile(0.95, sum by(le,model_name) (rate(vllm:inter_token_latency_seconds_bucket{job=\"muse\",model_name=~\"${model:regex}\"}[$__range])))",
           "legendFormat": "{{model_name}} · p95",
           "instant": true,
           "format": "time_series",
@@ -1819,7 +2043,7 @@
       "id": 31,
       "title": "Queue wait",
       "type": "stat",
-      "description": "Time a request waits in the internal vLLM queue before execution, excluding the upstream switcher queue, in seconds. Shows estimated p50 (median) and p95 (95% of observations at or below this value) for each selected model over the entire selected time range. Higher values mean longer waits. No observations means no latency estimate, not zero.",
+      "description": "Internal vLLM queue time, excluding admission and gateway latency.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1833,7 +2057,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by(le,model_name) (rate(vllm:request_queue_time_seconds_bucket{job=\"vllm\",model_name=~\"${model:regex}\"}[$__range])))",
+          "expr": "histogram_quantile(0.5, sum by(le,model_name) (rate(vllm:request_queue_time_seconds_bucket{job=\"muse\",model_name=~\"${model:regex}\"}[$__range])))",
           "legendFormat": "{{model_name}} · p50",
           "instant": true,
           "format": "time_series",
@@ -1841,7 +2065,7 @@
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by(le,model_name) (rate(vllm:request_queue_time_seconds_bucket{job=\"vllm\",model_name=~\"${model:regex}\"}[$__range])))",
+          "expr": "histogram_quantile(0.95, sum by(le,model_name) (rate(vllm:request_queue_time_seconds_bucket{job=\"muse\",model_name=~\"${model:regex}\"}[$__range])))",
           "legendFormat": "{{model_name}} · p95",
           "instant": true,
           "format": "time_series",
@@ -1909,7 +2133,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by(le,model_name) (rate(vllm:request_prefill_time_seconds_bucket{job=\"vllm\",model_name=~\"${model:regex}\"}[$__range])))",
+          "expr": "histogram_quantile(0.5, sum by(le,model_name) (rate(vllm:request_prefill_time_seconds_bucket{job=\"muse\",model_name=~\"${model:regex}\"}[$__range])))",
           "legendFormat": "{{model_name}} · p50",
           "instant": true,
           "format": "time_series",
@@ -1917,7 +2141,7 @@
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by(le,model_name) (rate(vllm:request_prefill_time_seconds_bucket{job=\"vllm\",model_name=~\"${model:regex}\"}[$__range])))",
+          "expr": "histogram_quantile(0.95, sum by(le,model_name) (rate(vllm:request_prefill_time_seconds_bucket{job=\"muse\",model_name=~\"${model:regex}\"}[$__range])))",
           "legendFormat": "{{model_name}} · p95",
           "instant": true,
           "format": "time_series",
@@ -1985,7 +2209,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by(le,model_name) (rate(vllm:request_decode_time_seconds_bucket{job=\"vllm\",model_name=~\"${model:regex}\"}[$__range])))",
+          "expr": "histogram_quantile(0.5, sum by(le,model_name) (rate(vllm:request_decode_time_seconds_bucket{job=\"muse\",model_name=~\"${model:regex}\"}[$__range])))",
           "legendFormat": "{{model_name}} · p50",
           "instant": true,
           "format": "time_series",
@@ -1993,7 +2217,7 @@
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by(le,model_name) (rate(vllm:request_decode_time_seconds_bucket{job=\"vllm\",model_name=~\"${model:regex}\"}[$__range])))",
+          "expr": "histogram_quantile(0.95, sum by(le,model_name) (rate(vllm:request_decode_time_seconds_bucket{job=\"muse\",model_name=~\"${model:regex}\"}[$__range])))",
           "legendFormat": "{{model_name}} · p95",
           "instant": true,
           "format": "time_series",
@@ -2756,7 +2980,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(pod,container) (rate(container_cpu_usage_seconds_total{namespace=\"llm\",container=~\"vllm|litellm|gateway\",image!=\"\"}[$__rate_interval]))",
+          "expr": "sum by(pod,container) (rate(container_cpu_usage_seconds_total{namespace=\"llm\",container=~\"muse-vllm|litellm|admission\",image!=\"\"}[$__rate_interval]))",
           "legendFormat": "{{pod}} · {{container}}",
           "instant": false,
           "format": "time_series"
@@ -2813,7 +3037,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(pod,container) (container_memory_working_set_bytes{namespace=\"llm\",container=~\"vllm|litellm|gateway\",image!=\"\"})",
+          "expr": "sum by(pod,container) (container_memory_working_set_bytes{namespace=\"llm\",container=~\"muse-vllm|litellm|admission\",image!=\"\"})",
           "legendFormat": "{{pod}} · {{container}}",
           "instant": false,
           "format": "time_series"
@@ -2870,7 +3094,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(pod,container) (increase(kube_pod_container_status_restarts_total{namespace=\"llm\",container=~\"vllm|litellm|gateway\"}[1h]))",
+          "expr": "sum by(pod,container) (increase(kube_pod_container_status_restarts_total{namespace=\"llm\",container=~\"muse-vllm|litellm|admission\"}[1h]))",
           "legendFormat": "{{pod}} · {{container}}",
           "instant": false,
           "format": "time_series"
@@ -2927,7 +3151,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "kube_pod_container_status_ready{namespace=\"llm\",container=~\"vllm|litellm|gateway\"}",
+          "expr": "kube_pod_container_status_ready{namespace=\"llm\",container=~\"muse-vllm|litellm|admission\"}",
           "legendFormat": "{{pod}} · {{container}}",
           "instant": false,
           "format": "time_series"

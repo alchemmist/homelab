@@ -196,9 +196,7 @@ DENIALS = {
     MONORI: "Not authenticated",
 }
 LIMIT = 131072
-CURL_TIMEOUT_STATUS = 28
 WISHLIST_CSS_LENGTH = 23325
-EXPECTED_FAMILIES = ("A", "AAAA")
 DNS_PROTOCOLS = ("udp", "tcp")
 EXPECTED_SITES = {"home", "nl", "moscow"}
 ENTRANCE_WORKERS = 3
