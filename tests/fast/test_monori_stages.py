@@ -245,3 +245,30 @@ def test_dev_public_entry_never_targets_unguarded_port() -> None:
     assert gate.count("include /etc/monori-gate/access.conf;") == 2
     assert gate.count('proxy_set_header Cookie "";') == 2
     assert "limit_req zone=monori_dev_signup" in gate
+
+
+def test_stage_solver_accepts_only_traefik() -> None:
+    """Default deny must still allow the temporary HTTP-01 solver, not the API."""
+    for stage in ("dev", "prestable"):
+        assert (
+            "stage-http01"
+            not in command([*stage_args(stage), "--set", "internalOnly=true"]).stdout
+        )
+        public = command([*stage_args(stage), "--set", "internalOnly=false"]).stdout
+        [rule] = [
+            d["spec"]
+            for d in yaml.safe_load_all(public)
+            if d["metadata"]["name"] == "stage-http01"
+        ]
+        assert rule["podSelector"]["matchLabels"] == {
+            "acme.cert-manager.io/http01-solver": "true"
+        }
+        [entry] = rule["ingress"]
+        assert entry["ports"] == [{"protocol": "TCP", "port": 8089}]
+        [source] = entry["from"]
+        assert source["podSelector"]["matchLabels"] == {
+            "app.kubernetes.io/name": "traefik"
+        }
+        assert source["namespaceSelector"]["matchLabels"] == {
+            "kubernetes.io/metadata.name": "kube-system"
+        }
