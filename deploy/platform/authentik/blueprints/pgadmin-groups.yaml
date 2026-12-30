@@ -4,225 +4,225 @@ metadata:
 entries:
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-pg-common-app"}
+    identifiers: {name: pgadmin-reader-pg-common-app}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-pg-common-app"}
+    identifiers: {name: pgadmin-writer-pg-common-app}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-authentik_wallpapers"}
+    identifiers: {name: pgadmin-reader-authentik_wallpapers}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-authentik_wallpapers"}
+    identifiers: {name: pgadmin-writer-authentik_wallpapers}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-certification"}
+    identifiers: {name: pgadmin-reader-certification}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-certification"}
+    identifiers: {name: pgadmin-writer-certification}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-gatus"}
+    identifiers: {name: pgadmin-reader-gatus}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-gatus"}
+    identifiers: {name: pgadmin-writer-gatus}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-grafana"}
+    identifiers: {name: pgadmin-reader-grafana}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-grafana"}
+    identifiers: {name: pgadmin-writer-grafana}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-litellm"}
+    identifiers: {name: pgadmin-reader-litellm}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-litellm"}
+    identifiers: {name: pgadmin-writer-litellm}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-lms"}
+    identifiers: {name: pgadmin-reader-lms}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-lms"}
+    identifiers: {name: pgadmin-writer-lms}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-lms_migration"}
+    identifiers: {name: pgadmin-reader-lms_migration}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-lms_migration"}
+    identifiers: {name: pgadmin-writer-lms_migration}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-monori"}
+    identifiers: {name: pgadmin-reader-monori}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-monori"}
+    identifiers: {name: pgadmin-writer-monori}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-n8n"}
+    identifiers: {name: pgadmin-reader-n8n}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-n8n"}
+    identifiers: {name: pgadmin-writer-n8n}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-open_webui"}
+    identifiers: {name: pgadmin-reader-open_webui}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-open_webui"}
+    identifiers: {name: pgadmin-writer-open_webui}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-openhands_automations"}
+    identifiers: {name: pgadmin-reader-openhands_automations}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-openhands_automations"}
+    identifiers: {name: pgadmin-writer-openhands_automations}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-pg-common-postgres"}
+    identifiers: {name: pgadmin-reader-pg-common-postgres}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-pg-common-postgres"}
+    identifiers: {name: pgadmin-writer-pg-common-postgres}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-registry"}
+    identifiers: {name: pgadmin-reader-registry}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-registry"}
+    identifiers: {name: pgadmin-writer-registry}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-socrat"}
+    identifiers: {name: pgadmin-reader-socrat}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-socrat"}
+    identifiers: {name: pgadmin-writer-socrat}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-spi_triage"}
+    identifiers: {name: pgadmin-reader-spi_triage}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-spi_triage"}
+    identifiers: {name: pgadmin-writer-spi_triage}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-umami"}
+    identifiers: {name: pgadmin-reader-umami}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-umami"}
+    identifiers: {name: pgadmin-writer-umami}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-wiki"}
+    identifiers: {name: pgadmin-reader-wiki}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-wiki"}
+    identifiers: {name: pgadmin-writer-wiki}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-wishlist"}
+    identifiers: {name: pgadmin-reader-wishlist}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-wishlist"}
+    identifiers: {name: pgadmin-writer-wishlist}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-pg-critical-app"}
+    identifiers: {name: pgadmin-reader-pg-critical-app}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-pg-critical-app"}
+    identifiers: {name: pgadmin-writer-pg-critical-app}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-authentik"}
+    identifiers: {name: pgadmin-reader-authentik}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-authentik"}
+    identifiers: {name: pgadmin-writer-authentik}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-netbird"}
+    identifiers: {name: pgadmin-reader-netbird}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-netbird"}
+    identifiers: {name: pgadmin-writer-netbird}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-netbird_access"}
+    identifiers: {name: pgadmin-reader-netbird_access}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-netbird_access"}
+    identifiers: {name: pgadmin-writer-netbird_access}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-netbird_activity"}
+    identifiers: {name: pgadmin-reader-netbird_activity}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-netbird_activity"}
+    identifiers: {name: pgadmin-writer-netbird_activity}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-netbird_idp"}
+    identifiers: {name: pgadmin-reader-netbird_idp}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-netbird_idp"}
+    identifiers: {name: pgadmin-writer-netbird_idp}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-pg-critical-postgres"}
+    identifiers: {name: pgadmin-reader-pg-critical-postgres}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-pg-critical-postgres"}
+    identifiers: {name: pgadmin-writer-pg-critical-postgres}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-pg-internal-postgres"}
+    identifiers: {name: pgadmin-reader-pg-internal-postgres}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-pg-internal-postgres"}
+    identifiers: {name: pgadmin-writer-pg-internal-postgres}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-reader-schoolbot"}
+    identifiers: {name: pgadmin-reader-schoolbot}
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
-    identifiers: {name: "pgadmin-writer-schoolbot"}
+    identifiers: {name: pgadmin-writer-schoolbot}
     attrs: {is_superuser: false}
