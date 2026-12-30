@@ -40,7 +40,7 @@ def main() -> None:
 
     config = {
         "chat": 891074228,
-        "child": "pending",
+        "child": "PdlHR32OIRaxyFnQ",
         "control": json.loads((Path.home() / ".config/n8n/release-control.json").read_text()),
         "bot": credential("Socrat Alerts", "Post Telegram Message", "httpHeaderAuth"),
         "station": credential(
