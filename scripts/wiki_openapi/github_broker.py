@@ -23,7 +23,6 @@ PHASE_SIGN = "sign"
 PHASE_INSTALLATION = "installation"
 PHASE_MINT = "mint"
 PHASE_PUBLISH = "publish_secret"
-PHASE_BOOTSTRAP = "bootstrap"
 PRIVATE_KEY_PATH = "/var/run/secrets/github-app/private-key"
 SIGNATURE_DIR = os.environ["TMPDIR"]
 JWT_ERROR_PHRASES = ("jwt", "signature", "algor")

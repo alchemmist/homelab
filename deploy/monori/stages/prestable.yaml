@@ -1,5 +1,6 @@
 ---
 releaseStage: prestable
+internalOnly: true
 host: prestable.monori.alchemmist.xyz
 publicWebHost: prestable.monori.alchemmist.xyz
 tlsSecret: monori-prestable-tls
@@ -13,7 +14,7 @@ syncClaim: monori-prestable-sync
 imagePullSecrets: [monori-project-pull]
 oidc:
   enabled: true
-  issuer: https://auth.socrat.alchemmist.xyz/application/o/monori/
+  issuer: https://auth.socrat.alchemmist.xyz/application/o/monori-prestable/
   clientId: socrat-monori-prestable
   secretName: monori-prestable-oidc
 images:

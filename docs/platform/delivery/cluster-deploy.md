@@ -230,6 +230,18 @@ Use the Monori Release workflow's `reconcile` operation to enroll a healthy
 revision without changing the running images. Review the current GitOps SHA and
 check for an active release before approval.
 
+## Monori stage observers
+
+`monori-dev-observer` and `monori-prestable-observer` have only `applications,
+get` on `default/monori-dev` and `default/monori-prestable` respectively.
+Provision expiring tokens using the same authorized account procedure above.
+Verify denial of production, the other stage and sync before installing
+`DEV_ARGO_READ_TOKEN` in `dev` and `PRESTABLE_ARGO_READ_TOKEN` in `prestable`
+and `production-auto` for the post-soak read. Never grant a stage observer
+production read to cover a missing separate production observer. The accounts
+alone do not activate a stage or prove access to its resources. Never pass
+observer keys to Playwright.
+
 ## How Argo CD is arranged
 
 Argo CD runs the application-controller on `socrat-0`, repo-server on `socrat-1`

@@ -1,0 +1,43 @@
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: boardgames-dev
+  namespace: boardgames-dev
+spec:
+  instances: 1
+  imageName:
+    ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:13f5dc1b42c5d96233724be976740df031136ca013f98a56a2877a62b362b453
+  enableSuperuserAccess: false
+  storage:
+    storageClass: pg-local-retain
+    size: 2Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+  bootstrap:
+    initdb:
+      database: boardgames
+      owner: boardgames_migrator
+      secret:
+        name: boardgames-migrate-db
+      postInitApplicationSQL:
+        - REVOKE CREATE ON SCHEMA public FROM PUBLIC
+  managed:
+    roles:
+      - name: boardgames_api
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        replication: false
+        bypassrls: false
+        passwordSecret:
+          name: boardgames-api-db
+  postgresql:
+    pg_hba:
+      - hostssl boardgames boardgames_migrator,boardgames_api all scram-sha-256
+      - host all boardgames_migrator,boardgames_api all reject
+...
