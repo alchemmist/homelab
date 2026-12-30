@@ -24,6 +24,7 @@ apps=(root argo-cd socrat-home authentik harbor kosm rancher)
 socrat_repo=alchemmist/homelab
 kosm_repo=markmelix/kosm
 image_repository=ghcr.io/markmelix/kosm/platform
+runtime_overlay=deploy/kosm-active
 application=applications.argoproj.io
 application_api=/apis/argoproj.io/v1alpha1/namespaces/argocd/applications
 
@@ -261,10 +262,19 @@ touch "${backup}/bootstrap-started"
 "${kube[@]}" create clusterrolebinding socrat-kosm-platform --clusterrole=cluster-admin \
     --serviceaccount=kosm-platform:kosm-platform --dry-run=client -o yaml | "${kube[@]}" apply -f -
 
+runtime_overlay_tree() {
+    local repository=$1 revision=$2
+    gh api "repos/${repository}/contents/${runtime_overlay%/*}?ref=${revision}" |
+        jq -er --arg name "${runtime_overlay##*/}" '
+            .[] | select(.name == $name and .type == "dir") | .sha |
+            select(test("^[0-9a-f]{40}$"))
+        '
+}
+
 source_config() {
     "${platform[@]}" create configmap kosm-platform-source \
         --from-literal=KOSM_STACK_REPOSITORY="$1" --from-literal=KOSM_STACK_BRANCH="$2" \
-        --from-literal=KOSM_STACK_RUNTIME_PATH=deploy/kosm-active \
+        --from-literal=KOSM_STACK_RUNTIME_PATH="${runtime_overlay}" \
         --from-literal=KOSM_STACK_NAMESPACE= --from-literal=KOSM_STACK_IMAGE_PREFIX= \
         --dry-run=client -o yaml | "${platform[@]}" apply -f -
 }
@@ -292,6 +302,12 @@ run_job() {
 
 reviewed_tree=$(gh api "repos/${pr_owner}/socrat/git/commits/${pr_sha}" --jq .tree.sha)
 [[ ${reviewed_tree} =~ ^[0-9a-f]{40}$ ]] || fail "Could not resolve the reviewed Git tree."
+overlay_tree=$(runtime_overlay_tree "${pr_owner}/socrat" "${pr_sha}")
+jq -n --arg revision "${pr_sha}" --arg tree "${reviewed_tree}" \
+    --arg path "${runtime_overlay}" --arg overlay "${overlay_tree}" \
+    '{revision:$revision,git_tree:$tree,runtime_overlay:{path:$path,git_tree:$overlay}}' \
+    >"${backup}/reviewed-inputs.json"
+printf 'Reviewed runtime overlay and Git fingerprints: %s\n' "${backup}/reviewed-inputs.json"
 source_config "https://github.com/${pr_owner}/socrat.git" "${pr_branch}"
 run_job check "${pr_sha}"
 

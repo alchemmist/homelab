@@ -37,7 +37,11 @@ cluster administrator access and access to the Rancher HTTPS endpoint.
 
 The script pins the platform image by digest, installs its suspended
 scheduler with a dedicated cluster-admin ServiceAccount and runs a
-server-side dry run of the reviewed PR head. Review the saved log before
+server-side dry run of the reviewed PR head. The private
+`reviewed-inputs.json` records its Git revision and tree fingerprint,
+along with the path and tree fingerprint of `deploy/kosm-active`. The
+whole-tree check also covers any overlay inputs referenced elsewhere in
+the repository. Review the saved inputs and log before
 confirming the context. In particular, check the Argo controller, server,
 Application catalog and public Ingress against live state. The Argo CD
 chart can change independently of Git.
