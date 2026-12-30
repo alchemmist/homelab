@@ -51,10 +51,14 @@ finalizers before clearing them. When prompted, merge Socrat PR #1080 in
 GitHub while the script waits. The old root can prune live resources if
 Socrat is merged before the root is retired.
 
-The script verifies the merge is on main, does a second server-side dry run,
+Pause other merges to main from preflight through scheduler activation.
+The script requires main to point at the cutover merge and the merged
+Git tree to match the reviewed PR tree. It then does a second server-side dry run,
 applies the stack, verifies the applied Git revision, waits for key rollouts
 and probes the HTTPS routes. It then enables scheduled reconciliation.
-Keep the working terminal open until the script exits.
+Keep the working terminal open until the script exits. If main advances
+or the merged tree differs, leave Kosm suspended and follow the rollback
+steps below. Bring the revert through review and prepare a fresh cutover.
 
 ## Verify the handoff
 
