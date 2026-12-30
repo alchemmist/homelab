@@ -1,15 +1,15 @@
 # Monori PR previews
 
-The protected Kosm controller targets `monori-beta` only. Each eligible same-repository PR gets its own database on `pg-internal`, retains it across updates and for 72 hours after merge, and requests immediate cleanup on unmerged closure. The Monori preview image bundles the frontend, API and a loopback sync worker. In addition to cluster DNS and PostgreSQL, preview workloads can reach public IPv4 destinations on TCP port 443 for provider APIs and browser sign-in. This is a port rule, not TLS inspection or a domain allowlist: PR code can send data to arbitrary public servers. Use only trusted revisions and test data. The [CIDR exclusions](preview-https.yaml) cover private, shared, loopback, link-local, documentation, benchmarking, multicast and reserved ranges. They are not a complete registry of special-purpose addresses.
+The protected Kosm controller targets `monori-beta` only. Each eligible same-repository PR gets its own database on `pg-internal`, retains it across updates and requests deletion of the preview and database on the first confirmed closure, merged or not. The Monori preview image bundles the frontend, API and a loopback sync worker. In addition to cluster DNS and PostgreSQL, preview workloads can reach public IPv4 destinations on TCP port 443 for provider APIs and browser sign-in. This is a port rule, not TLS inspection or a domain allowlist: PR code can send data to arbitrary public servers. Use only trusted revisions and test data. The [CIDR exclusions](preview-https.yaml) cover private, shared, loopback, link-local, documentation, benchmarking, multicast and reserved ranges. They are not a complete registry of special-purpose addresses.
 
 Like `isolate-beta`, `preview-https` selects every pod in `monori-beta` with the `platform.kosm.io/service-uid` label. [Admission](admission.yaml) restricts KosmService names in this namespace to numbered Monori previews. The policy does not verify pod ownership: any other pod carrying that label also gets TCP/443 egress. Keep the label exclusive to preview pods here.
 
-The reconciler runs every ten minutes. The main-only `socrat-beta` Actions environment holds the dedicated Harbor writer. The namespace uses a separate pull-only robot via `beta-harbor-pull`. Rotate both robots before expiry.
+The reconciler runs every ten minutes. Anonymous sweeps stop before cleanup if eight full open pages leave discovery incomplete. Six sweeps use at most 54 requests per hour; other clients sharing the IP can still exhaust the quota. The main-only `socrat-beta` Actions environment holds the dedicated Harbor writer. The namespace uses a separate pull-only robot via `beta-harbor-pull`. Rotate both robots before expiry.
 
 Provision `beta-github-pulls-read` in `monori-beta` through the operator secret channel, with key `token` scoped to `alchemmist/monori` and Pull requests: read. Only the reconciler mounts it. Without it, GitHub requests use the shared anonymous quota. Do not copy a personal CLI session or publisher credential.
 
 When the credential is absent, each sweep checks at most one individual
-cleanup candidate after filtering recent closed PRs. Backlogs drain over
+cleanup candidate against the individual pull request endpoint. Backlogs drain over
 multiple sweeps. GitHub quota exhaustion during cleanup defers removal and
 leaves a warning in the job log. Failure to discover open heads, ordinary
 permission errors and Kubernetes errors still fail reconciliation.
