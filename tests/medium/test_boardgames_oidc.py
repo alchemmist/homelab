@@ -87,6 +87,8 @@ def test_pilot_contract() -> None:
     deployment = docs.pop("Deployment")
     baseline.pop("Deployment")
     assert docs == baseline
+    migration = yaml.safe_dump(docs["Job"]).lower()
+    assert "oidc" not in migration and "boardgames_auth_enabled" not in migration
     pod = deployment["spec"]["template"]["spec"]
     (container,) = pod["containers"]
     env = {entry["name"]: entry["value"] for entry in container["env"]}
