@@ -107,7 +107,7 @@ function build(config) {
     const node = post(
       name,
       "http://release-bridge.openhands.svc.cluster.local:8091/" + route,
-      ["clock", "health"].includes(route)
+      ["clock", "incident", "health"].includes(route)
         ? "{}"
         : "={{ JSON.stringify($json.command) }}",
       "control",
@@ -126,10 +126,18 @@ function build(config) {
         jsCode:
           "const data=$input.first().json; if(data.idle!==true && !/^[0-9a-f]{40}$/.test(data.requested)) throw new Error('Invalid clock response');return [{json:data}];",
       }),
+      control("Check terminal failures", "incident"),
+      make("Handle incident", "executeWorkflow", 1, {
+        source: "database",
+        workflowId: config.child,
+        options: { waitForSubWorkflow: true },
+      }),
     ],
     [
       [0, 1],
       [1, 2],
+      [2, 3],
+      [3, 4],
     ],
   );
   const voice = template("calendar-voice-reminder").nodes.find(
