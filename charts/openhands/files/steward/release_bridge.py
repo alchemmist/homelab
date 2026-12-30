@@ -548,6 +548,22 @@ def tick(s: Doc) -> Doc:
     return {k: v for k, v in s.items() if k in ("phase", "run", "started", "pr", "voice")}
 
 
+def incident_failures(run: int) -> list[Doc]:
+    """Require complete, consistently sized pages before classifying a cancellation."""
+    failures: list[Doc] = []
+    total = None
+    for page in range(1, 11):
+        data = api(f"actions/runs/{run}/jobs?per_page=100&page={page}")
+        if total is None:
+            total = cast("int", data["total_count"])
+        batch = rows(data["jobs"])
+        check(data["total_count"] == total and len(batch) == min(100, total - (page - 1) * 100))
+        failures.extend(job for job in batch if job["conclusion"] == "failure")
+        if total <= page * 100:
+            return failures
+    raise ValueError("Release job limit exceeded")
+
+
 def incident() -> Doc:
     """Consume terminal Release check failures independently of admission."""
     state = journal()
@@ -576,9 +592,7 @@ def incident() -> Doc:
             continue
         check(item["path"] == ".github/workflows/github-release.yml")
         check(doc(item["head_repository"])["full_name"] == pub.REPO)
-        jobs = api(f"actions/runs/{rid}/jobs?per_page=100")
-        check(jobs["total_count"] == len(rows(jobs["jobs"])))
-        failures = [j for j in rows(jobs["jobs"]) if j["conclusion"] == "failure"]
+        failures = incident_failures(rid)
         if not failures:
             continue
         if not any(

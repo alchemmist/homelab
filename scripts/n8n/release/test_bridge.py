@@ -171,6 +171,17 @@ class ReleaseTest(unittest.TestCase):
             self.assertEqual(state["phase"], "fix")
             self.assertTrue(bridge.tick(state)["idle"])
 
+    def test_second_page_advisory_failure(self) -> None:
+        """A cancelled run can have its only failure after a full page."""
+        failure = {"name": "Visual regression (advisory)", "conclusion": "failure"}
+        with patch.object(bridge, "api") as api:
+            api.side_effect = [
+                {"total_count": 101, "jobs": [{"conclusion": "cancelled"}] * 100},
+                {"total_count": 101, "jobs": [failure]},
+            ]
+            self.assertEqual(bridge.incident_failures(71), [failure])
+            self.assertTrue(api.call_args.args[0].endswith("&page=2"))
+
     def test_clock_never_reads_main_during_release(self) -> None:
         """A busy lock includes queued jobs and environment soak waits."""
         for status in ("queued", "requested", "waiting", "pending", "in_progress", "unknown"):
