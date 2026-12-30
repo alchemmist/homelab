@@ -40,3 +40,21 @@ After rollout, compare `workload.digest` to the matching Monori `beta-candidate`
 artifact and verify the HTTPS preview revision separately. Confirm the runtime's
 `imageID` format before enabling enforcement. The snapshot does not test the public
 route, application behavior or database ownership. See [Monori #824](https://github.com/alchemmist/monori/issues/824).
+
+## Preview capacity
+
+The reconciler counts retained services toward a ceiling of 14. It defers new
+previews at capacity, logs the PR number and retries on a later sweep. Existing
+previews still update. Confirmed closure or merge still triggers cleanup; no
+preview is removed to make room. A waiting PR may time out in CI.
+
+The namespace quota budgets 16 app pods (320 MiB requested and 1 GiB limit
+each), including two surge slots above steady state, plus the 24 MiB request
+and 64 MiB limit of the status observer. Concurrent rollouts can wait for
+slots. The reconciler sets a deadline on the pod itself as well as the Job so
+`NotTerminating` excludes cleanup even at capacity. This is a
+namespace budget, not a per-node guarantee or an increase to per-pod limits.
+Check `kubectl -n monori-beta describe quota preview-memory` and reconciler
+logs when investigating a delayed preview. Revert the change and reconcile
+only monori-beta to roll back; verify whether the quota remains before any
+separate targeted removal.

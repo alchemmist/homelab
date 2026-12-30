@@ -2,6 +2,7 @@
 
 import runpy
 from email.message import Message
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
@@ -127,6 +128,33 @@ def test_only_cleanup_rate_limits_defer_deletion() -> None:
     assert not check(HTTPError("https://kubernetes.default.svc/", 403, "Forbidden", headers, None))
 
 
+def test_preview_capacity_preserves_updates_and_cleanup() -> None:
+    """Count new admissions in the same sweep without blocking existing PRs."""
+    reconcile = runpy.run_path("deploy/monori-beta/config/reconcile.py")["reconcile"]
+    existing = {"metadata": {"name": "monori-pr-1"}}
+    head = {"repo": {"full_name": "alchemmist/monori"}, "sha": "a" * 40}
+    prs = [{"number": n, "draft": False, "head": head} for n in (2, 3, 1)]
+    sync = MagicMock()
+    cleanup = MagicMock()
+    with patch.dict(
+        reconcile.__globals__,
+        PREVIEW_CAPACITY=2,
+        kube=MagicMock(return_value={"items": [existing]}),
+        github_pulls=MagicMock(return_value=prs),
+        image=MagicMock(return_value="digest"),
+        sync_preview=sync,
+        cleanup_previews=cleanup,
+    ):
+        reconcile()
+    assert [call.args[1] for call in sync.call_args_list] == [
+        "monori-pr-2",
+        "monori-pr-1",
+    ]
+    cleanup.assert_called_once_with(
+        {"monori-pr-1": existing}, {f"monori-pr-{n}" for n in (1, 2, 3)}
+    )
+
+
 def test_preview_cleanup_on_merge_only_after_confirmation() -> None:
     """Merge needs no grace period, but reopened and foreign PRs must survive."""
     cleanup = runpy.run_path("deploy/monori-beta/config/reconcile.py")["cleanup_previews"]
@@ -169,3 +197,15 @@ def test_anonymous_page_budget_retains_unconfirmed_services() -> None:
         reconcile()
     assert pulls.call_count == module["ANONYMOUS_PAGE_LIMIT"]
     kube.assert_called_once_with()
+
+
+def test_preview_cleanup_outside_memory_quota() -> None:
+    """The quota scope uses the pod deadline, not the Job deadline."""
+    root = Path("deploy/monori-beta")
+    platform = yaml.safe_load_all((root / "platform.yaml").read_text())
+    quota = next(doc for doc in platform if doc["kind"] == "ResourceQuota")
+    assert quota["spec"]["scopes"] == ["NotTerminating"]
+    objects = yaml.safe_load_all((root / "reconciler.yaml").read_text())
+    cron = next(doc for doc in objects if doc["kind"] == "CronJob")
+    job = cron["spec"]["jobTemplate"]["spec"]
+    assert job["template"]["spec"]["activeDeadlineSeconds"] == job["activeDeadlineSeconds"] > 0
