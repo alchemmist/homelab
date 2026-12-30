@@ -82,7 +82,6 @@ metadata:
   name: preview-memory
   namespace: monori-beta
 spec:
-  # Exclude activeDeadlineSeconds jobs so cleanup can run at capacity.
   scopes: [NotTerminating]
   hard:
     requests.memory: 5184Mi

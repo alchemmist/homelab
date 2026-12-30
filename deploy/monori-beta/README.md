@@ -51,7 +51,8 @@ preview is removed to make room. A waiting PR may time out in CI.
 The namespace quota budgets 16 app pods (320 MiB requested and 1 GiB limit
 each), including two surge slots above steady state, plus the 24 MiB request
 and 64 MiB limit of the status observer. Concurrent rollouts can wait for
-slots. The deadline-bound cleanup job does not consume this quota. This is a
+slots. The reconciler sets a deadline on the pod itself as well as the Job so
+`NotTerminating` excludes cleanup even at capacity. This is a
 namespace budget, not a per-node guarantee or an increase to per-pod limits.
 Check `kubectl -n monori-beta describe quota preview-memory` and reconciler
 logs when investigating a delayed preview. Revert the change and reconcile
