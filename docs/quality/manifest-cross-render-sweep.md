@@ -1,5 +1,8 @@
 # Offline cross-render correctness sweep
 
+> Historical record: the `make manifests` gate was removed in 51a1fb2. Counts, findings and commands below predate that removal and are not runnable today; the remaining offline checks are `python -m ci.quality.charts --schema-inventory` and the focused tests named in each note.
+
+
 Second pass over the open manifests lane after the defaults-target namespace
 change in `use-namespace-residuals.md` (777 → 762 at `11974025c`). The lane is
 still open debt, so `make manifests` exits non-zero both before and after; this

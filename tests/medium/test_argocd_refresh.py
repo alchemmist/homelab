@@ -41,6 +41,19 @@ class ArgoRefreshTests(unittest.TestCase):
             "$values/deploy/platform/argo-cd/values.yaml",
         ]
 
+    def test_monori_observers_only_read_their_own_application(self) -> None:
+        """No cross-stage read, sync, login or inherited role for a release observer."""
+        values = yaml.safe_load((ROOT / "deploy/platform/argo-cd/values.yaml").read_text())
+        configs = values["configs"]
+        assert configs["rbac"]["policy.default"] == "role:unassigned"
+        rules = configs["rbac"]["policy.csv"].splitlines()
+        for app in ("monori", "monori-dev", "monori-prestable"):
+            observer = f"{app}-observer"
+            assert configs["cm"][f"accounts.{observer}"] == "apiKey"
+            assert [rule for rule in rules if observer in rule] == [
+                f"p, {observer}, applications, get, default/{app}, allow",
+            ]
+
     def test_backend_certificate_verification_is_enabled(self) -> None:
         """Require the named backend certificate and refuse skipped verification."""
         v = yaml.safe_load((ROOT / "deploy/argocd/server-transport.yaml").read_text())

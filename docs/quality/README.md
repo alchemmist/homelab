@@ -22,7 +22,7 @@ Our [graph declaration](../../qg.yaml) defines the blocking nodes. Read `needs` 
 | `ownership` and `javascript` | `dependencies` | Dependency audit, including the JavaScript lockfile smoke check. |
 | `ownership`, `docker`, `workflow`, `shell` | `tests-medium` | Integration tests after the contracts, images, delivery workflow and shell gates. |
 
-`tests-fast` and `manifests` stay [outside this graph](../../ci/quality/local-checks.json). `make check` includes them. The cluster node exercises disposable Kind, not a production rollout.
+`tests-fast` stays [outside this graph](../../ci/quality/local-checks.json). `make check` includes it. The cluster node exercises disposable Kind, not a production rollout.
 
 ### Parallel route and evidence lanes
 

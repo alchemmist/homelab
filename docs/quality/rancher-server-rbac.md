@@ -1,5 +1,8 @@
 # Rancher server `cluster-admin` residual
 
+> Historical record: the `make manifests` gate was removed in 51a1fb2. Counts, findings and commands below predate that removal and are not runnable today; the remaining offline checks are `python -m ci.quality.charts --schema-inventory` and the focused tests named in each note.
+
+
 Status: **blocking**, owner-reviewed, intentionally unfixed.
 
 The vendored server chart renders one `ClusterRoleBinding` whose `roleRef` is
@@ -245,7 +248,7 @@ force this document to be revisited.
 
 The narrow, upstream-compatible experiment is to render the server chart with
 `--set rbac.enabled=false` and a reviewed local `ClusterRole` in this repo, then
-run the offline contract test plus `make manifests` and the Rancher-related
+run the offline contract test and the Rancher-related
 component tests. If any first-start write is denied, the experiment fails
 offline and the current state is justified empirically. Do not apply RBAC
 changes to a live control plane to learn this.

@@ -38,7 +38,6 @@ if worker is None:
  url=origin+'/key/generate'
  body={'key_alias':'socrat-spi-triage','rpm_limit':3,'tpm_limit':30000,'max_parallel_requests':1}
  body['models']=['v-deepseek-uc','muse-auto']
- body['aliases']={'qwen3.8-27b':body['models'][1]}
  body['metadata']={'purpose':'read-only incident triage'}
  req=urllib.request.Request(url,data=json.dumps(body).encode())
  req.add_header('Host',LITELLM_HOST)
