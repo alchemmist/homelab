@@ -1,1 +1,0 @@
-../../scripts/controller_service.py
