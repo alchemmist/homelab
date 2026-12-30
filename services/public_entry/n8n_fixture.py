@@ -56,7 +56,7 @@ def render() -> "dict[str, object]":
     )
     if (
         hashlib.sha256(json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        != "20c99e063da8fb233b25e9409a1fc85e36c3692f278b7163c87913917ae7683d"
+        != "f3cf097b3b17cd66d9a8f49effbfed7dffd0394099dc561cbba3d1c2ff720644"
     ):
         raise ValueError(DRIFT)
     routers = {"n8n-password-deny": n8n_password_deny()}
