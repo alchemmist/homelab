@@ -400,11 +400,7 @@ def infrastructure_delay(cid: str, failures: int) -> bool | None:
     } or failures >= len(INFRA_DELAYS):
         return False
     when = datetime.fromisoformat(str(event["timestamp"]))
-    return (
-        None
-        if (datetime.now(UTC) - when).total_seconds() < INFRA_DELAYS[failures]
-        else True
-    )
+    return None if (datetime.now(UTC) - when).total_seconds() < INFRA_DELAYS[failures] else True
 
 
 BLOCKERS = {
@@ -435,7 +431,6 @@ def terminal_reason(cid: str) -> str | None:
 
 def recover(state: Doc) -> Doc | None:
     """Retry terminal attempts without racing the watchdog's journal transitions."""
-    run = cast("int", state["run"])
     phase = "fix" if state["phase"] == "authoring" else "review"
     if phase == "fix":
         if api("pulls?state=all&head=alchemmist:" + branch_name(state)):
@@ -444,6 +439,12 @@ def recover(state: Doc) -> Doc | None:
         pr = api("pulls/" + str(state["pr"]))
         if pr["state"] != "open" or not pr["draft"]:
             return None
+    return retry_attempts(state, phase)
+
+
+def retry_attempts(state: Doc, phase: str) -> Doc | None:
+    """Count provider outages separately from completed attempts."""
+    run = cast("int", state["run"])
     key = phase
     cid = identity(run, key)
     reason = "exhausted"
@@ -474,11 +475,10 @@ def recover(state: Doc) -> Doc | None:
         if session["execution_status"] == "stopped":
             reason = "infrastructure"
             break
-        if session["execution_status"] == "finished":
-            outcome = terminal_reason(cid)
-            if outcome:
-                reason = outcome
-                break
+        outcome = terminal_reason(cid)
+        if outcome:
+            reason = outcome
+            break
         if attempt - failures >= MAX_RETRIES:
             break
     return escalate(state, phase, cid, reason)

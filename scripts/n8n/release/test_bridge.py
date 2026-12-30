@@ -196,14 +196,14 @@ class ReleaseTest(unittest.TestCase):
             patch.object(bridge, "escalate") as escalate,
             patch.object(bridge, "canvas") as canvas,
         ):
-            canvas.side_effect = (
-                outage * 3 + fix * 2 + [HTTPError("", 404, "", Message(), None)]
-            )
+            canvas.side_effect = outage * 3 + fix * 2 + [HTTPError("", 404, "", Message(), None)]
             bridge.recover(state)
             launch.assert_called_once_with({"run": 17, "phase": "fix"}, "fix-5")
             canvas.side_effect = outage * 4
             bridge.recover(state)
-            self.assertEqual(escalate.call_args.args[-1], "infrastructure")
+            escalate.assert_called_once_with(
+                state, "fix", bridge.identity(17, "fix-3"), "infrastructure"
+            )
             event["timestamp"] = "2099-01-01T00:00:00Z"
             canvas.side_effect = outage
             bridge.recover(state)
