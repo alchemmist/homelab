@@ -60,6 +60,17 @@ Keep the working terminal open until the script exits. If main advances
 or the merged tree differs, leave Kosm suspended and follow the rollback
 steps below. Bring the revert through review and prepare a fresh cutover.
 
+## Persistent storage during handoff
+
+The platform applies the current stack without pruning objects that leave
+its configuration. Disabling or removing Harbor stops reconciliation of
+its objects and leaves the registry claim in place. Renaming a component
+can create new resources and leaves the old claim in place. Ownership
+transfer requires a separate handoff. The migration and rollback verify
+that the Bound `harbor/harbor-registry` claim retains its original UID
+and bound volume. Deleting a claim or its data requires a separate
+operator action.
+
 ## Verify the handoff
 
 Sign in to Argo CD through Authentik and check reconciliation of an existing

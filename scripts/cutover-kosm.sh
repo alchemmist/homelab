@@ -132,6 +132,20 @@ prepare_argo_recovery() {
         -f "${backup}/legacy-argo.yaml" >"${backup}/recovery-check.log"
 }
 
+harbor_registry_claim() {
+    "${kube[@]}" -n harbor get pvc harbor-registry -o json |
+        jq -er 'select(.status.phase == "Bound" and .metadata.deletionTimestamp == null) |
+            [.metadata.uid, .spec.volumeName] | select(all(.[]; type == "string" and length > 0)) |
+            @tsv'
+}
+
+verify_harbor_registry_claim() {
+    local actual
+    actual=$(harbor_registry_claim)
+    [[ ${actual} == "$(<"${backup}/harbor-registry-claim.tsv")" ]] ||
+        fail "The Harbor registry claim or its bound volume changed. Inspect storage before proceeding."
+}
+
 rollback() {
     local cronjob name saved_uid actual_uid
     local -a restored=()
@@ -174,6 +188,9 @@ rollback() {
         kubectl --context "${context}" -n argocd wait --timeout=300s \
             --for=jsonpath='{.status.sync.status}'=Synced "${application}/root" "${restored[@]}" ||
             fail "Legacy Applications were restored but did not all report Synced. Inspect Argo CD."
+        if [[ -s ${backup}/harbor-registry-claim.tsv ]]; then
+            verify_harbor_registry_claim
+        fi
     fi
     if [[ -e ${backup}/new-platform-binding ]]; then
         "${kube[@]}" delete clusterrolebinding socrat-kosm-platform --ignore-not-found
@@ -310,6 +327,7 @@ prepare_argo_recovery "${legacy_revision}"
 current_pr=$(pr "${socrat_repo}" 1080)
 jq -e --arg sha "${pr_sha}" '.state == "OPEN" and .headRefOid == $sha' <<<"${current_pr}" >/dev/null ||
     fail "The Socrat PR changed while preparing rollback."
+harbor_registry_claim >"${backup}/harbor-registry-claim.tsv"
 touch "${backup}/handoff-started"
 
 for name in "${apps[@]}"; do
@@ -353,6 +371,7 @@ source_config "https://github.com/${socrat_repo}.git" main
 run_job check "${main_sha}"
 touch "${backup}/sync-started"
 run_job sync "${main_sha}"
+verify_harbor_registry_claim
 
 for name in "${apps[@]}"; do
     remaining=$("${argo[@]}" get "${application}" "${name}" --ignore-not-found -o name)
