@@ -75,7 +75,7 @@ spec:
     - from:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
           podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
-      ports: [{protocol: TCP, port: 8000}]
+      ports: [{protocol: TCP, port: 8001}]
   egress:
     - to: [{podSelector: {matchLabels: {app: monori-back}}}]
       ports: [{protocol: TCP, port: 8000}]
