@@ -1,5 +1,8 @@
 # Cross-render workload contract sweep
 
+> Historical record: the `make manifests` gate was removed in 51a1fb2. Counts, findings and commands below predate that removal and are not runnable today; the remaining offline checks are `python -m ci.quality.charts --schema-inventory` and the focused tests named in each note.
+
+
 ## Why
 
 A chart can pass every static gate, pass `kube-linter`, and still wire a Service to

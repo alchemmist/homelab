@@ -62,13 +62,6 @@ def mypy_argv(files: list[str]) -> list[str]:
     ]
 
 
-FATAL_OUTPUT_MARKERS = (
-    "Duplicate module",
-    "Traceback (most recent call last)",
-    "INTERNAL ERROR",
-)
-
-
 def mypy_status(parsed: list[Finding], code: int, text: str) -> str:
     """Separate a finished type-check from a fatal run that did not cover its files."""
     if any(

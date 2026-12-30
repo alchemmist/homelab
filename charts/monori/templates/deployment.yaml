@@ -190,6 +190,9 @@ spec:
         {{- end }}
         - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
         {{- if .Values.releaseStage }}
+        {{- if eq .Values.releaseStage "prestable" }}
+        - { name: MONORI_CONNECTIONS_READ_ONLY, value: "1" }
+        {{- end }}
         - { name: MONORI_SYNC_BACKGROUND, value: "0" }
         - { name: MONORI_SYNC_SCHEDULES, value: "0" }
         - { name: MONORI_VERIFIED_REFRESH, value: "0" }
@@ -218,9 +221,23 @@ spec:
         - name: MONORI_PREVIEW_S3_SECRET
           valueFrom: {secretKeyRef: {name: monori-bank-preview, key: secret}}
         {{- end }}
-        {{- if hasKey .Values.oidc "onlyUserIds" }}
+        {{- $prestable := eq (.Values.releaseStage | default "") "prestable" }}
+        {{- $ids := .Values.oidc.onlyUserIds }}
+        {{- if or $prestable (and (eq .Release.Namespace "monori") (or .Values.oidc.enabled (hasKey .Values.oidc "onlyUserIds"))) }}
+        {{- $policy := .Files.Get "files/sso-admission.json" | mustFromJson }}
+        {{- $admitted := join "," $policy.onlyUserIds }}
+        {{- $issuer := ternary "https://auth.socrat.alchemmist.xyz/application/o/monori-prestable/" $policy.issuer $prestable }}
+        {{- if or (not .Values.oidc.enabled) (ne .Values.oidc.issuer $issuer) (not (kindIs "slice" $policy.onlyUserIds)) (not (regexMatch "^[1-9][0-9]*(,[1-9][0-9]*)*$" $admitted)) }}
+        {{- fail "A valid shared SSO-only policy and issuer are required" }}
+        {{- end }}
+        {{- if and (not $prestable) (ne (join "," $ids) $admitted) }}
+        {{- fail "Production admission and the shared SSO policy must match" }}
+        {{- end }}
+        {{- $ids = $policy.onlyUserIds }}
+        {{- end }}
+        {{- if or $prestable (hasKey .Values.oidc "onlyUserIds") }}
         - name: MONORI_SSO_ONLY_USER_IDS
-          value: {{ join "," .Values.oidc.onlyUserIds | quote }}
+          value: {{ join "," $ids | quote }}
         {{- end }}
         {{- if .Values.oidc.enabled }}
         - name: MONORI_OIDC_ISSUER
@@ -234,7 +251,7 @@ spec:
             secretKeyRef:
               name: {{ required "OIDC secret name is required" .Values.oidc.secretName | quote }}
               key: client-secret
-              optional: true
+              optional: {{ not $prestable }}
         {{- end }}
         ports: [{ name: http, containerPort: {{ $.Values.backHealthPort }} }]
         volumeMounts:
@@ -285,7 +302,12 @@ spec:
   replicas: 1
   selector: { matchLabels: { app: monori } }
   template:
-    metadata: { labels: { app: monori } }
+    metadata:
+      labels: { app: monori }
+      {{- if eq .Values.releaseStage "dev" }}
+      annotations:
+        monori.alchemmist.xyz/gate: {{ .Files.Get "files/dev-gate.conf" | sha256sum | quote }}
+      {{- end }}
     spec:
       serviceAccountName: {{ .Release.Name | quote }}
       automountServiceAccountToken: false
@@ -296,8 +318,20 @@ spec:
         {{- end }}
       {{- end }}
       nodeSelector: { kubernetes.io/hostname: {{ .Values.frontNodeName | quote }} }
+      {{- if eq .Values.releaseStage "dev" }}
+      volumes:
+      - name: gate-config
+        configMap: {name: monori-dev-gate}
+      - name: gate-access
+        secret: {secretName: monori-dev-gate, defaultMode: 256}
+      {{- end }}
       containers:
       - name: front
+        {{- if eq .Values.releaseStage "dev" }}
+        volumeMounts:
+        - {name: gate-config, mountPath: /etc/nginx/http.d/dev-gate.conf, subPath: dev-gate.conf, readOnly: true}
+        - {name: gate-access, mountPath: /etc/monori-gate, readOnly: true}
+        {{- end }}
         image: {{ include "monori.image" .Values.images.front }}
         imagePullPolicy: IfNotPresent
         ports: [{ name: http, containerPort: 8000 }]
@@ -308,12 +342,12 @@ spec:
         # The container listens on the fixed front container port, referenced by name
         # so the probe cannot silently diverge from the listener.
         readinessProbe:
-          tcpSocket: {port: http}
+          tcpSocket: {port: {{ if eq .Values.releaseStage "dev" }}8001{{ else }}http{{ end }}}
           initialDelaySeconds: {{ $.Values.frontInitialDelaySeconds }}
           periodSeconds: 10
           timeoutSeconds: 3
         livenessProbe:
-          tcpSocket: {port: http}
+          tcpSocket: {port: {{ if eq .Values.releaseStage "dev" }}8001{{ else }}http{{ end }}}
           initialDelaySeconds: {{ $.Values.frontInitialDelaySeconds }}
           periodSeconds: 30
           timeoutSeconds: 3

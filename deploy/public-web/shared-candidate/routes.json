@@ -419,7 +419,7 @@
           "websecure"
         ],
         "priority": 300,
-        "rule": "Host(`n8n.socrat.alchemmist.xyz`) && Method(`POST`) && PathRegexp(`(?i)^/rest/login/?$`)",
+        "rule": "Host(`n8n.socrat.alchemmist.xyz`) && Method(`POST`) && PathRegexp(`(?i)^/(rest/login|webhook(-test)?/boardgames-covers)/?$`)",
         "service": "noop@internal",
         "tls": {}
       },

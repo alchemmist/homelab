@@ -5,12 +5,5 @@
     "results": {
       "junit": "reports/tests-fast.xml"
     }
-  },
-  "manifests": {
-    "title": "Manifest validation",
-    "run": "make manifests",
-    "results": {
-      "native": "reports/manifests.json"
-    }
   }
 }

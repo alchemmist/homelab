@@ -289,6 +289,78 @@
       "path": "validatingadmissionpolicybinding-admissionregistration-v1.json",
       "url": "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/6ea44f54bb5cdedb2f61fba42c9b342e97959262/v1.36.0-standalone-strict/validatingadmissionpolicybinding-admissionregistration-v1.json",
       "sha256": "829b6a2fabcad663ba303c13e493a9b8c18a5737b0ca91c45dc0cf49a24c3927"
+    },
+    {
+      "path": "binding-rabbitmq-v1beta1.json",
+      "source": "deploy/platform/rabbitmq-topology-operator/release.manifest",
+      "inputSha256": "1c58de4f838fe49a156cd67b3c6f00ecb2782eef4f6fa9cf95f664fc19f4164f",
+      "sha256": "324552be86c7d9e8307adb5f83d244c7164d09c36f992d2358c664418b3b0933",
+      "apiVersion": "rabbitmq.com/v1beta1",
+      "kind": "Binding"
+    },
+    {
+      "path": "exchange-rabbitmq-v1beta1.json",
+      "source": "deploy/platform/rabbitmq-topology-operator/release.manifest",
+      "inputSha256": "1c58de4f838fe49a156cd67b3c6f00ecb2782eef4f6fa9cf95f664fc19f4164f",
+      "sha256": "fca596d8f417e4e18cbe8d6de19ce1a77674afb7464e7097d20722af07a14bb1",
+      "apiVersion": "rabbitmq.com/v1beta1",
+      "kind": "Exchange"
+    },
+    {
+      "path": "operatorpolicy-rabbitmq-v1beta1.json",
+      "source": "deploy/platform/rabbitmq-topology-operator/release.manifest",
+      "inputSha256": "1c58de4f838fe49a156cd67b3c6f00ecb2782eef4f6fa9cf95f664fc19f4164f",
+      "sha256": "5976a6f5e917d5b6a7f5061a6f4c3d728c402cdbd76df44ab18cfdd3bf3f4077",
+      "apiVersion": "rabbitmq.com/v1beta1",
+      "kind": "OperatorPolicy"
+    },
+    {
+      "path": "permission-rabbitmq-v1beta1.json",
+      "source": "deploy/platform/rabbitmq-topology-operator/release.manifest",
+      "inputSha256": "1c58de4f838fe49a156cd67b3c6f00ecb2782eef4f6fa9cf95f664fc19f4164f",
+      "sha256": "f6317243e9cb5e49a1c5e594c6a7a04401bb7b8bd9b4acb0324caa0fb937ef1b",
+      "apiVersion": "rabbitmq.com/v1beta1",
+      "kind": "Permission"
+    },
+    {
+      "path": "policy-rabbitmq-v1beta1.json",
+      "source": "deploy/platform/rabbitmq-topology-operator/release.manifest",
+      "inputSha256": "1c58de4f838fe49a156cd67b3c6f00ecb2782eef4f6fa9cf95f664fc19f4164f",
+      "sha256": "3150a9f59bcd364d03144da0a778d15900ffceec95898b591afa1b825bc51c9c",
+      "apiVersion": "rabbitmq.com/v1beta1",
+      "kind": "Policy"
+    },
+    {
+      "path": "queue-rabbitmq-v1beta1.json",
+      "source": "deploy/platform/rabbitmq-topology-operator/release.manifest",
+      "inputSha256": "1c58de4f838fe49a156cd67b3c6f00ecb2782eef4f6fa9cf95f664fc19f4164f",
+      "sha256": "ef0f609492ff05a79c1a7436cc3ec5aaf713728ac487a847c9acbccbb359dede",
+      "apiVersion": "rabbitmq.com/v1beta1",
+      "kind": "Queue"
+    },
+    {
+      "path": "rabbitmqcluster-rabbitmq-v1beta1.json",
+      "source": "deploy/platform/rabbitmq-cluster-operator/release.manifest",
+      "inputSha256": "3ccd8a7c8a7f319ff21c444f3599829242f3cc1c18ae2dedea170cfcefeb8681",
+      "sha256": "9ff46dcd17c712a0e6cd4dd29ab79f6abf1c861b9c30afd3255846ae0eb372b5",
+      "apiVersion": "rabbitmq.com/v1beta1",
+      "kind": "RabbitmqCluster"
+    },
+    {
+      "path": "user-rabbitmq-v1beta1.json",
+      "source": "deploy/platform/rabbitmq-topology-operator/release.manifest",
+      "inputSha256": "1c58de4f838fe49a156cd67b3c6f00ecb2782eef4f6fa9cf95f664fc19f4164f",
+      "sha256": "8632ef1bc4173f925dff4c5a6e1225eaed870b6c61f728f61dcb47df4328c880",
+      "apiVersion": "rabbitmq.com/v1beta1",
+      "kind": "User"
+    },
+    {
+      "path": "vhost-rabbitmq-v1beta1.json",
+      "source": "deploy/platform/rabbitmq-topology-operator/release.manifest",
+      "inputSha256": "1c58de4f838fe49a156cd67b3c6f00ecb2782eef4f6fa9cf95f664fc19f4164f",
+      "sha256": "5016e6b5c22b6859cb665641ff4c5dbec80a957056c70fdcd05940899a1a6ffb",
+      "apiVersion": "rabbitmq.com/v1beta1",
+      "kind": "Vhost"
     }
   ],
   "unavailable": [
