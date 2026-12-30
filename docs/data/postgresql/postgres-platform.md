@@ -78,3 +78,12 @@ GitOps `b6d787c6`, native Agent Canvas automation backend 1.32.1 on `pg-common/o
 Removed only verified zero-replica controllers for the former LiteLLM, LMS, LMS certification, Umami, Authentik and Socrat Bot DBs, plus retired Kuma and its MariaDB. Removed their dead Services and dedicated policy/config objects. The pre/post Helm rendering diff for live applications contained only deletions of retired objects; no active workload or PVC changed. Removed the Kuma-only DB Secret. On socrat-0 verified MariaDB markers and absence of live path consumers, then emptied only `/srv/uptime-kuma-mariadb` (216700 KiB). Gatus still returns 45 monitored endpoints and its Argo application is Synced. Other DB source storage is under the retention rule above. The three currently bound lms-ha PVC UIDs differ from the historical inventory: do not match them for disposal by name alone. NetBird source data remains intact pending data-plane acceptance. No backup archives, source SQLite files on shared application volumes, or working credentials were deleted.
 
 Early-disposal receipt, 2026-11-22: each of the six named legacy PVC UIDs and PV claimRefs matched the inventory. Checked namespace consumers, node/path, PG_VERSION/global/pg_control, absence of running postmaster, external tablespaces and nested mounts, and the expected dedicated PGDATA layout. Old data directories were emptied and verified; removed all six PVCs/PVs using UID preconditions. Disk usage before erasure (KiB, `du -sk`): certification 66128, Harbor DB 98432, Authentik 267780, LiteLLM 883896, standalone LMS 64632, Socrat Bot 192764, Umami 148368. Registry object data, current CNPG volumes, all lms-ha volumes, NetBird, shared application PVCs, archives and live Secrets excluded.
+
+## Boardgames
+
+Only production uses `pg-common/boardgames`. The database owner `boardgames_migrator`
+and restricted runtime `boardgames_api` have separate basic-auth Secrets in
+`postgres` and matching client service files in `boardgames`. Keep the CNPG and
+client copies aligned during rotation. The public CA is `boardgames/pg-common-ca`.
+The access catalog reserves non-login groups only. No human admission or dev
+connectivity is implied. See the [cutover runbook](../../applications/boardgames/production-db.md).
