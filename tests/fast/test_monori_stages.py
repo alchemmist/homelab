@@ -3,6 +3,7 @@
 import json
 import shutil
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -22,7 +23,9 @@ def stage_args(stage: str) -> list[str]:
     app = yaml.safe_load(source.read_text())["spec"]
     name = f"monori-{stage}"
     assert app["source"]["helm"]["valueFiles"] == [f"../../{STAGES}/{stage}.yaml"]
-    assert app["destination"]["namespace"] == name == app["source"]["helm"]["releaseName"]
+    assert (
+        app["destination"]["namespace"] == name == app["source"]["helm"]["releaseName"]
+    )
     if stage == "prestable":
         assert "automated" not in app["syncPolicy"]
     return [
@@ -37,13 +40,46 @@ def stage_args(stage: str) -> list[str]:
     ]
 
 
+def backend_environment(rendered: str) -> dict[str, dict[str, Any]]:
+    """Read the actual API environment, not values or another deployment."""
+    [backend] = [
+        container
+        for item in yaml.safe_load_all(rendered)
+        if item and item["kind"] == "Deployment"
+        for container in item["spec"]["template"]["spec"]["containers"]
+        if container["name"] == "back"
+    ]
+    return {entry["name"]: entry for entry in backend["env"]}
+
+
+def test_production_admission_drift_rejected() -> None:
+    """A changed production user set must be reviewed together with Prestable."""
+    command(
+        [
+            "helm",
+            "template",
+            "monori",
+            "charts/monori",
+            "-n",
+            "monori",
+            "-f",
+            "deploy/monori/values.yaml",
+            "--set",
+            "oidc.onlyUserIds[0]=999999",
+        ],
+        allowed=(1,),
+    )
+
+
 @pytest.mark.parametrize("stage", ["dev", "prestable"])
 def test_stage_boundaries(stage: str) -> None:
     """No production claim, fallback image, connector debug or second migrator."""
     result = command(stage_args(stage)).stdout
     manifests = list(yaml.safe_load_all(result))
     workloads = [
-        doc["spec"]["template"]["spec"] for doc in manifests if doc["kind"] == "Deployment"
+        doc["spec"]["template"]["spec"]
+        for doc in manifests
+        if doc["kind"] == "Deployment"
     ]
     assert len(workloads) == 3
     images = yaml.safe_load((STAGES / f"{stage}.yaml").read_text())["images"]
@@ -62,8 +98,13 @@ def test_stage_boundaries(stage: str) -> None:
         else "MONORI_OIDC" not in result
     )
     if stage == "dev":
-        [schema] = [doc for doc in manifests if doc["metadata"]["name"] == "monori-schema"]
-        assert schema["spec"]["template"]["spec"]["nodeSelector"] == workloads[0]["nodeSelector"]
+        [schema] = [
+            doc for doc in manifests if doc["metadata"]["name"] == "monori-schema"
+        ]
+        assert (
+            schema["spec"]["template"]["spec"]["nodeSelector"]
+            == workloads[0]["nodeSelector"]
+        )
         assert "ledger-dev" in result
         assert "monori_dev" in result
         assert "monori-pg-migrator" in result
@@ -73,9 +114,36 @@ def test_stage_boundaries(stage: str) -> None:
     else:
         assert "monori-pg-migrator" not in result
         assert "MIGRATION_URL" not in result
-        assert "MONORI_SSO_ONLY_USER_IDS" not in result
+        production = command(
+            [
+                "helm",
+                "template",
+                "monori",
+                "charts/monori",
+                "-n",
+                "monori",
+                "-f",
+                "deploy/monori/values.yaml",
+            ]
+        ).stdout
+        prod = backend_environment(production)
+        stage_env = backend_environment(result)
+        for key in ("MONORI_SSO_ONLY_USER_IDS", "MONORI_OIDC_ISSUER"):
+            assert stage_env[key]["value"] and stage_env[key] == prod[key]
+        for key in (
+            "MONORI_OIDC_CLIENT_ID",
+            "MONORI_OIDC_REDIRECT_URI",
+            "MONORI_OIDC_CLIENT_SECRET",
+        ):
+            assert stage_env[key] != prod[key]
+        secret = stage_env["MONORI_OIDC_CLIENT_SECRET"]["valueFrom"]["secretKeyRef"]
+        assert secret["name"] == "monori-prestable-oidc" and secret["optional"] is False
         assert 'name: MONORI_CONNECTIONS_READ_ONLY, value: "1"' in result
-    for flag in ("MONORI_SYNC_BACKGROUND", "MONORI_SYNC_SCHEDULES", "MONORI_VERIFIED_REFRESH"):
+    for flag in (
+        "MONORI_SYNC_BACKGROUND",
+        "MONORI_SYNC_SCHEDULES",
+        "MONORI_VERIFIED_REFRESH",
+    ):
         assert f'name: {flag}, value: "0"' in result
 
 
@@ -88,6 +156,9 @@ def test_stage_boundaries(stage: str) -> None:
         ("dev", "images.sync.digest="),
         ("dev", "images.back.tag=" + "a" * 40),
         ("prestable", "oidc.enabled=false"),
+        ("prestable", "oidc.issuer=https://wrong.invalid"),
+        ("prestable", "oidc.secretName=monori-oidc"),
+        ("prestable", "oidc.clientId=socrat-monori"),
         ("prestable", "oidc.onlyUserIds[0]=1"),
         ("prestable", "releaseStage=dev"),
     ],
@@ -125,7 +196,10 @@ def test_release_schema_request(tmp_path: Path) -> None:
     assert pod["nodeSelector"] == {"kubernetes.io/hostname": node}
     [container] = pod["containers"]
     assert container["imagePullPolicy"] == "IfNotPresent"
-    assert container["image"] == "harbor.socrat.alchemmist.xyz/monori/monori@" + request["digest"]
+    assert (
+        container["image"]
+        == "harbor.socrat.alchemmist.xyz/monori/monori@" + request["digest"]
+    )
     for stage in ("dev", "prestable"):
         stage_cmd = stage_args(stage)
         stage_cmd[3] = str(chart)
