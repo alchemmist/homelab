@@ -73,7 +73,13 @@ def test_self_healing_applications_do_not_recreate_expiring_jobs() -> None:
             for doc in _resources(root)
             if _ttl_conflict(doc)
         )
-    assert manual == {"rabbitmq-platform-0", "rustfs-0", "x-ui-0"}
+    assert manual == {
+        "boardgames-dev-0",
+        "monori-prestable-0",
+        "rabbitmq-platform-0",
+        "rustfs-0",
+        "x-ui-0",
+    }
     assert disabled == {"cats-0"}
     assert checked == {target["id"] for target in targets} - manual - disabled
     assert len(checked) >= 53

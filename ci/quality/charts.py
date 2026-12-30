@@ -21,7 +21,6 @@ from ci.quality.common import (
     ROOT,
     Finding,
     command,
-    digest,
     finding,
     tracked,
 )
@@ -107,14 +106,6 @@ class ObjectMeta(TypedDict, total=False):
 
     namespace: str
     name: str
-
-
-class RenderedObject(TypedDict):
-    """Mandatory keys of every rendered Kubernetes object."""
-
-    apiVersion: str
-    kind: str
-    metadata: dict[str, object]
 
 
 class RenderTarget(TypedDict):
@@ -503,104 +494,6 @@ def kube_lint(
     return result
 
 
-def contract_hash(target: RenderTarget) -> str:
-    """Hash a target's complete source, values and parameters for replay identity.
-
-    A previously broken render is accepted ONLY while its entire source stays
-    identical, which this hash over the chart tree and values proves.
-    """
-    parts = [target["id"], json.dumps(target["parameters"], sort_keys=True)]
-    if target.get("inline_values"):
-        parts.append(json.dumps(target["inline_values"], sort_keys=True))
-    for path in sorted(target["chart"].rglob("*")):
-        if path.is_file():
-            if not path.resolve().is_relative_to(ROOT):
-                msg = "Chart dependency escapes repository"
-                raise ValueError(msg)
-            parts += [str(path.relative_to(ROOT)), digest(path.read_bytes().hex())]
-    for path in target["values"]:
-        parts += [str(path.relative_to(ROOT)), digest(path.read_bytes().hex())]
-    return digest("\0".join(parts))
-
-
-def identity_key(target: RenderTarget, resource: RenderedObject) -> str:
-    """Build the semantic identity used for duplicate and schema findings."""
-    return "|".join(
-        str(v)
-        for v in [
-            target["id"],
-            resource["apiVersion"],
-            resource["kind"],
-            resource["metadata"].get("namespace", target["namespace"]),
-            resource["metadata"].get("name"),
-        ]
-    )
-
-
-def schema_findings(
-    *, target: RenderTarget, resource: RenderedObject, key: str, validate: bool
-) -> list[Finding]:
-    """Return schema availability and strict validation findings for one object."""
-    findings: list[Finding] = []
-    if not validate:
-        return findings
-    path = ROOT / "ci/quality/schemas" / schema_name(resource)
-    if not path.exists():
-        return [
-            finding(
-                "schema-unavailable",
-                target["source"],
-                1,
-                f"{resource['apiVersion']}/{resource['kind']}: no reviewed offline schema",
-                key,
-            )
-        ]
-    process = command(
-        [
-            "kubeconform",
-            "-strict",
-            "-output",
-            "json",
-            "-kubernetes-version",
-            KUBE_VERSION,
-            "-schema-location",
-            str(path),
-        ],
-        stdin=json.dumps(resource),
-        allowed=(0, 1),
-    )
-    if process.returncode:
-        findings.append(
-            finding(
-                "kubernetes-schema",
-                target["source"],
-                1,
-                f"{resource['kind']}: strict Kubernetes schema validation failed",
-                key + digest(json.dumps(resource, sort_keys=True)),
-            )
-        )
-    return findings
-
-
-def policy_findings(
-    *,
-    target: RenderTarget,
-    resource: RenderedObject,
-    key: str,
-) -> list[Finding]:
-    """Return Homelab ownership/data/image policy findings for one object.
-
-    Every contract is reported from the rendered object itself. Nothing here is
-    pinnable: an immutable image reference, a retaining PersistentVolume and a
-    cluster-admin binding are facts the object must carry, not facts an
-    out-of-band provider can assert.
-    """
-    findings: list[Finding] = []
-    for rule, message in policies(resource):
-        findings.append(finding(rule, target["source"], 1, message, key + "|" + message))
-    return findings
-
-
 def library_consumer(target: RenderTarget, selected: list[RenderTarget]) -> RenderTarget | None:
     """Require a declared, exact-version locked dependency of an inventoried application.
 
@@ -649,44 +542,6 @@ def context_peers(
             if doc["kind"] == kind and plain(view(doc["metadata"])["name"]) == name
         ]
     return peers
-
-
-def object_findings(
-    *,
-    target: RenderTarget,
-    resources: Iterable[object],
-    validate: bool,
-) -> tuple[list[Finding], list[str]]:
-    """Validate every rendered object for schema, identity and Homelab policy."""
-    findings: list[Finding] = []
-    inventory: list[str] = []
-    seen: set[str] = set()
-    for resource in resources:
-        if (
-            not isinstance(resource, dict)
-            or not {"apiVersion", "kind", "metadata"} <= resource.keys()
-        ):
-            msg = "Rendered output is not a Kubernetes object"
-            raise ValueError(msg)
-        rendered = cast("RenderedObject", resource)
-        key = identity_key(target=target, resource=rendered)
-        if key in seen:
-            findings.append(
-                finding(
-                    "duplicate-object",
-                    target["source"],
-                    1,
-                    "Duplicate rendered object identity",
-                    key,
-                )
-            )
-        seen.add(key)
-        inventory.append(schema_name(resource))
-        findings.extend(
-            schema_findings(target=target, resource=rendered, key=key, validate=validate)
-        )
-        findings.extend(policy_findings(target=target, resource=rendered, key=key))
-    return findings, inventory
 
 
 def schema_inventory() -> list[str]:

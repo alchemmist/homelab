@@ -12,7 +12,7 @@ DASHBOARD_PANEL_COUNT = 3
 TABLE_GRID_Y = 8
 REQUEST_PANEL_HEIGHT = 8
 REQUEST_MODELS = (
-    "qwen3.8-27b",
+    "muse-glimmer-1.5-30b",
     "venice-agentic-deepseek-v4.1-flash-uncensored",
 )
 
@@ -108,7 +108,7 @@ def test_chart_titles_use_litellm_route_names() -> None:
         ).read_text()
     )
     assert [p["title"] for p in d["panels"][:2]] == [
-        "Requests by API key — qwen3.8-27b",
+        "Requests by API key — muse-glimmer-1.5-30b",
         "Requests by API key — v-deepseek-uc",
     ]
 

@@ -17,6 +17,17 @@ cast(
 MONORI_RECHECK_SECONDS = 3.5
 
 
+@pytest.mark.parametrize("home,vps", [(True, True), (True, False), (False, True), (False, False)])
+def test_stage_addresses_do_not_inherit_public_failover(*, home: bool, vps: bool) -> None:
+    """Serve the exact stage names on HOME only, never on a production fallback."""
+    records = zone.render(1, home_up=home, vps_up=vps).splitlines()
+    for owner in ("dev.monori", "prestable.monori"):
+        assert [line for line in records if line.startswith(owner + " ")] == [
+            f"{owner} IN A {zone.HOME}"
+        ]
+        assert owner not in zone.SELF_IP_OWNERS
+
+
 def test_both_entrances_stay_published_while_both_are_healthy() -> None:
     text = zone.render(1, home_up=True, vps_up=True)
     assert text.count(f"chat IN A {zone.HOME}") == 1
@@ -115,6 +126,10 @@ def test_rustfs_names_additive_without_changes_to_existing_records() -> None:
             rabbit = f"rabbitmq.{tier}.socrat IN A "
             assert [r for r in new if r.startswith(rabbit)] == [rabbit + zone.HOME]
             new = [r for r in new if not r.startswith(rabbit)]
+        for stage in ("dev", "prestable"):
+            record = f"{stage}.monori IN A {zone.HOME}"
+            assert new.count(record) == 1
+            new.remove(record)
         mariadb_prefix = "mariadb.socrat IN A "
         assert [r for r in new if r.startswith(mariadb_prefix)] == [mariadb_prefix + zone.HOME]
         new = [r for r in new if not r.startswith(mariadb_prefix)]

@@ -2,8 +2,13 @@
 
 `monori-foundation` creates three isolated namespaces and a single-instance
 Dev database. `monori-dev` syncs through Argo with no public Ingress while
-`internalOnly` is true. Prestable remains outside the recursive application
-root, and its reserved namespace denies all ingress and egress. The chart renders three workloads with the same immutable
+`internalOnly` is true. Both applications are registered under `deploy/argocd/apps/`.
+Prestable is registered for comparison only: `OutOfSync` with missing resources
+is expected until commissioned. Do not manually sync the baseline. Its reserved
+namespace denies all traffic and its values suppress the public Ingress.
+After verifying the credentials, policy and shared schema below, replace the
+baseline with the verified candidate and enable automated sync without pruning
+in the same reviewed change. Do not treat registration as deployment. The chart renders three workloads with the same immutable
 pins. Each stage has its own namespace, ingress, TLS, service account, claims,
 application keys and secret references. The initial pins are a rendering
 baseline, not proof of a release. Update all three from one verified manifest.
@@ -34,11 +39,14 @@ Prove external bank access is denied and that Dev has no production secrets.
 **All edits are real.** Do not expose this host or supply database access until
 shared-write approval, two-version compatibility, isolated
 SSO and an audited single sync owner are complete. Provision the dedicated
-`socrat-monori-prestable` OIDC client, callback and separate secret. Keep the existing identity issuer and verify account links. No operator
-allowlist: ordinary account holders must be able to use their existing identity.
-Do not activate while Production still restricts admission or if ordinary login
-would create a less protected route to the same records. Prove matching login,
-registration, password and token restrictions before exposure.
+`socrat-monori-prestable` OIDC client, callback and separate secret. Use exactly the production SSO admission policy, without any additional
+operator or developer role. The shared `charts/monori/files/sso-admission.json`
+must match production `oidc.issuer` and `oidc.onlyUserIds`. Review changes to
+both in the same commit. Never override IDs in stage values. The dedicated
+client secret is required. Before exposure compare the running admission
+sets and verify that the dedicated client returns the same issuer and subject
+for existing linked identities. Reject unmapped identities; never link by email,
+enable passwords or allow registration to compensate for a different subject.
 Use dedicated claims. The chart never runs a Prestable schema job. It requires
 the target revision to be present already. Do not copy the production sync
 volume, start a duplicate worker against live state or run Playwright here.
@@ -57,3 +65,15 @@ for stage in dev prestable; do
 done
 python -m pytest -q tests/fast/test_monori_stages.py
 ```
+
+### Shared schema request
+
+After Dev acceptance and compatibility review, the release `migrate` job writes
+`charts/monori/files/release-schema.json` on main. Do not populate this file by
+hand. Only the matching production predecessor consumes it. The ServiceAccount
+annotation starts auto-sync without replacing serving Pods; Argo runs the
+transactional PreSync Job with the candidate backend digest. The normal release
+promotion removes the file. On cancellation after push, inspect Argo and the
+schema revision before any new rollout. An applied migration is not undone by
+canceling Actions or reverting Git. Keep the candidate migrator pinned while
+serving the compatible predecessor; never force a downgrade.
