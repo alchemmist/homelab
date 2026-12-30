@@ -2,6 +2,8 @@
 
 The [dev API Application](../../../deploy/argocd/apps/boardgames-dev.yaml) registers the internal service for [Boardgames #30](https://github.com/Antropophag/my-boardgames/issues/30). Only the namespace reconciles automatically. Both database and API require a manual sync. Expect the new API to be OutOfSync until the first approved rollout. Registration alone does not run migrations, create an ingress or connect any production system. Keep the existing `boardgames` and `boardgames-content` applications unchanged. Never add dev resources to `deploy/boardgames`.
 
+The [existing-account OIDC pilot](oidc-pilot.md) is prepared separately and inactive. It does not authorize guest enrollment or change the current API release.
+
 ## Isolation and recovery gate
 
 For [Boardgames #29](https://github.com/Antropophag/my-boardgames/issues/29) and [rollout step 1.1](https://github.com/Antropophag/my-boardgames/issues/43), keep all rehearsals synthetic. Neither a local restore nor a healthy Argo application authorizes user data. Require both the access test and an independent restore of the intended backup chain before accepting any user records. This gate does not register the API or enable covers.
