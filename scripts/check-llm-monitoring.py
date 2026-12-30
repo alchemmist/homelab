@@ -16,21 +16,16 @@ if SPEC is None or SPEC.loader is None:
 MONITORING = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MONITORING)
 HOST = "socrat-0"
-JOBS = {"vllm", "litellm"}
+JOBS = {"muse", "litellm"}
 
 
 def main() -> None:
     """Run the command-line entry point."""
     deadline = time.monotonic() + 120
     while True:
-        targets = [
-            t
-            for t in MONITORING.prometheus(HOST, "targets")["activeTargets"]
-            if t["labels"].get("job") in JOBS
-        ]
-        if {t["labels"]["job"] for t in targets} == JOBS and all(
-            t["health"] == "up" for t in targets
-        ):
+        # LiteLLM is scraped by OTel; Muse is a native authenticated PodMonitor.
+        values = MONITORING.query(HOST, 'max by (job) (up{job=~"muse|litellm"})')
+        if {v["metric"]["job"] for v in values if float(v["value"][1]) == 1} == JOBS:
             break
         if time.monotonic() >= deadline:
             msg = "LLM scrape targets are missing or unhealthy"
@@ -44,9 +39,9 @@ def main() -> None:
         "socrat_gpu_memory_total_bytes",
         "socrat_gpu_power_watts",
         "socrat_gpu_fan_speed_ratio",
-        'vllm:num_requests_running{job="vllm"}',
-        'vllm:num_requests_waiting{job="vllm"}',
-        'vllm:kv_cache_usage_perc{job="vllm"}',
+        'vllm:num_requests_running{job="muse"}',
+        'vllm:num_requests_waiting{job="muse"}',
+        'vllm:kv_cache_usage_perc{job="muse"}',
         'litellm_in_flight_requests{job="litellm"}',
     ]:
         values = MONITORING.query(HOST, expression)
