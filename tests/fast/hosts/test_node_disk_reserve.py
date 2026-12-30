@@ -11,11 +11,13 @@ from typing import override
 from unittest.mock import patch
 
 import pytest
+import yaml
 
 SOURCE = (
     Path(__file__).resolve().parents[3]
     / "ansible/roles/node_disk_reserve/files/configure_node_disk_reserve.py"
 )
+INVENTORY = Path(__file__).resolve().parents[3] / "ansible/inventory/host_vars/socrat-1.yml"
 SPEC = importlib.util.spec_from_file_location("node_disk_reserve", SOURCE)
 assert SPEC is not None
 assert SPEC.loader is not None
@@ -69,6 +71,15 @@ class PauseFolderTests(unittest.TestCase):
         with pytest.raises(RuntimeError, match="Missing Syncthing folder"):
             MODULE.pause_folder(self.config, "missing")
         assert self.config.read_bytes() == original
+
+
+def test_socrat_one_image_gc_precedes_postgres_space_warning() -> None:
+    """Leave room for collection before the PostgreSQL 15 percent warning."""
+    policy = yaml.safe_load(INVENTORY.read_text())["homelab_kubelet_disk_config"]
+    high = policy["imageGCHighThresholdPercent"]
+    low = policy["imageGCLowThresholdPercent"]
+    assert 0 < low < high < 85
+    assert high - low >= 3
 
 
 class ServiceSelectionTests(unittest.TestCase):
