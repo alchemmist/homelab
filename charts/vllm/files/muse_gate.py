@@ -205,6 +205,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, "Unknown endpoint")
         if self.command == "GET":
             return self.forward()
+        return self.handle_completion()
+
+    def handle_completion(self) -> None:
+        """Validate and forward a completion while holding a queue slot."""
         if not capacity.acquire(blocking=False):
             return self.reply(429, "Muse queue full")
         try:
