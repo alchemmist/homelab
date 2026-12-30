@@ -26,3 +26,14 @@ not consume the three completed repair attempts. A fourth outage, unknown error
 or explicit stop escalates as infrastructure without launching another agent.
 Session suffixes count all launches, not completed repairs. Inspect the event
 code in Canvas; never paste its free-form detail into GitHub or Telegram.
+
+Provision the alternate profile separately with
+`ssh socrat-0 'python3 - --fallback' < scripts/n8n/release/provision_muse.py`.
+The non-default `monori-release-v-deepseek-uc` profile uses a distinct
+single-model LiteLLM key, concurrency one, and only terminal and file editor.
+It routes through the Venice bridge, not the local GPU; never include private
+records or credentials in tasks or diagnostics. On transient provider errors
+only, the next deterministic retry alternates Muse Turbo and this alternate
+profile. `muse-auto` shares the Muse backend and is not an independent outage
+route. A completed unsuccessful repair does not switch providers. Preserve the
+active personal profile, and never broaden the release profile on lookup failure.

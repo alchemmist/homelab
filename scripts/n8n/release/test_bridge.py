@@ -179,6 +179,21 @@ class ReleaseTest(unittest.TestCase):
                 self.fail("Duplicate alert")
             launch.assert_not_called()
 
+    def test_fallback_is_a_dedicated_single_model_profile(self) -> None:
+        """Never reuse a broad personal profile for a provider retry."""
+        name = "monori-release-v-deepseek-uc"
+        agent = {"name": name, "llm_profile_ref": name, "id": "scoped"}
+        model = {"name": name, "model": "openai/v-deepseek-uc"}
+        with patch.object(bridge, "canvas") as canvas:
+            details = dict(agent, tools=[{"name": "terminal"}, {"name": "file_editor"}])
+            canvas.side_effect = [
+                {"profiles": [agent]}, {"profile": details}, {"profiles": [model]},
+            ]
+            self.assertEqual(bridge.profile(fallback=True), "scoped")
+            canvas.side_effect = [{"profiles": [dict(agent, llm_profile_ref="personal")]}]
+            with self.assertRaises(ValueError):
+                bridge.profile(fallback=True)
+
     def test_canvas_outages_preserve_all_three_repairs(self) -> None:
         """Three provider failures followed by two failed fixes still allow the third fix."""
         state = {"run": 17, "phase": "authoring"}
@@ -198,7 +213,7 @@ class ReleaseTest(unittest.TestCase):
         ):
             canvas.side_effect = outage * 3 + fix * 2 + [HTTPError("", 404, "", Message(), None)]
             bridge.recover(state)
-            launch.assert_called_once_with({"run": 17, "phase": "fix"}, "fix-5")
+            launch.assert_called_once_with({"run": 17, "phase": "fix"}, "fix-5", fallback=True)
             canvas.side_effect = outage * 4
             bridge.recover(state)
             escalate.assert_called_once_with(
@@ -225,7 +240,7 @@ class ReleaseTest(unittest.TestCase):
                 HTTPError("", 404, "", Message(), None),
             ]
             bridge.recover(state)
-            launch.assert_called_once_with({"run": 17, "phase": "fix"}, "fix-1")
+            launch.assert_called_once_with({"run": 17, "phase": "fix"}, "fix-1", fallback=False)
             launch.reset_mock()
             canvas.side_effect = [
                 {"execution_status": "running"},
