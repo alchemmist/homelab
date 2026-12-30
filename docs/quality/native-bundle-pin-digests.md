@@ -32,6 +32,10 @@ rendered; routes, credentials and all other manifest fields are unchanged.
 
 ## spi-triage
 
+The broker CronJob now prefers `socrat-1` instead of `socrat-0`. Restoring
+only the preferred hostname in the 15-object production render reproduces
+`c8d2c457c60e` from `b63ab73c50f2`. Required hosts and routes are unchanged.
+
 The Common dispatch promotion moves `27d1963b0d72` to `c8d2c457c60e`.
 The worker, its two init containers, the queue UI and the GitHub broker
 CronJob move to the shared `2930296b6058` image index. Only the worker gets
