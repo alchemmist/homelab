@@ -11,8 +11,7 @@ from types import ModuleType
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-BRIDGE_REL = "scripts/n8n-otel-log-bridge.py"
-BRIDGE_CHART = "charts/n8n/scripts/n8n-otel-log-bridge.py"
+BRIDGE_REL = "charts/n8n/scripts/n8n-otel-log-bridge.py"
 VALUES = ROOT / "charts" / "n8n" / "values.yaml"
 
 
@@ -32,10 +31,6 @@ def load_bridge() -> ModuleType:
 
 class N8nOtelLogBridge(unittest.TestCase):
     """Prove the bridge is stdlib-only, safe and renders correctly."""
-
-    def test_chart_copy_matches_root_script(self) -> None:
-        """The chart-embedded copy matches the maintained root source."""
-        assert (ROOT / BRIDGE_REL).read_text() == (ROOT / BRIDGE_CHART).read_text()
 
     def test_bridge_is_stdlib_only(self) -> None:
         """Only standard-library imports are allowed in the bridge."""

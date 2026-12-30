@@ -51,3 +51,22 @@ test("clock and guarded voice branch", () => {
     );
   }
 });
+test("blocked alerts update the original card without voice or session launch", () => {
+  const data = { ...input, phase: "blocked", reason: "path_rejected" };
+  const alert = prepare(data, config).message.alert;
+  assert.equal(
+    alert.fingerprint,
+    prepare(input, config).message.alert.fingerprint,
+  );
+  assert.match(alert.annotations.summary, /Publisher rejected a repair path/);
+  assert.throws(() => prepare({ ...data, reason: "untrusted" }, config));
+  const child = build(config)[1];
+  for (const i of [3, 8])
+    assert.deepEqual(
+      Function(
+        "$",
+        child.nodes[i].parameters.jsCode,
+      )(() => ({ first: () => ({ json: data }) })),
+      [],
+    );
+});

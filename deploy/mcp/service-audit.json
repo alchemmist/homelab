@@ -385,6 +385,21 @@
       "reason": "Public game catalog; no application management connector selected."
     },
     {
+      "application": "boardgames-dev",
+      "decision": "no-client",
+      "reason": "Internal dev API with manual first sync; no MCP client or direct access to private probes."
+    },
+    {
+      "application": "boardgames-dev-database",
+      "decision": "no-client",
+      "reason": "The development database cluster and its network policy are managed in Git. No direct database access is authorized."
+    },
+    {
+      "application": "boardgames-dev-namespace",
+      "decision": "no-client",
+      "reason": "This application declares only the development namespace and exposes no API for an MCP client."
+    },
+    {
       "application": "moex",
       "decision": "not-selected",
       "reason": "Market data service; no application management connector selected."
@@ -428,6 +443,11 @@
       "application": "monori-dev",
       "decision": "not-selected",
       "reason": "Internal development instance; no interactive management or database connector selected."
+    },
+    {
+      "application": "monori-prestable",
+      "decision": "not-selected",
+      "reason": "Prestable is registered for Argo CD comparison with manual sync; no separate management or database connector is needed."
     }
   ],
   "workloads": [

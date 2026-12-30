@@ -80,11 +80,6 @@ profiles:
     timeout-minutes: 15
     setup:
       - run: uv run python -m ci.quality.install_tools --tools trivy
-  quality-manifests:
-    extends: quality-helm
-    setup:
-      - run: uv run python -m ci.quality.install_tools --tools kubeconform kube-linter
-      - run: uv run python -m ci.quality.check_monitoring_selector
   quality-ansible:
     extends: default
     setup:
@@ -108,7 +103,7 @@ profiles:
           set -euo pipefail
           read -r image < ci/quality/nginx-syntax-image.txt
           docker pull "${image}"
-# Temporarily unscheduled (PR #580): tests-fast, manifests.
+# Temporarily unscheduled (PR #580): tests-fast.
 # Their Make targets remain available for local diagnosis and restoration.
 nodes:
   graph:

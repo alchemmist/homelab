@@ -8,7 +8,11 @@ import yaml
 
 from ci.quality.common import command
 
-SOURCES = ("charts/grafana-mcp/values.yaml", "deploy/netbird/values.yaml")
+SOURCES = (
+    "charts/grafana-mcp/values.yaml",
+    "deploy/netbird/values.yaml",
+    "deploy/boardgames-dev/values.yaml",
+)
 SCAN_BUDGET_SECONDS = 1800
 
 

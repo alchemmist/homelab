@@ -53,6 +53,7 @@ KOSM_PUBLIC_HOSTS = {
 }
 
 HOME_ONLY = {
+    ("monori-dev", "monori"): "dev.monori.alchemmist.xyz",
     ("boardgames", "boardgames"): "antropophag.ru",
     ("boardgames", "boardgames-www"): "www.antropophag.ru",
     (

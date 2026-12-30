@@ -278,26 +278,30 @@ def qa_issue(x: Doc) -> Doc:
     return {"issue": issue["number"], "url": text(issue["html_url"]), "evidence": links}
 
 
-def changes(files: object, *, qa: bool = False) -> list[Doc]:
+class InvalidChangePathError(ValueError):
+    """Expose only a bounded rejected filename to the requesting client."""
+
+
+def changes(files: object, *, qa: bool = False, release_tests: bool = False) -> list[Doc]:
     """Encode allow-listed repository paths into GitHub commit additions."""
     check(isinstance(files, dict) and 1 <= len(files) <= MAX_CHANGES)
     allowed = cast("dict[str, object]", files)
     result: list[Doc] = []
     for p, value in allowed.items():
-        check(
-            (
-                re.fullmatch(r"server/(?:tests|app)/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.py", p)
-                or (
-                    qa
-                    and re.fullmatch(
-                        r"web/(?:src|e2e|tests)/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+(?:\.(?:spec|test))?\.(?:tsx?|jsx?|css)",
-                        p,
-                    )
+        suffix = r"(?:\.[A-Za-z0-9_-]+)*" if release_tests else r"(?:\.(?:spec|test))?"
+        if not (
+            re.fullmatch(r"server/(?:tests|app)/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.py", p)
+            or (release_tests and re.fullmatch(r"ci/tests/test_[A-Za-z0-9_]+\.py", p))
+            or (
+                qa
+                and re.fullmatch(
+                    rf"web/(?:src|e2e|tests)/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+{suffix}\.(?:tsx?|jsx?|css)",
+                    p,
                 )
             )
-            and isinstance(value, str)
-            and "\x00" not in value
-        )
+        ):
+            raise InvalidChangePathError(p[:240])
+        check(isinstance(value, str) and "\x00" not in value)
         result.append(
             {
                 "path": p,

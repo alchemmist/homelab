@@ -79,7 +79,6 @@ SEE_OTHER = 303
 PERMANENT_REDIRECT = 308
 SINGLE_VALUE = 1
 ZERO = 0
-CACHE_CONTROL = "private, no-store"
 CONTENT_SECURITY_POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self';"
     " base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"
