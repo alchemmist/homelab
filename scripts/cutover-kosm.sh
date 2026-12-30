@@ -381,7 +381,8 @@ merge_sha=$(jq -er '.mergeCommit.oid' <<<"${current_pr}")
 main_sha=$(gh api "repos/${socrat_repo}/commits/main" --jq .sha)
 [[ ${main_sha} == "${merge_sha}" ]] ||
     fail "Main advanced beyond the Socrat merge. Kosm is suspended. Follow the runbook rollback before retrying."
-[[ $(gh api "repos/${socrat_repo}/git/commits/${merge_sha}" --jq .tree.sha) == "${reviewed_tree}" ]] ||
+merged_tree=$(gh api "repos/${socrat_repo}/git/commits/${merge_sha}" --jq .tree.sha)
+[[ ${merged_tree} == "${reviewed_tree}" ]] ||
     fail "The merged Git tree differs from the reviewed PR tree. Kosm is suspended. Follow the runbook rollback."
 source_config "https://github.com/${socrat_repo}.git" main
 run_job check "${main_sha}"
@@ -409,7 +410,8 @@ kubectl --context "${context}" -n cattle-system rollout status \
 for host in socrat argocd.socrat auth.socrat harbor.socrat rancher.socrat; do
     curl -fsSL --max-time 30 -o /dev/null "https://${host}.alchemmist.xyz/"
 done
-[[ $(gh api "repos/${socrat_repo}/commits/main" --jq .sha) == "${merge_sha}" ]] ||
+main_sha=$(gh api "repos/${socrat_repo}/commits/main" --jq .sha)
+[[ ${main_sha} == "${merge_sha}" ]] ||
     fail "Main advanced during first sync. Kosm is suspended. Follow the runbook rollback before retrying."
 "${platform[@]}" patch cronjob kosm-platform --type=merge -p '{"spec":{"suspend":false}}'
 printf 'Kosm applied %s and scheduled reconciliation is enabled. Records: %s\n' "${main_sha}" "${backup}"
