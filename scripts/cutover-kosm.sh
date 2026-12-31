@@ -228,6 +228,8 @@ digest=$(awk '$1 == "Digest:" {print $2; exit}' <<<"${docker_manifest}")
 state_dir="${XDG_STATE_HOME:-${HOME}/.local/state}/socrat-kosm"
 mkdir -p -- "${state_dir}"
 backup=$(mktemp -d "${state_dir}/cutover.XXXXXXXX")
+run_id=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+[[ ${run_id} =~ ^[a-f0-9]{16}$ ]] || fail "Could not generate a cutover Job ID."
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -282,8 +284,19 @@ source_config() {
 }
 
 run_job() {
-    local mode=$1 revision=$2 approval=${3:-} job result
-    job="cutover-${mode}-${backup##*.}"
+    local phase=$1 revision=$2 approval=${3:-} mode job result
+    case "${phase}" in
+        preflight|merged-check)
+            mode=check-adoption
+            result="Server dry run passed for stack at ${revision}"
+            ;;
+        adopt)
+            mode=adopt
+            result="Applied stack at ${revision}"
+            ;;
+        *) fail "Unsupported cutover Job phase: ${phase}" ;;
+    esac
+    job="cutover-${phase}-${run_id}"
     "${platform[@]}" create job "${job}" --from=cronjob/kosm-platform --dry-run=client -o json |
         jq --arg mode "${mode}" --arg revision "${revision}" --arg approval "${approval}" '
             .spec.template.spec.containers[0] |= (
@@ -294,18 +307,13 @@ run_job() {
         "${platform[@]}" create -f -
     kubectl --context "${context}" -n kosm-platform wait --for=condition=complete "job/${job}" --timeout=330s ||
         fail "Job ${job} did not complete. Inspect its logs."
-    "${platform[@]}" logs "job/${job}" >"${backup}/${mode}-${revision}.log"
-    case "${mode}" in
-        check-adoption) result="Server dry run passed for stack at ${revision}" ;;
-        adopt) result="Applied stack at ${revision}" ;;
-        *) fail "Unsupported cutover job mode: ${mode}" ;;
-    esac
-    grep -Fq "${result}" "${backup}/${mode}-${revision}.log" || fail "Job ${job} did not report the expected revision ${revision}."
+    "${platform[@]}" logs "job/${job}" >"${backup}/${phase}-${revision}.log"
+    grep -Fq "${result}" "${backup}/${phase}-${revision}.log" || fail "Job ${job} did not report the expected revision ${revision}."
 }
 
 adoption_review() {
-    local revision=$1 fingerprint
-    fingerprint=$(awk '/Adoption plan SHA256 [a-f0-9]+$/ {print $NF}' "${backup}/check-adoption-${revision}.log" | sort -u)
+    local phase=$1 revision=$2 fingerprint
+    fingerprint=$(awk '/Adoption plan SHA256 [a-f0-9]+$/ {print $NF}' "${backup}/${phase}-${revision}.log" | sort -u)
     [[ ${fingerprint} =~ ^[a-f0-9]{64}$ ]] || fail "No unique adoption fingerprint for ${revision}."
     printf '%s\n' "${fingerprint}"
 }
@@ -319,10 +327,10 @@ jq -n --arg revision "${pr_sha}" --arg tree "${reviewed_tree}" \
     >"${backup}/reviewed-inputs.json"
 printf 'Reviewed runtime overlay and Git fingerprints: %s\n' "${backup}/reviewed-inputs.json"
 source_config "https://github.com/${pr_owner}/socrat.git" "${pr_branch}"
-run_job check-adoption "${pr_sha}"
-approval=$(adoption_review "${pr_sha}")
+run_job preflight "${pr_sha}"
+approval=$(adoption_review preflight "${pr_sha}")
 
-read -r -p "Dry run passed. Review ${backup}/check-adoption-${pr_sha}.log and type ${context} to retire the old Argo owners: " confirmation
+read -r -p "Dry run passed. Review ${backup}/preflight-${pr_sha}.log and type ${context} to retire the old Argo owners: " confirmation
 [[ ${confirmation} == "${context}" ]] || fail "Cutover cancelled."
 current_pr=$(pr "${socrat_repo}" 1080)
 jq -e --arg sha "${pr_sha}" '.state == "OPEN" and .mergeStateStatus == "CLEAN" and .headRefOid == $sha' <<<"${current_pr}" >/dev/null ||
@@ -396,8 +404,8 @@ merged_tree=$(gh api "repos/${socrat_repo}/git/commits/${merge_sha}" --jq .tree.
 [[ ${merged_tree} == "${reviewed_tree}" ]] ||
     fail "The merged Git tree differs from the reviewed PR tree. Kosm is suspended. Follow the runbook rollback."
 source_config "https://github.com/${socrat_repo}.git" main
-run_job check-adoption "${main_sha}"
-merged_approval=$(adoption_review "${main_sha}")
+run_job merged-check "${main_sha}"
+merged_approval=$(adoption_review merged-check "${main_sha}")
 [[ ${merged_approval} == "${approval}" ]] ||
     fail "The merged adoption plan differs from the reviewed plan. Kosm is suspended. Follow the runbook rollback."
 touch "${backup}/sync-started"
