@@ -73,3 +73,16 @@ launch at the HTTP node. Incident classification reads up to ten complete
 
 Before dispatching, defer to active main Hotfix runs. Release admission
 remains authoritative if a Hotfix starts after the clock check.
+
+## Publishing the operator compatibility review
+
+Use a dedicated clean detached Homelab worktree at the reviewed main revision.
+After verifying the pair, archive and live prerequisites in Monori's staged
+promotion runbook, commit only `deploy/monori/stages/compatibility.json`.
+Run `python3 scripts/n8n/release/publish_review.py` from the worktree root.
+The helper publishes existing evidence, never grants approval. It handles a
+concurrent Dev pin update or unrelated main advance by replaying only the
+review commit and checking the remote blob. It never force-pushes. A changed
+Monori chart, production pin, Prestable configuration or competing review
+requires fresh inspection. Check the printed commit before migration; a local
+commit alone is not delivery. Never reuse evidence for a new archive.
