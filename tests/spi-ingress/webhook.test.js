@@ -77,3 +77,16 @@ test('each unavailable durable leg requests retry, never calls bot HTTP',async t
   mock.mock.restore();
  }
 });
+
+test('paused alerts never resolve bot credentials or create a bot backlog',async t=>{
+ const calls=[];
+ t.mock.method(global,'fetch',async url=>{calls.push(url);return {ok:true,json:async()=>({accepted:1})};});
+ for(const value of [false,undefined,'true',1]){
+  const c=context();c.getNodeParameter=()=>value;
+  const get=c.getCredentials;
+  c.getCredentials=async k=>{assert.notEqual(k,'socratBotPublisher');return get(k);};
+  const r=await new SocratAmqpAlertWebhook().webhook(c);
+  assert.equal(r.webhookResponse.status,'accepted');
+  assert.deepEqual(calls.splice(0),['http://spi-triage.automation.svc:8080/enqueue-group']);
+ }
+});

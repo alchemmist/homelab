@@ -91,5 +91,5 @@ if __name__ == "__main__":
     sync(
         "integrations/n8n/triage-workflow.json"
         if args.triage
-        else "integrations/n8n/alerts-intake.json"
+        else "integrations/n8n/alert-workflow.json"
     )
