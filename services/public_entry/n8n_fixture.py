@@ -11,22 +11,6 @@ from services.public_entry.route_bundle import n8n_password_deny
 
 HOST = "n8n.socrat.alchemmist.xyz"
 DRIFT = "unreviewed n8n release"
-PUBLISHER_VALUES = {
-    "botPublishers": {
-        "bot-alerts": {
-            "enabled": True,
-            "run": True,
-            "admit": False,
-            "volumeName": "pvc-86006375-12a3-41a7-840e-f0eba14d7e57",
-        },
-        "bot-failures": {
-            "enabled": True,
-            "run": True,
-            "admit": False,
-            "volumeName": "pvc-a973df90-9b3d-4604-9687-9befc4c71417",
-        },
-    }
-}
 
 
 def render() -> "dict[str, object]":
@@ -35,6 +19,15 @@ def render() -> "dict[str, object]":
     Pin the native password guards, private Boardgames webhook deny and
     every machine path.
     """
+    values = {
+        "botPublishers": {
+            lane: {"enabled": True, "run": True, "admit": False, "volumeName": volume}
+            for lane, volume in {
+                "bot-alerts": "pvc-86006375-12a3-41a7-840e-f0eba14d7e57",
+                "bot-failures": "pvc-a973df90-9b3d-4604-9687-9befc4c71417",
+            }.items()
+        }
+    }
     app = yaml.safe_load((ROOT / "deploy/argocd/apps/n8n.yaml").read_text())["spec"]
     if (
         app.get("destination")
@@ -47,7 +40,7 @@ def render() -> "dict[str, object]":
             "path": "charts/n8n",
             "helm": {
                 "releaseName": "n8n",
-                "valuesObject": PUBLISHER_VALUES,
+                "valuesObject": values,
                 "parameters": [{"name": "ingress.publicWeb", "value": "true"}],
             },
         }
@@ -65,11 +58,12 @@ def render() -> "dict[str, object]":
                     str(ROOT / "charts/n8n"),
                     "-n",
                     "automation",
+                    "--values",
+                    "-",
                     "--set-string",
                     "ingress.publicWeb=true",
-                    "--values=-",
                 ],
-                stdin=json.dumps(PUBLISHER_VALUES),
+                stdin=json.dumps(app["source"]["helm"]["valuesObject"]),
             ).stdout
         )
     )
