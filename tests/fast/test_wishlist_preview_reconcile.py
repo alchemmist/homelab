@@ -89,7 +89,8 @@ def test_bulk_retention_only_defers_individual_checks(project: str) -> None:
     base = {"repo": {"full_name": module["REPO"]}}
     closed = {"base": base, "state": "closed", "merged_at": None}
     recent = [{**closed, "number": 1, "merged_at": "2099-01-01T00:00:00Z"}, {**closed, "number": 2}]
-    fetch = Mock(side_effect=[[], recent, {"state": "open"}, {"state": "open"}])
+    replies = [recent] if project == "wishlist" else [{"state": "open"}]
+    fetch = Mock(side_effect=[[], *replies, {"state": "open"}, {"state": "open"}])
     kube = Mock(return_value={"items": items})
     token_file = Mock()
     token_file.is_file.return_value = True
@@ -97,6 +98,9 @@ def test_bulk_retention_only_defers_individual_checks(project: str) -> None:
     with patch.dict(reconcile.__globals__, kube=kube, fetch=fetch, GITHUB_TOKEN_FILE=token_file):
         reconcile()
     kube.assert_called_once_with()
+    if project == "monori":
+        assert [call.args[0].split("/")[-1] for call in fetch.call_args_list[1:]] == ["1", "2", "3"]
+        return
     assert "state=closed" in fetch.call_args_list[1].args[0]
     assert {call.args[0].split("/")[-1] for call in fetch.call_args_list[2:]} == {"2", "3"}
 
@@ -110,9 +114,9 @@ def test_anonymous_monori_rotates_one_lookup_per_tick() -> None:
     token.read_text.side_effect = FileNotFoundError
     clock = Mock()
     existing: dict[str, dict[str, object]] = {f"monori-pr-{i}": {} for i in (2, 3)}
-    fetch = Mock(side_effect=[[], {"state": "open"}, [], {"state": "open"}])
+    fetch = Mock(side_effect=[{"state": "open"}, {"state": "open"}])
     with patch.dict(cleanup.__globals__, GITHUB_TOKEN_FILE=token, datetime=clock, fetch=fetch):
         for tick in (0, 600):
             clock.now.return_value.timestamp.return_value = tick
             cleanup(existing, set())
-    assert [call.args[0].split("/")[-1] for call in fetch.call_args_list[1::2]] == ["2", "3"]
+    assert [call.args[0].split("/")[-1] for call in fetch.call_args_list] == ["2", "3"]

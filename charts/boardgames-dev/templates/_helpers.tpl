@@ -1,4 +1,5 @@
 {{- define "boardgames-dev.pod" -}}
+{{- $pilot := and (eq .role "api") (default false .oidcPilot) -}}
 automountServiceAccountToken: false
 securityContext:
   fsGroup: 10001
@@ -8,6 +9,15 @@ securityContext:
   seccompProfile:
     type: RuntimeDefault
 volumes:
+  {{- if $pilot }}
+  - name: oidc
+    secret:
+      secretName: boardgames-dev-oidc
+      defaultMode: 0440
+      items:
+        - key: client-secret
+          path: client-secret
+  {{- end }}
   - name: postgres-service
     secret:
       secretName: boardgames-{{ .role }}-db
@@ -32,6 +42,24 @@ containers:
         cpu: 500m
         memory: 256Mi
     env:
+      {{- if $pilot }}
+      - name: BOARDGAMES_AUTH_ENABLED
+        value: "true"
+      - name: BOARDGAMES_ORIGIN
+        value: https://boardgames-dev.socrat.alchemmist.xyz
+      - name: OIDC_CLIENT_ID
+        value: socrat-boardgames-dev
+      - name: OIDC_CLIENT_SECRET_FILE
+        value: /run/secrets/boardgames-oidc/client-secret
+      - name: OIDC_ISSUER
+        value: https://auth.socrat.alchemmist.xyz/application/o/boardgames-dev/
+      - name: OIDC_AUTHORIZE_URL
+        value: https://auth.socrat.alchemmist.xyz/application/o/authorize/
+      - name: OIDC_TOKEN_URL
+        value: https://auth.socrat.alchemmist.xyz/application/o/token/
+      - name: OIDC_JWKS_URL
+        value: https://auth.socrat.alchemmist.xyz/application/o/boardgames-dev/jwks/
+      {{- end }}
       - name: DATABASE_URL
         value: postgresql+psycopg://
       - name: PGSERVICE
@@ -43,6 +71,11 @@ containers:
       - name: PGSSLROOTCERT
         value: /etc/boardgames/ca.crt
     volumeMounts:
+      {{- if $pilot }}
+      - name: oidc
+        mountPath: /run/secrets/boardgames-oidc
+        readOnly: true
+      {{- end }}
       - name: postgres-service
         mountPath: /etc/pg-service
         readOnly: true

@@ -21,9 +21,16 @@ data:
 {{ (.Files.Glob "files/*.py").AsConfig | indent 2 }}
 {{- $trust := dict "namespace" "rabbitmq-system" "name" "ca" }}
 {{- $brokerTrust := dict "namespace" "rabbitmq" "name" "broker-ca" }}
-{{- range concat $tenants (list $trust $brokerTrust) }}
+{{- $targets := concat $tenants (list $trust $brokerTrust) }}
+{{- range $tenants }}
+{{- if .botChannel }}
+{{- $targets = append $targets (dict "namespace" "socrat-bot" "name" (printf "responder-%s" .name) "vhost" .name "tier" .tier) }}
+{{- end }}
+{{- end }}
+{{- range $targets }}
 {{- $secret := printf "socrat-rabbitmq-%s" .name }}
 {{- $job := printf "deliver-%s" $secret }}
+{{- if gt (len $job) 52 }}{{ fail (printf "delivery CronJob name exceeds 52 characters: %s" $job) }}{{- end }}
 ---
 apiVersion: v1
 kind: Secret
@@ -80,7 +87,7 @@ spec:
               env:
                 - {name: TARGET, value: {{ .namespace }}/secrets/{{ $secret }}}
                 {{- if .tier }}
-                - {name: TENANT, value: {{ .name | quote }}}
+                - {name: TENANT, value: {{ default .name .vhost | quote }}}
                 - {name: HOST, value: rabbitmq-{{ .tier }}.rabbitmq.svc.cluster.local}
                 {{- end }}
               volumeMounts:

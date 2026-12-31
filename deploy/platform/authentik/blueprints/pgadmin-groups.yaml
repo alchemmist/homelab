@@ -20,6 +20,14 @@ entries:
     attrs: {is_superuser: false}
   - model: authentik_core.group
     state: created
+    identifiers: {name: pgadmin-reader-boardgames}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-boardgames}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
     identifiers: {name: pgadmin-reader-certification}
     attrs: {is_superuser: false}
   - model: authentik_core.group

@@ -13,12 +13,18 @@ no new frontend pod can start. Rotate via a new reviewed gate version and
 verify both denial and admission on every replacement replica. Do not remove
 access controls to troubleshoot a browser test. When withdrawing ingress,
 verify removal separately because the application does not auto-prune. Both applications are registered under `deploy/argocd/apps/`.
-Prestable is registered for comparison only: `OutOfSync` with missing resources
-is expected until commissioned. Do not manually sync the baseline. Its reserved
-namespace denies all traffic and its values suppress the public Ingress.
-After verifying the credentials, policy and shared schema below, replace the
-baseline with the verified candidate and enable automated sync without pruning
-in the same reviewed change. Do not treat registration as deployment. The chart renders three workloads with the same immutable
+Prestable auto-syncs with pruning disabled. While `internalOnly: true` the slot
+is parked: all three deployments have **zero** replicas, no Ingress, no egress
+exceptions and no schema hook. Synced is not evidence that a release is running.
+Use the reviewed first promotion to replace all pins and set `internalOnly: false`
+together after the prerequisites below. Keep the foundation default-deny policy.
+Before activation, verify that cluster DNS resolves the issuer hostname to the
+permitted Traefik route and that HTTPS discovery succeeds with certificate
+verification. Keep the slot parked if this fails. Do not pin a Pod host alias.
+Only the API may reach the pg-common primary and Traefik for OIDC; the connector
+has no outbound access. Fresh stage volumes use application-generated keys, never
+the production key files. Production still requires existing keys at startup.
+The chart renders three workloads with the same immutable
 pins. Each stage has its own namespace, ingress, TLS, service account, claims,
 application keys and secret references. The initial pins are a rendering
 baseline, not proof of a release. Update all three from one verified manifest.
