@@ -612,7 +612,14 @@ def test_wishlist_notifications_are_opt_in(app: str) -> None:
     chart = yaml.safe_load((ROOT / "charts" / app / "values.yaml").read_text())
     assert chart["wishlistNotifications"] is False
     production = subprocess.check_output(args, text=True)
-    assert ("wishlist-notifications" in production) == (app == "socrat-bot")
+    assert "wishlist-notifications" in production
+    if app == "wishlist":
+        assert "socrat-rabbitmq-" not in production  # only the dedicated worker connects
+        assert 'WISHLIST_BOT_TRANSPORT, value: "amqp"' in production
+        args.extend(["--set", "botTransport=http"])  # exercise the legacy rollback separately
+    else:
+        assert "socrat-rabbitmq-responder-bot-wishlist" in production
+        args.extend(["--set-json", "botChannels=[]"])
     disabled = subprocess.check_output([*args, "--set", "wishlistNotifications=false"], text=True)
     assert "wishlist-notifications" not in disabled
     rendered = subprocess.check_output([*args, "--set", "wishlistNotifications=true"], text=True)
