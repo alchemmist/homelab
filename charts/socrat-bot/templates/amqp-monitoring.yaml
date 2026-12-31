@@ -1,0 +1,54 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: socrat-bot-amqp
+  namespace: cattle-monitoring-system
+  labels: {release: kube-prometheus-stack}
+spec:
+  groups:
+    - name: socrat.bot.amqp
+      rules:
+        - alert: SocratBotAmqpUnexpectedConsumer
+          expr: >-
+            socrat_amqp_up{job="socrat-bot-amqp",channel!~"{{ join "|" .Values.botChannels }}"} > 0
+          for: 5m
+          labels: {severity: critical}
+          annotations: {summary: 'Unexpected Socrat Bot consumer on {{ "{{ $labels.channel }}" }}'}
+        - alert: SocratBotAmqpOutboxStalled
+          expr: socrat_amqp_oldest_seconds{job="socrat-bot-amqp"} > 120
+          for: 1m
+          labels: {severity: warning}
+          annotations: {summary: 'Old Socrat Bot results on {{ "{{ $labels.channel }}" }}; check publisher confirms and bindings'}
+        - alert: SocratBotAmqpPoison
+          expr: increase(socrat_amqp_poison{job="socrat-bot-amqp"}[10m]) > 0
+          labels: {severity: warning}
+          annotations: {summary: 'Malformed Socrat Bot command on {{ "{{ $labels.channel }}" }}; inspect producer and dead letters'}
+        - alert: SocratBotAmqpUncertain
+          expr: >-
+            increase(socrat_amqp_uncertain{job="socrat-bot-amqp"}[10m]) > 0
+            or socrat_amqp_quarantined{job="socrat-bot-amqp"} > 0
+          labels: {severity: critical}
+          annotations: {summary: 'Uncertain Socrat Bot effect on {{ "{{ $labels.channel }}" }}; reconcile receipts before retry'}
+        {{- range .Values.botChannels }}
+        - alert: SocratBotAmqpConsumerDown
+          expr: >-
+            socrat_amqp_up{job="socrat-bot-amqp",channel="{{ . }}"} == 0
+            or absent_over_time(socrat_amqp_up{job="socrat-bot-amqp",channel="{{ . }}"}[2m])
+          for: 2m
+          labels: {severity: critical, channel: {{ . }}}
+          annotations: {summary: 'Socrat Bot consumer down or unobserved on {{ . }}'}
+        - alert: SocratBotAmqpGrantUnavailable
+          expr: >-
+            cnpg_socrat_amqp_grant_expires_seconds{job="n8n-activity-db",channel="{{ . }}"} <= time()
+            or absent_over_time(cnpg_socrat_amqp_grant_expires_seconds{job="n8n-activity-db",channel="{{ . }}"}[2m])
+          for: 1m
+          labels: {severity: critical, channel: {{ . }}}
+          annotations: {summary: 'Socrat Bot grant expired, missing or unobserved on {{ . }}'}
+        - alert: SocratBotAmqpGrantExpiring
+          expr: >-
+            (cnpg_socrat_amqp_grant_expires_seconds{job="n8n-activity-db",channel="{{ . }}"} > time())
+            < time() + 7 * 86400
+          for: 5m
+          labels: {severity: warning, channel: {{ . }}}
+          annotations: {summary: 'Review Socrat Bot grant on {{ . }} before expiry in less than seven days'}
+        {{- end }}

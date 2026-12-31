@@ -2,6 +2,7 @@
 # Enable after storage and placement preflight.
 enabled: false
 kosmProvisioner: false
+botAmqpGrantMetrics: false
 wishlistReader: false
 wishlistReaderLogin: false
 imageName:

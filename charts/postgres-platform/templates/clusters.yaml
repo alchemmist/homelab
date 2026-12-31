@@ -22,6 +22,9 @@ spec:
   monitoring:
     customQueriesConfigMap:
       - {name: pg-common-n8n-activity, key: queries}
+      {{- if $.Values.botAmqpGrantMetrics }}
+      - {name: pg-common-bot-amqp, key: queries}
+      {{- end }}
   {{- end }}
   managed:
     roles:

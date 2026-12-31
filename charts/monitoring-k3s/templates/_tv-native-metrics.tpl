@@ -16,8 +16,21 @@ receivers:
             - targets: [pg-common-primary-metrics.postgres.svc:9187]
           metric_relabel_configs:
             - source_labels: [__name__]
-              regex: cnpg_n8n_activity_starts
+              regex: cnpg_(n8n_activity_starts|socrat_amqp_grant_expires_seconds)
               action: keep
+        - job_name: socrat-bot-amqp
+          metrics_path: /internal/amqp-metrics
+          scrape_interval: 30s
+          scrape_timeout: 5s
+          follow_redirects: false
+          sample_limit: 64
+          static_configs:
+            - targets: [socrat-bot.socrat-bot.svc.cluster.local:8080]
+          metric_relabel_configs:
+            - source_labels: [__name__, channel]
+              regex: 'socrat_amqp_(up|disconnects|intake|poison|denied|duplicate|conflict|attempts|failures|terminal|pending|oldest_seconds|uncertain|quarantined|latency_seconds_sum);bot-(alerts|failures|spi|wishlist)'
+              action: keep
+            - {action: labelkeep, regex: '__name__|channel|instance|job'}
         - job_name: wishlist
           scrape_interval: 15s
           scrape_timeout: 5s
