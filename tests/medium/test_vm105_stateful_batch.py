@@ -450,7 +450,7 @@ def expect_spi_cutover(
     )
     env.insert(index, {"name": "SPI_LLM_RETRY_MODEL", "value": "v-deepseek-uc"})
     index = next(i for i, item in enumerate(env) if _mapping(item)["name"] == "WRITE_ENABLED")
-    env.insert(index, {"name": "SPI_BOT_TRANSPORT", "value": "paused" if postgres else "http"})
+    env.insert(index, {"name": "SPI_BOT_TRANSPORT", "value": "amqp" if postgres else "http"})
     token = {"valueFrom": {"secretKeyRef": {"name": "spi-bot-api", "key": "token"}}}
     env.insert(index + 1, {"name": "BOT_INTERNAL_TOKEN", **({"value": ""} if postgres else token)})
     worker["env"] = env
