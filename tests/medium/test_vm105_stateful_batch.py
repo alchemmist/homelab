@@ -288,7 +288,10 @@ def render(
     if values:
         cmd += ["-f", str(root / values)]
     if sqlite_with_retired_handoff:
-        cmd += ["--set", "postgresEnabled=false,rabbitDispatchEnabled=false,pgHandoff=true"]
+        cmd += [
+            "--set",
+            "postgresEnabled=false,rabbitDispatchEnabled=false,pgHandoff=true,botTransport=http",
+        ]
     if release_image is not None:
         for key, value in release_image.items():
             cmd += ["--set-string", f"image.{key}={value}"]
@@ -356,6 +359,32 @@ def expect_spi_transport(
     pod["volumes"] = volumes
 
 
+def expect_spi_bot_transport(
+    policy: dict[str, object], pod: dict[str, object], worker: dict[str, object]
+) -> None:
+    """Pause bot writes, keep result intake and remove dedicated bot HTTP peers."""
+    egress = _sequence(policy["egress"])
+    for cidr, port in (("10.43.167.29/32", 8080), ("10.250.0.2/32", 8082)):
+        egress.remove({"to": [{"ipBlock": {"cidr": cidr}}], "ports": [{"port": port}]})
+    peer = {
+        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "socrat-bot"}},
+        "podSelector": {"matchLabels": {"app.kubernetes.io/component": "bot"}},
+    }
+    egress.remove({"to": [peer], "ports": [{"port": 8082}]})
+    policy["egress"] = egress
+    mount = {"name": "bot-amqp", "mountPath": "/run/bot-amqp/bot-spi", "readOnly": True}
+    worker["volumeMounts"] = [*_sequence(worker["volumeMounts"]), mount]
+    keys = ["HOST", "PORT", "USERNAME", "PASSWORD", "VHOST", "CA_SHA256"]
+    secret = {
+        "secretName": "socrat-rabbitmq-bot-spi",
+        "defaultMode": 0o440,
+        "items": [
+            {"key": key, "path": key} for key in [*("RABBITMQ_" + k for k in keys), "ca.crt"]
+        ],
+    }
+    pod["volumes"] = [*_sequence(pod["volumes"]), {"name": "bot-amqp", "secret": secret}]
+
+
 def expect_spi_cutover(
     expected: dict[tuple[str, str], dict[str, object]], *, postgres: bool
 ) -> None:
@@ -363,8 +392,8 @@ def expect_spi_cutover(
 
     The pinned render already includes the pg-common:5432 egress peer.
 
-    The native scoped HTTPS client replaces the legacy bot patch in both
-    storage modes. Both init containers remain bounded.
+    Native bot transport replaces the legacy patch. Production pauses for
+    reconciliation; the SQLite rollback checks the scoped HTTPS client.
 
     ca3a866c wires PG credentials and CA; f927f5a4 checks both required
     relations. Compare the rendered command as text; never execute the guard.
@@ -421,14 +450,9 @@ def expect_spi_cutover(
     )
     env.insert(index, {"name": "SPI_LLM_RETRY_MODEL", "value": "v-deepseek-uc"})
     index = next(i for i, item in enumerate(env) if _mapping(item)["name"] == "WRITE_ENABLED")
-    env.insert(index, {"name": "SPI_BOT_TRANSPORT", "value": "http"})
-    env.insert(
-        index + 1,
-        {
-            "name": "BOT_INTERNAL_TOKEN",
-            "valueFrom": {"secretKeyRef": {"name": "spi-bot-api", "key": "token"}},
-        },
-    )
+    env.insert(index, {"name": "SPI_BOT_TRANSPORT", "value": "paused" if postgres else "http"})
+    token = {"valueFrom": {"secretKeyRef": {"name": "spi-bot-api", "key": "token"}}}
+    env.insert(index + 1, {"name": "BOT_INTERNAL_TOKEN", **({"value": ""} if postgres else token)})
     worker["env"] = env
     pod["initContainers"] = [
         {
@@ -469,7 +493,9 @@ def expect_spi_cutover(
         "subPath": "graphs",
     }
     worker["volumeMounts"] = [ca_mount, *mounts]
-    expect_spi_transport(_mapping(expected["NetworkPolicy", "spi-triage"]["spec"]), pod, worker)
+    policy = _mapping(expected["NetworkPolicy", "spi-triage"]["spec"])
+    expect_spi_transport(policy, pod, worker)
+    expect_spi_bot_transport(policy, pod, worker)
 
 
 def expect_project_pull_secret(pod: dict[str, object], release: str) -> None:

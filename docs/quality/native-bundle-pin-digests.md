@@ -32,6 +32,12 @@ rendered; routes, credentials and all other manifest fields are unchanged.
 
 ## spi-triage
 
+The paused bot transport changes only the worker Deployment and its NetworkPolicy.
+It removes internal bot HTTP egress, shadows the HTTP token and mounts the bot-spi
+producer Secret for result intake. Selecting
+`botTransport: http` instead would reproduce `61ac0cccaf36` from `b478f55c41d3`
+across all 15 objects. Never resume HTTP with outstanding commands.
+
 [Release 52957542020, attempt 2](https://github.com/alchemmist/homelab/actions/runs/52957542020/attempts/2)
 built `c2b2e4a89`. The worker, both init containers, UI and broker use the
 `7b71a6da179d` index. The worker selects `SPI_BOT_TRANSPORT=http` and checks

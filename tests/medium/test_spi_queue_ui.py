@@ -114,7 +114,9 @@ def test_rabbit_dispatch_is_production_worker_only() -> None:
         "-f",
         str(ROOT / "deploy/spi-triage/values.yaml"),
     ]
-    disabled = subprocess.check_output([*base, "--set", "rabbitDispatchEnabled=false"])
+    disabled = subprocess.check_output(
+        [*base, "--set", "rabbitDispatchEnabled=false,botTransport=http"]
+    )
     assert b"socrat-rabbitmq-spi-triage" not in disabled
     assert b"SPI_RABBITMQ_DISPATCH" not in disabled
     assert b"port: 5671" not in disabled
@@ -158,7 +160,9 @@ def test_rabbit_dispatch_is_production_worker_only() -> None:
     policy = ("NetworkPolicy", "spi-triage")
     assert paused_docs[policy]["spec"] == docs[policy]["spec"]
     for flag in ("postgresEnabled", "durableWaitEnabled"):
-        failed = subprocess.run([*base, "--set", flag + "=false"], capture_output=True, check=False)
+        failed = subprocess.run(
+            [*base, "--set", flag + "=false,botTransport=http"], capture_output=True, check=False
+        )
         assert failed.returncode != 0
         assert b"RabbitMQ dispatch requires" in failed.stderr
 
@@ -185,8 +189,10 @@ def test_bot_transport_preserves_legacy_and_isolates_the_worker() -> None:
     )
     patch = json.loads((ROOT / "tests/fixtures/spi-retarget-bot-init.json").read_text())
     assert pod["initContainers"][0] == {**patch, "image": pod["containers"][0]["image"]}
-    http = subprocess.check_output(base)
-    assert http == subprocess.check_output([*base, "--set", "botTransport=http"])
+    http = subprocess.check_output([*base, "--set", "botTransport=http"])
+    assert subprocess.check_output(base) == subprocess.check_output(
+        [*base, "--set", "botTransport=paused"]
+    )
     assert b"retarget-bot" not in http and b"spi-bot-api" in http
     assert b"require-bot-transport" in http and b"bot-spi" not in http
     for mode in ("amqp", "paused", "drain"):
