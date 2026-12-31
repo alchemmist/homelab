@@ -50,6 +50,7 @@ ownership:
 	uv run --locked python -m ci.check_infrastructure_contracts
 	uv run --locked python scripts/build-authentik-pgadmin.py --check
 	uv run --locked python -m ci.check_source_pointers
+	uv run --locked python -m ci.check_argo_ownership
 	uv run --locked python -m ci.check_operational_entrypoints
 	uv run --locked python -m ci.check_vendor_contracts
 	uv run --locked python -m ci.check_alert_graphs
@@ -63,6 +64,7 @@ ownership:
 	  tests/medium/n8n/test_n8n_failure_alerts.py \
 	  tests/fast/test_operational_entrypoints.py \
 	  tests/fast/test_source_pointers.py \
+	  tests/fast/test_argo_ownership.py \
 	  tests/fast/test_vendor_contracts.py
 
 docs-language:
