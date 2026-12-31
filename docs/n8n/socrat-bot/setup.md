@@ -1,10 +1,8 @@
 # Socrat alerts to Telegram
 
-The workflow receives one Alertmanager group and posts each alert on its own to `https://bot.socrat.alchemmist.xyz/api/v1/messages` as `{chat_id, alert}` with `status`, `labels`, and `annotations`. The bot renders the card, chooses links, and adds Mute 15m, Mute 30m, and Mute 1h. n8n does not build URLs.
+The [AMQP cutover and recovery procedure](../bot-publishers.md) is staged only. `docs/n8n/socrat-bot/workflow.json` and the SPI mirror describe the same original `Socrat Alerts` workflow after cutover, not a second ingress. HTTP rollback source is `scripts/n8n/rollback/alerts.json`; it uses a dedicated `Socrat bot alerts` Header Auth credential (`Authorization: Bearer …`) at `/api/v1/messages`. Do not import templates unbound or change an active incident's transport.
 
-JSON: `docs/n8n/socrat-bot/workflow.json`. Chart and addresses: `docs/socrat-bot/operations.md`.
-
-Live workflow name: `Socrat Alerts` (active). The public API template requires a dedicated `Socrat bot alerts` credential (`httpHeaderAuth`, header `Authorization`, value `Bearer <token>` including the literal `Bearer ` prefix; a raw token will not authenticate). Importing a template does not migrate the active workflow. That value is not in Git. `ownerChatId` in the code node is `891074228`.
+The dedicated `bot-alerts` publisher sends each `{chat_id, alert}` to the bot with owner `891074228`. The bot renders each card and chooses links, graphs, controls and recipients. Chart and addresses: [operations](../../socrat-bot/operations.md).
 
 Alertmanager receiver `socrat-bot` posts to `https://n8n.socrat.alchemmist.xyz/webhook/socrat-alerts` with `send_resolved: true`. The bot token never goes into Grafana.
 
@@ -12,12 +10,7 @@ A repeat of the same object edits the existing Telegram message. A resolved aler
 
 ## Authenticated durable SPI handoff
 
-The original workflow ID is preserved. `Alertmanager Webhook` is now native
-`CUSTOM.socratAlertWebhook`, using encrypted `socratAlertIngress` and worker Header
-Auth credentials. It validates bearer auth, excludes request headers from execution
-data, sanitizes the alert group and durably queues SPI before HTTP acknowledgment.
-If queuing fails, HTTP503 requests sender retry while sanitized Telegram processing
-still runs. Repeated deliveries edit the existing card and do not duplicate SPI jobs.
+`CUSTOM.socratAmqpAlertWebhook` uses encrypted `socratAlertIngress`, worker Header Auth and `socratBotPublisher` references. It authenticates and sanitizes the group before parallel admission to SPI and the alert ledger. HTTP 503 requests upstream retry when either fails; independent durable identities absorb repeats. Only the admission count enters execution data. The publisher records and forwards eventual card receipts to SPI. The rollback-only `CUSTOM.socratAlertWebhook` uses the original downstream send and receipt nodes instead.
 
 Grafana contact points and Alertmanager use an independent ingress bearer Secret;
 Alertmanager mounts `spi-alert-ingress` via a credentials_file, never inline git data.

@@ -1,7 +1,7 @@
 # Native n8n workflow failure notifications
 
-Source: `workflow-failure-alerts.json`; operator sync:
-`scripts/n8n/sync_failure_alerts.py` (default read-only plan, explicit `--apply`).
+Staged AMQP source: `workflow-failure-alerts.json`; [cutover and rollback](bot-publishers.md). Operator enrollment:
+`scripts/n8n/sync_failure_alerts.py` (default read-only plan, explicit `--apply --transport amqp|http --credential-id ID` after the reviewed handler is installed).
 This is a native Error Trigger workflow, NOT a Prometheus error-count threshold.
 The six current business workflows are enrolled through `settings.errorWorkflow`.
 No business graph, credential reference, application static data, execution history
@@ -13,12 +13,7 @@ instance-wide automatic default. Run the plan/sync after provisioning new ones.
 
 ## Delivery and privacy
 
-`Workflow Failed → Prepare Safe Notification → Send Failure Alert` posts directly
-to existing Socrat bot `/v1/messages` using the existing encrypted `httpHeaderAuth`
-credential reference from Socrat Alerts. It does NOT call the Socrat Alerts
-webhook, queue SPI analysis or depend on the failing workflow's credentials.
-A Socrat Alerts failure can therefore be reported without recursively invoking it.
-No separate Telegram bot token, model call or workflow-error credential is created.
+`Workflow Failed → Prepare Safe Notification → Send Failure Alert` admits only safe metadata to the dedicated `bot-failures` ledger with its own encrypted `X-Publisher-Token` Header Auth reference. It does NOT call the Socrat Alerts webhook, queue SPI analysis, share another publisher's grant or depend on the failing workflow's credentials. The pre-cutover scoped bot HTTP template in `scripts/n8n/rollback/failures.json` uses a separate `Authorization: Bearer …` credential. Never enable both.
 
 The English notification includes workflow name, original execution ID, failed
 node if available and a fixed-origin authenticated execution link. It never
@@ -32,8 +27,7 @@ Native n8n necessarily hands its private error payload to Error Trigger. The
 handler disables success/error/manual execution-body retention and execution
 progress saving; that is not a guarantee against transient storage on a crash.
 Raw original failure details remain behind the existing n8n SSO, not in Telegram.
-Transport retries are disabled: a timeout can be an ambiguous successful send;
-no exactly-once delivery or acknowledgement is claimed.
+The AMQP template retries only idempotent local admission, never an alternate transport. The publisher retries the original immutable bytes until expiry. HTTP rollback does not retry an ambiguous send. Neither path promises exactly-once Telegram delivery.
 
 ## Runtime semantics and limits
 

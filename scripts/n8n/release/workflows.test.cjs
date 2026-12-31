@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { prepare, build } = require("./workflows.cjs");
-const config = { chat: 1, control: {}, bot: {}, station: {} };
+const config = { transport: "amqp", chat: 1, control: {}, bot: {}, station: {} };
 const input = {
   phase: "fix",
   run: 52156580618,
@@ -75,4 +75,10 @@ test("blocked alerts update the original card without voice or session launch", 
       )(() => ({ first: () => ({ json: data }) })),
       [],
     );
+});
+test("incident routing is exclusive and has no implicit transport", () => {
+  const url = transport => build({ ...config, transport })[1].nodes[2].parameters.url;
+  assert.equal(url("amqp"), "http://bot-alerts.automation.svc:8080/monori");
+  assert.match(url("http"), /^https:\/\/bot\./);
+  assert.throws(() => url(undefined));
 });
