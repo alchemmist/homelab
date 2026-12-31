@@ -1,5 +1,5 @@
 ---
-botChannels: [bot-wishlist]
+botChannels: [bot-wishlist, bot-spi]
 wishlistNotifications: true
 databaseSecret: socrat-bot-pg-common
 publicApiEnabled: true
