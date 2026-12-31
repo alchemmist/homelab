@@ -3,7 +3,8 @@
   "nodes": [
     {
       "parameters": {
-        "path": "socrat-alerts"
+        "path": "socrat-alerts",
+        "publishBotAlerts": false
       },
       "id": "c0ffee00-0001-4000-8000-000000000001",
       "name": "Alertmanager Webhook",

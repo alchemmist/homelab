@@ -358,7 +358,7 @@ def test_production_publishers_require_pinned_dedicated_storage() -> None:
     ]
     values = yaml.safe_dump(helm["valuesObject"])
     rendered = subprocess.check_output(cmd, input=values, text=True)
-    assert "SocratAmqpAlertWebhook" not in rendered
+    assert "SocratAmqpAlertWebhook" in rendered
     docs = [o for o in yaml.safe_load_all(rendered) if o]
     volumes = set()
     for lane in (ALERTS, FAILURES):

@@ -16,7 +16,7 @@ spec:
       releaseName: n8n
       valuesObject:
         botPublishers:
-          extensions: false
+          extensions: true
           bot-alerts:
             enabled: true
             run: false
