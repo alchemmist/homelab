@@ -1,8 +1,13 @@
-FROM python:3.13-alpine@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8 AS assets
+FROM python:3.13-alpine@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8 AS base
+RUN apk add --no-cache \
+    'busybox>=1.37.0-r35' 'busybox-binsh>=1.37.0-r35' 'ssl_client>=1.37.0-r35' \
+    'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' 'sqlite-libs>=3.54.1-r2' 'zlib>=1.4-r0'
+
+FROM base AS assets
 COPY build/ /build/
 RUN python /build/fetch_assets.py /downloads
 
-FROM python:3.13-alpine@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8 AS runtime
+FROM base AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 RAYON_NUM_THREADS=1 PYTHONPATH=/app
 COPY --from=assets /downloads/ /opt/spi-tokenizer/
 COPY build/LICENSE-2.0.txt /opt/spi-tokenizer/LICENSE-2.0.txt
@@ -40,3 +45,6 @@ WORKDIR /workspace
 CMD ["python", "-B", "scripts/test_all.py"]
 
 FROM runtime AS release
+USER 0
+RUN python -m pip uninstall --yes pip
+USER 10001:10001
