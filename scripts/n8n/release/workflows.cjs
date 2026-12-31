@@ -9,7 +9,7 @@ const template = (name) =>
     ),
   );
 
-function prepare(input) {
+function prepare(input, config) {
   const { phase, run, started, pr } = input;
   const reasons = {
     infrastructure:
@@ -33,11 +33,33 @@ function prepare(input) {
   ) {
     throw new Error("Invalid release event");
   }
-  return { phase, run };
+  const repo = "https://github.com/alchemmist/monori";
+  const url = `${repo}/actions/runs/${run}`;
+  const link = pr ? `${repo}/pull/${pr}` : "";
+  const reason = blocked ? `${reasons[input.reason]} — ${repo}/issues/852` : "";
+  const alert = {
+    status: "firing",
+    fingerprint: `monori-release-${run}`,
+    startsAt: new Date(started).toISOString(),
+    generatorURL: url,
+    labels: {
+      alertname: `MonoriReleaseFailed-${run}`,
+      component: "release",
+      namespace: "monori",
+      severity: "critical",
+    },
+    annotations: {
+      summary: ["🔴 Monori release failed", reason, url, link]
+        .filter(Boolean)
+        .join("\n"),
+      description: [reason, url, link].filter(Boolean).join("\n"),
+    },
+  };
+  return { phase, run, message: { chat_id: config.chat, alert } };
 }
 
 function build(config) {
-  for (const key of config.clockOnly ? ["control"] : ["control", "station"]) {
+  for (const key of config.clockOnly ? ["control"] : ["control", "station", "bot", "chat"]) {
     if (!config[key]) throw new Error(`Missing ${key}`);
   }
   const credential = (key, type = "httpHeaderAuth") => ({
@@ -127,7 +149,7 @@ function build(config) {
     [
       make("Receive", "executeWorkflowTrigger", 1, {}),
       make("Prepare", "code", 2, {
-        jsCode: `if ($input.first().json.idle===true) return [];return [{json:(${prepare.toString()})($input.first().json)}];`,
+        jsCode: `if ($input.first().json.idle===true) return [];return [{json:(${prepare.toString()})($input.first().json,${JSON.stringify({chat:config.chat})})}];`,
       }),
       make("First failure only", "code", 2, {
         jsCode: `const {run,phase}=$('Prepare').first().json;return phase==='fix' ? [{json:{command:{run,phase}}}] : [];`,
@@ -197,6 +219,17 @@ function build(config) {
       [{ node: "Verify Canvas profile and journal", type: "main", index: 0 }],
     ],
   };
+  const publisher = post(
+    "Publish release alert",
+    "http://bot-alerts.automation.svc:8080/monori",
+    "={{ JSON.stringify($json.message) }}",
+    "bot",
+  );
+  publisher.disabled = true;
+  publisher.position = [720, 540];
+  publisher.onError = "continueRegularOutput";
+  child.nodes.push(publisher);
+  child.connections.Prepare.main[0].push({node: publisher.name, type: "main", index: 0});
   child.settings.saveDataSuccessExecution = "all";
   child.settings.saveDataErrorExecution = "all";
   return [tick, child];

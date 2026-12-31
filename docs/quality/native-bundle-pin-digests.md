@@ -334,3 +334,7 @@ requests cancellation or a bounded publish retry for eligible runs. Only the
 release bridge and publisher sources. Reverting those two fields restores the
 previous render exactly, including all public routes, TLS, OIDC settings,
 network policies and RBAC.
+
+### Wishlist-only bot responder and paused alert intake
+
+The bot render changed from `b09b479e` to `2857e923` only in the bot Deployment and its AMQP PrometheusRule. The only projected channel is `bot-wishlist`; alert responder mounts and enabled-channel checks were removed. All Services, selectors and ingress paths are unchanged. The n8n extension is loaded with both AMQP publisher replica counts and admission settings off.
