@@ -314,15 +314,14 @@ def test_render_and_workflow_parity() -> None:
         "--set",
         "botPublishers.bot-alerts.enabled=true,botPublishers.bot-failures.enabled=true",
     ]
-    assert subprocess.run(cmd, capture_output=True, check=False).returncode
-    rendered = subprocess.check_output(
-        [
-            *cmd,
-            "--set",
-            "botPublishers.extensions=true,botPublishers.imageDigest=sha256:" + "a" * 64,
-        ],
+    unpinned = subprocess.run(
+        [*cmd, "--set-string", "botPublishers.imageDigest="],
+        capture_output=True,
+        check=False,
         text=True,
     )
+    assert unpinned.returncode and "pin reviewed publisher digest" in unpinned.stderr
+    rendered = subprocess.check_output([*cmd, "--set", "botPublishers.extensions=true"], text=True)
     docs = [o for o in yaml.safe_load_all(rendered) if o]
     for lane, other in ((ALERTS, FAILURES), (FAILURES, ALERTS)):
         [deploy] = [o for o in docs if o["kind"] == "Deployment" and o["metadata"]["name"] == lane]
