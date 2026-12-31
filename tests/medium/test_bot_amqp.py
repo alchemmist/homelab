@@ -98,7 +98,7 @@ def rules(*args: str) -> dict[str, object]:
 
 
 def test_disabled_channels_do_not_require_consumers_or_grants() -> None:
-    off = rules()
+    off = rules("--set-json", "botChannels=[]")
     assert "ConsumerDown" not in str(off) and "GrantUnavailable" not in str(off)
     assert "UnexpectedConsumer" in str(off)
     assert "socrat_amqp_quarantined" in str(off)

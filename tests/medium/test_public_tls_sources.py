@@ -247,7 +247,7 @@ def _release_tls_objects(app: str) -> Iterator[tuple[str, dict[str, object]]]:
             )
             continue
         helm = _map(source.get("helm", {}))
-        assert set(helm) <= {"releaseName", "parameters", "valueFiles"}
+        assert set(helm) <= {"releaseName", "parameters", "valueFiles", "valuesObject"}
         args = ["helm", "template", cast("str", helm.get("releaseName", app)), str(chart), "-n", ns]
         if chart.name == "rancher":
             defaults = _map(
@@ -262,8 +262,13 @@ def _release_tls_objects(app: str) -> Iterator[tuple[str, dict[str, object]]]:
         for file_entry in _objects(helm.get("valueFiles", [])):
             file = _helm_file_arg(sources, repo, ROOT, chart, file_entry)
             args.extend(["-f", str(file)])
+        values = None
+        if "valuesObject" in helm:
+            assert isinstance(helm["valuesObject"], dict)
+            values = yaml.safe_dump(helm["valuesObject"])
+            args.extend(["-f", "-"])
         args.extend(_helm_parameter_args(_objects(helm.get("parameters", []))))
-        for doc in yaml.safe_load_all(subprocess.check_output(args, text=True)):
+        for doc in yaml.safe_load_all(subprocess.check_output(args, input=values, text=True)):
             if not doc:
                 continue
             d = _map(doc)
