@@ -21,11 +21,19 @@ def render() -> "dict[str, object]":
     """
     values = {
         "botPublishers": {
-            lane: {"enabled": True, "run": True, "admit": False, "volumeName": volume}
-            for lane, volume in {
-                "bot-alerts": "pvc-86006375-12a3-41a7-840e-f0eba14d7e57",
-                "bot-failures": "pvc-a973df90-9b3d-4604-9687-9befc4c71417",
-            }.items()
+            "extensions": True,
+            "bot-alerts": {
+                "enabled": True,
+                "run": True,
+                "admit": True,
+                "volumeName": "pvc-86006375-12a3-41a7-840e-f0eba14d7e57",
+            },
+            "bot-failures": {
+                "enabled": True,
+                "run": True,
+                "admit": True,
+                "volumeName": "pvc-a973df90-9b3d-4604-9687-9befc4c71417",
+            },
         }
     }
     app = yaml.safe_load((ROOT / "deploy/argocd/apps/n8n.yaml").read_text())["spec"]
@@ -69,7 +77,7 @@ def render() -> "dict[str, object]":
     )
     if (
         hashlib.sha256(json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        != "3637607d4135442166b4c5506fe5c5d2ba533815b8e2effea0413254fca0e427"
+        != "91c63d74f93bbcd1fed0251d2b80f024769ff3e91ee1cbcb7640b01480f84947"
     ):
         raise ValueError(DRIFT)
     routers = {"n8n-password-deny": n8n_password_deny()}
