@@ -1,6 +1,5 @@
 {{- $active := include "rabbitmq.active" . | fromJson }}
 {{- $tiers := $active.tiers }}
-{{- $tenants := $active.tenants }}
 {{- if $tiers }}
 ---
 apiVersion: monitoring.coreos.com/v1
@@ -13,6 +12,18 @@ spec:
   groups:
     - name: socrat.rabbitmq
       rules:
+        {{- range $active.targets }}
+        {{- $job := printf "deliver-socrat-rabbitmq-%s" .name }}
+        - alert: RabbitMQDeliveryStale
+          expr: >-
+            absent(kube_cronjob_status_last_successful_time{namespace="rabbitmq",cronjob="{{ $job }}"})
+            or time() - max by (namespace, cronjob) (
+              kube_cronjob_status_last_successful_time{namespace="rabbitmq",cronjob="{{ $job }}"}
+            ) > 600
+          for: 10m
+          labels: {severity: warning, rabbitmq_tier: {{ default "shared" .tier }}, cronjob: {{ $job }}}
+          annotations: {summary: "Check {{ $job }} before rotating RabbitMQ trust or credentials"}
+        {{- end }}
         {{- range $tier, $cfg := $tiers }}
         - alert: RabbitMQClusterDown
           expr: >-
