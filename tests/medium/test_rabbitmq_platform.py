@@ -697,3 +697,24 @@ def test_responder_job_name_limit() -> None:
     render(
         "--set", "tenants[7].name=bot-incident-alerts", reject="delivery CronJob name exceeds 52"
     )
+
+
+def test_bot_transport_requires_pod_network() -> None:
+    """Prevent a relay rollback from stranding active AMQP consumers."""
+    result = subprocess.run(
+        [
+            "helm",
+            "template",
+            "socrat-bot",
+            "charts/socrat-bot",
+            "--set",
+            "telegramRelay.routeBot=false,botChannels={bot-spi}",
+        ],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode != 0
+    assert "botChannels requires telegramRelay.routeBot" in result.stderr
