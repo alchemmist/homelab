@@ -42,6 +42,7 @@ def rows(value: object) -> list[Doc]:
 BRANCH = "release-fix-"
 JOURNAL = "issues/852"
 CLOCK = "issues/853"
+MAX_PUBLISH_ATTEMPTS = 3
 CONTROL_PORT = 8091
 AGENT_PORT = 8092
 LOCK = threading.Lock()
@@ -100,6 +101,54 @@ def save(state: Doc) -> None:
     api(JOURNAL, {"body": json.dumps(state)}, "PATCH")
 
 
+def clock_control(run: Doc) -> Doc | None:
+    """Ask the protected executor to recheck one specific main run and attempt."""
+    if run.get("head_branch") != "main" or run.get("event") not in (
+        "repository_dispatch",
+        "workflow_dispatch",
+    ):
+        return None
+    active = run["status"] == "in_progress" and run["run_attempt"] == 1
+    failed = run["status"] == "completed" and run["conclusion"] == "failure"
+    if not active and not (failed and cast("int", run["run_attempt"]) < MAX_PUBLISH_ATTEMPTS):
+        return None
+    jobs = release_jobs(cast("int", run["id"]))
+    results = {str(job["name"]): job["conclusion"] for job in jobs}
+    if results.get("Admission: admitted") != "success":
+        return None
+    failures = [
+        job
+        for job in jobs
+        if job["conclusion"]
+        in ("failure", "timed_out", "startup_failure", "action_required", "stale")
+    ]
+    if active and failures and results.get("qg-verified") != "success":
+        operation = "cancel"
+    elif (
+        failed
+        and results.get("qg-verified") == results.get("candidate") == "success"
+        and len(failures) == 1
+        and failures[0]["name"] == "publish"
+        and failures[0]["conclusion"] in ("failure", "timed_out")
+        and failures[0]["run_attempt"] == run["run_attempt"]
+    ):
+        operation = "retry-publish"
+    else:
+        return None
+    payload = {
+        "operation": operation,
+        "run": run["id"],
+        "attempt": run["run_attempt"],
+        "sha": run["head_sha"],
+    }
+    api(
+        "dispatches",
+        {"event_type": "monori-release-control", "client_payload": payload},
+        "POST",
+    )
+    return {"idle": True, "reason": operation, "run": run["id"]}
+
+
 def release_clock() -> Doc:
     """Only read main after proving all Release runs terminal, including timer waits."""
     page_size = 100
@@ -108,11 +157,15 @@ def release_clock() -> Doc:
     runs = rows(page["workflow_runs"])
     for run in runs:
         if run["status"] != "completed":
+            if run is runs[0] and (control_request := clock_control(run)):
+                return control_request
             return {"idle": True, "reason": "active", "run": run["id"]}
     if len(runs) == page_size:
         for status in ("requested", "pending", "queued", "waiting", "in_progress"):
             if api(path + "&status=" + status)["total_count"] != 0:
                 return {"idle": True, "reason": "active"}
+    if runs and (control_request := clock_control(runs[0])):
+        return control_request
     return request_release(path, runs)
 
 
@@ -124,7 +177,10 @@ def request_release(path: str, runs: list[Doc]) -> Doc:
     if any(r["head_sha"] == sha and r["conclusion"] != "skipped" for r in runs):
         return {"idle": True, "reason": "already-attempted"}
     clock = api(CLOCK)
-    check(clock["title"] == "Release clock heartbeat" and clock["state"] == "open")
+    check(
+        clock["title"] in ("Release clock heartbeat", "Release dashboard")
+        and clock["state"] == "open"
+    )
     text = f"Release dispatch accepted for main {sha}."
     if clock["body"] == text:
         return {"idle": True, "reason": "already-requested"}
@@ -558,9 +614,9 @@ def tick(s: Doc) -> Doc:
     return {k: v for k, v in s.items() if k in ("phase", "run", "started", "pr", "voice")}
 
 
-def incident_failures(run: int) -> list[Doc]:
+def release_jobs(run: int) -> list[Doc]:
     """Require complete, consistently sized pages before classifying a cancellation."""
-    failures: list[Doc] = []
+    jobs: list[Doc] = []
     total = None
     for page in range(1, 11):
         data = api(f"actions/runs/{run}/jobs?per_page=100&page={page}")
@@ -568,11 +624,16 @@ def incident_failures(run: int) -> list[Doc]:
             total = cast("int", data["total_count"])
         batch = rows(data["jobs"])
         check(data["total_count"] == total and len(batch) == min(100, total - (page - 1) * 100))
-        failures.extend(job for job in batch if job["conclusion"] == "failure")
+        jobs.extend(batch)
         if total <= page * 100:
-            return failures
+            return jobs
     msg = "Release job limit exceeded"
     raise ValueError(msg)
+
+
+def incident_failures(run: int) -> list[Doc]:
+    """Select failed jobs for the parked incident handler."""
+    return [job for job in release_jobs(run) if job["conclusion"] == "failure"]
 
 
 def incident() -> Doc:

@@ -1,18 +1,22 @@
 # Monori release automation
 
 `Monori release clock` calls `/clock` every five minutes. It checks GitHub
-Release runs before reading main. While a run is queued, active or waiting
-for an environment it does nothing, even when several commits land. On an
+Release runs before reading main. During verification it inspects all job pages and requests cancellation only for a
+failed check. After a successful graph and candidate, a failed `publish` alone
+requests a rerun of that job and its dependents (two retries maximum). The same
+clock sends `monori-release-control` with the run ID, attempt and SHA. Monori's
+protected executor rechecks current state before acting. A queued or waiting
+release, an operator cancellation and deployment failures cannot trigger a retry. On an
 idle tick it sends a `monori-release` repository dispatch for the latest
 unattempted main. Only after GitHub accepts the dispatch does it write a
 receipt to #853 for deduplication while Actions indexes the run. Editing
 issues does not trigger Release. No Actions write permission is needed. GitHub
 pins its event SHA and verifies main still contains it; later pushes do not
-replace or cancel it. A failed or cancelled SHA requires an explicit manual
+replace or cancel it. Other failed or cancelled SHAs require an explicit manual
 retry or a new candidate. There is no separate watchdog or train workflow.
 
 Install only the clock with `python3 scripts/n8n/release/install.py 7ABuDt86hgzrEh7d`
-after comparing live nodes, connections and settings. Do not edit the heartbeat or close #852 or #853. To pause new
+after comparing live nodes, connections and settings. Keep the Release dashboard #853 open. The former #852 journal is retired. To pause new
 admissions deactivate the clock; to stop a rollout cancel its Release run.
 
 The clock ends after response validation. It does not call `/incident`,
