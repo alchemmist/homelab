@@ -1,5 +1,6 @@
 """Local-only HTTP/Helm checks; never calls live cluster or inference."""
 
+import json
 import subprocess
 import sys
 import unittest
@@ -174,10 +175,18 @@ def test_bot_transport_preserves_legacy_and_isolates_the_worker() -> None:
         "-f",
         str(ROOT / "deploy/spi-triage/values.yaml"),
     ]
-    legacy = subprocess.check_output(base)
+    legacy = subprocess.check_output([*base, "--set", "botTransport=legacy"])
     assert b"retarget-bot" in legacy and b"spi-bot-api" in legacy
     assert b"SPI_BOT_TRANSPORT" not in legacy and b"bot-spi" not in legacy
-    http = subprocess.check_output([*base, "--set", "botTransport=http"])
+    pod = next(
+        doc["spec"]["template"]["spec"]
+        for doc in yaml.safe_load_all(legacy)
+        if doc and doc["kind"] == "Deployment" and doc["metadata"]["name"] == "spi-triage"
+    )
+    patch = json.loads((ROOT / "tests/fixtures/spi-retarget-bot-init.json").read_text())
+    assert pod["initContainers"][0] == {**patch, "image": pod["containers"][0]["image"]}
+    http = subprocess.check_output(base)
+    assert http == subprocess.check_output([*base, "--set", "botTransport=http"])
     assert b"retarget-bot" not in http and b"spi-bot-api" in http
     assert b"require-bot-transport" in http and b"bot-spi" not in http
     for mode in ("amqp", "paused", "drain"):
