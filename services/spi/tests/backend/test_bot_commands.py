@@ -154,6 +154,66 @@ class BotCommandTests(unittest.TestCase):
         with pytest.raises(ValueError, match="RECONCILIATION_REQUIRED"):
             Delivery(self.store, "unused", mode="http", enabled=True)
 
+    def test_http_handoff_quarantines_only_unresolved_edits(self) -> None:
+        """Lease age, restart and a later revision cannot authorize a second transport."""
+        errors = [
+            "COPIES_PENDING",
+            "DELIVERY_UNKNOWN",
+            "BOT_HTTP_ERROR",
+            "CARD_NOT_READY",
+        ]
+        episodes = [str(index) * 64 for index in range(len(errors) + 1)]
+        with self.store.db() as db:
+            for index, episode in enumerate(episodes):
+                db.execute(
+                    "INSERT INTO spi_links(episode,event_key,revision,url,attempts,"
+                    "error,lease,owner) "
+                    "VALUES(?, 'job', 1, ?, 1, ?, ?, ?)",
+                    (
+                        episode,
+                        URL,
+                        errors[index] if index < len(errors) else None,
+                        1 if index == len(errors) else 0,
+                        "expired" if index == len(errors) else None,
+                    ),
+                )
+        for episode in episodes:
+            card = {**CARD, "episode": episode, "key": "incident/spi/" + episode}
+            assert self.delivery.receipt({"episode": episode}, card)
+        before = [self.delivery.links.snapshot(episode) for episode in episodes]
+        Delivery(self.store, "", enabled=True, mode="paused")
+        self.restart()
+        assert before == [self.delivery.links.snapshot(episode) for episode in episodes]
+        with self.store.read_db() as db:
+            held = db.execute(
+                "SELECT episode FROM spi_bot_commands WHERE state='held' AND outcome='http_review' "
+                "AND attempts=0 AND request IS NULL ORDER BY episode"
+            ).fetchall()
+        assert [row[0] for row in held] == episodes
+        assert self.commands.prepare("drain") is None
+        self.delivery.links.record_primary_publication(
+            "new",
+            episodes[0],
+            2,
+            {"role": "primary", "kind": "issue", "issue_number": 1, "html_url": URL},
+        )
+        _, raw = self.prepare()
+        assert json.loads(raw)["payload"]["query"]["episode"] == EPISODE
+        assert self.commands.prepare("amqp") is None
+        with pytest.raises(ValueError, match="RECONCILIATION_REQUIRED"):
+            Delivery(self.store, "unused", mode="http", enabled=True)
+
+    def test_http_receipt_wait_is_not_a_submission(self) -> None:
+        """Unsent desired work retains its original due time and discovery path."""
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE spi_links SET attempts=4,error='WAIT_RECEIPT',available=? WHERE episode=?",
+                (self.now + 60, EPISODE),
+            )
+        self.restart()
+        assert json.loads(self.prepare()[1])["op"] == "listCards"
+        assert self.link()["available"] == self.now + 60
+
     def test_terminal_uncertainty_never_mints_new_identity(self) -> None:
         """An ambiguous Telegram outcome blocks even a later desired revision."""
         self.delivery.receipt({"episode": EPISODE}, CARD)
@@ -217,6 +277,7 @@ class BotCommandTests(unittest.TestCase):
         third, _ = self.prepare()
         assert self.commands.accept(third, result(third, {**SUCCESS, "pending": [extra]}))
         assert self.link()["error"] == "COPIES_PENDING"
+        self.restart()
         self.now += 3600
         next_id, _ = self.prepare()
         assert next_id != third

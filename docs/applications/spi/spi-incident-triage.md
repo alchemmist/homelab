@@ -10,6 +10,48 @@ The SPI worker currently needs **only** `listCards` (all statuses by immutable e
 4. **Recovery.** Each episode has at most one open or held command. The SPI ledger commits compact UTF-8 bytes, UUID, UTC issue/expiry and retry schedule before mandatory persistent `events` / `work` publication. A confirm is not success. Missing replies retry unchanged with jittered backoff up to the one-hour deadline. ACK only after the terminal digest and business effects commit; malformed, unknown or conflicting results are rejected without requeue. A link needs the same desired revision, URL, immutable identity, all expected copies in `updated` and empty `pending`. Empty lookups, partial-copy convergence and six-hour reassertion are distinct later checks, never transport retries. Completed commands discard request bodies and retain receipt digests for eight days of AMQP operation. Expiry, late results, invalid intents and bot errors hold the episode for operator review. Treat held requests and backups as sensitive. Review aggregate counts only, e.g. `SELECT state,op,outcome,count(*) FROM spi_bot_commands GROUP BY state,op,outcome;`. For a hold, pause, reconcile IDs privately against bot inbox/outbox, grants, audit, revision and actual Telegram copy receipts. Preserve evidence and obtain explicit approval for any repair; never reset IDs, clear holds blindly or log payloads.
 5. **Rollback.** Pause first. Under approval `botTransport: drain` allows only already-durable IDs to be sent/replayed before expiry and consumes results; it allocates no new commands. Reconcile held, late, partial and uncertain effects before proceeding. Require zero open/held rows, no ambiguous links, drained work/results and responder outbox, accounted dead letters and no in-flight calls. Return to `paused`, check again, then select native `http` only for new work. The new worker refuses enabled HTTP while pending or held rows exist. Retain the ledger and topology, then coordinate channel removal and grant revocation. An image rollback also requires restoring `legacy` and the previous SHA/digest together **after** reconciliation: old images lack the ledger guard. Never purge queues, replay a command via HTTP or downgrade with outstanding work.
 
+### Existing work at the bot handoff
+
+Keep the same PostgreSQL database and graph PVC. Do **not** export jobs to the
+bot queue, rebuild them from n8n history, reset attempts or replay terminal
+failures. The bot switch changes only how the worker discovers and decorates
+cards. The worker replacement still requires the idle gate below. A falling
+queue count can mean dead jobs, not delivered reports: check failure classes,
+including full catalog anchors and ambiguous GitHub writes, separately.
+
+Before the first AMQP-mode startup, use a short read-only PostgreSQL transaction
+on `spi_triage` to estimate the review set on the legacy worker:
+
+```sql
+BEGIN READ ONLY;
+SET LOCAL statement_timeout = '5s';
+SELECT count(*) FILTER (WHERE state <> 'applied') AS outstanding,
+       count(*) FILTER (WHERE owner IS NOT NULL OR lease <> 0) AS leased_or_stale,
+       count(*) FILTER (WHERE owner IS NOT NULL OR lease <> 0 OR
+         (state <> 'applied' AND NOT ((attempts = 0 AND error IS NULL) OR
+           coalesce(error, '') IN ('WAIT_RECEIPT', 'WAIT_IMMUTABLE_RECEIPT')))) AS review
+FROM public.spi_links;
+COMMIT;
+```
+
+A nonzero review set blocks automatic cutover. Recheck after the old HTTP
+process stops; an expired lease or a zero-copy response does not prove that no
+edit happened. Require an independent verified dump, operator approval for
+quarantine and private reconciliation against the bot's current generation,
+exact recipient/message copies, revision, URL and delivery receipts. Desired
+state alone is insufficient. Leave unresolved episodes held and stay paused;
+never mark an episode applied or clear holds to manufacture an idle window.
+
+The staged worker adds a second guard. At startup in `paused`, `drain` or
+`amqp`, it records one unsendable `held` / `http_review` entry for each
+unresolved legacy edit, without changing the existing link, retry schedule or
+receipts. These local markers have zero attempts and no request body. They
+block both a new command for that episode and a return to HTTP. They are not
+bot inbox IDs. Unsubmitted work and receipt waits remain in place. A partial
+AMQP receipt carries a transport marker so its scheduled convergence survives
+restart. Existing open and held IDs are never replaced. Verify the aggregate
+ledger counts after startup and resolve holds only under separate review.
+
 ## RabbitMQ Common migration
 
 [Issue #1059](https://github.com/alchemmist/homelab/issues/1059) tracks the transition. The deployed worker uses PostgreSQL (`spi_triage`) for jobs, durable wait ownership, dispatch reservations and receipts. SQLite is the fallback in the source, not a migration source for this rollout. The worker still mounts `spi-triage-socrat5` at `/data/graphs` for private PNG and observation-time checkpoints. Existing references must survive a pod replacement.

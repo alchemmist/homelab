@@ -55,6 +55,25 @@ def initialize(db: sqlite3.Connection) -> None:
         """)
 
 
+def fence_http(db: sqlite3.Connection) -> None:
+    """Keep possibly submitted HTTP edits out of AMQP, even after a lease expires."""
+    rows = db.execute(
+        "SELECT l.episode FROM spi_links l WHERE (l.owner IS NOT NULL OR l.lease!=0 OR "
+        "(l.state!='applied' AND NOT ("
+        "(l.attempts=0 AND l.error IS NULL) OR "
+        "coalesce(l.error,'') IN ('WAIT_RECEIPT','WAIT_IMMUTABLE_RECEIPT','BOT_AMQP_PENDING') OR "
+        "coalesce(json_extract(l.acknowledgement,'$.transport'),'')='amqp'))) "
+        "AND NOT EXISTS (SELECT 1 FROM spi_bot_commands b WHERE b.episode=l.episode "
+        "AND b.state!='done')"
+    ).fetchall()
+    now = time.time()
+    db.executemany(
+        "INSERT INTO spi_bot_commands(id,episode,op,issued,expires,available,state,outcome) "
+        "VALUES(?,?,?,?,?,?,'held','http_review')",
+        [(str(uuid.uuid4()), row[0], LINK, now, now, now) for row in rows],
+    )
+
+
 def _timestamp(value: float) -> str:
     return datetime.fromtimestamp(value, UTC).isoformat()
 
@@ -231,7 +250,12 @@ def _link(db: sqlite3.Connection, row: sqlite3.Row, data: dict[str, object], now
     if receipt["key"] != body["key"] or receipt["copies"] != expected:
         return "superseded"
     applied = not pending and all(copy in updated for copy in expected)
-    ack = {"expected": len(expected), "observed": len(updated), "verified": applied}
+    ack = {
+        "expected": len(expected),
+        "observed": len(updated),
+        "verified": applied,
+        "transport": "amqp",
+    }
     db.execute(
         "UPDATE spi_links SET state=?,available=?,acknowledgement=?,error=? WHERE episode=?",
         (
