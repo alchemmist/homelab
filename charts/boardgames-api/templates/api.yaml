@@ -47,10 +47,11 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: boardgames
+              kubernetes.io/metadata.name: postgres
           podSelector:
             matchLabels:
-              cnpg.io/cluster: boardgames-pg
+              cnpg.io/cluster: pg-common
+              cnpg.io/instanceRole: primary
       ports:
         - port: 5432
 ---

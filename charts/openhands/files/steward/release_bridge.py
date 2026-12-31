@@ -42,6 +42,7 @@ def rows(value: object) -> list[Doc]:
 BRANCH = "release-fix-"
 JOURNAL = "issues/852"
 CLOCK = "issues/853"
+MAX_PUBLISH_ATTEMPTS = 3
 CONTROL_PORT = 8091
 AGENT_PORT = 8092
 LOCK = threading.Lock()
@@ -100,30 +101,95 @@ def save(state: Doc) -> None:
     api(JOURNAL, {"body": json.dumps(state)}, "PATCH")
 
 
+def clock_control(run: Doc) -> Doc | None:
+    """Ask the protected executor to recheck one specific main run and attempt."""
+    if run.get("head_branch") != "main" or run.get("event") not in (
+        "repository_dispatch",
+        "workflow_dispatch",
+    ):
+        return None
+    active = run["status"] == "in_progress" and run["run_attempt"] == 1
+    failed = run["status"] == "completed" and run["conclusion"] == "failure"
+    if not active and not (failed and cast("int", run["run_attempt"]) < MAX_PUBLISH_ATTEMPTS):
+        return None
+    jobs = release_jobs(cast("int", run["id"]))
+    results = {str(job["name"]): job["conclusion"] for job in jobs}
+    if results.get("Admission: admitted") != "success":
+        return None
+    failures = [
+        job
+        for job in jobs
+        if job["conclusion"]
+        in ("failure", "timed_out", "startup_failure", "action_required", "stale")
+    ]
+    if active and failures and results.get("qg-verified") != "success":
+        operation = "cancel"
+    elif (
+        failed
+        and results.get("qg-verified") == results.get("candidate") == "success"
+        and len(failures) == 1
+        and failures[0]["name"] == "publish"
+        and failures[0]["conclusion"] in ("failure", "timed_out")
+        and failures[0]["run_attempt"] == run["run_attempt"]
+    ):
+        operation = "retry-publish"
+    else:
+        return None
+    payload = {
+        "operation": operation,
+        "run": run["id"],
+        "attempt": run["run_attempt"],
+        "sha": run["head_sha"],
+    }
+    api(
+        "dispatches",
+        {"event_type": "monori-release-control", "client_payload": payload},
+        "POST",
+    )
+    return {"idle": True, "reason": operation, "run": run["id"]}
+
+
 def release_clock() -> Doc:
     """Only read main after proving all Release runs terminal, including timer waits."""
-    path = "actions/workflows/github-release.yml/runs?per_page=100"
+    page_size = 100
+    path = f"actions/workflows/github-release.yml/runs?per_page={page_size}"
     page = api(path)
     runs = rows(page["workflow_runs"])
     for run in runs:
         if run["status"] != "completed":
+            if run is runs[0] and (control_request := clock_control(run)):
+                return control_request
             return {"idle": True, "reason": "active", "run": run["id"]}
-    if len(runs) == 100:
+    if len(runs) == page_size:
         for status in ("requested", "pending", "queued", "waiting", "in_progress"):
             if api(path + "&status=" + status)["total_count"] != 0:
                 return {"idle": True, "reason": "active"}
+    if runs and (control_request := clock_control(runs[0])):
+        return control_request
+    return request_release(path, runs)
+
+
+def request_release(path: str, runs: list[Doc]) -> Doc:
+    """Dispatch only an unattempted main and store a receipt after GitHub accepts it."""
     branch = api("branches/main")
     sha = str(doc(branch["commit"])["sha"])
     check(branch["protected"] is True and re.fullmatch("[0-9a-f]{40}", sha) is not None)
     if any(r["head_sha"] == sha and r["conclusion"] != "skipped" for r in runs):
         return {"idle": True, "reason": "already-attempted"}
     clock = api(CLOCK)
-    check(clock["title"] == "Release clock heartbeat" and clock["state"] == "open")
-    text = f"Socrat Release requested for main {sha}."
+    check(
+        clock["title"] in ("Release clock heartbeat", "Release dashboard")
+        and clock["state"] == "open"
+    )
+    text = f"Release dispatch accepted for main {sha}."
     if clock["body"] == text:
         return {"idle": True, "reason": "already-requested"}
+    hotfix = api("actions/workflows/hotfix.yml/runs?branch=main&per_page=100")
+    if any(item["status"] != "completed" for item in rows(hotfix["workflow_runs"])):
+        return {"idle": True, "reason": "active-hotfix"}
     if api(path)["workflow_runs"] != runs:
         return {"idle": True, "reason": "runs-changed"}
+    api("dispatches", {"event_type": "monori-release"}, "POST")
     api(CLOCK, {"body": text}, "PATCH")
     return {"idle": False, "requested": sha}
 
@@ -548,10 +614,88 @@ def tick(s: Doc) -> Doc:
     return {k: v for k, v in s.items() if k in ("phase", "run", "started", "pr", "voice")}
 
 
+def release_jobs(run: int) -> list[Doc]:
+    """Require complete, consistently sized pages before classifying a cancellation."""
+    jobs: list[Doc] = []
+    total = None
+    for page in range(1, 11):
+        data = api(f"actions/runs/{run}/jobs?per_page=100&page={page}")
+        if total is None:
+            total = cast("int", data["total_count"])
+        batch = rows(data["jobs"])
+        check(data["total_count"] == total and len(batch) == min(100, total - (page - 1) * 100))
+        jobs.extend(batch)
+        if total <= page * 100:
+            return jobs
+    msg = "Release job limit exceeded"
+    raise ValueError(msg)
+
+
+def incident_failures(run: int) -> list[Doc]:
+    """Select failed jobs for the parked incident handler."""
+    return [job for job in release_jobs(run) if job["conclusion"] == "failure"]
+
+
+def incident() -> Doc:
+    """Consume terminal Release check failures independently of admission."""
+    state = journal()
+    if "run" in state:
+        if state["phase"] == "authoring":
+            prs = rows(api("pulls?state=all&head=alchemmist:" + branch_name(state)))
+            if prs:
+                check(len(prs) == 1)
+                save({"resolved": state["run"], "published_pr": prs[0]["number"]})
+                return {"idle": True}
+        notice = tick(state)
+        if notice.get("phase") == "blocked" and journal() == state:
+            save({"resolved": state["run"], "blocked": notice["reason"]})
+        return notice
+    cursor = int(str(state.get("resolved", 0)))
+    page = api("actions/workflows/github-release.yml/runs?branch=main&per_page=100")
+    for item in rows(page["workflow_runs"]):
+        rid = int(str(item["id"]))
+        if rid <= cursor:
+            break
+        if item["status"] != "completed" or item["conclusion"] == "skipped":
+            continue
+        if item["conclusion"] == "success":
+            break
+        if item["conclusion"] not in ("failure", "cancelled", "timed_out"):
+            continue
+        check(item["path"] == ".github/workflows/github-release.yml")
+        check(doc(item["head_repository"])["full_name"] == pub.REPO)
+        failures = incident_failures(rid)
+        if not failures:
+            continue
+        if not any(
+            re.match(
+                r"^(Web |Python |Frontend |Backend |Hardcoded color|Visual regression|"
+                r"Disabled tests|Mypy|Flaky test|dev / browser)",
+                str(j["name"]),
+            )
+            for j in failures
+        ):
+            break
+        if api(f"pulls?state=all&head=alchemmist:{BRANCH}{rid}"):
+            break
+        pending: Doc = {
+            "run": rid,
+            "sha": item["head_sha"],
+            "started": item["created_at"],
+            "phase": "fix",
+        }
+        check(journal() == state)
+        save(pending)
+        return tick(pending)
+    return {"idle": True}
+
+
 def control(path: str, data: Doc) -> Doc:
     """Prevent the timer from providing prompts or choosing a GitHub operation."""
     if path == "/health":
         return {"profile": bool(profile()), "journal": isinstance(journal(), dict)}
+    if path == "/incident":
+        return incident()
     if path == "/clock":
         return release_clock()
     s = journal()
@@ -564,10 +708,10 @@ def control(path: str, data: Doc) -> Doc:
     )
     if path == "/voice":
         check(s["phase"] == "fix")
-        if s.get("voice"):
-            return {"announce": False}
-        save(dict(s, voice=True))
-        return {"announce": True}
+        announce = not s.get("voice")
+        if announce:
+            save(dict(s, voice=True))
+        return {"announce": announce}
     check(s["phase"] in ("fix", "review", "link"))
     result = launch(s) if s["phase"] != "link" else {}
     save(dict(s, phase="authoring" if s["phase"] == "fix" else "reviewing"))

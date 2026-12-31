@@ -4,6 +4,23 @@ The first phase installs `kube-prometheus-stack` in `cattle-monitoring-system`: 
 
 After the December 12 relocation, Prometheus and its cluster OTel collector run on socrat-5. The Prometheus CR specifies a 5-second scrape interval and 30-second evaluation interval. Grafana was on socrat-5; the two Alertmanager replicas were on socrat-1 and socrat-0. Recheck actual pod placement before node operations. Node-exporter runs on every node. Dashboards keep the datasource uid `prometheus`, and that datasource reads Thanos Query. Alerts are still evaluated by the local Prometheus. Rancher integration and the private Grafana gateway share this stack; they do not create a second Prometheus.
 
+### Cluster collector cost: kube-state-metrics
+
+The generator changes only the stock 5s `kube-state-metrics/0` scrape to
+10s. At 39,814 samples per scrape this avoids about 3,981 samples per second
+before export. This does not halve overall traffic. Exporter and collector
+were both on socrat-5. A short-lived object may disappear between scrapes;
+state changes may take up to 5s longer to observe. No metric family is removed.
+
+A merge alone does not reload the native sidecar. Before activation save the
+live ConfigMap privately, verify UID and resourceVersion, and compare the
+parsed candidate with `scrape.yaml`: only this interval may change. Validate
+with the deployed collector version before a collector-only maintenance action.
+Do not rerun bootstrap or restart the TSDB. Compare `count_over_time(up{job="kube-state-metrics"}[5m])`
+per target (about 30 instead of 60), scrape failures, sample counts and
+restart/OOM alerts. If coverage degrades, restore only the original interval
+after checking for concurrent changes and repeat verification.
+
 ## Control plane during a latency incident
 
 In Grafana **Nodes → Control plane · all API servers and voters**, select a

@@ -1,20 +1,37 @@
 # Monori release automation
 
 `Monori release clock` calls `/clock` every five minutes. It checks GitHub
-Release runs before reading main. While a run is queued, active or waiting
-for an environment it does nothing, even when several commits land. On an
-idle tick it requests the latest unattempted SHA through issue #853. The
-issue body deduplicates requests before Actions indexes a new run. GitHub
+Release runs before reading main. During verification it inspects all job pages and requests cancellation only for a
+failed check. After a successful graph and candidate, a failed `publish` alone
+requests a rerun of that job and its dependents (two retries maximum). The same
+clock sends `monori-release-control` with the run ID, attempt and SHA. Monori's
+protected executor rechecks current state before acting. A queued or waiting
+release, an operator cancellation and deployment failures cannot trigger a retry. On an
+idle tick it sends a `monori-release` repository dispatch for the latest
+unattempted main. Only after GitHub accepts the dispatch does it write a
+receipt to #853 for deduplication while Actions indexes the run. Editing
+issues does not trigger Release. No Actions write permission is needed. GitHub
 pins its event SHA and verifies main still contains it; later pushes do not
-replace or cancel it. A failed or cancelled SHA requires an explicit manual
+replace or cancel it. Other failed or cancelled SHAs require an explicit manual
 retry or a new candidate. There is no separate watchdog or train workflow.
 
 Install only the clock with `python3 scripts/n8n/release/install.py 7ABuDt86hgzrEh7d`
-after comparing live nodes, connections and settings. Keep the incident child
-inactive. Do not edit the heartbeat or close #852 or #853. To pause new
+after comparing live nodes, connections and settings. Keep the Release dashboard #853 open. The former #852 journal is retired. To pause new
 admissions deactivate the clock; to stop a rollout cancel its Release run.
 
-The remaining incident procedures are historical and not called by the clock.
+The clock ends after response validation. It does not call `/incident`,
+launch OpenHands or create repair PRs. Failed checks still stop the Release.
+Fix failures on main; the next eligible tick selects the updated commit.
+
+## Parked repair integration
+
+The following describes the disconnected incident handler. Only a failed code check
+in a terminal run can create a repair. This includes fail-fast cancellations
+with actual failed jobs but not a manual cancellation alone. The bridge records
+the SHA and run in #852 and reuses a deterministic Canvas session. A published
+PR ends authoring, not CI or review; verify the diff and checks before merging.
+`resolved` is the consumed incident cursor, not a claim that CI passed. Terminal
+blockers retain their explanation and release the cursor for future incidents.
 
 ## Canvas model
 
@@ -22,7 +39,7 @@ The remaining incident procedures are historical and not called by the clock.
 
 ## Blocked repairs
 
-Install the incident child first (`install.py --incident-only <existing-id>`), then reconcile the chart after review. The clock stays unchanged. `blocked` is a notification, never a journal phase or launch command. A terminal Canvas `FinishAction` may report `OUTCOME: infrastructure`, `OUTCOME: path_rejected` or `OUTCOME: publisher` on its first line to stop retries. Only mapped reasons leave the bridge. `published` never proves success: GitHub must show the expected PR or ready state. Missing markers and `unresolved` keep the existing retry budget. A journal comment deduplicates notification attempts, not confirmed Telegram delivery. Inspect the referenced run and session before recovery; do not reset the journal. An operator can publish the verified fix as a draft on the expected branch; the watchdog then advances to review.
+Install the incident child first (`install.py --incident-only <existing-id>`), then reconcile the chart after review. The clock stays unchanged. `blocked` is a notification, never a journal phase or launch command. A terminal Canvas `FinishAction` may report `OUTCOME: infrastructure`, `OUTCOME: path_rejected` or `OUTCOME: publisher` on its first line to stop retries. Only mapped reasons leave the bridge. `published` never proves success: GitHub must show the expected PR or ready state. Missing markers and `unresolved` keep the existing retry budget. A journal comment deduplicates notification attempts, not confirmed Telegram delivery. Inspect the referenced run and session before recovery; do not reset the journal. Do not publish on behalf of the agent as evidence of an autonomous repair.
 
 For Canvas `error` sessions the bridge reads the latest `ConversationErrorEvent`
 via GET `events/search`. Transient LLM service, timeout, connection and rate
@@ -43,3 +60,14 @@ only, the next deterministic retry alternates Muse Turbo and this alternate
 profile. `muse-auto` shares the Muse backend and is not an independent outage
 route. A completed unsuccessful repair does not switch providers. Preserve the
 active personal profile, and never broaden the release profile on lookup failure.
+
+## Clock recovery
+
+Only the serialized, receipt-deduplicated `/clock` request retries short
+connection failures (five attempts, five seconds apart). A longer outage
+waits for the next scheduled tick. Do not retry incident delivery or agent
+launch at the HTTP node. Incident classification reads up to ten complete
+100-job pages and fails closed on incomplete results.
+
+Before dispatching, defer to active main Hotfix runs. Release admission
+remains authoritative if a Hotfix starts after the clock check.

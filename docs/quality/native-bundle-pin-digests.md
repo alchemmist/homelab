@@ -32,6 +32,10 @@ rendered; routes, credentials and all other manifest fields are unchanged.
 
 ## spi-triage
 
+The broker CronJob now prefers `socrat-1` instead of `socrat-0`. Restoring
+only the preferred hostname in the 15-object production render reproduces
+`c8d2c457c60e` from `b63ab73c50f2`. Required hosts and routes are unchanged.
+
 The Common dispatch promotion moves `27d1963b0d72` to `c8d2c457c60e`.
 The worker, its two init containers, the queue UI and the GitHub broker
 CronJob move to the shared `2930296b6058` image index. Only the worker gets
@@ -257,6 +261,13 @@ The Authentik values digest moves from `e0142a4b032f` to `5f3edd49dc27`. The sol
 change adds `server.startupProbe.timeoutSeconds: 8`. All other fixture files
 match their previous pins. This review records existing settings only.
 
+To verify the previous Authentik pin, remove both lines added by #1128 from
+a temporary copy of `deploy/platform/authentik/values.yaml`: `startupProbe:`
+under `server` and its child `timeoutSeconds: 8`. Compare the result byte for
+byte with the file at `e097d8b17`. In the OpenHands render, replace the single
+`--cookie-expire=720h` argument from `a37e3a577` with `--cookie-expire=8h`
+before recomputing the full render digest.
+
 ## OpenHands release diagnostics cleanup
 
 Independent Helm renders of `207093a9f` and `b1762caf9` contain the same 38
@@ -291,3 +302,15 @@ now validates and selects a fallback profile after transient provider failures.
 Only `release_bridge.py` in the `release-bridge` ConfigMap and the Deployment's
 `code-sha` differ. Both annotations match independently hashed sources. Routes,
 TLS, OIDC, RBAC, network policies and all other fields are unchanged.
+
+## Release bridge lint corrections and Socrat Bot promotion
+
+The OpenHands render moves from `2da35f4f43b4` to `36575b13b955`. Restoring
+only `release_bridge.py` in the release-bridge ConfigMap and the matching
+Deployment pod-template `code-sha` annotation reproduces the previous render.
+The clock still checks outstanding releases before reading main, and voice
+announcement remains conditional on the journal flag.
+
+The Socrat Bot render moves from `aba9b7eb5afa` to `2b2a4e6ec0ce` after
+`10b66a534`. Reversing the promoted image digest and source tag in the
+render reproduces the previous digest. Neither change alters the routes.
