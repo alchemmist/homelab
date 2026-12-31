@@ -5,7 +5,7 @@
 {{- $host := include "rabbitmq.uiHost" $tier }}
 {{- $groups := list "administrators" "monitors" }}
 {{- range $active.tenants }}
-{{- if and (eq .tier $tier) (not (hasPrefix "probe-" .name)) }}
+{{- if and (eq .tier $tier) (not (hasPrefix "probe-" .name)) (not .botChannel) }}
 {{- $groups = append $groups (printf "developers-%s" .name) }}
 {{- end }}
 {{- end }}
