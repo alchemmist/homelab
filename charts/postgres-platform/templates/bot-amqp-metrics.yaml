@@ -1,0 +1,21 @@
+{{- if and .Values.enabled .Values.botAmqpGrantMetrics }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pg-common-bot-amqp
+  labels: {cnpg.io/reload: "true"}
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+data:
+  queries: |
+    socrat_amqp_grant:
+      primary: true
+      target_databases: [socrat]
+      query: SELECT channel, expires_seconds FROM public.socrat_amqp_grant_expiry_v1
+      metrics:
+        - channel:
+            usage: LABEL
+            description: Bot channel
+        - expires_seconds:
+            usage: GAUGE
+            description: Grant expiry as Unix seconds or zero for missing or invalid grants
+{{- end }}

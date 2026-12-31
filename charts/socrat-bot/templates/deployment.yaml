@@ -1,4 +1,7 @@
+{{- if not (kindIs "slice" .Values.botChannels) }}{{ fail "botChannels must be a list" }}{{- end }}
+{{- if ne (len .Values.botChannels) (len (uniq .Values.botChannels)) }}{{ fail "duplicate bot channel" }}{{- end }}
 {{- if and .Values.botChannels (not .Values.telegramRelay.routeBot) }}{{ fail "botChannels requires telegramRelay.routeBot" }}{{- end }}
+{{- if and .Values.botChannels (ne (int .Values.replicaCount) 1) }}{{ fail "botChannels requires one monitored replica" }}{{- end }}
 {{- $components := (include "socrat-bot.components" . | fromYaml).items }}
 {{- range $i, $component := $components }}
 {{- $mq := ternary $.Values.botChannels (list) (eq $component.component "bot") }}
@@ -117,6 +120,13 @@ spec:
         - name: {{ $component.container }}
           image: {{ include "socrat-bot.image" $ | quote }}
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          {{- if $mq }}
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          {{- end }}
           command: ["python", "-m", {{ $component.module | quote }}]
           ports:
             - name: http
