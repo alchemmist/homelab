@@ -59,7 +59,7 @@ function prepare(input, config) {
 }
 
 function build(config) {
-  for (const key of ["control", "station", "bot", "chat", "child"]) {
+  for (const key of config.clockOnly ? ["control"] : ["control", "station", "bot", "chat"]) {
     if (!config[key]) throw new Error(`Missing ${key}`);
   }
   const credential = (key, type = "httpHeaderAuth") => ({
@@ -107,12 +107,14 @@ function build(config) {
     const node = post(
       name,
       "http://release-bridge.openhands.svc.cluster.local:8091/" + route,
-      ["tick", "health"].includes(route)
+      ["clock", "incident", "health"].includes(route)
         ? "{}"
         : "={{ JSON.stringify($json.command) }}",
       "control",
     );
     node.parameters.options.timeout = 90000;
+    if (route === "clock")
+      Object.assign(node, { retryOnFail: true, maxTries: 5, waitBetweenTries: 5000 });
     return node;
   };
   const tick = workflow(
@@ -121,23 +123,20 @@ function build(config) {
       make("Every five minutes", "scheduleTrigger", 1.2, {
         rule: { interval: [{ field: "minutes", minutesInterval: 5 }] },
       }),
-      control("Check release", "tick"),
+      control("Check release", "clock"),
       make("Validate clock response", "code", 2, {
         jsCode:
-          "const data=$input.first().json; if(data.idle!==true && !(data.run && data.phase)) throw new Error('Invalid bridge response');return [{json:data}];",
-      }),
-      make("Handle incident", "executeWorkflow", 1, {
-        source: "database",
-        workflowId: config.child,
-        options: { waitForSubWorkflow: true },
+          "const data=$input.first().json; if(data.idle!==true && !/^[0-9a-f]{40}$/.test(data.requested)) throw new Error('Invalid clock response');return [{json:data}];",
       }),
     ],
     [
       [0, 1],
       [1, 2],
-      [2, 3],
     ],
   );
+  tick.settings.saveDataErrorExecution = "all";
+  tick.settings.saveDataSuccessExecution = "all";
+  if (config.clockOnly) return [tick];
   const voice = template("calendar-voice-reminder").nodes.find(
     (n) => n.type === "CUSTOM.yandexStation",
   );
@@ -234,8 +233,6 @@ function build(config) {
   };
   child.settings.saveDataSuccessExecution = "all";
   child.settings.saveDataErrorExecution = "all";
-  tick.settings.saveDataErrorExecution = "all";
-  tick.settings.saveDataSuccessExecution = "all";
   return [tick, child];
 }
 

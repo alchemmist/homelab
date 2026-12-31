@@ -385,6 +385,11 @@
       "reason": "Public game catalog; no application management connector selected."
     },
     {
+      "application": "boardgames-api",
+      "decision": "no-client",
+      "reason": "Internal application only; no direct access to private probes."
+    },
+    {
       "application": "boardgames-dev",
       "decision": "no-client",
       "reason": "Internal dev API with manual first sync; no MCP client or direct access to private probes."

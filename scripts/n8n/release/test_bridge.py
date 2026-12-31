@@ -18,6 +18,7 @@ else:
 
 
 STAGES = 2
+INCIDENT_RUN = 71
 
 
 class ReleaseTest(unittest.TestCase):
@@ -150,6 +151,217 @@ class ReleaseTest(unittest.TestCase):
             else:
                 self.fail("Unsafe path accepted")
 
+    def test_incident_only_for_failed_check_even_after_fast_cancel(self) -> None:
+        """Never interpret an operator cancellation alone as a broken check."""
+        run = {
+            "id": INCIDENT_RUN,
+            "status": "completed",
+            "conclusion": "cancelled",
+            "path": ".github/workflows/github-release.yml",
+            "head_repository": {"full_name": publisher.REPO},
+            "created_at": "2026-01-01T00:00:00Z",
+            "head_sha": "a" * 40,
+        }
+        page = {"workflow_runs": [run]}
+        with (
+            patch.object(bridge, "journal", return_value={"resolved": 70}),
+            patch.object(bridge, "api") as api,
+            patch.object(bridge, "save") as save,
+        ):
+            for name, result in [
+                ("Web coverage", "cancelled"),
+                ("production-maintenance", "failure"),
+            ]:
+                api.side_effect = [
+                    page,
+                    {"total_count": 1, "jobs": [{"name": name, "conclusion": result}]},
+                ]
+                if not bridge.incident()["idle"]:
+                    self.fail('Expected bridge.incident()["idle"]')
+            save.assert_not_called()
+            api.side_effect = [
+                page,
+                {
+                    "total_count": 1,
+                    "jobs": [{"name": "Web coverage", "conclusion": "failure"}],
+                },
+                [],
+            ]
+            if bridge.incident()["run"] != INCIDENT_RUN:
+                self.fail('Expected bridge.incident()["run"] == INCIDENT_RUN')
+            state = save.call_args.args[0]
+            if state["phase"] != "fix":
+                self.fail('Expected state["phase"] == "fix"')
+            if not bridge.tick(state)["idle"]:
+                self.fail('Expected bridge.tick(state)["idle"]')
+
+    def test_second_page_advisory_failure(self) -> None:
+        """A cancelled run can have its only failure after a full page."""
+        failure = {"name": "Visual regression (advisory)", "conclusion": "failure"}
+        with patch.object(bridge, "api") as api:
+            api.side_effect = [
+                {"total_count": 101, "jobs": [{"conclusion": "cancelled"}] * 100},
+                {"total_count": 101, "jobs": [failure]},
+            ]
+            if bridge.incident_failures(INCIDENT_RUN) != [failure]:
+                self.fail("Expected bridge.incident_failures(INCIDENT_RUN) == [failure]")
+            if not api.call_args.args[0].endswith("&page=2"):
+                self.fail('Expected api.call_args.args[0].endswith("&page=2")')
+
+    def test_clock_dispatches_only_for_failed_checks_or_publication(self) -> None:
+        """Never retry a deployment, a veto, a stale attempt or an exhausted publication."""
+        run: dict[str, object] = {
+            "id": 88,
+            "head_sha": "b" * 40,
+            "head_branch": "main",
+            "event": "workflow_dispatch",
+            "status": "in_progress",
+            "run_attempt": 1,
+            "conclusion": None,
+        }
+        admitted = {"name": "Admission: admitted", "conclusion": "success"}
+        failure = {"name": "lint", "conclusion": "failure", "run_attempt": 1}
+        jobs = [admitted, failure]
+        with patch.object(bridge, "api") as api:
+            api.side_effect = [
+                {"workflow_runs": [run]},
+                {"jobs": jobs, "total_count": 2},
+                {},
+            ]
+            if bridge.release_clock()["reason"] != "cancel":
+                self.fail("Unexpected release control response")
+            if api.call_args.args[1]["client_payload"]["run"] != run["id"]:
+                self.fail("Unexpected release control response")
+            jobs.extend(
+                [
+                    {"name": "qg-verified", "conclusion": "success"},
+                    {"name": "candidate", "conclusion": "success"},
+                ]
+            )
+            failure["name"] = "publish"
+            api.side_effect = [{"jobs": jobs, "total_count": 4}]
+            if bridge.clock_control(run) is not None:
+                self.fail("Unexpected control request")
+            run.update(status="completed", conclusion="failure")
+            api.side_effect = [
+                {"workflow_runs": [run]},
+                {"jobs": jobs, "total_count": 4},
+                {},
+            ]
+            if bridge.release_clock()["reason"] != "retry-publish":
+                self.fail("Unexpected release control response")
+            if api.call_args.args[1]["event_type"] != "monori-release-control":
+                self.fail("Unexpected release control response")
+            api.side_effect = [{"jobs": jobs, "total_count": 4}]
+            if bridge.clock_control(dict(run, run_attempt=2)) is not None:
+                self.fail("Unexpected control request")
+            if bridge.clock_control(dict(run, run_attempt=3)) is not None:
+                self.fail("Unexpected control request")
+            if bridge.clock_control(dict(run, conclusion="cancelled")) is not None:
+                self.fail("Unexpected control request")
+            failure["name"] = "promote"
+            api.side_effect = [{"jobs": jobs, "total_count": 4}]
+            if bridge.clock_control(run) is not None:
+                self.fail("Unexpected control request")
+
+    def test_clock_never_reads_main_during_release(self) -> None:
+        """A busy lock includes queued jobs and environment soak waits."""
+        for status in (
+            "queued",
+            "requested",
+            "waiting",
+            "pending",
+            "in_progress",
+            "unknown",
+        ):
+            page = {"workflow_runs": [{"id": 88, "status": status}]}
+            with patch.object(bridge, "api", return_value=page) as api:
+                if bridge.control("/clock", {})["reason"] != "active":
+                    self.fail('Expected bridge.control("/clock", {})["reason"] == "active"')
+                api.assert_called_once()
+
+    def test_clock_one_dispatch_for_next_sha(self) -> None:
+        """Check duplicate delivery, cancellation and a competing dispatch."""
+        sha = "b" * 40
+        page = {
+            "workflow_runs": [
+                {"status": "completed", "head_sha": "a" * 40, "conclusion": "success"}
+            ]
+        }
+        branch = {"protected": True, "commit": {"sha": sha}}
+        clock = {"title": "Release dashboard", "state": "open", "body": "old"}
+        with patch.object(bridge, "api") as api:
+            api.side_effect = [
+                page,
+                branch,
+                clock,
+                {"workflow_runs": [{"status": "waiting"}]},
+            ]
+            if bridge.release_clock()["reason"] != "active-hotfix":
+                self.fail('Expected bridge.release_clock()["reason"] == "active-hotfix"')
+            api.assert_called_with("actions/workflows/hotfix.yml/runs?branch=main&per_page=100")
+            api.side_effect = [
+                page,
+                branch,
+                clock,
+                page,
+                page,
+                RuntimeError("rejected"),
+            ]
+            try:
+                bridge.release_clock()
+            except RuntimeError as error:
+                if str(error) != "rejected":
+                    raise
+            else:
+                self.fail("Expected dispatch rejection")
+            api.assert_called_with("dispatches", {"event_type": "monori-release"}, "POST")
+            api.reset_mock()
+            api.side_effect = [page, branch, clock, page, page, {}, {}]
+            if bridge.release_clock()["requested"] != sha:
+                self.fail('Expected bridge.release_clock()["requested"] == sha')
+            if api.call_args_list[-2].args != (
+                "dispatches",
+                {"event_type": "monori-release"},
+                "POST",
+            ):
+                self.fail("Expected release dispatch before receipt")
+            api.assert_called_with(
+                "issues/853",
+                {"body": f"Release dispatch accepted for main {sha}."},
+                "PATCH",
+            )
+            api.side_effect = [
+                page,
+                branch,
+                dict(clock, body=api.call_args.args[1]["body"]),
+            ]
+            if bridge.release_clock()["reason"] != "already-requested":
+                self.fail('Expected bridge.release_clock()["reason"] == "already-requested"')
+            api.side_effect = [
+                page,
+                branch,
+                clock,
+                page,
+                {"workflow_runs": [{"status": "queued"}]},
+            ]
+            if bridge.release_clock()["reason"] != "runs-changed":
+                self.fail('Expected bridge.release_clock()["reason"] == "runs-changed"')
+            api.side_effect = [
+                {
+                    "workflow_runs": [
+                        {
+                            "status": "completed",
+                            "head_sha": sha,
+                            "conclusion": "cancelled",
+                        }
+                    ]
+                },
+                branch,
+            ]
+            if bridge.release_clock()["reason"] != "already-attempted":
+                self.fail('Expected bridge.release_clock()["reason"] == "already-attempted"')
+
     def test_blocker_stops_retries(self) -> None:
         """Only a fixed outcome code reaches the journal or notification."""
         state = {"run": 17, "phase": "authoring", "started": "2026-01-01"}
@@ -159,7 +371,6 @@ class ReleaseTest(unittest.TestCase):
         }
         with (
             patch.object(bridge, "journal", return_value=state),
-            patch.object(bridge, "heartbeat", return_value=12),
             patch.object(bridge, "api", return_value=[]) as api,
             patch.object(bridge, "launch") as launch,
             patch.object(bridge, "canvas") as canvas,

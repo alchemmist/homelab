@@ -79,6 +79,10 @@ class N8nOidcChartTests(unittest.TestCase):
         env = cast("list[dict[str, object]]", _container_list()[0]["env"])
         assert not [e for e in env if "N8N_SSO_OIDC" in cast("str", e["name"])]
 
+    def test_role_sync_on_main(self) -> None:
+        env = cast("list[dict[str, object]]", _container_list()[0]["env"])
+        assert {"name": "N8N_SSO_SCOPES_PROVISION_INSTANCE_ROLE", "value": "true"} in env
+
     def test_image_is_fork_digest(self) -> None:
         image = cast("str", _container_list()[0]["image"])
         assert image.startswith(IMG)

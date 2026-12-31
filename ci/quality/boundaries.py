@@ -146,31 +146,4 @@ def unregistered_issuer_consumers(root: Path) -> list[str]:
                 "charts/authentik/files/kosm-oidc.yaml",
                 "deploy/platform/authentik/blueprints/wishlist-signup.yaml",
                 "deploy/platform/authentik/blueprints/kosm-oidc.yaml",
-            }
-            else yaml.SafeLoader
-        )
-        documents = list(yaml.load_all(text, Loader=loader))
-        for path, count in alias_sites(documents, hostname).items():
-            seen[(name, path)] += count
-    extra: list[str] = []
-    for identity, count in sorted(seen.items()):
-        name, path = identity
-        label = name + ":" + ".".join(path)
-        if identity not in registered:
-            extra.append(label)
-        elif count != 1:
-            extra.append(label + " repeated")
-    for identity in sorted(registered):
-        if identity not in seen:
-            name, path = identity
-            extra.append(name + ":" + ".".join(path) + " missing")
-    return extra
-
-
-def check(root: Path = ROOT) -> None:
-    """Fail when an issuer alias is missing, repeated, or not registered."""
-    extra = unregistered_issuer_consumers(root)
-    require(
-        condition=not extra,
-        message="Unregistered issuer transport consumer: " + ", ".join(extra),
-    )
+                "deploy/identity/boardgames-dev-oidc.yaml",

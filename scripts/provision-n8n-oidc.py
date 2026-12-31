@@ -4,8 +4,8 @@
 Scoped twin of provision-openhands-oidc.py: same iam module, same rails.
 Default GET-only plan. No users, memberships, flows, outposts or other apps change.
 Apply requires the exact plan hash and a fresh encrypted identity backup receipt.
-n8n keeps native invitations (no JIT); OIDC only replaces the password form for
-accounts that already exist. Credential delivery stays in the operator-only
+Native OIDC creates accounts and synchronizes instance roles at login.
+Credential delivery stays in the operator-only
 Secret automation/socrat-authentik-n8n; it is never printed.
 """
 
@@ -31,16 +31,20 @@ spec.loader.exec_module(iam)
 HOST = "n8n.socrat.alchemmist.xyz"
 CLIENT = "socrat-n8n"
 BACKUP_MAX_AGE_SECONDS = 3600
+ROLE_EXPRESSION = """if ak_is_group_member(request.user, name="homelab-owner"):
+    return {}
+role = "global:member"
+if ak_is_group_member(request.user, name="app-n8n-admin"):
+    role = "global:admin"
+return {"n8n_instance_role": role}"""
+NEW_DESCRIPTION = "Sign in with Authentik. Your n8n role is assigned at login."
 APP: dict[str, object] = {
     "name": "n8n",
     "slug": "n8n",
     "group": "Socrat",
     "meta_launch_url": "https://" + HOST + "/",
     "policy_engine_mode": "any",
-    "meta_description": (
-        "Native n8n OIDC login for invited users. Accounts must already exist in n8n;"
-        " no JIT provisioning."
-    ),
+    "meta_description": NEW_DESCRIPTION,
 }
 PROVIDER = {
     "name": "homelab-n8n",
@@ -128,6 +132,17 @@ def inspect(
             ok=len(found) == 1,
         )
         selected.append(found[0]["pk"])
+    admin = iam.one(api, "core/groups/", "name", "app-n8n-admin")
+    iam.require(
+        "Missing or privileged admin group",
+        ok=bool(admin and not admin["is_superuser"]),
+    )
+    roles = [v for v in mappings if v.get("scope_name") == "n8n"]
+    iam.require(
+        "Missing or unexpected n8n instance role mapping",
+        ok=len(roles) == 1 and roles[0].get("expression") == ROLE_EXPRESSION,
+    )
+    selected.append(roles[0]["pk"])
     settings = {
         **PROVIDER,
         "signing_key": signing["pk"],

@@ -1,5 +1,7 @@
+{{- if and .Values.botChannels (not .Values.telegramRelay.routeBot) }}{{ fail "botChannels requires telegramRelay.routeBot" }}{{- end }}
 {{- $components := (include "socrat-bot.components" . | fromYaml).items }}
 {{- range $i, $component := $components }}
+{{- $mq := ternary $.Values.botChannels (list) (eq $component.component "bot") }}
 {{- $notify := and $.Values.wishlistNotifications (eq $component.component "bot") }}
 {{- if $i }}
 ---
@@ -28,6 +30,9 @@ spec:
       annotations: {checksum/telegram-path: {{ $.Files.Get "files/telegram-egress-probe.py" | sha256sum }}}
       {{- end }}
       labels:
+        {{- if $mq }}
+        app: socrat-bot
+        {{- end }}
         {{- if $.Values.telegramRelay.routeBot }}
         telegram-relay-client: "true"
         {{- end }}
@@ -70,12 +75,23 @@ spec:
         - name: {{ . | quote }}
         {{- end }}
       {{- end }}
-      {{- if and $.Values.graphs.enabled (eq $component.component "bot") }}
+      {{- if or $mq (and $.Values.graphs.enabled (eq $component.component "bot")) }}
       securityContext:
         fsGroup: 65532
       {{- end }}
-      {{- if or $notify $.Values.databaseSecret $.Values.telegramPathProbes.enabled (and $.Values.graphs.enabled (eq $component.component "bot")) }}
+      {{- if or $mq $notify $.Values.databaseSecret $.Values.telegramPathProbes.enabled (and $.Values.graphs.enabled (eq $component.component "bot")) }}
       volumes:
+        {{- range $mq }}
+        {{- if not (has . (list "bot-alerts" "bot-failures" "bot-spi" "bot-wishlist")) }}{{ fail "unknown bot channel" }}{{ end }}
+        - name: {{ . }}
+          secret:
+            secretName: socrat-rabbitmq-responder-{{ . }}
+            defaultMode: 0440
+            items:
+              {{- range list "RABBITMQ_HOST" "RABBITMQ_PORT" "RABBITMQ_USERNAME" "RABBITMQ_PASSWORD" "RABBITMQ_VHOST" "RABBITMQ_CA_SHA256" "ca.crt" }}
+              - {key: {{ . }}, path: {{ . }}}
+              {{- end }}
+        {{- end }}
         {{- if $notify }}
         - name: notify
           secret:
@@ -105,8 +121,11 @@ spec:
           ports:
             - name: http
               containerPort: {{ $component.port }}
-          {{- if or $notify $.Values.databaseSecret (and $.Values.graphs.enabled (eq $component.component "bot")) }}
+          {{- if or $mq $notify $.Values.databaseSecret (and $.Values.graphs.enabled (eq $component.component "bot")) }}
           volumeMounts:
+            {{- range $mq }}
+            - {name: {{ . }}, mountPath: /run/bot-amqp/{{ . }}, readOnly: true}
+            {{- end }}
             {{- if $notify }}
             - {name: notify, mountPath: /run/notify, readOnly: true}
             {{- end }}
@@ -118,6 +137,9 @@ spec:
             {{- end }}
           {{- end }}
           env:
+            {{- if $mq }}
+            - {name: BOT_AMQP_CHANNELS, value: {{ join "," $mq | quote }}}
+            {{- end }}
             {{- if and $.Values.graphs.enabled (eq $component.component "bot") }}
             - name: ALERT_GRAPHS_ENABLED
               value: "true"

@@ -5,6 +5,8 @@
 {{- $name := printf "rabbitmq-%s" $tier }}
 {{- $probe := printf "probe-%s" $tier }}
 {{- $vhosts := list }}
+{{- $channels := list }}
+{{- range $tenants }}{{ if and (eq .tier $tier) .botChannel }}{{ $channels = append $channels .name }}{{ end }}{{ end }}
 {{- range $tenants }}{{ if eq .tier $tier }}{{ $vhosts = append $vhosts .name }}{{ end }}{{ end }}
 {{- if not (has $probe $vhosts) }}{{ fail "each tier requires a probe tenant" }}{{ end }}
 ---
@@ -48,6 +50,7 @@ spec:
           env:
             - {name: HOST, value: {{ $name }}.rabbitmq.svc.cluster.local}
             - {name: TIER, value: {{ $tier }}}
+            - {name: BOT_CHANNELS, value: {{ join "," $channels | quote }}}
             - {name: VHOSTS, value: {{ join "," $vhosts | quote }}}
             - {name: PYTHONPATH, value: /deps}
           ports: [{name: metrics, containerPort: 9108}]

@@ -15,14 +15,14 @@ imagePullSecrets: [monori-project-pull]
 images:
   front:
     repository: harbor.socrat.alchemmist.xyz/monori/monori
-    tag: 565346b31b57e19f63364b8c08ccf84de8b56d1a
-    digest: sha256:8d435e0371c1c8f87ad32015ee54e08614d9c597b9307e8ef26dbaf8bf125e9a
+    tag: 26552489fad72f0b9d76f849a7e44b414eff2998
+    digest: sha256:2746aa04427e77a7f3e431ea8193255cee8128d737a13c294da2b4fa0a62dea8
   back:
     repository: harbor.socrat.alchemmist.xyz/monori/monori
-    tag: 565346b31b57e19f63364b8c08ccf84de8b56d1a
-    digest: sha256:5692bb978c185e34a4660585c1dfded6df807846bee3ecd665ab9c6754408ba4
+    tag: 26552489fad72f0b9d76f849a7e44b414eff2998
+    digest: sha256:ed6fe61a5052f814aa92c0e84100f3fd35bfc7e022030c42bdf0aed2cba6dc81
   sync:
     repository: harbor.socrat.alchemmist.xyz/monori/monori
-    tag: 565346b31b57e19f63364b8c08ccf84de8b56d1a
-    digest: sha256:b3d768f45174f0fcc20b7c0e8955194cb2b017fab5886020b723ea84fd93c90c
+    tag: 26552489fad72f0b9d76f849a7e44b414eff2998
+    digest: sha256:5a88affdcf90fc1da225c12bf27567fa8ee8a67cf2b53f35657bed7b0d4bd76e
 ...

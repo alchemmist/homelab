@@ -54,4 +54,32 @@ tenants:
     app: authwall
     connections: 4
     queues: 2
+  - name: bot-alerts
+    namespace: automation
+    tier: common
+    app: bot-alerts
+    connections: 8
+    queues: 3
+    botChannel: true
+  - name: bot-failures
+    namespace: automation
+    tier: common
+    app: bot-failures
+    connections: 8
+    queues: 3
+    botChannel: true
+  - name: bot-spi
+    namespace: automation
+    tier: common
+    app: spi-triage
+    connections: 8
+    queues: 3
+    botChannel: true
+  - name: bot-wishlist
+    namespace: wishlist
+    tier: common
+    app: wishlist
+    connections: 8
+    queues: 3
+    botChannel: true
 ...

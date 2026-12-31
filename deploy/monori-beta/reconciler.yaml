@@ -31,6 +31,7 @@ spec:
       backoffLimit: 0
       template:
         spec:
+          activeDeadlineSeconds: 120
           restartPolicy: Never
           serviceAccountName: beta-reconciler
           securityContext:
