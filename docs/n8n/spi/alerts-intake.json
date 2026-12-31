@@ -1,0 +1,40 @@
+{
+  "name": "Socrat Alerts",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "socrat-alerts",
+        "requireAuth": true
+      },
+      "id": "c0ffee00-0001-4000-8000-000000000001",
+      "name": "Alertmanager Webhook",
+      "type": "CUSTOM.socratAlertWebhook",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "socrat-alerts",
+      "credentials": {
+        "socratAlertIngress": {
+          "id": "ALERT_INGRESS_CREDENTIAL_ID",
+          "name": "Socrat alert ingress"
+        },
+        "httpHeaderAuth": {
+          "id": "SPI_WORKER_CREDENTIAL_ID",
+          "name": "SPI worker internal"
+        }
+      }
+    }
+  ],
+  "connections": {},
+  "settings": {
+    "errorWorkflow": "iZn7biFh6321a1w8",
+    "executionOrder": "v1",
+    "timezone": "Europe/Moscow",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "saveExecutionProgress": false
+  },
+  "pinData": {}
+}

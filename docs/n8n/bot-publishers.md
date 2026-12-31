@@ -1,5 +1,7 @@
 # n8n → bot: exclusive AMQP cutover
 
+> **Retired.** Alert broadcasting to Telegram is disabled. Neither HTTP nor AMQP alert delivery is authorized. Keep both publishers at zero, credentials revoked and bot alert channels off. The live Alertmanager webhook only hands off to SPI; use `sync_spi.py --alerts` for the intake-only template. The native failure handler has no delivery node. Monori keeps voice and repair actions. The procedures below are historical, not deployment instructions.
+
 **Publisher infrastructure only; admission closed on both lanes.** Read the [channel gates](../socrat-bot/amqp.md) and the [operational boundaries](../platform/operational-boundaries.md) first. The [n8n Application](../../deploy/argocd/apps/n8n.yaml) sets production `spec.source.helm.valuesObject.botPublishers` over the disabled `charts/n8n` defaults. Both root and n8n auto-sync; changing these values is a rollout. Do not use the retired `deploy/n8n`. Workflow JSON is operator source, not a live workflow or an installer. Do not send test traffic to production.
 
 ## Closed rollout handoff
