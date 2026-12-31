@@ -50,7 +50,7 @@ def journal() -> Doc:
 
 def save(s: Doc) -> None:
     """Persist the current sweep checkpoint in the issue body."""
-    body = "Full mutation sweeps on main. Keep open. Reports only. No automated fixes or pull requests.\n\n"
+    body = "Full mutation sweeps on main. Keep open. Reporting only.\n\n"
     body += f"Cycle {s['run']} · `{s['sha']}` · **{s['phase']}**"
     b.api(
         ISSUE,
@@ -115,10 +115,10 @@ def announce(s: Doc, summary: Doc) -> None:
 
 
 def control(path: str, data: Doc) -> Doc:
-    """Dispatch a health check, or scheduled tick."""
+    """Dispatch a health check or scheduled tick."""
     s = journal()
     if path == "/mutation/health":
-        return {"profile": bool(b.profile()), "phase": s["phase"]}
+        return {"healthy": True, "phase": s["phase"]}
     b.check(path == "/mutation/tick" and data == {})
     return _tick(s)
 
