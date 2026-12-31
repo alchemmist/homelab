@@ -1,12 +1,20 @@
 {{- if and .Values.postgresEnabled (ne (.Values.releaseStage | default "production") "prestable") }}
+{{- $attempts := 3 }}
 {{- $image := include "monori.image" .Values.images.back }}
 {{- if and (eq .Release.Namespace "monori") (eq (.Values.releaseStage | default "production") "production") }}
 {{- with .Files.Get "files/release-schema.json" }}
 {{- $request := mustFromJson . }}
-{{- if eq $request.base $.Values.images.back.tag }}
+{{- if ne (len $request) 4 }}
+{{- fail "unsupported release migration request format" }}
+{{- end }}
 {{- if not (and (regexMatch "^[0-9a-f]{40}$" $request.base) (regexMatch "^[0-9a-f]{40}$" $request.candidate) (regexMatch "^sha256:[0-9a-f]{64}$" $request.digest) (regexMatch "^[1-9][0-9]*$" $request.run)) }}
 {{- fail "invalid release migration request" }}
 {{- end }}
+{{- if eq $request.base $request.candidate }}
+{{- fail "migration candidate must differ from the predecessor" }}
+{{- end }}
+{{- if eq $request.base $.Values.images.back.tag }}
+{{- $attempts = 0 }}
 {{- $image = printf "harbor.socrat.alchemmist.xyz/monori/monori@%s" $request.digest }}
 {{- end }}
 {{- end }}
@@ -21,7 +29,7 @@ metadata:
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
 spec:
   activeDeadlineSeconds: 240
-  backoffLimit: 3
+  backoffLimit: {{ $attempts }}
   # Argo CD removes the hook Job on the next successful sync; this TTL also expires it
   # after one hour so a finished one-shot schema check cannot keep accumulating Pods.
   # A failed schema run is therefore diagnosable for up to an hour before it is collected.
