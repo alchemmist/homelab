@@ -2,7 +2,6 @@
 
 from collections.abc import Iterator
 
-import pytest
 import yaml
 
 from ci.quality.charts import argocd_targets, render
