@@ -690,3 +690,10 @@ def test_bot_transport_opt_in() -> None:
         if extra:
             assert "/run/bot-amqp/bot-spi" in output
             assert "socrat-rabbitmq-responder-bot-wishlist" not in output
+
+
+def test_responder_job_name_limit() -> None:
+    """Reject responder names that leave no room for the CronJob suffix."""
+    render(
+        "--set", "tenants[7].name=bot-incident-alerts", reject="delivery CronJob name exceeds 52"
+    )
