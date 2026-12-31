@@ -2,7 +2,7 @@
 
 The [dev API Application](../../../deploy/argocd/apps/boardgames-dev.yaml) registers the internal service for [Boardgames #30](https://github.com/Antropophag/my-boardgames/issues/30). Only the namespace reconciles automatically. Both database and API require a manual sync. Expect the new API to be OutOfSync until the first approved rollout. Registration alone does not run migrations, create an ingress or connect any production system. Keep the existing `boardgames` and `boardgames-content` applications unchanged. Never add dev resources to `deploy/boardgames`.
 
-The [existing-account OIDC pilot](oidc-pilot.md) is prepared separately and inactive. It does not authorize guest enrollment or change the current API release.
+The [existing-account OIDC pilot](oidc-pilot.md) is prepared separately and inactive. The internal dev API pins the [rehearsed source](https://github.com/Antropophag/my-boardgames/tree/6a0b32e8ec98bc6a41c5e5d09b63547ba4482284/api) through schema `0004` independently of login. This release intentionally keeps the pilot, cover publisher and all guest access off. Do not run the old `0001` image’s migration hook against the upgraded database.
 
 ## Isolation and recovery gate
 
