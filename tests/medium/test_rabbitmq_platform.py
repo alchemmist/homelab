@@ -620,3 +620,75 @@ def test_wishlist_notifications_are_opt_in(app: str) -> None:
     else:
         assert projections["notify"] == {"key", "pairing"} and "notify" in mounts[app]
         assert "socrat-rabbitmq-wishlist" not in rendered
+
+
+def test_bot_lanes() -> None:
+    """Keep bot replies and producer commands on opposite sides of each ACL."""
+    resources = render()
+    for lane in ("bot-alerts", "bot-failures", "bot-spi", "bot-wishlist"):
+        responder = "responder-" + lane
+        for user, write, read in (
+            (lane, "events", "results"),
+            (responder, "responses", "work"),
+        ):
+            permission = resources["Permission", user]
+            assert field(permission, "spec", "vhost") == lane
+            assert field(permission, "spec", "userReference", "name") == user
+            assert field(permission, "spec", "permissions") == {
+                "configure": "^$",
+                "write": f"^{write}$",
+                "read": f"^{read}$",
+            }
+        for queue, source in (
+            ("work", "events"),
+            ("results", "responses"),
+            ("dead", "failures"),
+        ):
+            binding = resources["Binding", lane + "-" + queue]
+            assert field(binding, "spec", "source") == source
+            assert field(binding, "spec", "routingKey") == queue
+            assert field(binding, "spec", "destination") == queue
+            assert field(binding, "spec", "vhost") == lane
+        secret = "socrat-rabbitmq-" + responder
+        assert (
+            field(resources["Secret", secret], "metadata", "namespace") == "socrat-bot"
+        )
+        job = resources["CronJob", "deliver-" + secret]
+        env = field(
+            job,
+            "spec",
+            "jobTemplate",
+            "spec",
+            "template",
+            "spec",
+            "containers",
+            0,
+            "env",
+        )
+        assert {"name": "TENANT", "value": lane} in entries(env)
+
+
+def test_bot_transport_opt_in() -> None:
+    """Only the opt-in bot container should see the responder directory."""
+    for extra in ([], ["--set", "botChannels={bot-spi,bot-alerts}"]):
+        output = subprocess.run(
+            [
+                "helm",
+                "template",
+                "socrat-bot",
+                "charts/socrat-bot",
+                "-f",
+                "deploy/socrat-bot/values.yaml",
+                *extra,
+            ],
+            cwd=ROOT,
+            text=True,
+            check=True,
+            capture_output=True,
+        ).stdout
+        assert output.count("BOT_AMQP_CHANNELS") == int(bool(extra))
+        assert output.count("socrat-rabbitmq-responder-") == 2 * int(bool(extra))
+        assert "socrat-rabbitmq-bot-" not in output
+        if extra:
+            assert "/run/bot-amqp/bot-spi" in output
+            assert "socrat-rabbitmq-responder-bot-wishlist" not in output

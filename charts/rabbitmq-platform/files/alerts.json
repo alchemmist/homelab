@@ -51,7 +51,7 @@
   },
   {
     "name": "QueueWithoutConsumers",
-    "expr": "(socrat_rabbitmq_consumers{rabbitmq_tier=\"TIER\",queue=\"work\"} == 0) and (socrat_rabbitmq_messages_ready{rabbitmq_tier=\"TIER\"} > 0)",
+    "expr": "(socrat_rabbitmq_consumers{rabbitmq_tier=\"TIER\",queue=~\"work|results\"} == 0) and (socrat_rabbitmq_messages_ready{rabbitmq_tier=\"TIER\"} > 0)",
     "duration": "10m",
     "severity": "warning",
     "summary": "Waiting work with no consumers"
