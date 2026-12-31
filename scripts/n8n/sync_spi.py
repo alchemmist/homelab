@@ -83,12 +83,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     choice = parser.add_mutually_exclusive_group(required=True)
     choice.add_argument("--triage", action="store_true")
-    choice.add_argument("--alerts", choices=["http", "amqp"])
+    choice.add_argument("--alerts", action="store_true")
     args = parser.parse_args()
     sync(
         "docs/n8n/spi/triage-workflow.json"
         if args.triage
-        else "docs/n8n/socrat-bot/workflow.json"
-        if args.alerts == "amqp"
-        else "scripts/n8n/rollback/alerts.json"
+        else "docs/n8n/spi/alerts-intake.json"
     )
