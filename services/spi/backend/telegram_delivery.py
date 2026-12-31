@@ -22,10 +22,10 @@ from email.message import Message
 from typing import IO, TYPE_CHECKING, Protocol, cast, override
 
 if TYPE_CHECKING:
-    from services.spi.backend.bot_commands import Commands, initialize
+    from services.spi.backend.bot_commands import Commands, fence_http, initialize
     from services.spi.backend.telegram_links import Links
 else:
-    from bot_commands import Commands, initialize
+    from bot_commands import Commands, fence_http, initialize
     from telegram_links import Links
 
 BASE = "http://socrat-bot.socrat-bot.svc:8080"
@@ -110,6 +110,8 @@ class Delivery:
         self.stopped = threading.Event()
         with store.db() as c:
             initialize(c)
+            if mode in AMQP_MODES:
+                fence_http(c)
             if (
                 enabled
                 and mode not in AMQP_MODES
