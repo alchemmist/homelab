@@ -1,0 +1,15 @@
+{
+  "cluster": "postgres/pg-common",
+  "predecessor": "98a80e3f04d27d0f47c8087377ed97d34176bda0",
+  "candidate": "71808c1ced772da529d4a31c394ea38822756360",
+  "archive_digest": "sha256:d108941849605d09a1d38f4519e9200af28f459c9d53f2c6f032148e9c439780",
+  "operator": "Release agent under explicit repository owner authorization",
+  "sync_owner": "production",
+  "two_version_rw": true,
+  "sync_handoff": true,
+  "predecessor_healthy": true,
+  "commission_prestable": true,
+  "reviewed_utc": "2026-12-31T19:01:15.058088+00:00",
+  "expires_utc": "2026-12-31T23:01:15.058088+00:00",
+  "compatibility_report": "Run 53016807843, archive 18351798964. Tree-identical predecessor 278beb53 verified. Isolated locked source rehearsal 0049 to 0049: lock timeout, repeat, DDL rollback, downgrade rejection, overlapping ledger writes and predecessor restart passed. Logical backup restored offline. Reconciled in 52999602698. Matched SSO policy, isolated issuer, Prestable sync disabled and lease UPDATE denied. Production synced and healthy, single sync replica."
+}
