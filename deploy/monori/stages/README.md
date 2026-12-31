@@ -15,13 +15,15 @@ access controls to troubleshoot a browser test. When withdrawing ingress,
 verify removal separately because the application does not auto-prune. Both applications are registered under `deploy/argocd/apps/`.
 Prestable auto-syncs with pruning disabled. While `internalOnly: true` the slot
 is parked: all three deployments have **zero** replicas, no Ingress, no egress
-exceptions and no schema hook. Synced is not evidence that a release is running.
+exceptions and no schema hook. The chart owns `monori-prestable-tls` independently
+of application ingress, so cert-manager can issue and renew the certificate before
+activation. Only Traefik can reach temporary HTTP-01 solver pods on port 8089. Synced is not evidence that a release is running.
 Use the reviewed first promotion to replace all pins and set `internalOnly: false`
 together after the prerequisites below. Keep the foundation default-deny policy.
 Before activation, verify that cluster DNS resolves the issuer hostname to the
 permitted Traefik route and that HTTPS discovery succeeds with certificate
 verification. Keep the slot parked if this fails. Do not pin a Pod host alias.
-Only the API may reach the pg-common primary and Traefik for OIDC; the connector
+Only the API may reach the pg-common primary and the public issuer endpoint for OIDC; the connector
 has no outbound access. Fresh stage volumes use application-generated keys, never
 the production key files. Production still requires existing keys at startup.
 The chart renders three workloads with the same immutable
@@ -96,3 +98,16 @@ promotion removes the file. On cancellation after push, inspect Argo and the
 schema revision before any new rollout. An applied migration is not undone by
 canceling Actions or reverting Git. Keep the candidate migrator pinned while
 serving the compatible predecessor; never force a downgrade.
+
+Prestable OIDC egress follows normal DNS. Verified discovery and JWKS over TLS
+from a disposable tokenless Pod in `monori-prestable` with only DNS and HOME
+`109.173.40.247/32:443` allowed. Recheck before changing public ingress IPs;
+never add a workload hosts override or permit arbitrary HTTPS egress.
+
+`monori-prestable/monori-postgres` contains only `MONORI_DATABASE_URL` with
+`sslmode=verify-full` and `/pg-ca/ca.crt`. The dedicated `monori_prestable`
+login has a limit of eight connections and no role memberships, database or
+schema creation, migration, console or sync ownership rights. Only the API
+can connect to the common primary on TCP 5432. The runtime verifies its login,
+database and privilege boundaries. New tables require explicit privilege review;
+never grant `monori_writer` membership or copy Production's URL.

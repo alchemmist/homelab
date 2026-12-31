@@ -8,7 +8,9 @@ metadata:
   labels:
     homelab.alchemmist.xyz/public-web: 'true'
 {{- end }}
+{{- if ne .Values.releaseStage "prestable" }}
   annotations: { cert-manager.io/cluster-issuer: {{ .Values.clusterIssuer | quote }} }
+{{- end }}
 spec:
   ingressClassName: traefik
   tls: [{ hosts: [{{ .Values.host | quote }}], secretName: {{ .Values.tlsSecret }} }]

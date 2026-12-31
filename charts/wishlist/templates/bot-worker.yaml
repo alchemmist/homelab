@@ -1,0 +1,121 @@
+{{- if has .Values.botTransport (list "amqp" "drain") }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-bot-worker
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: wishlist-bot-worker
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: postgres}}
+          podSelector: {matchLabels: {cnpg.io/cluster: pg-common, cnpg.io/instanceRole: primary}}
+      ports: [{port: 5432, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: rabbitmq}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: rabbitmq-common}}
+      ports: [{port: 5671, protocol: TCP}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-bot-worker
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: {{ ternary "-1" "1" (eq .Values.botTransport "amqp") | quote }}
+spec:
+  replicas: {{ ternary 0 1 .Values.botWorkerStopped }}
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wishlist-bot-worker
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wishlist-bot-worker
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app: wishlist
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: {{ .Values.nodeName }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . }}
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: require-bot-ledger
+          image: {{ .Values.image.repository }}@{{ .Values.image.digest }}
+          command: [python, -c]
+          args:
+            - |
+              import os, psycopg
+              from app import bot_commands
+              with psycopg.connect(os.environ['WISHLIST_DATABASE_URL'], connect_timeout=5) as db:
+                  db.execute('SELECT id, op, event_id, issued, wire, due, attempts, confirmed, outcome, reply FROM wishlist_bot_commands LIMIT 0')
+          env:
+            - &database
+              name: WISHLIST_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: wishlist-postgres, key: url}}
+          volumeMounts:
+            - &ca {name: pg-ca, mountPath: /pg-ca, readOnly: true}
+          resources: &resources
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: 250m, memory: 192Mi}
+          securityContext: &security
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+      containers:
+        - name: wishlist-notifications
+          image: {{ .Values.image.repository }}@{{ .Values.image.digest }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [python, -m, app.notification_worker]
+          resources: *resources
+          securityContext: *security
+          env:
+            - *database
+            - name: OIDC_ISSUER
+              valueFrom: {secretKeyRef: {name: wishlist-secrets, key: OIDC_ISSUER}}
+            - {name: WISHLIST_BOT_TRANSPORT, value: {{ .Values.botTransport | quote }}}
+          volumeMounts:
+            - *ca
+            - {name: notify, mountPath: /run/notify, readOnly: true}
+            - {name: bot-amqp, mountPath: /run/bot-amqp/bot-wishlist, readOnly: true}
+      volumes:
+        - {name: pg-ca, configMap: {name: pg-common-ca}}
+        - name: notify
+          secret:
+            secretName: wishlist-notifications
+            defaultMode: 0440
+            items: [{key: key, path: key}]
+        - name: bot-amqp
+          secret:
+            secretName: socrat-rabbitmq-bot-wishlist
+            defaultMode: 0440
+            items:
+              {{- range list "RABBITMQ_HOST" "RABBITMQ_PORT" "RABBITMQ_USERNAME" "RABBITMQ_PASSWORD" "RABBITMQ_VHOST" "RABBITMQ_CA_SHA256" "ca.crt" }}
+              - {key: {{ . }}, path: {{ . }}}
+              {{- end }}
+{{- end }}

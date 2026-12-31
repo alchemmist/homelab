@@ -25,6 +25,8 @@ Fix failures on main; the next eligible tick selects the updated commit.
 
 ## Parked repair integration
 
+`--incident-only` requires an explicit `--http` or `--amqp` and matching private credential reference; see [publisher cutover](../../../docs/n8n/bot-publishers.md). Do not activate the parked handler for migration. The clock does not need either grant.
+
 The following describes the disconnected incident handler. Only a failed code check
 in a terminal run can create a repair. This includes fail-fast cancellations
 with actual failed jobs but not a manual cancellation alone. The bridge records

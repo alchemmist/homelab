@@ -1,3 +1,5 @@
+{{- $http := eq .Values.botTransport "http" -}}
+{{- $legacyWorker := and .Values.wishlistNotifications $http -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -17,8 +19,7 @@ spec:
   template:
     metadata:
       labels:
-        {{- if .Values.wishlistNotifications }}
-        {{- if not .Values.postgresEnabled }}{{ fail "Wishlist notifications require PostgreSQL" }}{{ end }}
+        {{- if $legacyWorker }}
         app: wishlist
         {{- end }}
         app.kubernetes.io/name: {{ .Chart.Name }}
@@ -42,6 +43,9 @@ spec:
           args:
             - |
               import os, psycopg
+              {{- if not $http }}
+              from app import bot_commands
+              {{- end }}
               with psycopg.connect(os.environ['WISHLIST_DATABASE_URL'], connect_timeout=5) as c:
                   assert c.execute('SELECT EXISTS(SELECT FROM users)').fetchone()[0]
           resources:
@@ -115,6 +119,9 @@ spec:
           {{- end }}
           {{- if .Values.wishlistNotifications }}
             - {name: WISHLIST_NOTIFICATIONS, value: "1"}
+            - {name: WISHLIST_BOT_TRANSPORT, value: {{ .Values.botTransport | quote }}}
+            - name: OIDC_ISSUER
+              valueFrom: {secretKeyRef: {name: wishlist-secrets, key: OIDC_ISSUER}}
           {{- end }}
             - name: DATA_DIR
               value: /data
@@ -146,7 +153,7 @@ spec:
               mountPath: /etc/otel-client
               readOnly: true
           {{- end }}
-      {{- if .Values.wishlistNotifications }}
+      {{- if $legacyWorker }}
         - name: wishlist-notifications
           image: {{ .Values.image.repository }}@{{ required "Notifications require a pinned digest" .Values.image.digest }}
           command: [python, -m, app.notification_worker]
@@ -154,6 +161,7 @@ spec:
             requests: {cpu: 20m, memory: 64Mi}
             limits: {cpu: 250m, memory: 192Mi}
           env:
+            - {name: WISHLIST_BOT_TRANSPORT, value: "http"}
             - name: WISHLIST_DATABASE_URL
               valueFrom: {secretKeyRef: {name: wishlist-postgres, key: url}}
             - name: OIDC_ISSUER
@@ -169,6 +177,8 @@ spec:
           secret:
             secretName: wishlist-notifications
             items: [{key: pairing, path: pairing}]
+      {{- end }}
+      {{- if $legacyWorker }}
         - name: rabbitmq
           secret: {secretName: socrat-rabbitmq-wishlist}
         - name: notify

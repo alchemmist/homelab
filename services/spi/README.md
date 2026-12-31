@@ -77,6 +77,12 @@ TLS auth endpoint, never the worker API. Caller identity headers cannot authoriz
 Existing n8n workflow/node/credential IDs and same-execution Wait remain unchanged.
 Do not switch storage or recreate the PVC during packaging.
 
+### Socrat Bot commands (staged)
+
+[Cutover and rollback](../../docs/applications/spi/spi-incident-triage.md#bot-spi-card-commands-staged) are independent of alert dispatch. `botTransport: legacy` preserves the deployed HTTP image and old init patch. For this **new** image select `botTransport: http` and `publicBotApi: true` on first promotion; use its native HTTPS bearer client, not the legacy hash-gated patch. Do not select `amqp` until the responder, producer Secret, result handling and recovery have been accepted in isolation. No n8n change or second service is required.
+
+`bot_commands.py` uses the SPI writer lock to stage `listCards` and `addCardLink` from durable publications and callbacks and to apply replies to the same receipt/link tables. `bot_transport.py` uses the existing pinned Pika 1.3.2 and ten-second polling-loop deadline, but a separate TLS connection, credential and vhost. The worker reloads one Kubernetes `..data` generation for each bounded poll. A failed poll backs off 30–39 seconds. The API, n8n ticket lane and model budget do not depend on a bot connection. Run `python scripts/test_all.py` to exercise the fake-wire restart, expiry and rollback cases. Native image testing, PostgreSQL and staging with real broker ACLs remain release gates.
+
 ### RabbitMQ alert dispatch (opt-in)
 
 The chart defaults to database-only dispatch. The production catalog requests RabbitMQ Common. `rabbitDispatchEnabled` requires an image containing the AMQP adapter, PostgreSQL, the durable v1 workflow and a boolean `dispatchEnabled` in `automation`. It projects only the dedicated user, password and CA into the worker and allows AMQPS to Common. It does not configure n8n as an AMQP client or touch n8n's own execution queue.

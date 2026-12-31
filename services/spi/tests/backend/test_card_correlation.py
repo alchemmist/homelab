@@ -127,6 +127,10 @@ class CorrelationTests(unittest.TestCase):
     def test_workflow_graph_and_actual_splitter(self) -> None:
         """The shipped workflow hands one receipt off and splits real alerts."""
         work = json.loads((ROOT / "integrations/n8n/alert-workflow.json").read_text())
+        assert len(work["nodes"]) == 1
+        assert not work["connections"]
+        assert work["nodes"][0]["type"] == "CUSTOM.socratAmqpAlertWebhook"
+        work = json.loads((ROOT / "integrations/n8n/alert-workflow-http.json").read_text())
         nodes = {n["name"]: n for n in work["nodes"]}
         assert nodes["Alertmanager Webhook"]["id"] == "c0ffee00-0001-4000-8000-000000000001"
         handoff = nodes["Record Telegram Receipt"]

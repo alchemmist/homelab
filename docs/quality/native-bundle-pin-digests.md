@@ -32,6 +32,14 @@ rendered; routes, credentials and all other manifest fields are unchanged.
 
 ## spi-triage
 
+[Release 52957542020, attempt 2](https://github.com/alchemmist/homelab/actions/runs/52957542020/attempts/2)
+built `c2b2e4a89`. The worker, both init containers, UI and broker use the
+`7b71a6da179d` index. The worker selects `SPI_BOT_TRANSPORT=http` and checks
+`import bot_transport` instead of patching `telegram_delivery.py` through an
+emptyDir. Its scoped HTTPS token and Common dispatch lane are unchanged.
+Restoring only the previous digest and `botTransport: legacy` reproduces
+`b63ab73c50f2` from `61ac0cccaf36` across all 15 objects.
+
 The broker CronJob now prefers `socrat-1` instead of `socrat-0`. Restoring
 only the preferred hostname in the 15-object production render reproduces
 `c8d2c457c60e` from `b63ab73c50f2`. Required hosts and routes are unchanged.

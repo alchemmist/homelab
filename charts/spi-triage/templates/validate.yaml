@@ -1,3 +1,16 @@
+{{- if not (has .Values.botTransport (list "legacy" "http" "amqp" "drain" "paused")) }}
+{{- fail "botTransport must be legacy, http, amqp, drain or paused" }}
+{{- end }}
+{{- if and (eq .Values.botTransport "http") (not (and (kindIs "bool" .Values.publicBotApi) .Values.publicBotApi)) }}
+{{- fail "native HTTP botTransport requires publicBotApi" }}
+{{- end }}
+{{- if has .Values.botTransport (list "amqp" "drain" "paused") }}
+{{- $pg := and (kindIs "bool" .Values.postgresEnabled) .Values.postgresEnabled }}
+{{- $links := and (kindIs "bool" .Values.telegramLinksEnabled) .Values.telegramLinksEnabled }}
+{{- if not (and (eq .Release.Namespace "automation") $pg $links (eq (toString .Values.workerReplicas) "1")) }}
+{{- fail "bot AMQP requires automation, PostgreSQL, telegramLinksEnabled and one worker" }}
+{{- end }}
+{{- end }}
 {{- if not (kindIs "bool" .Values.rabbitDispatchEnabled) }}
 {{- fail "rabbitDispatchEnabled must be boolean" }}
 {{- end }}

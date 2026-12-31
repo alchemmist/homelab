@@ -5,29 +5,20 @@ import json
 import sys
 import uuid
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from native_api import api
+if TYPE_CHECKING:
+    from scripts.n8n.native_api import api
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from native_api import api
 
 NAME = "Monori mutation sweep · #851"
 URL = "http://release-bridge.openhands.svc.cluster.local:8091/mutation/"
-PREPARE = """const {run,pr,started,idle}=$input.first().json;
-if(idle===true) return [];
-if(!Number.isSafeInteger(pr)||pr<1||
-   !Number.isSafeInteger(run)||!Number.isFinite(Date.parse(started)))
-throw Error('Invalid readiness receipt');
-const link='https://github.com/alchemmist/monori/pull/'+pr;
-const summary='🧬 Monori: PR #'+pr+' готов к ревью и ручному слиянию. CI прошёл. '+link;
-return [{json:{run,message:{chat_id:891074228,alert:{
-status:'firing',fingerprint:'monori-mutation-'+run,startsAt:started,generatorURL:link,
-labels:{alertname:'MonoriMutationReady-'+run,component:'mutation',namespace:'monori',
-severity:'info'},
-annotations:{summary,description:summary}}}}}];"""
 
 
-def build(control: object, bot: object, *, probe: bool) -> dict[str, object]:
-    """Construct the isolated health probe or scheduled delivery workflow."""
+def build(control: object, *, probe: bool) -> dict[str, object]:
+    """Construct the health probe or scheduled reporting workflow."""
     template = json.loads(
         (Path(__file__).resolve().parents[3] / "docs/n8n/workflow-failure-alerts.json").read_text()
     )
@@ -82,34 +73,14 @@ def build(control: object, bot: object, *, probe: bool) -> dict[str, object]:
     post("Check controller", URL + ("health" if probe else "tick"), "{}", control)
     if probe:
         add(
-            "Verify profile",
+            "Verify controller",
             "code",
             2,
             {
-                "jsCode": "if($input.first().json.profile!==true)"
-                "throw Error('Profile unavailable');"
+                "jsCode": "if($input.first().json.healthy!==true)"
+                "throw Error('Controller unavailable');"
                 "return $input.all();"
             },
-        )
-    else:
-        add("Prepare", "code", 2, {"jsCode": PREPARE})
-        post(
-            "Socrat Bot",
-            "https://bot.socrat.alchemmist.xyz/api/v1/messages",
-            "={{ JSON.stringify($json.message) }}",
-            bot,
-        )
-        add(
-            "Bind receipt",
-            "code",
-            2,
-            {"jsCode": "const {run}=$('Prepare').first().json;return [{json:{command:{run}}}];"},
-        )
-        post(
-            "Confirm delivery",
-            URL + "ack",
-            "={{ JSON.stringify($json.command) }}",
-            control,
         )
     edges = {
         left["name"]: {"main": [[{"node": right["name"], "type": "main", "index": 0}]]}
@@ -181,7 +152,7 @@ def install_cleanup() -> None:
     nodes = cast("list[dict[str,object]]", current["nodes"])
     edges = cast("dict[str,object]", current["connections"])
     settings = cast("dict[str,object]", current["settings"])
-    generated = build(None, None, probe=False)
+    generated = build(None, None, probe=False, transport="amqp")
     additions = cast("list[dict[str,object]]", generated["nodes"])[-2:]
     if [n["name"] for n in nodes[-2:]] == [n["name"] for n in additions] and nodes[-2].get(
         "webhookId"
@@ -207,21 +178,15 @@ def main() -> None:
         install_cleanup()
         return
     workflows = cast("list[dict[str,object]]", api("GET", "workflows?limit=250")["data"])
-    [bot] = [
-        cast("dict[str,object]", n["credentials"])["httpHeaderAuth"]
-        for w in workflows
-        if w["name"] == "Socrat Alerts" and w["active"]
-        for n in cast("list[dict[str,object]]", w["nodes"])
-        if n["name"] == "Post Telegram Message"
-    ]
     control = json.loads((Path.home() / ".config/n8n/release-control.json").read_text())
-    body = build(control, bot, probe="--live" not in sys.argv)
+    body = build(control, probe="--live" not in sys.argv)
     matches = [w for w in workflows if w["name"] == NAME]
     if matches:
         [match] = matches
         if match["id"] not in sys.argv:
             msg = "Provide exact workflow ID for update"
             raise ValueError(msg)
+        body["settings"] = match["settings"]
         result = api("PUT", "workflows/" + match["id"], body)
     else:
         if "--live" in sys.argv:

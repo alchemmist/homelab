@@ -14,7 +14,7 @@ from native_api import api
 
 ROOT = Path(__file__).resolve().parents[2]
 NAME = "Workflow Failure Alerts"
-ALERTS_ID = "b2TlucyOTiZP9CzN"
+HANDLER_ID = "iZn7biFh6321a1w8"
 
 
 class N8nApi(Protocol):
@@ -156,7 +156,11 @@ def main() -> None:
     """
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apply", action="store_true")
+    p.add_argument("--transport", choices=["amqp", "http"])
+    p.add_argument("--credential-id")
     args = p.parse_args()
+    if args.apply and (not args.transport or not args.credential_id):
+        p.error("--apply requires an explicit --transport and dedicated --credential-id")
     listing = api("GET", "workflows?limit=250")
     if listing.get("nextCursor"):
         msg = "Workflow enumeration incomplete"
@@ -173,33 +177,27 @@ def main() -> None:
     if not args.apply:
         print(json.dumps({"mode": "plan", "workflows": len(targets), "existing_handler": target}))
         return
-    alerts = next(w for w in targets if w["id"] == ALERTS_ID)
-    delivery = next(
-        n
-        for n in cast("list[dict[str, object]]", alerts["nodes"])
-        if n["name"] == "Post Telegram Message"
+    if target != HANDLER_ID:
+        msg = "Original handler missing; refusing creation or alternate identity"
+        raise RuntimeError(msg)
+    path = (
+        "docs/n8n/workflow-failure-alerts.json"
+        if args.transport == "amqp"
+        else "scripts/n8n/rollback/failures.json"
     )
-    template = json.loads((ROOT / "docs/n8n/workflow-failure-alerts.json").read_text())
-    template["nodes"][-1]["credentials"] = copy.deepcopy(delivery["credentials"])
-    if target:
-        saved = api("GET", "workflows/" + target)
-        settings = cast("dict[str, object]", saved["settings"])
-        if (
-            graph(saved) != graph(template)
-            or saved["name"] != NAME
-            or saved["active"]
-            or settings.get("errorWorkflow")
-            or any(settings.get(k) != v for k, v in template["settings"].items())
-        ):
-            msg = "Handler drift; refusing replacement"
-            raise RuntimeError(msg)
-    else:
-        saved = api("POST", "workflows", body(template))
-        target = cast("str", saved["id"])
-        settings = cast("dict[str, object]", saved["settings"])
-        if saved["active"] or settings.get("errorWorkflow"):
-            msg = "Handler must have no recursive error target"
-            raise RuntimeError(msg)
+    template = json.loads((ROOT / path).read_text())
+    template["nodes"][-1]["credentials"]["httpHeaderAuth"]["id"] = args.credential_id
+    saved = api("GET", "workflows/" + target)
+    settings = cast("dict[str, object]", saved["settings"])
+    if (
+        graph(saved) != graph(template)
+        or saved["name"] != NAME
+        or saved["active"]
+        or settings.get("errorWorkflow")
+        or any(settings.get(k) != v for k, v in template["settings"].items())
+    ):
+        msg = "Handler drift; refusing replacement"
+        raise RuntimeError(msg)
     handler = target
     result = []
     for w in targets:

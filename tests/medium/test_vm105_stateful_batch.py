@@ -3,7 +3,6 @@
 import base64
 import copy
 import hashlib
-import json
 import pathlib
 import subprocess
 import tempfile
@@ -364,10 +363,8 @@ def expect_spi_cutover(
 
     The pinned render already includes the pg-common:5432 egress peer.
 
-    #590 adds a reviewed, storage-independent bot patch in both DB modes. The
-    guard and retarget-bot init containers are bounded in the live chart.
-
-    de1e94948 selects the scoped HTTPS client in both storage modes.
+    The native scoped HTTPS client replaces the legacy bot patch in both
+    storage modes. Both init containers remain bounded.
 
     ca3a866c wires PG credentials and CA; f927f5a4 checks both required
     relations. Compare the rendered command as text; never execute the guard.
@@ -424,28 +421,28 @@ def expect_spi_cutover(
     )
     env.insert(index, {"name": "SPI_LLM_RETRY_MODEL", "value": "v-deepseek-uc"})
     index = next(i for i, item in enumerate(env) if _mapping(item)["name"] == "WRITE_ENABLED")
+    env.insert(index, {"name": "SPI_BOT_TRANSPORT", "value": "http"})
     env.insert(
-        index,
+        index + 1,
         {
             "name": "BOT_INTERNAL_TOKEN",
             "valueFrom": {"secretKeyRef": {"name": "spi-bot-api", "key": "token"}},
         },
     )
     worker["env"] = env
-    patch = json.loads((R / "tests/fixtures/spi-retarget-bot-init.json").read_text())
     pod["initContainers"] = [
-        {**patch, "image": worker["image"]},
-        *_sequence(pod["initContainers"]),
-    ]
-    pod["volumes"] = [*_sequence(pod["volumes"]), {"name": "bot-base", "emptyDir": {}}]
-    worker["volumeMounts"] = [
-        *_sequence(worker["volumeMounts"]),
         {
-            "name": "bot-base",
-            "mountPath": "/app/telegram_delivery.py",
-            "subPath": "telegram_delivery.py",
-            "readOnly": True,
+            "name": "require-bot-transport",
+            "image": worker["image"],
+            "command": ["python", "-B", "-c", "import bot_transport"],
+            "securityContext": {
+                "allowPrivilegeEscalation": False,
+                "readOnlyRootFilesystem": True,
+                "capabilities": {"drop": ["ALL"]},
+            },
+            "resources": guard["resources"],
         },
+        *_sequence(pod["initContainers"]),
     ]
     if not postgres:
         return

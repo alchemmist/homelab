@@ -926,15 +926,6 @@ class Handler(BaseHTTPRequestHandler):
                         result = mutation_control(self.path, data)
                     else:
                         result = control(self.path, data)
-                elif self.path == "/mutation/v1":
-                    if TYPE_CHECKING:
-                        from charts.openhands.files.steward.mutation_bridge import (
-                            agent as mutation_agent,
-                        )
-                    else:
-                        from mutation_bridge import agent as mutation_agent
-
-                    result = mutation_agent(data)
                 else:
                     check(self.path == "/v1")
                     result = agent(data)

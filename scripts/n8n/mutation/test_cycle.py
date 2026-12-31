@@ -49,7 +49,6 @@ def _api(
 
 
 RUN = 20261228
-PULL = 92
 
 
 class Cycle(unittest.TestCase):
@@ -60,7 +59,7 @@ class Cycle(unittest.TestCase):
             self.fail(f"Expected {expected}, got {state['phase']}")
 
     def test_multi_day(self) -> None:
-        """Exercise the complete publication and acknowledgement sequence."""
+        """Exercise the report-only cycle across scheduled dates."""
         s: dict[str, object] = {"phase": "idle"}
         now = datetime(2026, 12, 27, 22, 0, tzinfo=UTC)
         sha = "a" * 40
@@ -83,7 +82,6 @@ class Cycle(unittest.TestCase):
             patch.object(release, "api", side_effect=partial(_api, sha, pr, comments)),
             patch.object(m, "datetime") as clock,
             patch.object(m, "fetch") as fetch,
-            patch.object(m, "launch", return_value="running") as launch,
             patch.object(release, "owned", return_value=pr),
             patch.object(release, "agent") as publisher,
         ):
@@ -102,36 +100,11 @@ class Cycle(unittest.TestCase):
             if len(comments) != 1:
                 self.fail("Unexpected len(comments)")
             tick()
-            launch.assert_called_once()
-            publisher.return_value = {"pr": 92}
-            m.agent({"action": "create", "run": s["run"]})
-            try:
-                m.agent({"action": "ready", "run": s["run"]})
-            except ValueError:
-                pass
-            else:
-                self.fail("Expected ValueError")
-            m.agent(
-                {
-                    "action": "checkpoint",
-                    "run": s["run"],
-                    "offset": 0,
-                    "head": sha,
-                    "outcomes": ["test coverage A", "test coverage B"],
-                }
-            )
-            self._phase(s, "reviewing")
-            publisher.return_value = {"ready": True}
-            m.agent({"action": "ready", "run": s["run"], "head": sha})
-            if tick()["pr"] != PULL:
-                self.fail("Unexpected tick()['pr']")
-            m.control("/mutation/ack", {"run": s["run"]})
-            if not tick()["idle"]:
-                self.fail("Unexpected tick()['idle']")
-            self._phase(s, "waiting")
-            pr["merged"] = True
-            tick()
             self._phase(s, "complete")
+            publisher.assert_not_called()
+            clock.now.return_value = now.replace(day=30)
+            tick()
+            self._phase(s, "sweep")
 
     def test_publication_scope(self) -> None:
         """Refuse publication outside test paths."""
