@@ -85,6 +85,8 @@ Rollback by stopping new producers, draining with owner approval, reverting the 
 
 ## Wishlist notifications (staged, not enabled)
 
+For the separate `bot-wishlist` vhost, staged drain, credential mounts and mandatory zero-replica rollback step, follow the [Wishlist transport runbook](../../applications/wishlist/bot-transport.md). The following describes the legacy `botTransport: http` path only.
+
 `wishlist` is a Common tenant. The Wishlist sidecar is both publisher and consumer. Do not mount its credentials in the bot, frontend, beta workloads or n8n. The broker sees random event IDs and attempt numbers only. The PostgreSQL outbox is authoritative; the worker republishes uncompleted IDs after five minutes. Confirmed messages can still be lost on Common. This feature does not require Critical or a custom queue declaration.
 
 1. Review and synchronize the platform catalog under the normal Common procedure. Verify retained `work` and `dead`, ACLs, CA, generated Secret delivery into `wishlist` and alerts. No permission to manage topology belongs to an application.

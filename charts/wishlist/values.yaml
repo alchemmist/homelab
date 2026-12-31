@@ -1,6 +1,8 @@
 ---
 publicWeb: false
 wishlistNotifications: false
+botTransport: http
+botWorkerStopped: false
 frontendEnabled: false
 replicaCount: 1
 

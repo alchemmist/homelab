@@ -247,6 +247,16 @@ def test_database_client_and_probe_policy_peers_remain_narrow() -> None:
         "wishlist",
         "cattle-monitoring-system",
     }
+    assert {
+        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "wishlist"}},
+        "podSelector": {
+            "matchLabels": {
+                "app.kubernetes.io/name": "wishlist-bot-worker",
+                "app.kubernetes.io/instance": "wishlist",
+                "app": "wishlist",
+            }
+        },
+    } in common_clients
     assert view(common[2])["ports"] == [{"port": 5432}]
     assert view(critical[2])["ports"] == [{"port": 5432}]
     common_named = {"ipBlock" in view(peer) for peer in common_clients}

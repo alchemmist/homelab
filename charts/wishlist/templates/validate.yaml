@@ -1,0 +1,9 @@
+{{- if not (has .Values.botTransport (list "http" "amqp" "drain")) }}{{ fail "botTransport must be http, amqp or drain" }}{{ end }}
+{{- if not (and (kindIs "bool" .Values.wishlistNotifications) (kindIs "bool" .Values.botWorkerStopped)) }}{{ fail "wishlistNotifications and botWorkerStopped must be booleans" }}{{ end }}
+{{- if and .Values.botWorkerStopped (ne .Values.botTransport "drain") }}{{ fail "botWorkerStopped requires drain" }}{{ end }}
+{{- if and (ne .Values.botTransport "http") (not .Values.wishlistNotifications) }}{{ fail "bot AMQP requires wishlistNotifications" }}{{ end }}
+{{- if .Values.wishlistNotifications }}
+{{- if not (and (kindIs "bool" .Values.postgresEnabled) .Values.postgresEnabled) }}{{ fail "Wishlist notifications require PostgreSQL" }}{{ end }}
+{{- if not (and (eq .Release.Namespace "wishlist") (eq .Release.Name "wishlist") (eq (toString .Values.replicaCount) "1")) }}{{ fail "Wishlist notifications require the wishlist release and namespace and one API replica" }}{{ end }}
+{{- if not (regexMatch "^sha256:[a-f0-9]{64}$" (toString .Values.image.digest)) }}{{ fail "Notifications require a pinned digest" }}{{ end }}
+{{- end }}

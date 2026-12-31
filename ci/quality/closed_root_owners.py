@@ -9,7 +9,9 @@ Pod selector; the table is reviewed, and a new label cannot add entries.
 import argparse
 import hashlib
 import json
+import re
 import subprocess
+from copy import deepcopy
 from typing import Final
 
 import yaml
@@ -162,6 +164,8 @@ def eligible(
         "tlsSourceName": pin,
     }:
         return False
+    if owner == "wishlist":
+        items = _wishlist_web(items)
     if owner in {"img-proxy", "remark42"}:
         expected = {
             (
@@ -515,6 +519,64 @@ def main() -> int:
         return int(not OUTPUT.is_file() or OUTPUT.read_text() != value)
     OUTPUT.write_text(value)
     return 0
+
+
+def _wishlist_web(items: Docs) -> Docs:
+    """Admit only pinned notification variants before checking the twelve web objects.
+
+    Compare complete opt-in Deployments and worker policy. Only the common
+    Wishlist release digest may vary. Project the HTTP sidecar out of the web
+    port check on a copy, never modifying the caller's render.
+    """
+    worker = "wishlist-bot-worker"
+    apis = [
+        d for d in items if d["kind"] == "Deployment" and view(d["metadata"])["name"] == "wishlist"
+    ]
+    if len(apis) != 1:
+        return []
+    api = apis[0]
+    extras = [d for d in items if view(d["metadata"])["name"] == worker]
+    template = view(view(api["spec"])["template"])
+    containers = entries(view(template["spec"])["containers"])
+    if not containers:
+        return []
+    web = view(containers[0])
+    if (
+        not extras
+        and len(containers) == 1
+        and not any(
+            view(e).get("name") == "WISHLIST_BOT_TRANSPORT" for e in entries(web.get("env", []))
+        )
+    ):
+        return items
+    image = plain(web["image"])
+    if not re.fullmatch(
+        r"harbor\.socrat\.alchemmist\.xyz/wishlist/wishlist@sha256:[a-f0-9]{64}", image
+    ):
+        return []
+    reviewed = deepcopy([api, *sorted(extras, key=lambda d: plain(d["kind"]))])
+    for doc in reviewed:
+        if doc["kind"] == "Deployment":
+            pod = view(view(view(doc["spec"])["template"])["spec"])
+            for container in entries(pod["containers"]) + entries(pod.get("initContainers", [])):
+                if view(container).get("image") != image:
+                    return []
+                view(container)["image"] = "<release>"
+    digest = hashlib.sha256(json.dumps(reviewed, sort_keys=True, separators=(",", ":")).encode())
+    if digest.hexdigest() not in {
+        "a0254eced9c4329c2740fc4c996bda52d454929e38fc89b409f146767acc0d73",
+        "2dcfc49bd91208ace893d95f1f815adb5e0ce9b2f52992ad3f1e09ef1daef003",
+        "c50c48ee6f05c372d2496f6a009d21ed4ae636438e822384abbd9de2eaf629ff",
+        "4dd3ecbf25f1e3fb374fb93f9746abb4fe1ed5d01ae6b3392ee1ed46b72e5f4e",
+    }:
+        return []
+    if extras:
+        return [d for d in items if view(d["metadata"])["name"] != worker]
+    backend = deepcopy(api)
+    template = view(view(backend["spec"])["template"])
+    view(view(template["metadata"])["labels"]).pop("app")
+    entries(view(template["spec"])["containers"]).pop()
+    return [backend if d is api else d for d in items]
 
 
 def _wishlist_split(
