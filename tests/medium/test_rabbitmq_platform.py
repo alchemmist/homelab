@@ -749,7 +749,7 @@ def test_delivery_pins_projection_and_checks_identity(
 
 def test_bot_transport_opt_in() -> None:
     """Only the opt-in bot container should see the responder directory."""
-    for extra in ([], ["--set", "botChannels={bot-spi,bot-alerts}"]):
+    for channels in ([], ["bot-spi", "bot-alerts"]):
         output = subprocess.run(
             [
                 "helm",
@@ -758,17 +758,18 @@ def test_bot_transport_opt_in() -> None:
                 "charts/socrat-bot",
                 "-f",
                 "deploy/socrat-bot/values.yaml",
-                *extra,
+                "--set-json",
+                f"botChannels={json.dumps(channels)}",
             ],
             cwd=ROOT,
             text=True,
             check=True,
             capture_output=True,
         ).stdout
-        assert output.count("BOT_AMQP_CHANNELS") == int(bool(extra))
-        assert output.count("socrat-rabbitmq-responder-") == 2 * int(bool(extra))
+        assert output.count("BOT_AMQP_CHANNELS") == int(bool(channels))
+        assert output.count("socrat-rabbitmq-responder-") == len(channels)
         assert "socrat-rabbitmq-bot-" not in output
-        if extra:
+        if channels:
             assert "/run/bot-amqp/bot-spi" in output
             assert "socrat-rabbitmq-responder-bot-wishlist" not in output
 
