@@ -348,3 +348,7 @@ The bot render changed from `b09b479e` to `2857e923` only in the bot Deployment 
 ### Staged SPI responder
 
 Stage the SPI responder independently alongside Wishlist on the verified empty lane with an expiring read/link grant. The existing HTTP worker cannot publish AMQP. Verify receipt intake in paused mode before the first publication. Neither alert lane is enabled. No changes to routes or Services.
+
+### Staged SPI command publication
+
+`b478f55c` to `dabccb37`: the only rendered delta is `SPI_BOT_TRANSPORT` from `paused` to `amqp`. Apply this stage separately after the paused rollout, receipt review, confirmed responder availability and a fresh idle check. Do not merge the stages together.

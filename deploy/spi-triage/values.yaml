@@ -1,6 +1,6 @@
 ---
 publicBotApi: true
-botTransport: paused
+botTransport: amqp
 serviceClusterIP: 10.43.194.185
 # Canonical full-service cluster values. No secret values.
 tokenAccountingMode: local-qwen-v1

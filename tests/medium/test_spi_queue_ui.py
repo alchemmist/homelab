@@ -191,7 +191,7 @@ def test_bot_transport_preserves_legacy_and_isolates_the_worker() -> None:
     assert pod["initContainers"][0] == {**patch, "image": pod["containers"][0]["image"]}
     http = subprocess.check_output([*base, "--set", "botTransport=http"])
     assert subprocess.check_output(base) == subprocess.check_output(
-        [*base, "--set", "botTransport=paused"]
+        [*base, "--set", "botTransport=amqp"]
     )
     assert b"retarget-bot" not in http and b"spi-bot-api" in http
     assert b"require-bot-transport" in http and b"bot-spi" not in http
