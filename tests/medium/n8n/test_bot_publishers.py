@@ -373,14 +373,17 @@ def test_production_publishers_require_pinned_dedicated_storage() -> None:
         assert pvc["spec"]["resources"]["requests"]["storage"] == "5Gi"
         volumes.add(pvc["spec"]["volumeName"])
         [deploy] = [o for o in docs if o["kind"] == "Deployment" and o["metadata"]["name"] == lane]
-        assert deploy["spec"]["replicas"] == 1 and deploy["spec"]["strategy"]["type"] == "Recreate"
+        assert deploy["spec"]["replicas"] == 0 and deploy["spec"]["strategy"]["type"] == "Recreate"
         spec = deploy["spec"]["template"]["spec"]
         assert spec["nodeSelector"] == {"kubernetes.io/hostname": "socrat-5"}
         [ledger] = [v for v in spec["volumes"] if v["name"] == "ledger"]
         assert ledger["persistentVolumeClaim"] == {"claimName": name}
         assert {"name": "ADMIT", "value": "false"} in spec["containers"][0]["env"]
         unpinned = subprocess.run(
-            [*cmd, "--set-string", f"botPublishers.{lane}.volumeName="],
+            [
+                *cmd, "--set", f"botPublishers.{lane}.run=true",
+                "--set-string", f"botPublishers.{lane}.volumeName=",
+            ],
             capture_output=True,
             check=False,
             input=values,

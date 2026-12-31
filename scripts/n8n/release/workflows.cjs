@@ -9,7 +9,7 @@ const template = (name) =>
     ),
   );
 
-function prepare(input, config) {
+function prepare(input) {
   const { phase, run, started, pr } = input;
   const reasons = {
     infrastructure:
@@ -33,33 +33,11 @@ function prepare(input, config) {
   ) {
     throw new Error("Invalid release event");
   }
-  const repo = "https://github.com/alchemmist/monori";
-  const url = `${repo}/actions/runs/${run}`;
-  const link = pr ? `${repo}/pull/${pr}` : "";
-  const reason = blocked ? `${reasons[input.reason]} — ${repo}/issues/852` : "";
-  const alert = {
-    status: "firing",
-    fingerprint: `monori-release-${run}`,
-    startsAt: new Date(started).toISOString(),
-    generatorURL: url,
-    labels: {
-      alertname: `MonoriReleaseFailed-${run}`,
-      component: "release",
-      namespace: "monori",
-      severity: "critical",
-    },
-    annotations: {
-      summary: ["🔴 Monori release failed", reason, url, link]
-        .filter(Boolean)
-        .join("\n"),
-      description: [reason, url, link].filter(Boolean).join("\n"),
-    },
-  };
-  return { phase, run, message: { chat_id: config.chat, alert } };
+  return { phase, run };
 }
 
 function build(config) {
-  for (const key of config.clockOnly ? ["control"] : ["control", "station", "bot", "chat"]) {
+  for (const key of config.clockOnly ? ["control"] : ["control", "station"]) {
     if (!config[key]) throw new Error(`Missing ${key}`);
   }
   const credential = (key, type = "httpHeaderAuth") => ({
@@ -141,29 +119,16 @@ function build(config) {
     (n) => n.type === "CUSTOM.yandexStation",
   );
   voice.credentials = credential("station", "yandexStationApi");
-  voice.parameters.text = "Monori release failed. Please check Telegram.";
+  voice.parameters.text = "Monori release failed. Please check the release log.";
   voice.onError = "continueRegularOutput";
   voice.alwaysOutputData = true;
-  if (!["http", "amqp"].includes(config.transport)) throw new Error("Choose bot transport");
-  const bot = post(
-    "Notify or update",
-    config.transport === "amqp"
-      ? "http://bot-alerts.automation.svc:8080/monori"
-      : "https://bot.socrat.alchemmist.xyz/api/v1/messages",
-    "={{ JSON.stringify($json.message) }}",
-    "bot",
-  );
-  bot.alwaysOutputData = true;
-  bot.onError = "continueRegularOutput";
-  bot.parameters.options.timeout = 45000;
   const child = workflow(
     "Monori release incident",
     [
       make("Receive", "executeWorkflowTrigger", 1, {}),
       make("Prepare", "code", 2, {
-        jsCode: `if ($input.first().json.idle===true) return [];return [{json:(${prepare.toString()})($input.first().json,${JSON.stringify({ chat: config.chat })})}];`,
+        jsCode: `if ($input.first().json.idle===true) return [];return [{json:(${prepare.toString()})($input.first().json)}];`,
       }),
-      bot,
       make("First failure only", "code", 2, {
         jsCode: `const {run,phase}=$('Prepare').first().json;return phase==='fix' ? [{json:{command:{run,phase}}}] : [];`,
       }),
@@ -181,7 +146,6 @@ function build(config) {
       [2, 3],
       [3, 4],
       [4, 5],
-      [5, 6],
     ],
   );
   child.nodes.push({
@@ -190,9 +154,9 @@ function build(config) {
     }),
     position: [720, 180],
   });
-  child.nodes[3].position = [720, -180];
-  child.nodes[7].position = [960, 180];
-  child.connections["Notify or update"].main[0].push({
+  child.nodes[2].position = [720, -180];
+  child.nodes[6].position = [960, 180];
+  child.connections.Prepare.main[0].push({
     node: "Bind session command",
     type: "main",
     index: 0,

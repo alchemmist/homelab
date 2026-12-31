@@ -7,11 +7,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, cast
 
 if TYPE_CHECKING:
-    from scripts.n8n.monori_bot import binding
     from scripts.n8n.native_api import api
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from monori_bot import binding
     from native_api import api
 
 
@@ -46,11 +44,7 @@ def main() -> None:
         "control": json.loads((Path.home() / ".config/n8n/release-control.json").read_text()),
     }
     if incident:
-        transport, bot = binding(sys.argv[1:])
         config.update(
-            chat=891074228,
-            bot=bot,
-            transport=transport,
             station=credential(
                 "Calendar -> Yandex Station Voice Reminder",
                 "Announce via Yandex Station",
