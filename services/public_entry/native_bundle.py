@@ -41,7 +41,7 @@ MULTI = {
 }
 PINS = {
     "openhands": "98be30206797eb58a004fae941a4a8c6caf0a416a17837aa0c67f099a947a419",
-    "spi-triage": "61ac0cccaf364c42fa397055350c00ab68651fec44154d494273f403ce5c286a",
+    "spi-triage": "b478f55c41d375755b9cd61b9cb434f07fc246007b0bbbd8307345d2f0384bb5",
     "grafana": "51f516e4852992cc34adabb4801a6d3ce733b2d29fc2ffdffd35ee8b11f3e5b3",
     "rancher": "4ff364e20d92e5ff237b144100eefb9da034349ed6fe90ead2d4a30f82837f31",
     "grafana-mcp": "2930ef66c220f26fc85b21df95136da71512f1ee8826e0206fe4db4377e6cddf",
