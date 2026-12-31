@@ -11,27 +11,7 @@
 {{- if $settings.enabled }}
 {{- if ne $.Release.Namespace "automation" }}{{ fail "bot publishers require automation namespace" }}{{ end }}
 {{- if not (regexMatch "^sha256:[a-f0-9]{64}$" $cfg.imageDigest) }}{{ fail "pin reviewed publisher digest" }}{{ end }}
----
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: {{ $lane }}-ledger
-  annotations:
-    argocd.argoproj.io/sync-options: Prune=false,Delete=false
-    helm.sh/resource-policy: keep
-spec:
-  capacity: {storage: 5Gi}
-  accessModes: [ReadWriteOnce]
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: ""
-  local:
-    path: /var/lib/rancher/k3s/storage/{{ $lane }}-ledger
-  claimRef: {namespace: automation, name: {{ $lane }}-ledger}
-  nodeAffinity:
-    required:
-      nodeSelectorTerms:
-        - matchExpressions:
-            - {key: kubernetes.io/hostname, operator: In, values: [socrat-5]}
+{{- if and $settings.run (not (regexMatch "^pvc-[a-f0-9-]{36}$" (default "" $settings.volumeName))) }}{{ fail "pin provisioned ledger PV before starting publisher" }}{{ end }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -42,8 +22,10 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
     helm.sh/resource-policy: keep
 spec:
-  storageClassName: ""
-  volumeName: {{ $lane }}-ledger
+  storageClassName: local-hdd
+  {{- with $settings.volumeName }}
+  volumeName: {{ . | quote }}
+  {{- end }}
   accessModes: [ReadWriteOnce]
   resources:
     requests: {storage: 5Gi}
@@ -98,6 +80,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
+      nodeSelector: {kubernetes.io/hostname: socrat-5}
       imagePullSecrets: [{name: bot-publisher-harbor-pull}]
       terminationGracePeriodSeconds: 30
       securityContext:
@@ -126,7 +109,7 @@ spec:
             httpGet: {path: /health, port: http}
             periodSeconds: 10
           volumeMounts:
-            - {name: ledger, mountPath: /data}
+            - {name: ledger, mountPath: /data, subPath: data}
             - {name: admission, mountPath: /run/admission, readOnly: true}
             - {name: rabbit, mountPath: /run/rabbitmq, readOnly: true}
             {{- if $alerts }}
