@@ -10,8 +10,8 @@ telegramPathProbes:
   enabled: false
 image:
   repository: harbor.socrat.alchemmist.xyz/homelab/socrat-bot
-  tag: ad56ed64cccf224e29182be1a02d71c7c195c6a1
-  digest: sha256:4b19e46e584ca3a476f9787a3b283cec18d2e5c05a5106e59161331484e944ca
+  tag: fd2f6d396ff4e8b28532ff80e0481c29b434c6fe
+  digest: sha256:84f0bcd545e5aa8f16439ebb06c27c7cee2d81a8768c994c5ea04c63c16edb66
   pullPolicy: IfNotPresent
 imagePullSecrets:
   - socrat-bot-harbor-pull
