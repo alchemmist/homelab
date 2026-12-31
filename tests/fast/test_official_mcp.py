@@ -17,9 +17,7 @@ def module(name: str) -> types.ModuleType:
     """Test behavior for module."""
     spec = importlib.util.spec_from_file_location(
         name,
-        ROOT
-        / (".agents" if name == "setup-official-mcp" else "scripts")
-        / f"{name}.py",
+        ROOT / (".agents" if name == "setup-official-mcp" else "scripts") / f"{name}.py",
     )
     assert spec is not None
     assert spec.loader is not None
@@ -74,9 +72,7 @@ def test_agent_opt_in_only_writes_ignored_private_config(tmp_path: Path) -> None
     )
     private_mode = 0o600
     assert local.stat().st_mode & 0o777 == private_mode
-    subprocess.run(
-        ["git", "-C", str(project), "add", "-f", ".agents/local/mcp.json"], check=True
-    )
+    subprocess.run(["git", "-C", str(project), "add", "-f", ".agents/local/mcp.json"], check=True)
     with pytest.raises(ValueError, match="tracked"):
         setup.configure_project_files(project, target=runtime, folder=private)
 
@@ -87,9 +83,7 @@ def test_all_current_applications_are_audited_with_reason() -> None:
     declared = {p.stem for p in (ROOT / "deploy/argocd/apps").glob("*.yaml")} | {"root"}
     stack = tomllib.loads((ROOT / "kosm.toml").read_text())
     declared.update(
-        name
-        for name, config in stack.items()
-        if config.get("enabled") is True or "chart" in config
+        name for name, config in stack.items() if config.get("enabled") is True or "chart" in config
     )
     if (ROOT / "deploy/kosm-active/kustomization.yaml").is_file():
         declared.add("kosm")
@@ -155,9 +149,7 @@ def test_package_lock_and_release_checksums_are_pinned() -> None:
     lock = json.loads((ROOT / "deploy/mcp/clients/package-lock.json").read_text())
     assert lock["packages"][""]["dependencies"] == p["dependencies"]
     assert all(
-        v.get("integrity")
-        for k, v in lock["packages"].items()
-        if k.startswith("node_modules/")
+        v.get("integrity") for k, v in lock["packages"].items() if k.startswith("node_modules/")
     )
     m = module("setup-official-mcp")
     assert m.VERSION == "0.18.0"
@@ -194,18 +186,14 @@ def test_native_n8n_mcp_is_exact_service_owned_without_bypassing_ui() -> None:
     ingresses = {d["metadata"]["name"]: d for d in docs if d and d["kind"] == "Ingress"}
     assert set(ingresses) == {"n8n", "n8n-machine-endpoints"}
     for ingress in ingresses.values():
-        assert ingress["metadata"].pop("labels") == {
-            "homelab.alchemmist.xyz/public-web": "true"
-        }
+        assert ingress["metadata"].pop("labels") == {"homelab.alchemmist.xyz/public-web": "true"}
     assert docs == baseline
     disabled = yaml.safe_load_all(
         subprocess.check_output([*cmd, "--set", "ingress.enabled=false"], text=True)
     )
     remaining = [doc for doc in disabled if doc and doc["kind"] == "Ingress"]
     assert [doc["metadata"]["name"] for doc in remaining] == ["n8n-machine-endpoints"]
-    assert "homelab.alchemmist.xyz/public-web" not in remaining[0]["metadata"].get(
-        "labels", {}
-    )
+    assert "homelab.alchemmist.xyz/public-web" not in remaining[0]["metadata"].get("labels", {})
     machine = ingresses["n8n-machine-endpoints"]
     assert machine["metadata"]["name"] == "n8n-machine-endpoints"
     assert machine["metadata"]["namespace"] == "automation"
@@ -214,10 +202,7 @@ def test_native_n8n_mcp_is_exact_service_owned_without_bypassing_ui() -> None:
     assert "name: n8n" in ui
     assert "tls:" in ui
     assert "websecure" in ui
-    assert (
-        "N8N_SECURE_COOKIE"
-        in (ROOT / "charts/n8n/templates/deployment.yaml").read_text()
-    )
+    assert "N8N_SECURE_COOKIE" in (ROOT / "charts/n8n/templates/deployment.yaml").read_text()
     paths = machine["spec"]["rules"][0]["http"]["paths"]
     mcp = [p for p in paths if p["path"] == "/mcp-server/http"]
     assert len(mcp) == 1
