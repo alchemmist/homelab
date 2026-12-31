@@ -1,6 +1,6 @@
 # Socrat SPI incident triage
 
-## bot-spi card commands (staged)
+## bot-spi card commands (AMQP)
 
 The SPI worker currently needs **only** `listCards` (all statuses by immutable episode) and `addCardLink` (key, exact GitHub URL, SPI label, monotonic revision and expected chat/message pairs). No note, send or edit grant. Keep inbound `/telegram-receipt`, GitHub publication, graphs, n8n and the separate `spi-triage` ticket vhost unchanged. `dispatchEnabled` is **not** a bot pause. See [bot rollout](../../socrat-bot/amqp.md) and [SPI release](../../../services/spi/README.md). Nothing here activates a producer.
 

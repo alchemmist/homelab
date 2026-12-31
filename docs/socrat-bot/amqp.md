@@ -1,6 +1,6 @@
 # Bot messaging rollout
 
-Wishlist pairing and notifications use `bot-wishlist` exclusively. SPI remains on HTTP until its worker and old card edits drain. Telegram alert workflows are staged for AMQP but paused before admission: do not activate `bot-alerts` or `bot-failures`. [Released wire contract and recovery gates](https://github.com/alchemmist/socrat-bot/blob/fd2f6d396ff4e8b28532ff80e0481c29b434c6fe/docs/amqp-handoff.md) · [RabbitMQ owner runbook](../data/rabbitmq/README.md) · [HTTP rollback reference](public-api-cutover.md).
+Wishlist pairing and notifications use `bot-wishlist` exclusively. SPI uses `bot-spi` exclusively for card lookups and links. Its worker polls results with basic.get; verify the AMQP health metric rather than expecting a persistent results consumer. Telegram alert workflows are staged for AMQP but paused before admission: do not activate `bot-alerts` or `bot-failures`. [Released wire contract and recovery gates](https://github.com/alchemmist/socrat-bot/blob/fd2f6d396ff4e8b28532ff80e0481c29b434c6fe/docs/amqp-handoff.md) · [RabbitMQ owner runbook](../data/rabbitmq/README.md) · [HTTP rollback reference](public-api-cutover.md).
 
 ## Release baseline
 
