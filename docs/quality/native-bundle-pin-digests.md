@@ -338,3 +338,7 @@ network policies and RBAC.
 ### Wishlist-only bot responder and paused alert intake
 
 The bot render changed from `b09b479e` to `2857e923` only in the bot Deployment and its AMQP PrometheusRule. The only projected channel is `bot-wishlist`; alert responder mounts and enabled-channel checks were removed. All Services, selectors and ingress paths are unchanged. The n8n extension is loaded with both AMQP publisher replica counts and admission settings off.
+
+### Staged SPI responder
+
+Stage the SPI responder independently alongside Wishlist on the verified empty lane with an expiring read/link grant. The existing HTTP worker cannot publish AMQP. Verify receipt intake in paused mode before the first publication. Neither alert lane is enabled. No changes to routes or Services.
