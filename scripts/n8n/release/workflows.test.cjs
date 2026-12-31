@@ -1,14 +1,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { prepare, build } = require("./workflows.cjs");
-const config = { control: {}, station: {} };
+const config = { control: {}, station: {}, bot: {id: "test"}, chat: 1 };
 const input = {
   phase: "fix",
   run: 52156580618,
   started: "2026-12-27T19:02:16Z",
 };
-test("prepare only emits release control fields", () => {
-  assert.deepEqual(prepare(input), {phase: input.phase, run: input.run});
+test("prepare retains release identity for AMQP", () => {
+  assert.equal(prepare(input, config).message.alert.fingerprint, `monori-release-${input.run}`);
   assert.throws(() => prepare({ ...input, run: "not a number" }));
 });
 test("clock and guarded voice branch", () => {
@@ -21,7 +21,7 @@ test("clock and guarded voice branch", () => {
   assert.equal(clock.nodes[1].maxTries, 5);
   assert.equal(clock.nodes[1].retryOnFail, true);
   assert.match(clock.nodes[1].parameters.url, /\/clock$/);
-  assert.equal(child.connections.Prepare.main[0].length, 2);
+  assert.equal(child.connections.Prepare.main[0].length, 3);
   const run = (i, data) =>
     Function(
       "$input",
@@ -60,6 +60,11 @@ test("blocked runs skip voice and session launch", () => {
       [],
     );
 });
-test("no release branch sends Telegram alerts", () => {
-  assert.doesNotMatch(JSON.stringify(build(config)), /bot-alerts|bot\.socrat|Telegram|chat_id/i);
+test("release publisher is a paused leaf, never the bot API", () => {
+  const child = build(config)[1];
+  const publisher = child.nodes.at(-1);
+  assert.equal(publisher.disabled, true);
+  assert.equal(publisher.parameters.url, "http://bot-alerts.automation.svc:8080/monori");
+  assert.equal(child.connections[publisher.name], undefined);
+  assert.doesNotMatch(JSON.stringify(child), /bot\.socrat/);
 });
