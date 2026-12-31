@@ -91,9 +91,9 @@ if TYPE_CHECKING:
 else:
     from storage_runtime import load_storage
 if TYPE_CHECKING:
-    from services.spi.backend.telegram_delivery import Delivery
+    from services.spi.backend.telegram_delivery import AMQP_MODES, Delivery
 else:
-    from telegram_delivery import Delivery
+    from telegram_delivery import AMQP_MODES, Delivery
 if TYPE_CHECKING:
     from services.spi.backend.telegram_links import primary_url
 else:
@@ -239,6 +239,9 @@ class DeliveryApi(Protocol):
     """Telegram delivery surface."""
 
     enabled: bool
+    mode: str
+    broker_up: bool
+    stopped: threading.Event
     github: GitHubApi | None
     links: LinksApi
 
@@ -1236,6 +1239,9 @@ class Worker(ThreadingHTTPServer):
         def terminate(_signum: int, _frame: FrameType | None) -> None:
             dispatcher.stopped.set()
             dispatcher.signal()
+            if hasattr(self, "context"):
+                self.context.delivery.stopped.set()
+                self.context.delivery.signal()
             threading.Thread(target=self.shutdown, daemon=True).start()
 
         previous = signal.signal(signal.SIGTERM, terminate)
@@ -1302,6 +1308,18 @@ class Handler(BaseHTTPRequestHandler):
             pending = c.execute("SELECT count(*)FROM spi_links WHERE state!='applied'").fetchone()[
                 0
             ]
+            if context.delivery.mode in AMQP_MODES:
+                count, oldest, held = c.execute(
+                    "SELECT count(*),min(issued),sum(CASE WHEN state='held' THEN 1 ELSE 0 END) "
+                    "FROM spi_bot_commands WHERE state!='done'"
+                ).fetchone()
+                age = max(0, int(time.time() - oldest)) if oldest is not None else 0
+                lines += [
+                    f"socrat_spi_bot_amqp_up {int(context.delivery.broker_up)}",
+                    f"socrat_spi_bot_amqp_pending {count - (held or 0)}",
+                    f"socrat_spi_bot_amqp_held {held or 0}",
+                    f"socrat_spi_bot_amqp_oldest_seconds {age}",
+                ]
         lines += [
             "socrat_spi_telegram_links_pending " + str(pending),
             "socrat_spi_telegram_links_enabled " + str(int(context.delivery.enabled)),
@@ -1509,6 +1527,13 @@ def serve() -> None:
     ):
         msg = "INVALID_RABBITMQ_DISPATCH_CONFIGURATION"
         raise ValueError(msg)
+    mode = os.environ.get("SPI_BOT_TRANSPORT", "legacy")
+    links_enabled = os.environ.get("SPI_TELEGRAM_LINKS_ENABLED", "false") == "true"
+    if mode not in {*AMQP_MODES, "http", "legacy"} or (
+        mode in AMQP_MODES and not (os.environ.get("SPI_POSTGRES_URL") and links_enabled)
+    ):
+        msg = "INVALID_BOT_TRANSPORT"
+        raise ValueError(msg)
     storage, storage_backend = load_storage()
     model = Model(HTTP(), os.environ["LITELLM_KEY"])
     http = HTTP()
@@ -1534,13 +1559,14 @@ def serve() -> None:
         admin_factory = cast("QueueAdminFactory", QueueAdmin)
         admin = admin_factory(store)
         authorized_call = queue_authorized
-    recovered = store.recover_on_start()
-    log_event("worker_started", recovered_jobs=recovered)
     delivery = Delivery(
         store,
         os.environ.get("BOT_INTERNAL_TOKEN", ""),
-        enabled=os.environ.get("SPI_TELEGRAM_LINKS_ENABLED", "false") == "true",
+        enabled=links_enabled,
+        mode=mode,
     )
+    recovered = store.recover_on_start()
+    log_event("worker_started", recovered_jobs=recovered)
     delivery_factory = cast("DeliveryApi", delivery)
     token_file = os.environ.get("GITHUB_TOKEN_FILE", "/github/token")
 
