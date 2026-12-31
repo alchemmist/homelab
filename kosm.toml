@@ -85,6 +85,7 @@ ingress.labels = { "homelab.alchemmist.xyz/public-web" = "true" }
 transport_labels = { "homelab.alchemmist.xyz/edge-transport" = "argocd" }
 node = "socrat-0"
 oidc.client_id = "socrat-argocd"
+oidc.external_client = true
 api_accounts = ["monori-observer", "monori-dev-observer", "monori-prestable-observer"]
 redis_image = "docker.io/library/redis:8.2-alpine"
 
