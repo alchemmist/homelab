@@ -23,10 +23,7 @@ def stage_args(stage: str) -> list[str]:
     assert app["source"]["targetRevision"] == "main"
     assert app["source"]["helm"]["parameters"] == []
     assert app["syncPolicy"]["syncOptions"] == ["CreateNamespace=false"]
-    if stage == "prestable":
-        assert "automated" not in app["syncPolicy"]
-    else:
-        assert app["syncPolicy"]["automated"] == {"prune": False, "selfHeal": True}
+    assert app["syncPolicy"]["automated"] == {"prune": False, "selfHeal": True}
     return [
         "helm",
         "template",
@@ -254,3 +251,22 @@ def test_stage_solver_accepts_only_traefik() -> None:
         assert source["namespaceSelector"]["matchLabels"] == {
             "kubernetes.io/metadata.name": "kube-system"
         }
+
+
+def test_prestable_baseline_cannot_serve_or_access_ledger() -> None:
+    """Never run the baseline images or allow bank traffic from the sync service."""
+    args = stage_args("prestable")
+    parked = list(yaml.safe_load_all(command(args).stdout))
+    assert [d["spec"]["replicas"] for d in parked if d["kind"] == "Deployment"] == [0, 0, 0]
+    assert not any(d["kind"] in {"Ingress", "NetworkPolicy"} for d in parked)
+    enabled = list(yaml.safe_load_all(command([*args, "--set", "internalOnly=false"]).stdout))
+    assert [d["spec"]["replicas"] for d in enabled if d["kind"] == "Deployment"] == [1, 1, 1]
+    policies = {d["metadata"]["name"]: d["spec"] for d in enabled if d["kind"] == "NetworkPolicy"}
+    assert set(policies) == {"prestable-api", "prestable-web", "prestable-dns", "stage-http01"}
+    api = policies["prestable-api"]
+    assert api["podSelector"]["matchLabels"] == {"app": "monori-back"}
+    assert api["egress"][0]["ports"] == [{"protocol": "TCP", "port": 5432}]
+    assert api["egress"][0]["to"][0]["podSelector"]["matchLabels"] == {
+        "cnpg.io/cluster": "pg-common",
+        "cnpg.io/instanceRole": "primary",
+    }
