@@ -273,6 +273,12 @@ def test_prestable_baseline_cannot_serve_or_access_ledger() -> None:
     assert set(policies) == {"prestable-api", "prestable-web", "prestable-dns", "stage-http01"}
     api = policies["prestable-api"]
     assert api["podSelector"]["matchLabels"] == {"app": "monori-back"}
+    assert api["egress"][1:] == [
+        {
+            "to": [{"ipBlock": {"cidr": "109.173.40.247/32"}}],
+            "ports": [{"protocol": "TCP", "port": 443}],
+        }
+    ]
     assert api["egress"][0]["ports"] == [{"protocol": "TCP", "port": 5432}]
     assert api["egress"][0]["to"][0]["podSelector"]["matchLabels"] == {
         "cnpg.io/cluster": "pg-common",
