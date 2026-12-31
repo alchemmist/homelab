@@ -119,16 +119,16 @@ class FailureAlertsTests(unittest.TestCase):
             != _mapping(self.notification(p, "9999")["alert"])["fingerprint"]
         )
 
-    def test_no_message_storage_retries_recursion_or_spi_ingress(self) -> None:
-        """The template stores no messages, retries or recursion."""
+    def test_retry_private_admission_only_without_storage_recursion_or_spi(self) -> None:
+        """Only the idempotent local hop can retry."""
         assert "errorWorkflow" not in TEMPLATE["settings"]
         assert TEMPLATE["settings"]["saveDataErrorExecution"] == "none"
         assert TEMPLATE["settings"]["saveDataSuccessExecution"] == "none"
         assert TEMPLATE["nodes"][0]["type"] == "n8n-nodes-base.errorTrigger"
         last = TEMPLATE["nodes"][-1]
-        assert not last.get("retryOnFail", False)
+        assert last["retryOnFail"] and last["maxTries"] == 3
         assert "onError" not in last
-        assert last["parameters"]["url"] == "https://bot.socrat.alchemmist.xyz/api/v1/messages"
+        assert last["parameters"]["url"] == "http://bot-failures.automation.svc:8080/failure"
 
     def wf(self, *, active: bool = True) -> dict[str, object]:
         """Build an example workflow document in the requested active state."""

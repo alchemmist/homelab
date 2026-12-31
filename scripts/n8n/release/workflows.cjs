@@ -144,13 +144,15 @@ function build(config) {
   voice.parameters.text = "Monori release failed. Please check Telegram.";
   voice.onError = "continueRegularOutput";
   voice.alwaysOutputData = true;
+  if (!["http", "amqp"].includes(config.transport)) throw new Error("Choose bot transport");
   const bot = post(
     "Notify or update",
-    "https://bot.socrat.alchemmist.xyz/api/v1/messages",
+    config.transport === "amqp"
+      ? "http://bot-alerts.automation.svc:8080/monori"
+      : "https://bot.socrat.alchemmist.xyz/api/v1/messages",
     "={{ JSON.stringify($json.message) }}",
     "bot",
   );
-  // Telegram keeps its own durable retry queue; its outage must not suppress speech or repair.
   bot.alwaysOutputData = true;
   bot.onError = "continueRegularOutput";
   bot.parameters.options.timeout = 45000;

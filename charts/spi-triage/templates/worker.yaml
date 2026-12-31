@@ -1,3 +1,5 @@
+{{- $legacy := eq .Values.botTransport "legacy" -}}
+{{- $amqp := has .Values.botTransport (list "amqp" "drain" "paused") -}}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -48,6 +50,7 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       initContainers:
+        {{- if $legacy }}
         - name: retarget-bot
           image: {{ include "spi-triage.image" . | quote }}
           command: [python, -B, -c]
@@ -84,6 +87,15 @@ spec:
             requests: {cpu: 50m, memory: 96Mi}
             limits: {cpu: 200m, memory: 256Mi}
           volumeMounts: [{name: bot-base, mountPath: /patch}]
+        {{- else }}
+        - name: require-bot-transport
+          image: {{ include "spi-triage.image" . | quote }}
+          command: [python, -B, -c, "import bot_transport"]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: 200m, memory: 256Mi}
+        {{- end }}
         {{- if .Values.requireExistingData }}
         - name: require-existing-spi
           image: {{ include "spi-triage.image" . | quote }}
@@ -158,7 +170,12 @@ spec:
             - name: SPI_S3_WRITER_FILE
               value: /s3-writer/credentials.json
             {{- end }}
-            {{- if .Values.publicBotApi }}
+            {{- if not $legacy }}
+            - {name: SPI_BOT_TRANSPORT, value: {{ .Values.botTransport | quote }}}
+            {{- end }}
+            {{- if $amqp }}
+            - {name: BOT_INTERNAL_TOKEN, value: ""}
+            {{- else if .Values.publicBotApi }}
             - name: BOT_INTERNAL_TOKEN
               valueFrom: {secretKeyRef: {name: spi-bot-api, key: token}}
             {{- end }}
@@ -223,10 +240,14 @@ spec:
             - name: github
               mountPath: /github
               readOnly: true
+            {{- if $amqp }}
+            - {name: bot-amqp, mountPath: /run/bot-amqp/bot-spi, readOnly: true}
+            {{- else if $legacy }}
             - name: bot-base
               mountPath: /app/telegram_delivery.py
               subPath: telegram_delivery.py
               readOnly: true
+            {{- end }}
       volumes:
         {{- if .Values.postgresEnabled }}
         - {name: pg-ca, configMap: {name: pg-common-ca}}
@@ -274,8 +295,19 @@ spec:
           secret:
             secretName: spi-github-installation
             defaultMode: 0440
+        {{- if $amqp }}
+        - name: bot-amqp
+          secret:
+            secretName: socrat-rabbitmq-bot-spi
+            defaultMode: 0440
+            items:
+              {{- range list "RABBITMQ_HOST" "RABBITMQ_PORT" "RABBITMQ_USERNAME" "RABBITMQ_PASSWORD" "RABBITMQ_VHOST" "RABBITMQ_CA_SHA256" "ca.crt" }}
+              - {key: {{ . }}, path: {{ . }}}
+              {{- end }}
+        {{- else if $legacy }}
         - name: bot-base
           emptyDir: {}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -319,7 +351,7 @@ spec:
       ports:
         - port: 8080
   egress:
-    {{- if .Values.rabbitDispatchEnabled }}
+    {{- if or $amqp .Values.rabbitDispatchEnabled }}
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: rabbitmq}}
           podSelector: {matchLabels: {app.kubernetes.io/name: rabbitmq-common}}
@@ -379,6 +411,7 @@ spec:
             except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 127.0.0.0/8]
       ports:
         - port: 443
+    {{- if not $amqp }}
 
     # Allow the same destination before Service DNAT, on its Service port only.
     - to: [{ipBlock: {cidr: 10.43.167.29/32}}]
@@ -396,6 +429,7 @@ spec:
             matchLabels:
               app.kubernetes.io/component: bot
       ports: [{port: 8082}]
+    {{- end }}
 
     # K3s API service and observed control-plane endpoints, not arbitrary cluster egress.
     - to:

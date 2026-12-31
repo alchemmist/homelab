@@ -22,6 +22,9 @@ spec:
   monitoring:
     customQueriesConfigMap:
       - {name: pg-common-n8n-activity, key: queries}
+      {{- if $.Values.botAmqpGrantMetrics }}
+      - {name: pg-common-bot-amqp, key: queries}
+      {{- end }}
   {{- end }}
   managed:
     roles:
@@ -84,6 +87,8 @@ spec:
       {{- end }}
       - hostssl boardgames boardgames_migrator,boardgames_api all scram-sha-256
       - host all boardgames_migrator,boardgames_api all reject
+      - hostssl monori monori_prestable all scram-sha-256
+      - host all monori_prestable all reject
   {{- else if eq $tier "critical" }}
   postgresql:
     parameters:

@@ -110,7 +110,7 @@ class DirectIpTest(unittest.TestCase):
         assert activity["metric_relabel_configs"] == [
             {
                 "source_labels": ["__name__"],
-                "regex": "cnpg_n8n_activity_starts",
+                "regex": "cnpg_(n8n_activity_starts|socrat_amqp_grant_expires_seconds)",
                 "action": "keep",
             }
         ]
@@ -119,8 +119,37 @@ class DirectIpTest(unittest.TestCase):
             "socrat-n8n-activity",
             "n8n-activity-db",
             "socrat-argocd",
+            "socrat-bot-amqp",
             "wishlist",
         }
+        (bot,) = [j for j in jobs if j["job_name"] == "socrat-bot-amqp"]
+        assert bot["static_configs"] == [
+            {"targets": ["socrat-bot.socrat-bot.svc.cluster.local:8080"]}
+        ]
+        assert bot["metrics_path"] == "/internal/amqp-metrics"
+        assert bot["follow_redirects"] is False
+        assert _mappings(bot["metric_relabel_configs"])[-1] == {
+            "action": "labelkeep",
+            "regex": "__name__|channel|instance|job",
+        }
+        policy = _g(obj("NetworkPolicy", "socrat-n8n-activity")["spec"])
+        assert {
+            "to": [
+                {
+                    "namespaceSelector": {
+                        "matchLabels": {"kubernetes.io/metadata.name": "socrat-bot"}
+                    },
+                    "podSelector": {
+                        "matchLabels": {
+                            "app.kubernetes.io/name": "socrat-bot",
+                            "app.kubernetes.io/instance": "socrat-bot",
+                            "app.kubernetes.io/component": "bot",
+                        }
+                    },
+                }
+            ],
+            "ports": [{"port": 8082, "protocol": "TCP"}],
+        } in _mappings(policy["egress"])
         activity = obj("Deployment", "socrat-n8n-activity")
         assert "checksum/native-pipeline" in _g(
             _g(_g(_g(activity["spec"])["template"])["metadata"])["annotations"]

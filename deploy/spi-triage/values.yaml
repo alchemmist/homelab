@@ -1,5 +1,6 @@
 ---
 publicBotApi: true
+botTransport: http
 serviceClusterIP: 10.43.194.185
 # Canonical full-service cluster values. No secret values.
 tokenAccountingMode: local-qwen-v1
@@ -27,8 +28,8 @@ queueUI:
     - 192.168.0.250/32
 image:
   repository: harbor.socrat.alchemmist.xyz/homelab/spi-triage
-  tag: b5f322c6b40ad64f29268319b55a730911f3b27e
-  digest: sha256:2930296b605897a91444945e962be28a101cc31d47f013a91ece11416d8948bc
+  tag: c2b2e4a89ff0159979129cc88e53ca8bd11e0e3c
+  digest: sha256:7b71a6da179d54ebb379c01e89d9045ad89c52f39760b56bad75dd311d9f6633
 imagePullSecrets:
   - name: spi-triage-harbor-pull
 

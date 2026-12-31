@@ -16,6 +16,8 @@ def render(template: dict[str, object], mapping: dict[str, object]) -> dict[str,
         "SPI_WORKER_CREDENTIAL_ID": "worker",
         "ALERT_INGRESS_CREDENTIAL_ID": "ingress",
         "SOCRAT_BOT_CREDENTIAL_ID": "bot",
+        "SOCRAT_BOT_ALERTS_ID": "bot",
+        "ALERT_PUBLISHER_ID": "publisher",
     }
     for n in cast("list[dict[str, object]]", w["nodes"]):
         for kind, c in list(cast("dict[str, object]", n.get("credentials", {})).items()):
@@ -60,6 +62,9 @@ def sync(relative: str) -> dict[str, object]:
     if relative == "docs/n8n/spi/triage-workflow.json" and not matches:
         msg = "Existing SPI triage workflow not found; refusing creation"
         raise RuntimeError(msg)
+    if w["name"] == "Socrat Alerts" and (not matches or matches[0]["id"] != "b2TlucyOTiZP9CzN"):
+        msg = "Original Socrat Alerts missing; refusing creation or alternate identity"
+        raise RuntimeError(msg)
     if matches and matches[0]["active"]:
         msg = "Deactivate explicitly before syncing"
         raise RuntimeError(msg)
@@ -73,10 +78,17 @@ def sync(relative: str) -> dict[str, object]:
 
 
 if __name__ == "__main__":
-    import sys
+    import argparse
 
+    parser = argparse.ArgumentParser(description=__doc__)
+    choice = parser.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--triage", action="store_true")
+    choice.add_argument("--alerts", choices=["http", "amqp"])
+    args = parser.parse_args()
     sync(
         "docs/n8n/spi/triage-workflow.json"
-        if "--triage" in sys.argv
+        if args.triage
         else "docs/n8n/socrat-bot/workflow.json"
+        if args.alerts == "amqp"
+        else "scripts/n8n/rollback/alerts.json"
     )

@@ -1,4 +1,14 @@
-{{- if and (has .Values.releaseStage (list "dev" "prestable")) (not .Values.internalOnly) }}
+{{- if eq .Values.releaseStage "prestable" }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: monori-prestable-tls, namespace: monori-prestable}
+spec:
+  secretName: {{ .Values.tlsSecret }}
+  dnsNames: [{{ .Values.host | quote }}]
+  issuerRef: {group: cert-manager.io, kind: ClusterIssuer, name: {{ .Values.clusterIssuer | quote }}}
+---
+{{- end }}
+{{- if or (eq .Values.releaseStage "prestable") (and (eq .Values.releaseStage "dev") (not .Values.internalOnly)) }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: stage-http01, namespace: {{ .Release.Namespace }}}

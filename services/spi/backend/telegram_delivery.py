@@ -1,4 +1,4 @@
-"""Independent durable-link retry loop; only the native internal bot API is called.
+"""Independent delivery loops; exactly one bot transport per worker.
 
 Constant semantics: ``BASE`` targets the private Kubernetes Service. Its backing node
 is not part of the client contract. Neither environment proxies nor redirects
@@ -10,6 +10,7 @@ roughly one request per tick and never a busy-spin.
 """
 
 import json
+import secrets
 import sqlite3
 import threading
 import time
@@ -21,11 +22,15 @@ from email.message import Message
 from typing import IO, TYPE_CHECKING, Protocol, cast, override
 
 if TYPE_CHECKING:
+    from services.spi.backend.bot_commands import Commands, fence_http, initialize
     from services.spi.backend.telegram_links import Links
 else:
+    from bot_commands import Commands, fence_http, initialize
     from telegram_links import Links
 
 BASE = "http://socrat-bot.socrat-bot.svc:8080"
+PUBLIC_BASE = "https://bot.socrat.alchemmist.xyz/api"
+AMQP_MODES = {"amqp", "drain", "paused"}
 CARDS_PATH_PREFIX = "/v1/cards"
 DEFAULT_TIMEOUT = 30
 BODY_READ_LIMIT = 2_000_001
@@ -83,18 +88,39 @@ class _PrimaryHost(Protocol):
 class Delivery:
     """Original-card delivery worker owning both retry loops and the bot wire."""
 
-    def __init__(self, store: _StoreHost, token: str, *, enabled: bool = False) -> None:
+    mode = "legacy"
+    broker_up = False
+
+    def __init__(
+        self, store: _StoreHost, token: str, *, enabled: bool = False, mode: str = "legacy"
+    ) -> None:
         """Bind the store/token and prepare the durable retry tables."""
-        if enabled and not token:
+        if mode not in {*AMQP_MODES, "legacy", "http"} or (mode in AMQP_MODES and not enabled):
+            msg = "INVALID_BOT_TRANSPORT"
+            raise ValueError(msg)
+        self.mode = mode
+        if enabled and mode not in AMQP_MODES and not token:
             msg = MSG_MISSING_BOT_CREDENTIAL
             raise ValueError(msg)
-        self.store, self.token, self.enabled = store, token, enabled
+        self.store, self.token, self.enabled = store, "" if mode in AMQP_MODES else token, enabled
         self.github: object = None
         self.links = Links(store, self.request, guarded_protocol=enabled)
         self.wake = threading.Event()
         self.discovery_wake = threading.Event()
         self.stopped = threading.Event()
         with store.db() as c:
+            initialize(c)
+            if mode in AMQP_MODES:
+                fence_http(c)
+            if (
+                enabled
+                and mode not in AMQP_MODES
+                and c.execute(
+                    "SELECT 1 FROM spi_bot_commands WHERE state!='done' LIMIT 1"
+                ).fetchone()
+            ):
+                msg = "BOT_AMQP_RECONCILIATION_REQUIRED"
+                raise ValueError(msg)
             c.execute(
                 "CREATE TABLE IF NOT EXISTS spi_card_discovery(episode TEXT PRIMARY KEY,"
                 "available REAL NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0,error TEXT)"
@@ -110,7 +136,12 @@ class Delivery:
         The ``json`` parameter shadows the module, so the codec import stays
         local to this method.
         """
-        if not path.startswith(CARDS_PATH_PREFIX) or ".." in path or "://" in path:
+        if (
+            self.mode in AMQP_MODES
+            or not path.startswith(CARDS_PATH_PREFIX)
+            or ".." in path
+            or "://" in path
+        ):
             msg = MSG_INVALID_BOT_PATH
             raise ValueError(msg)
         import json as codec
@@ -131,11 +162,15 @@ class Delivery:
                 """Refuse redirects so an attacker cannot relocate the callback."""
                 return None
 
+        public = self.mode == "http"
+        auth = (
+            {"Authorization": "Bearer " + self.token} if public else {HEADER_X_INTERNAL: self.token}
+        )
         req = urllib.request.Request(
-            BASE + path,
+            (PUBLIC_BASE if public else BASE) + path,
             data=body,
             method=method,
-            headers={HEADER_X_INTERNAL: self.token, CONTENT_TYPE_HEADER: CONTENT_TYPE_JSON},
+            headers={**auth, CONTENT_TYPE_HEADER: CONTENT_TYPE_JSON},
         )
         try:
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
@@ -308,7 +343,8 @@ class Delivery:
             worked = False
             try:
                 worked = self.backfill()
-                worked = self.discover() or worked
+                if self.mode not in AMQP_MODES:
+                    worked = self.discover() or worked
             except Exception:
                 worked = False
             self.discovery_wake.wait(DISCOVERY_BUSY_WAIT if worked else DISCOVERY_IDLE_WAIT)
@@ -341,10 +377,32 @@ class Delivery:
                 timeout = RETRY_WAIT
             self.wake.wait(timeout)
 
+    def _amqp_run(self) -> None:
+        """Keep the consumer available while paused; never retry over HTTP."""
+        if TYPE_CHECKING:
+            from services.spi.backend.bot_transport import tick
+        else:
+            from bot_transport import tick
+
+        commands = Commands(self.links)
+        while not self.stopped.is_set():
+            self.wake.clear()
+            try:
+                tick(commands, self.mode)
+            except Exception:
+                self.broker_up = False
+                self.stopped.wait(RETRY_WAIT + secrets.randbelow(10))
+            else:
+                self.broker_up = True
+                self.wake.wait(5)
+
     def start(self) -> None:
         """Start both delivery threads without blocking the engine."""
         if self.enabled:
-            threading.Thread(target=self._run, name=LINKS_WORKER_NAME, daemon=True).start()
+            target = self._amqp_run if self.mode in AMQP_MODES else self._run
+            threading.Thread(target=target, name=LINKS_WORKER_NAME, daemon=True).start()
+            if self.mode in {"drain", "paused"}:
+                return
             threading.Thread(
                 target=self._discover_run, name=DISCOVERY_WORKER_NAME, daemon=True
             ).start()

@@ -12,7 +12,19 @@ class URLParameters:
     def __init__(self, url: str) -> None: ...
 
 class BasicProperties:
-    def __init__(self, *, delivery_mode: int) -> None: ...
+    delivery_mode: int | None
+    message_id: str | None
+    correlation_id: str | None
+    reply_to: str | None
+    content_type: str | None
+    def __init__(
+        self,
+        *,
+        delivery_mode: int,
+        content_type: str | None = ...,
+        message_id: str | None = ...,
+        correlation_id: str | None = ...,
+    ) -> None: ...
 
 class _GetOk:
     delivery_tag: int
