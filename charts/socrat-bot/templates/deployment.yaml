@@ -1,3 +1,4 @@
+{{- if and .Values.botChannels (not .Values.telegramRelay.routeBot) }}{{ fail "botChannels requires telegramRelay.routeBot" }}{{- end }}
 {{- $components := (include "socrat-bot.components" . | fromYaml).items }}
 {{- range $i, $component := $components }}
 {{- $mq := ternary $.Values.botChannels (list) (eq $component.component "bot") }}
