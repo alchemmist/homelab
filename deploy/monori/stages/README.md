@@ -120,3 +120,21 @@ schema creation, migration, console or sync ownership rights. Only the API
 can connect to the common primary on TCP 5432. The runtime verifies its login,
 database and privilege boundaries. New tables require explicit privilege review;
 never grant `monori_writer` membership or copy Production's URL.
+
+### Prestable OIDC finish: permission denied for table users
+
+The `71808c1c` login handler writes the login timestamp and recomputes admin
+status in one statement. Never grant the stage an admin update on `public.users`.
+The one-time [compatibility projection](prestable-login.sql) is for the `monori`
+database only. Apply with `psql -X -v ON_ERROR_STOP=1` after checking the
+primary, role boundaries and default `"$user", public` search path. The schema
+is owned by `monori_owner`, not the stage login. Only the stage resolves the
+view by default. Its invoker trigger discards the admin assignment and updates
+only `last_login`; login events remain in the original transaction. No production
+table trigger or production role setting is involved.
+
+After all stage instances write only the timestamp, retire the view, then
+`monori_prestable.login_stamp()` and the empty schema in one transaction without
+CASCADE, retaining only the column grant. Do so before changing the users table
+shape. To roll back the bridge completely, also revoke `UPDATE (last_login)` on
+`public.users` from `monori_prestable`; older stage login will fail closed.
