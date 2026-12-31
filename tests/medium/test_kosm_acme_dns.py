@@ -10,8 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_kosm_challenge_worker_budget() -> None:
     """Keep BIND concurrency independent of the number of CPUs visible on the host."""
-    app = yaml.safe_load((ROOT / "deploy/argocd/apps/kosm.yaml").read_text())
-    path = ROOT / app["spec"]["source"]["path"]
+    path = ROOT / "deploy/kosm-active"
     rendered = subprocess.check_output(["kubectl", "kustomize", str(path)], text=True)
     (authority,) = (
         doc

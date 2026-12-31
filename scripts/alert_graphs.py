@@ -205,7 +205,9 @@ def inventory() -> list[dict[str, object]]:
         for resource in render_owner(owner):
             rules.extend(
                 _rule_entries(
-                    resource, owner, str(cast("dict[str, object]", resource["metadata"])["name"])
+                    resource,
+                    owner,
+                    str(cast("dict[str, object]", resource["metadata"])["name"]),
                 )
             )
     observer = ROOT / "deploy/platform/rancher/public-entry"
@@ -307,7 +309,8 @@ def _apply_update_override(panel: "dict[str, object]") -> None:
 
 
 def build(
-    rules: "list[dict[str, object]]", panel_ids: "dict[str, dict[str, int]] | None" = None
+    rules: "list[dict[str, object]]",
+    panel_ids: "dict[str, dict[str, int]] | None" = None,
 ) -> "tuple[dict[str, dict[str, object]], dict[str, dict[str, object]], list[dict[str, object]]]":
     """Group rules into dashboards, panel ID mappings, and inventory rows.
 
@@ -396,7 +399,8 @@ def build(
         }
         if (owner, name) == ("monitoring-k3s", "SocratAuthentikRedundancyLost"):
             defaults = cast(
-                "dict[str, object]", cast("dict[str, object]", panel["fieldConfig"])["defaults"]
+                "dict[str, object]",
+                cast("dict[str, object]", panel["fieldConfig"])["defaults"],
             )
             defaults["color"] = {"mode": "thresholds"}
             defaults["thresholds"] = {

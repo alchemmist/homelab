@@ -1,6 +1,8 @@
 """Private observed Authentik routes; deliberately not an Authwall migration."""
 
 import hashlib
+import json
+import tomllib
 from typing import cast
 
 import yaml
@@ -8,6 +10,7 @@ import yaml
 from ci.quality.public_web_catalog import CATALOG, ROOT
 
 HOST = "auth.socrat.alchemmist.xyz"
+STACK_DIGEST = "1281e59e4332c983588a0b61b47db55f7576f5f7c691e41a3311df568a6c64f3"
 PINS = {
     path: digest
     for digest, path in (
@@ -25,6 +28,19 @@ def render() -> "dict[str, object]":
         "dict[str, object]",
         cast("dict[str, object]", yaml.safe_load(CATALOG.read_text())["hosts"])["identity"],
     )
+    stack = tomllib.loads((ROOT / "kosm.toml").read_text())
+    settings = json.dumps(
+        {
+            "authentik": stack["authentik"],
+            "ingressDefaults": stack["defaults"]["ingress"],
+            "connection": stack["connections"][stack["authentik"]["database"]["connection"]],
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    if hashlib.sha256(settings.encode()).hexdigest() != STACK_DIGEST:
+        msg = "unreviewed Authentik stack settings"
+        raise ValueError(msg)
     if identity[HOST] != {
         "dns": "managed",
         "tlsSourceName": "authentik-tls",

@@ -1,15 +1,9 @@
 ---
 # Git owns the Rancher chart and placement; never substitute an imperative Helm upgrade.
-- name: Require the existing Git-owned Rancher application
+- name: Require the Kosm platform scheduler
   ansible.builtin.command: >-
     /usr/local/bin/k3s kubectl --kubeconfig {{ rancher_kubeconfig }}
-    -n argocd get application rancher -o name
-  changed_when: false
-
-- name: Refresh only the existing Rancher application from committed source
-  ansible.builtin.command: >-
-    /usr/local/bin/k3s kubectl --kubeconfig {{ rancher_kubeconfig }}
-    -n argocd annotate application rancher argocd.argoproj.io/refresh=hard --overwrite
+    -n kosm-platform get cronjob kosm-platform -o name
   changed_when: false
 
 - name: Wait for Rancher replica rollout

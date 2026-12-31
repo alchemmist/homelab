@@ -1,0 +1,126 @@
+[defaults.ingress]
+class = "traefik"
+issuer = "letsencrypt-http01"
+
+[connections.pg-critical]
+host = "pg-critical-rw.postgres.svc.cluster.local"
+ca_secret = "pg-critical-ca"
+
+[connections.pg-common]
+host = "pg-common-rw.postgres.svc.cluster.local"
+ca_secret = "pg-common-ca"
+
+[authentik]
+enabled = true
+url = "https://auth.socrat.alchemmist.xyz"
+version = "2026.8.6"
+runtime_secret = "authentik-runtime"
+service_account = "identity-runtime"
+preferred_nodes = ["socrat-0", "socrat-1", "socrat-5"]
+bootstrap_taint = "homelab.io/bootstrap"
+
+database = { connection = "pg-critical", credential_secret = "authentik-pg-critical", ca_mount = "/etc/pg-critical" }
+ingress = { tls_secret = "authentik-tls", prefer_node = true }
+workloads.server = { replicas = 3, min_available = 2, cpu = "500m", memory = "768Mi", memory_limit = "1536Mi", ephemeral_storage = "256Mi", ephemeral_storage_limit = "1Gi", probes = { startup = { timeout_seconds = 8 }, liveness = { timeout_seconds = 8, failure_threshold = 9 } }, env = { DJANGO_SETTINGS_MODULE = "authentik.root.ui_language", AUTHENTIK_POSTGRESQL__CONN_OPTIONS = "eyJvcHRpb25zIjoiLWMgaml0PW9mZiJ9" } }
+workloads.worker = { replicas = 2, min_available = 1, cpu = "100m", memory = "768Mi", memory_limit = "1536Mi", ephemeral_storage = "256Mi", ephemeral_storage_limit = "1Gi" }
+
+extensions.blueprints = [
+  { name = "authentik-wishlist-signup", file = "deploy/platform/authentik/blueprints/wishlist-signup.yaml" },
+  { name = "authentik-kosm-oidc", file = "deploy/platform/authentik/blueprints/kosm-oidc.yaml" },
+  { name = "authentik-pgadmin-groups", file = "deploy/platform/authentik/blueprints/pgadmin-groups.yaml" },
+]
+extensions.optional_blueprint = "authentik-rabbitmq-common"
+extensions.mounted_files = [
+  { workload = "server", name = "ui-language", config_map = "authentik-ui-language-v2", file = "deploy/platform/authentik/ui_language.py.txt", key = "ui_language.py", mount = "/authentik/root/ui_language.py", immutable = true },
+]
+
+[harbor]
+enabled = true
+host = "harbor.socrat.alchemmist.xyz"
+version = "2.15.4"
+node = "socrat-0"
+bootstrap_secret = "harbor-bootstrap"
+oidc_secret = "socrat-authentik-harbor"
+ingress.labels = { "homelab.alchemmist.xyz/public-web" = "true" }
+database = { connection = "pg-common", credential_secret = "harbor-pg-common", max_open = 12, max_idle = 3 }
+storage = { class = "local-path", database = "5Gi", redis = "1Gi", registry = "100Gi" }
+
+workloads.core = { cpu = "100m", memory = "256Mi", memory_limit = "1Gi" }
+workloads.jobservice = { cpu = "100m", memory = "256Mi", memory_limit = "1Gi" }
+workloads.portal = { cpu = "50m", memory = "64Mi", memory_limit = "256Mi" }
+workloads.redis = { cpu = "50m", memory = "128Mi", memory_limit = "512Mi" }
+workloads.registry = { cpu = "100m", memory = "256Mi", memory_limit = "1Gi" }
+workloads.registry-controller = { cpu = "50m", memory = "128Mi", memory_limit = "512Mi" }
+workloads.trivy = { cpu = "100m", memory = "256Mi", memory_limit = "1Gi", cpu_limit = "1", node = "socrat-1" }
+
+[rancher]
+enabled = true
+host = "rancher.socrat.alchemmist.xyz"
+node = "socrat-5"
+version = "2.15.3"
+helper_image = "v0.8.3@sha256:abb0804d239cae9c137347b0c1175e745ab791d60023ae619f6aa6465fb2da7c"
+acme_email = "antropophag@gmail.com"
+cpu = "250m"
+memory = "1Gi"
+memory_limit = "3Gi"
+
+
+[rancher-public-entry]
+chart = "deploy/platform/rancher/public-entry"
+namespace = "cattle-system"
+values = "deploy/platform/rancher/public-entry/alert-graphs.values.yaml"
+settings.issuer = "letsencrypt-http01"
+settings.routes = [
+  { name = "rancher", host = "rancher.socrat.alchemmist.xyz", namespace = "cattle-system", service = "public-web-rancher-proxy", port = 80, authorization = "rancher-native" },
+]
+settings.rancherPolicyProxy = { enabled = true, image = "docker.io/library/nginx:stable-alpine@sha256:583b7f2fce1cdb8da5ad5c39ebd3c33b98b87d493190e548bdee1fa8c619c311" }
+settings.observerAccess = { enabled = true, privateEntranceServiceIP = "10.43.25.232", group = "homelab-observer", cluster = "local" }
+
+[argo-cd]
+enabled = true
+chart_version = "10.20.14"
+apps = "deploy/argocd/apps/*"
+host = "argocd.socrat.alchemmist.xyz"
+ingress.labels = { "homelab.alchemmist.xyz/public-web" = "true" }
+transport_labels = { "homelab.alchemmist.xyz/edge-transport" = "argocd" }
+node = "socrat-0"
+oidc.client_id = "socrat-argocd"
+api_accounts = ["monori-observer", "monori-dev-observer", "monori-prestable-observer"]
+redis_image = "docker.io/library/redis:8.2-alpine"
+
+access.default_role = "role:unassigned"
+access.groups = [
+  ["homelab-owner", "role:admin"],
+  ["homelab-platform-operator", "role:admin"],
+  ["homelab-project-maintainer", "role:readonly"],
+  ["homelab-observer", "role:readonly"],
+  ["argocd-kosm-operator", "role:kosm-operator"],
+  ["mcp", "role:readonly"],
+]
+access.permissions = [
+  ["role:kosm-operator", "applications", "get", "default/kosm", "allow"],
+  ["role:kosm-operator", "applications", "sync", "default/kosm", "allow"],
+  ["mcp", "applications", "sync", "*/*", "allow"],
+  ["monori-observer", "applications", "get", "default/monori", "allow"],
+  ["monori-dev-observer", "applications", "get", "default/monori-dev", "allow"],
+  ["monori-prestable-observer", "applications", "get", "default/monori-prestable", "allow"],
+]
+
+workloads.application-set = { cpu = "25m", memory = "64Mi", memory_limit = "256Mi" }
+workloads.controller = { node = "socrat-0", cpu = "250m", memory = "1Gi", memory_limit = "2Gi" }
+workloads.notifications = { cpu = "20m", memory = "64Mi", memory_limit = "128Mi" }
+workloads.redis = { cpu = "50m", memory = "128Mi", memory_limit = "512Mi" }
+workloads.repository = { node = "socrat-1", cpu = "100m", memory = "256Mi", memory_limit = "768Mi", env = { GOGC = "70" } }
+workloads.server = { cpu = "50m", memory = "128Mi", memory_limit = "512Mi" }
+
+grafana_notifications.annotation_url = "http://kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local/api/annotations"
+grafana_notifications.secret = "argocd-notifications-secret"
+
+[images.home]
+oci = { repository = "harbor.socrat.alchemmist.xyz/homelab/socrat-home", tag = "latest" }
+
+[socrat-home]
+artifact_bindings = { image = "home" }
+chart = "charts/socrat-home"
+namespace = "socrat-home"
+values = "deploy/socrat-home/values.yaml"

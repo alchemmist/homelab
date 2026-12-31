@@ -1,6 +1,7 @@
 """Verify role preparation never implies user admission or an SQL login."""
 
 import subprocess
+import tomllib
 from pathlib import Path
 from typing import cast
 
@@ -13,16 +14,34 @@ CATALOG = ROOT / "deploy/platform/postgres-platform/database-access.yaml"
 
 def render(name: str, catalog: dict[str, object]) -> list[dict[str, object]]:
     """Render the production Helm inputs, substituting only the catalog."""
-    app = yaml.safe_load((ROOT / f"deploy/argocd/apps/{name}.yaml").read_text())["spec"]
-    source = app["source"]
-    path = ROOT / source["path"]
-    helm = source["helm"]
-    files = [(path / f).resolve() for f in helm["valueFiles"]]
+    if name == "authentik":
+        settings = tomllib.loads((ROOT / "kosm.toml").read_text())[name]
+        assert settings["enabled"] is True
+        files = [
+            CATALOG,
+            ROOT / "deploy/platform/authentik/values.yaml",
+        ]
+        args = [
+            "helm",
+            "template",
+            name,
+            str(ROOT / "charts/authentik"),
+            "-n",
+            settings.get("namespace", "identity"),
+        ]
+        overrides = {}
+    else:
+        app = yaml.safe_load((ROOT / f"deploy/argocd/apps/{name}.yaml").read_text())["spec"]
+        source = app["source"]
+        path = ROOT / source["path"]
+        helm = source["helm"]
+        files = [(path / f).resolve() for f in helm["valueFiles"]]
+        args = ["helm", "template", name, str(path), "-n", app["destination"]["namespace"]]
+        overrides = helm.get("valuesObject", {})
     assert CATALOG in files
-    args = ["helm", "template", name, str(path), "-n", app["destination"]["namespace"]]
     for value in files:
         args.extend(["-f", "-" if value == CATALOG else str(value)])
-    for key, value in helm.get("valuesObject", {}).items():
+    for key, value in overrides.items():
         args.extend(["--set", f"{key}={str(value).lower()}"])
     result = subprocess.run(
         args,

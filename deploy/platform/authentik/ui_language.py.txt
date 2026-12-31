@@ -1,0 +1,26 @@
+from authentik.root.settings import *  # retain the pinned upstream settings
+from django.http import HttpResponseRedirect
+
+# Server-rendered errors and API messages use their English source text,
+# independent of Accept-Language, the language cookie or user preferences.
+USE_I18N = False
+LANGUAGE_CODE = "en"
+
+def english_ui(get_response):
+    def middleware(request):
+        if request.method == "GET" and request.path_info in ("/signup", "/signup/"):
+            return HttpResponseRedirect("/if/flow/socrat-signup/")
+        # The Lit UI gives ?locale precedence over sessionStorage and the browser.
+        # Only normalize document GETs, never provider callbacks or stage submissions.
+        if (request.method == "GET" and request.path_info.startswith("/if/")
+                and request.GET.getlist("locale") != ["en"]):
+            query = request.GET.copy()
+            query.setlist("locale", ["en"])
+            # Query-only Location keeps the same origin/path, including any mount prefix.
+            response = HttpResponseRedirect("?" + query.urlencode())
+            response["Cache-Control"] = "no-store"
+            return response
+        return get_response(request)
+    return middleware
+
+MIDDLEWARE = [*MIDDLEWARE, "authentik.root.ui_language.english_ui"]

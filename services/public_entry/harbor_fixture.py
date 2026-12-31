@@ -6,7 +6,11 @@ import sys
 
 import yaml
 
-from ci.quality.closed_harbor_paths import compile_fixture, owner_command
+from ci.quality.closed_harbor_paths import (
+    compile_fixture,
+    owner_command,
+    owner_settings,
+)
 from ci.quality.closed_root_backend import view
 from ci.quality.closed_root_owners import CATALOG
 from ci.quality.common import command
@@ -18,7 +22,7 @@ def render(*, source_strict: bool) -> dict[str, Sections]:
     if source_strict is not False:
         message = "unsupported Harbor prefix mode"
         raise ValueError(message)
-    result = command(owner_command(), timeout=60)
+    result = command(owner_command(), stdin=owner_settings(), timeout=60)
     objects = [doc for doc in yaml.safe_load_all(result.stdout) if doc is not None]
     for doc in objects:
         kind = doc["kind"]

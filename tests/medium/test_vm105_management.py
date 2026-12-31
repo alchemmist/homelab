@@ -5,10 +5,14 @@ import json
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
 import yaml
+
+from ci.quality.closed_root_backend import entries, view
+from ci.quality.native_values import rancher_values
 
 ROOT = Path(__file__).resolve().parents[2]
 NAMESPACE_PATCHES = {
@@ -26,31 +30,27 @@ class ManagementMove(unittest.TestCase):
 
     def test_controller_only_placement(self) -> None:
         """Keep the controller and global Argo CD selector on socrat-0."""
-        v = yaml.safe_load((ROOT / "deploy/platform/argo-cd/values.yaml").read_text())
-        assert v["controller"]["nodeSelector"]["kubernetes.io/hostname"] == "socrat-0"
-        assert v["global"]["nodeSelector"]["kubernetes.io/hostname"] == "socrat-0"
-        assert v["controller"]["replicas"] == 1
-        assert v["controller"]["resources"]["limits"]["memory"] == "2Gi"
-        app = yaml.safe_load((ROOT / "deploy/argocd/apps/argo-cd.yaml").read_text())
-        assert app["spec"]["sources"][0]["targetRevision"] == "10.20.14"
+        v = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]
+        assert v["workloads"]["controller"]["node"] == "socrat-0"
+        assert v["node"] == "socrat-0"
+        assert v["workloads"]["controller"].get("replicas", 1) == 1
+        assert v["workloads"]["controller"]["memory_limit"] == "2Gi"
 
     def test_exact_rancher_source_native_route_and_security(self) -> None:
         """Require the pinned Rancher chart, native route, and verified TLS bundle."""
         chart = yaml.safe_load((ROOT / "charts/rancher/Chart.yaml").read_text())
         assert chart["version"] == "2.15.3"
         assert chart["appVersion"] == "v2.15.3"
-        v = yaml.safe_load((ROOT / "deploy/platform/rancher/values.yaml").read_text())
+        v = rancher_values(ROOT)
         assert v["replicas"] == 1
         assert v["antiAffinity"] == "preferred"
-        assert v["extraNodeSelectorTerms"][0]["values"] == ["socrat-5"]
+        assert view(entries(v["extraNodeSelectorTerms"])[0])["values"] == ["socrat-5"]
         assert "hostAliases" not in v
         assert v["extraEnv"] == [
             {"name": "SSL_CERT_FILE", "value": "/var/lib/ca-certificates/ca-bundle.pem"}
         ]
         assert "CATTLE_INSECURE_SKIP_VERIFY" not in str(v)
-        a = yaml.safe_load((ROOT / "deploy/argocd/apps/rancher.yaml").read_text())
-        assert a["spec"]["sources"][0]["path"] == "charts/rancher"
-        assert not a["spec"]["syncPolicy"]["automated"]["prune"]
+        assert not (ROOT / "deploy/argocd/apps/rancher.yaml").exists()
 
     def upstream(self, target: Path) -> None:
         """Check every vendored Rancher file against its recorded upstream digest."""
@@ -101,14 +101,14 @@ class ManagementMove(unittest.TestCase):
             assert render(d) == render(ROOT / "charts/rancher")
 
     def test_ansible_cannot_resurrect_unpatched_upstream_chart(self) -> None:
-        """Keep the placement role on annotation, not a Helm upgrade or pod patch."""
+        """Keep the placement role dependent on Kosm and free of Helm or Argo CD writes."""
         tasks = (ROOT / "ansible/roles/rancher_placement/tasks/main.yml").read_text()
         assert "--reuse-values" not in "\n".join(
             stripped for stripped in tasks.splitlines() if not stripped.lstrip().startswith("#")
         )
         assert "helm upgrade" not in tasks
-        assert "get application rancher" in tasks
-        assert "annotate application rancher" in tasks
+        assert "get cronjob kosm-platform" in tasks
+        assert "annotate application rancher" not in tasks
         assert "patch deployment" not in tasks
         role = yaml.safe_load(
             (ROOT / "ansible/roles/rancher_placement/defaults/main.yml").read_text()

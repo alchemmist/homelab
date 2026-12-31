@@ -9,6 +9,7 @@ from pathlib import Path
 
 import yaml
 
+from ci.quality.charts import render, targets
 from ci.quality.common import command
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -108,28 +109,27 @@ class AlertGraphInventoryTests(unittest.TestCase):
             (ROOT / "docs/observability/monitoring/alert-graphs.inventory.json").read_text()
         )
         for owner in [*graphs.OWNERS, "rancher"]:
-            app = yaml.safe_load((ROOT / "deploy/argocd/apps" / (owner + ".yaml")).read_text())
             if owner == "rancher":
-                source = next(
-                    s
-                    for s in app["spec"]["sources"]
-                    if s.get("path") == "deploy/platform/rancher/public-entry"
-                )
+                target = next(item for item in targets() if item["id"] == "rancher-2")
+                documents = render(target)
+                assert documents is not None
+                rendered = yaml.safe_dump_all(documents)
             else:
+                app = yaml.safe_load((ROOT / "deploy/argocd/apps" / (owner + ".yaml")).read_text())
                 source = app["spec"]["source"]
-            helm = source["helm"]
-            chart = ROOT / source["path"]
-            args = [
-                executable,
-                "template",
-                helm["releaseName"],
-                str(chart),
-                "--namespace",
-                app["spec"]["destination"]["namespace"],
-            ]
-            for file in helm.get("valueFiles", []):
-                args += ["-f", str(chart / file)]
-            rendered = command(args).stdout
+                helm = source["helm"]
+                chart = ROOT / source["path"]
+                args = [
+                    executable,
+                    "template",
+                    helm["releaseName"],
+                    str(chart),
+                    "--namespace",
+                    app["spec"]["destination"]["namespace"],
+                ]
+                for file in helm.get("valueFiles", []):
+                    args += ["-f", str(chart / file)]
+                rendered = command(args).stdout
             found = []
             for doc in yaml.safe_load_all(rendered):
                 if not isinstance(doc, dict) or doc.get("kind") != "PrometheusRule":

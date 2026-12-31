@@ -3,6 +3,7 @@
 import hashlib
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -311,9 +312,10 @@ def _argocd_app_documents() -> "Iterator[tuple[Doc, str]]":
 
 
 def production_documents() -> "Iterator[tuple[Doc, str]]":
-    """Inspect local Argo charts with their actual release names and production values."""
+    """Inspect local Argo and Kosm sources with their production settings."""
     yield from _rendered_documents()
     yield from _argocd_app_documents()
+    yield from _kustomized_documents(ROOT / "deploy/kosm-active", {"namespace": "kosm-test"})
 
 
 POD_SPEC_PATH: "dict[str, tuple[str, ...]]" = {
@@ -509,16 +511,12 @@ def test_public_https() -> None:
                     errors.append(
                         f"{namespace}/{metadata['name']}: {host} lacks explicit HTTPS routing"
                     )
-    app = _g(yaml.safe_load((ROOT / "deploy/argocd/apps/argo-cd.yaml").read_text()))
-    source = next(
-        _g(src) for src in _l(_g(app["spec"])["sources"]) if _g(src).get("chart") == "argo-cd"
-    )
-    (path,) = _l(_g(source["helm"])["valueFiles"])
-    argo_values = _g(yaml.safe_load((ROOT / str(path).removeprefix("$values/")).read_text()))
-    ingress = _g(_g(argo_values["server"])["ingress"])
-    if ingress["enabled"] and ingress.get("tls") is True:
-        routes.add(str(ingress["hostname"]))
-        certificates.add(str(ingress["hostname"]))
+    stack = tomllib.loads((ROOT / "kosm.toml").read_text())
+    module = stack["argo-cd"]
+    ingress = {**stack["defaults"]["ingress"], **module.get("ingress", {})}
+    if module.get("enabled", True) and ingress.get("issuer"):
+        routes.add(module["host"])
+        certificates.add(module["host"])
     errors.extend(f"{host}: no HTTPS route" for host in sorted(expected - routes))
     errors.extend(
         f"{host}: no TLS certificate reference"

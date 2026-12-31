@@ -198,7 +198,7 @@ def main() -> None:
         if state["provider_exists"]:
             message = "Existing provider has no local credential journal; refusing rotation"
             raise RuntimeError(message)
-        entry = {"client_id": "socrat-argocd", "client_secret": secrets.token_urlsafe(48)}
+        entry = {"client_id": "argo-cd", "client_secret": secrets.token_urlsafe(48)}
         clients["argocd"] = entry
         STAGE["at"] = "persist-client-credential-journal"
         persist_clients(clients)

@@ -144,6 +144,8 @@ def unregistered_issuer_consumers(root: Path) -> list[str]:
             in {
                 "charts/authentik/files/wishlist-signup.yaml",
                 "charts/authentik/files/kosm-oidc.yaml",
+                "deploy/platform/authentik/blueprints/wishlist-signup.yaml",
+                "deploy/platform/authentik/blueprints/kosm-oidc.yaml",
                 "deploy/identity/boardgames-dev-oidc.yaml",
             }
             else yaml.SafeLoader

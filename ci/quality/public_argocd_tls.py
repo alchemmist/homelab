@@ -2,10 +2,13 @@
 
 import argparse
 import hashlib
+import json
+import tomllib
 from pathlib import Path
 
 import yaml
 
+from ci.quality.closed_root_backend import view
 from ci.quality.common import command
 from ci.quality.public_web import CATALOG, ROOT
 
@@ -17,39 +20,53 @@ MSG_UNREVIEWED_ARCHIVE = "unreviewed Argo CD chart archive"
 MSG_PIN_DIFFERS = "Argo CD TLS pin and upstream render differ"
 
 
+def values() -> dict[str, object]:
+    """Read the chart values used by the Kosm platform and offline checks."""
+    stack = tomllib.loads((ROOT / "kosm.toml").read_text())
+    config = stack["argo-cd"]
+    ingress = {**stack["defaults"]["ingress"], **config.get("ingress", {})}
+    issuer = ingress.get("issuer")
+    if not isinstance(issuer, str) or not issuer.strip():
+        msg = "The reviewed Argo CD TLS fixture requires a non-empty ingress issuer"
+        raise ValueError(msg)
+    transport = yaml.safe_load((ROOT / "deploy/argocd/server-transport.yaml").read_text())
+    return {
+        "configs": {"params": {"server.insecure": False}},
+        "server": {
+            "ingress": {
+                "controller": "generic",
+                "enabled": True,
+                "hostname": config["host"],
+                "ingressClassName": ingress["class"],
+                "tls": True,
+                "labels": ingress["labels"],
+                "annotations": {"cert-manager.io/cluster-issuer": issuer},
+            },
+            "service": {
+                "annotations": {
+                    "traefik.ingress.kubernetes.io/service.serversscheme": "https",
+                    "traefik.ingress.kubernetes.io/service.serverstransport": (
+                        "argocd-argocd-verified-tls@kubernetescrd"
+                    ),
+                },
+            },
+        },
+        "extraObjects": [transport],
+    }
+
+
 def owner() -> tuple[str, str, str]:
     """Bind the captured render to the declared chart version and input values."""
-    app = yaml.safe_load((ROOT / "deploy/argocd/apps/argo-cd.yaml").read_text())
-    src, values = app["spec"]["sources"]
-    ns = app["spec"]["destination"]["namespace"]
-    if (
-        src
-        != {
-            "repoURL": "https://argoproj.github.io/argo-helm",
-            "chart": "argo-cd",
-            "targetRevision": VERSION,
-            "helm": {"valueFiles": ["$values/deploy/platform/argo-cd/values.yaml"]},
-        }
-        or values
-        != {
-            "repoURL": "https://github.com/alchemmist/homelab.git",
-            "targetRevision": "main",
-            "ref": "values",
-        }
-        or ns != "argocd"
-        or app["metadata"]["name"] != "argo-cd"
-    ):
-        reason = MSG_NEW_RENDER_REVIEW
-        raise ValueError(reason)
-    ingress = yaml.safe_load((ROOT / "deploy/platform/argo-cd/values.yaml").read_text())["server"][
-        "ingress"
-    ]
+    ingress = view(view(values()["server"])["ingress"])
+    ns = "argocd"
     host = ingress["hostname"]
     if (
-        ingress["enabled"] is not True
+        not isinstance(host, str)
+        or ingress["enabled"] is not True
         or ingress["tls"] is not True
         or ingress["ingressClassName"] != "traefik"
-        or ingress["annotations"].get("cert-manager.io/cluster-issuer") != "letsencrypt-http01"
+        or view(ingress["annotations"]).get("cert-manager.io/cluster-issuer")
+        != "letsencrypt-http01"
     ):
         reason = MSG_UNEXPECTED_INGRESS
         raise ValueError(reason)
@@ -72,10 +89,11 @@ def verify(path: Path) -> None:
             "-n",
             ns,
             "-f",
-            str(ROOT / "deploy/platform/argo-cd/values.yaml"),
+            "-",
             "--show-only",
             "templates/argocd-server/ingress.yaml",
-        ]
+        ],
+        stdin=json.dumps(values()),
     ).stdout
     (ing,) = yaml.safe_load_all(rendered)
     spec = ing["spec"]

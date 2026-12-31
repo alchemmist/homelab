@@ -4,6 +4,7 @@ import copy
 import importlib.util
 import os
 import sqlite3
+import tomllib
 import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Never, TypedDict, cast
@@ -285,13 +286,11 @@ class MembershipTests(unittest.TestCase):
         self,
     ) -> None:
         """Keep unknown Argo groups unassigned and the machine reader explicit."""
-        for path in [
-            "deploy/platform/argo-cd/values.yaml",
-            "deploy/argocd/values.yaml",
-        ]:
-            text = (ROOT / path).read_text()
-            assert "policy.default: role:unassigned" in text
-            assert "g, mcp, role:readonly" in text
+        stack = tomllib.loads((ROOT / "kosm.toml").read_text())
+        rbac = stack["argo-cd"]["access"]
+        assert rbac["default_role"] == "role:unassigned"
+        assert ["mcp", "role:readonly"] in rbac["groups"]
+        assert ["mcp", "applications", "sync", "*/*", "allow"] in rbac["permissions"]
 
 
 if __name__ == "__main__":

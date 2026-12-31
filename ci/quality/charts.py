@@ -7,6 +7,7 @@ import itertools
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, NotRequired, TypedDict, cast, override
 
@@ -23,6 +24,7 @@ from ci.quality.common import (
     finding,
     tracked,
 )
+from ci.quality.native_values import harbor_values, rancher_values
 
 
 class ManifestLoader(yaml.SafeLoader):
@@ -175,7 +177,79 @@ def argocd_targets() -> tuple[list[RenderTarget], set[str]]:
                     "parameters": helm.get("parameters", []),
                 }
             )
+    add_stack_targets(result, consumed)
+    target_ids = {target["id"] for target in result}
+    if len(target_ids) != len(result):
+        msg = "Duplicate Helm render target IDs in the Argo and Kosm catalogs"
+        raise ValueError(msg)
     return result, consumed
+
+
+def add_stack_targets(result: list[RenderTarget], consumed: set[str]) -> None:
+    """Add chart-backed components declared by the production Kosm stack."""
+    stack = ROOT / "kosm.toml"
+    if stack.is_file():
+        for name, module in tomllib.loads(stack.read_text()).items():
+            if not isinstance(module, dict) or not module.get("enabled", True):
+                continue
+            native = {
+                "harbor": ("charts/harbor", "harbor"),
+                "rancher": ("charts/rancher", "cattle-system"),
+            }
+            if name in native:
+                chart_source, namespace = native[name]
+                consumed.add(chart_source)
+                result.append(
+                    {
+                        "id": name + "-0",
+                        "source": "kosm.toml",
+                        "chart": local_path(chart_source),
+                        "namespace": namespace,
+                        "release": name,
+                        "values": [],
+                        "parameters": [],
+                        "inline_values": (
+                            harbor_values(ROOT)
+                            if name == "harbor"
+                            else rancher_values(ROOT, config=module)
+                        ),
+                    }
+                )
+                continue
+            chart_path = module.get("chart")
+            values_files = module.get("values_files", [])
+            if name == "authentik" and not isinstance(chart_path, str):
+                chart_path = "charts/authentik"
+                values_files = [
+                    "deploy/platform/postgres-platform/database-access.yaml",
+                    "deploy/platform/authentik/values.yaml",
+                ]
+            if not isinstance(chart_path, str):
+                continue
+            chart = local_path(chart_path)
+            if not (chart / "Chart.yaml").is_file():
+                continue
+            consumed.add(chart_path)
+            values = module.get("values")
+            if isinstance(values, str) and values_files:
+                msg = f"Use only one of values and values_files for {name}"
+                raise ValueError(msg)
+            result.append(
+                {
+                    "id": "rancher-2" if name == "rancher-public-entry" else name + "-0",
+                    "source": "kosm.toml",
+                    "chart": chart,
+                    "namespace": str(module.get("namespace", "identity")),
+                    "release": name,
+                    "values": (
+                        [local_path(values)]
+                        if isinstance(values, str)
+                        else [local_path(str(file)) for file in values_files]
+                    ),
+                    "inline_values": module.get("settings", {}),
+                    "parameters": [],
+                }
+            )
 
 
 def default_targets(result: list[RenderTarget], consumed: set[str]) -> list[RenderTarget]:

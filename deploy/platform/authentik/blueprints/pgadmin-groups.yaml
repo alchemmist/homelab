@@ -1,0 +1,236 @@
+version: 1
+metadata:
+  name: Socrat pgAdmin database groups
+entries:
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-pg-common-app}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-pg-common-app}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-authentik_wallpapers}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-authentik_wallpapers}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-boardgames}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-boardgames}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-certification}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-certification}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-gatus}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-gatus}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-grafana}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-grafana}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-litellm}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-litellm}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-lms}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-lms}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-lms_migration}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-lms_migration}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-monori}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-monori}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-n8n}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-n8n}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-open_webui}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-open_webui}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-openhands_automations}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-openhands_automations}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-pg-common-postgres}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-pg-common-postgres}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-registry}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-registry}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-socrat}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-socrat}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-spi_triage}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-spi_triage}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-umami}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-umami}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-wiki}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-wiki}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-wishlist}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-wishlist}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-pg-critical-app}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-pg-critical-app}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-authentik}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-authentik}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-netbird}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-netbird}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-netbird_access}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-netbird_access}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-netbird_activity}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-netbird_activity}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-netbird_idp}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-netbird_idp}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-pg-critical-postgres}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-pg-critical-postgres}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-pg-internal-postgres}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-pg-internal-postgres}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-reader-schoolbot}
+    attrs: {is_superuser: false}
+  - model: authentik_core.group
+    state: created
+    identifiers: {name: pgadmin-writer-schoolbot}
+    attrs: {is_superuser: false}

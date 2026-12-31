@@ -15,6 +15,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 
+from ci.quality.charts import argocd_targets
 from tests.support.public_entry_contract import CHARTS, ROOT, assert_status_upstream, render
 
 _Annotations = TypedDict("_Annotations", {"checksum/config": str})
@@ -288,6 +289,14 @@ class OwnershipTests(unittest.TestCase):
     def test_platform_extensions_belong_to_the_existing_application(self) -> None:
         """Platform extensions belong to the existing application."""
         for owner, chart in CHARTS.items():
+            if owner == "rancher":
+                targets, _ = argocd_targets()
+                owners = [target for target in targets if target["chart"] == ROOT / chart]
+                assert [(target["source"], target["release"]) for target in owners] == [
+                    ("kosm.toml", "rancher-public-entry")
+                ]
+                assert not (ROOT / "deploy/argocd/apps/rancher.yaml").exists()
+                continue
             app = yaml.safe_load((ROOT / f"deploy/argocd/apps/{owner}.yaml").read_text())
             assert app["spec"]["project"] == "default"
             sources = app["spec"].get("sources", [app["spec"].get("source", {})])

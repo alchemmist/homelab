@@ -6,6 +6,7 @@ Not an execution allowlist or a semantic audit of every operational script.
 
 import json
 import re
+import tomllib
 from pathlib import Path
 from typing import TypedDict
 
@@ -30,6 +31,19 @@ class _Entrypoint(TypedDict):
     owners: list[str]
 
 
+def _owner_pointer(root: Path, owner: str) -> str:
+    """Resolve the current source for an operational owner."""
+    argo = f"deploy/argocd/apps/{owner}.yaml"
+    if (root / argo).is_file():
+        return argo
+    stack = root / "kosm.toml"
+    if stack.is_file():
+        component = tomllib.loads(stack.read_text()).get(owner)
+        if isinstance(component, dict) and component.get("enabled") is True:
+            return f"[{owner}] section of kosm.toml"
+    return ""
+
+
 def _validate_classification(root: Path, entry: _Entrypoint) -> None:
     """Require a resolvable, well-reasoned entrypoint with real source owners."""
     name = entry["path"]
@@ -44,7 +58,7 @@ def _validate_classification(root: Path, entry: _Entrypoint) -> None:
     for owner in entry["owners"]:
         if not re.fullmatch(r"[a-z0-9][a-z0-9.-]*", owner):
             raise ValueError("Invalid operational source owner: " + name)
-        if not (root / "deploy/argocd/apps" / f"{owner}.yaml").is_file():
+        if not _owner_pointer(root, owner):
             raise ValueError("Missing operational source owner: " + name)
 
 
@@ -67,7 +81,7 @@ def _validate_retired(root: Path, entry: _Entrypoint) -> None:
     if set(task) != {"name", "ansible.builtin.fail", "tags"} or "always" not in task["tags"]:
         raise ValueError("Retired entrypoint must refuse: " + name)
     for owner in entry["owners"]:
-        if f"deploy/argocd/apps/{owner}.yaml" not in task["ansible.builtin.fail"]["msg"]:
+        if _owner_pointer(root, owner) not in task["ansible.builtin.fail"]["msg"]:
             raise ValueError("Retired refusal missing source pointer: " + name)
 
 

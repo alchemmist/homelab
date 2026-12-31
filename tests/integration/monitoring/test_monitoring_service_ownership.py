@@ -47,7 +47,16 @@ OWNERS.update({name: ("charts/" + name, "kube-prometheus-stack") for name in COM
 def render(path: str, release: str, *options: str) -> list[dict[str, object]]:
     """Render a monitoring chart with helm and return its claimable documents."""
     text = subprocess.check_output(
-        ["helm", "template", release, str(ROOT / path), "-n", NS, "--include-crds", *options],
+        [
+            "helm",
+            "template",
+            release,
+            str(ROOT / path),
+            "-n",
+            NS,
+            "--include-crds",
+            *options,
+        ],
         text=True,
     )
     docs: list[dict[str, object]] = [
@@ -310,10 +319,9 @@ def test_legacy_monitoring_installer_fails_before_roles_under_gitops() -> None:
     assert checks[0]["tags"] == ["always"]
 
 
-def test_existing_rancher_postdelete_finalizers_are_declared_not_ignored() -> None:
-    app = yaml.safe_load((ROOT / "deploy/argocd/apps/rancher.yaml").read_text())
-    assert app["metadata"]["finalizers"] == [
-        "resources-finalizer.argocd.argoproj.io",
-        "post-delete-finalizer.argocd.argoproj.io",
-        "post-delete-finalizer.argocd.argoproj.io/cleanup",
-    ]
+def test_rancher_is_retired_without_running_cleanup_hooks() -> None:
+    assert not (ROOT / "deploy/argocd/apps/rancher.yaml").exists()
+    assert (
+        "post-delete-finalizer.argocd.argoproj.io"
+        in (ROOT / "docs/plans/kosm-socrat-home.md").read_text()
+    )

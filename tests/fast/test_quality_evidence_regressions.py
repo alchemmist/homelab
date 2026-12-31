@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 common = importlib.import_module("ci.quality.common")
 strict_report = importlib.import_module("ci.quality.strict_report")
 
-_REVIEWED_NONSECRET_COUNT = 61
+_REVIEWED_NONSECRET_COUNT = 76
 _GIT_SHA1_LENGTH = 40
 _GIT_SHA256_LENGTH = 64
 _PRIVATE_DIRECTORY_MODE = 0o700

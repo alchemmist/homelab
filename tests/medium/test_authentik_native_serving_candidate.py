@@ -1,6 +1,7 @@
 """Exercise the candidate against the actual Authentik chart without submitting an order."""
 
 import subprocess
+import tomllib
 from pathlib import Path
 from typing import cast
 
@@ -38,18 +39,18 @@ def rendered(*extra: str | Path) -> dict[tuple[object, ...], dict[str, object]]:
 
 
 def test_extra_mount_changes_only_worker_and_preserves_every_other_object() -> None:
-    app = cast(
-        "dict[str, object]",
-        yaml.safe_load((ROOT / "deploy/argocd/apps/authentik.yaml").read_text()),
+    stack = tomllib.loads((ROOT / "kosm.toml").read_text())
+    authentik = stack["authentik"]
+    assert "chart" not in authentik
+    assert "values_files" not in authentik
+    assert authentik["database"]["connection"] == "pg-critical"
+    assert (
+        stack["connections"]["pg-critical"]["host"] == "pg-critical-rw.postgres.svc.cluster.local"
     )
-    source = cast("dict[str, object]", cast("dict[str, object]", app["spec"])["source"])
-    assert source["helm"] == {
-        "releaseName": "authentik",
-        "valueFiles": [
-            "../../deploy/platform/postgres-platform/database-access.yaml",
-            "../../deploy/platform/authentik/values.yaml",
-        ],
-    }
+    assert {
+        "name": "authentik-pgadmin-groups",
+        "file": "deploy/platform/authentik/blueprints/pgadmin-groups.yaml",
+    } in authentik["extensions"]["blueprints"]
     original = rendered()
     modified = rendered("-f", CANDIDATE / "worker-values.yaml")
     assert original.keys() == modified.keys()

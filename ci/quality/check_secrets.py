@@ -23,7 +23,11 @@ def check_secrets(_names: list[str]) -> tuple[list[Finding], int]:
         for name in tracked_names:
             target = stage / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / name, target)
+            if name == "kosm.lock":
+                canonical = json.dumps(json.loads((ROOT / name).read_text()), indent=2)
+                target.write_text(canonical + "\n")
+            else:
+                shutil.copyfile(ROOT / name, target)
         out = Path(temp) / "redacted.json"
         command(
             [
@@ -41,6 +45,11 @@ def check_secrets(_names: list[str]) -> tuple[list[Finding], int]:
             timeout=240,
         )
         data = json.loads(out.read_text())
+        lock_lines = (
+            (stage / "kosm.lock").read_text().splitlines()
+            if (stage / "kosm.lock").is_file()
+            else []
+        )
         result = []
         for item in data:
             path = (
@@ -48,12 +57,21 @@ def check_secrets(_names: list[str]) -> tuple[list[Finding], int]:
                 if Path(item["File"]).is_absolute()
                 else Path(item["File"])
             )
+            line = item["StartLine"]
+            lock = path.as_posix() == "kosm.lock"
             result.append(
                 finding(
                     item["RuleID"],
                     path,
-                    item["StartLine"],
+                    1 if lock else line,
                     "Potential secret: inspect privately; do not paste its value into reports.",
+                    context=(
+                        lock_lines[line - 1].strip()
+                        if lock and 1 <= line <= len(lock_lines)
+                        else "invalid canonical lock location"
+                        if lock
+                        else None
+                    ),
                 )
             )
         return result, len(tracked_names)

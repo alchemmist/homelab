@@ -92,7 +92,7 @@ At this snapshot the three native Ingress middleware annotations referenced exis
 | Consumer | Transport / identity | Observation and decision |
 | --- | --- | --- |
 | Traefik on behalf of `identity/rustfs-console-browser` | `argocd/rustfs-browser-auth` → `https://rustfs.socrat.alchemmist.xyz/outpost.goauthentik.io/auth/traefik` | The running Traefik pod resolved the authority to a public IPv4 address. A candidate for internal transport investigation, not a direct swap to the RustFS object or console Service: this is an Authentik outpost route. Preserve Host, SNI, forward-auth headers and denial behavior; no authenticated request or session was tested. Source: `charts/rustfs/templates/browser-routes.yaml`. |
-| Traefik → `argocd/argo-cd-argocd-server` | Service annotation selects HTTPS and `argocd/argocd-verified-tls`; TLS server name is `argocd.socrat.alchemmist.xyz`, verification not disabled | Service discovery and the public certificate identity intentionally differ. Do not rewrite SNI to a `.svc` name. Source: `deploy/argocd/server-transport.yaml`, `deploy/platform/argo-cd/values.yaml`. Object checks do not prove an authenticated Argo operation. |
+| Traefik → `argocd/argo-cd-argocd-server` | Service annotation selects HTTPS and `argocd/argocd-verified-tls`; TLS server name is `argocd.socrat.alchemmist.xyz`, verification not disabled | Service discovery and the public certificate identity intentionally differ. Do not rewrite SNI to a `.svc` name. Source: `deploy/argocd/server-transport.yaml`, `[argo-cd]` in `kosm.toml`. Object checks do not prove an authenticated Argo operation. |
 
 No routing, TLS, IP allowlist or authentication setting was changed.
 

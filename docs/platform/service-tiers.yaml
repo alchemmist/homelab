@@ -133,7 +133,7 @@ services:
     failure_domains: [pg-critical-writer, public-entry]
     decision_owner: alchemmist
     tier: T1
-    sources: [deploy/argocd/apps/authentik.yaml]
+    sources: [kosm.toml]
     runbook: docs/auth/authentik/operations/identity-operations.md
     dashboard: services
     requires: [pg-critical, ingress, dns]

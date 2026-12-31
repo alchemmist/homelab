@@ -57,11 +57,8 @@ def test_observer_membership_uses_cronjob_ttl_and_history_limits() -> None:
     assert "ttlSecondsAfterFinished: 600" in source
 
 
-def test_rancher_application_has_post_delete_finalizers() -> None:
-    app = first(load(ROOT / "deploy/argocd/apps/rancher.yaml"), "Application", "rancher")
-    finalizers = strings(mapping(mapping(app)["metadata"])["finalizers"])
-    assert "post-delete-finalizer.argocd.argoproj.io" in finalizers
-    assert "post-delete-finalizer.argocd.argoproj.io/cleanup" in finalizers
+def test_rancher_no_longer_has_an_argo_application() -> None:
+    assert not (ROOT / "deploy/argocd/apps/rancher.yaml").exists()
 
 
 def test_server_binding_is_still_cluster_admin_and_hooks_are_narrow() -> None:
