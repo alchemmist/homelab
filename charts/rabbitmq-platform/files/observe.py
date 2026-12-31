@@ -56,7 +56,7 @@ def collect() -> "Iterator[str]":
     queues = fetch("queues")
     seen: set[tuple[str, str]] = set()
     for queue in queues:
-        if queue["name"] not in ("work", "dead"):
+        if queue["name"] not in ("work", "dead", "results"):
             continue
         vhost = queue["vhost"]
         if not isinstance(vhost, str) or not isinstance(queue["name"], str):
@@ -77,6 +77,7 @@ def collect() -> "Iterator[str]":
             )
             yield f"quorum{{{labels}}} {int(available)}"
     expected = {(v, q) for v in os.environ["VHOSTS"].split(",") for q in ("work", "dead")}
+    expected.update((v, "results") for v in os.getenv("BOT_CHANNELS", "").split(",") if v)
     yield "missing_queues " + str(len(expected - seen))
 
 

@@ -6,6 +6,10 @@
 {{- if or (hasKey $seen .name) (not (hasKey $tiers .tier)) }}{{ fail "duplicate tenant or missing broker tier" }}{{ end }}
 {{- if and (hasPrefix "probe-" .name) (or (ne .name (printf "probe-%s" .tier)) (ne .namespace "rabbitmq") (ne .app .name)) }}{{ fail "reserved probe identity" }}{{ end }}
 {{- if or (hasPrefix "observe-" .name) (hasPrefix "dlx-" .name) }}{{ fail "reserved topology prefix" }}{{ end }}
+{{- if hasPrefix "responder-" .name }}{{ fail "reserved responder prefix" }}{{ end }}
+{{- if .botChannel }}
+{{- if or (not (hasPrefix "bot-" .name)) (ne (int .queues) 3) }}{{ fail "bot channel requires bot- prefix and three queues" }}{{ end }}
+{{- end }}
 {{- $_ := set $seen .name true }}
 {{- $cluster := printf "rabbitmq-%s" .tier }}
 {{- $type := ternary "quorum" "classic" (eq .tier "critical") }}
@@ -22,6 +26,9 @@ immutable: true
 data:
   namespace: {{ .namespace | quote }}
   tier: {{ .tier | quote }}
+  {{- if .botChannel }}
+  responder: socrat-bot
+  {{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -33,6 +40,10 @@ spec:
     - from:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .namespace | quote }}}}
           podSelector: {matchLabels: {app: {{ .app | quote }}}}
+        {{- if .botChannel }}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: socrat-bot}}
+          podSelector: {matchLabels: {app: socrat-bot}}
+        {{- end }}
       ports: [{port: 5671}]
 ---
 apiVersion: rabbitmq.com/v1beta1
@@ -59,7 +70,35 @@ spec:
   rabbitmqClusterReference: {name: {{ $cluster }}}
   userReference: {name: {{ .name | quote }}}
   vhost: {{ .name | quote }}
-  permissions: {configure: '^$', write: '^events$', read: '^work$'}
+  permissions: {configure: '^$', write: '^events$', read: '{{ ternary "^results$" "^work$" (default false .botChannel) }}'}
+{{- if .botChannel }}
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: User
+metadata: {name: responder-{{ .name }}}
+spec:
+  rabbitmqClusterReference: {name: {{ $cluster }}}
+  usernameFromMeta: true
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Permission
+metadata: {name: responder-{{ .name }}}
+spec:
+  rabbitmqClusterReference: {name: {{ $cluster }}}
+  userReference: {name: responder-{{ .name }}}
+  vhost: {{ .name | quote }}
+  permissions: {configure: '^$', write: '^responses$', read: '^work$'}
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Exchange
+metadata: {name: responder-{{ .name }}}
+spec:
+  rabbitmqClusterReference: {name: {{ $cluster }}}
+  vhost: {{ .name | quote }}
+  name: responses
+  type: direct
+  durable: true
+{{- end }}
 ---
 apiVersion: rabbitmq.com/v1beta1
 kind: Permission
@@ -89,7 +128,9 @@ spec:
   name: failures
   type: direct
   durable: true
-{{- range $queue := list "work" "dead" }}
+{{- $sources := dict "work" "events" "dead" "failures" }}
+{{- if .botChannel }}{{- $_ := set $sources "results" "responses" }}{{- end }}
+{{- range $queue, $source := $sources }}
 ---
 apiVersion: rabbitmq.com/v1beta1
 kind: Queue
@@ -108,7 +149,7 @@ metadata: {name: {{ $tenant }}-{{ $queue }}}
 spec:
   rabbitmqClusterReference: {name: {{ $cluster }}}
   vhost: {{ $tenant | quote }}
-  source: {{ ternary "failures" "events" (eq $queue "dead") }}
+  source: {{ $source }}
   destination: {{ $queue }}
   destinationType: queue
   routingKey: {{ $queue }}
@@ -121,7 +162,7 @@ spec:
   name: work-failures
   rabbitmqClusterReference: {name: {{ $cluster }}}
   vhost: {{ .name | quote }}
-  pattern: '^work$'
+  pattern: '{{ ternary "^(work|results)$" "^work$" (default false .botChannel) }}'
   applyTo: queues
   definition:
     overflow: reject-publish
