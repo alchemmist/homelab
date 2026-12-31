@@ -138,11 +138,6 @@ spec:
         {{- end }}
       {{- end }}
       nodeSelector: { kubernetes.io/hostname: {{ .Values.statefulNodeName | quote }} }
-      {{- if eq .Values.releaseStage "prestable" }}
-      hostAliases:
-        - ip: {{ required "Prestable requires the internal Traefik ClusterIP" .Values.oidc.traefikClusterIP | quote }}
-          hostnames: [auth.socrat.alchemmist.xyz]
-      {{- end }}
       {{- if .Values.postgresEnabled }}
       initContainers:
       - name: require-monori-ledger
