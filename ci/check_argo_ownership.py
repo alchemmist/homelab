@@ -49,12 +49,25 @@ def documents(text: str) -> list[dict[str, Any]]:
     """Read Kubernetes documents, including a flat Kubernetes List."""
     result = []
     for doc in yaml.load_all(text, Loader=charts.ManifestLoader):
-        if not isinstance(doc, dict):
+        if doc is None:
             continue
-        if doc.get("kind") == "List":
-            result.extend(doc["items"])
+        if isinstance(doc, dict) and doc.get("kind") == "List":
+            items = doc.get("items")
+            if not isinstance(items, list):
+                msg = "Kubernetes List has no items array"
+                raise ValueError(msg)
+            result.extend(items)
         else:
             result.append(doc)
+    for doc in result:
+        if (
+            not isinstance(doc, dict)
+            or not isinstance(doc.get("apiVersion"), str)
+            or not isinstance(doc.get("kind"), str)
+            or not isinstance(doc.get("metadata"), dict)
+        ):
+            msg = "Rendered manifest is missing Kubernetes resource identity"
+            raise ValueError(msg)
     return result
 
 
@@ -157,7 +170,7 @@ def helm_docs(
                 raise ValueError(msg)
             values.append(inside(checkout(ref_source["targetRevision"], tmp), relative))
         elif path is not None:
-            values.append(inside(root, str((path / value).relative_to(root))))
+            values.append(inside(root, (path / value).relative_to(root).as_posix()))
         else:
             msg = "External chart values must use a pinned local values reference"
             raise ValueError(msg)
@@ -247,8 +260,21 @@ def catalog_diff(current: set[str]) -> None:
     if raw.returncode == 0:
         previous = set(json.loads(raw.stdout)["argoApplications"])
     else:
+        legacy = command(
+            ["git", "show", f"{base}:deploy/argocd/root.yaml"], cwd=ROOT, allowed=(0, 128)
+        )
+        if legacy.returncode:
+            print("Base Application catalog unavailable: no lock or legacy root Application")
+            return
+        (root_app,) = documents(legacy.stdout)
+        source = root_app["spec"]["source"]
+        if source.get("path") != "deploy/argocd/apps" or source.get("directory") != {
+            "recurse": True
+        }:
+            print("Base Application catalog unavailable: unsupported legacy root source")
+            return
         paths = command(
-            ["git", "ls-tree", "-r", "--name-only", base, "--", "deploy/argocd/apps"], cwd=ROOT
+            ["git", "ls-tree", "-r", "--name-only", base, "--", source["path"]], cwd=ROOT
         )
         for path in paths.stdout.splitlines():
             if Path(path).suffix not in {".yaml", ".yml"}:
@@ -283,6 +309,8 @@ def check() -> bool:
                     rendered = render_source(
                         source, refs, app["metadata"]["name"], namespace, Path(directory)
                     )
+                    for doc in rendered:
+                        identity(doc, namespace, CLUSTER_KINDS)
                 except (
                     KeyError,
                     OSError,

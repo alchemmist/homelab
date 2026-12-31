@@ -58,8 +58,15 @@ def stage(kubectl: list[str], lock: dict[str, Any], crd_files: list[Path]) -> No
         for doc in yaml.load_all(path.read_text(), Loader=ManifestLoader):
             if doc and doc.get("kind") == "CustomResourceDefinition":
                 crds.setdefault(doc["metadata"]["name"], doc)
+    secret_metadata = []
+    for secret in lock["secretReferences"]:
+        name, namespace = secret.get("name"), secret.get("namespace")
+        if not isinstance(name, str) or not name or not isinstance(namespace, str) or not namespace:
+            msg = "Recovery Secret references require a name and namespace"
+            raise ValueError(msg)
+        secret_metadata.append({"name": name, "namespace": namespace})
     namespaces = {entry.get("namespace", "") for entry in lock["objects"]}
-    namespaces |= {secret["namespace"] for secret in lock["secretReferences"]}
+    namespaces |= {secret["namespace"] for secret in secret_metadata}
     namespaces |= {doc["metadata"]["name"] for doc in objects if doc["kind"] == "Namespace"}
     if apply(
         kubectl,
@@ -82,8 +89,7 @@ def stage(kubectl: list[str], lock: dict[str, Any], crd_files: list[Path]) -> No
         timeout=110,
     )
     fixture_secrets = [
-        {"apiVersion": "v1", "kind": "Secret", "metadata": secret}
-        for secret in lock["secretReferences"]
+        {"apiVersion": "v1", "kind": "Secret", "metadata": secret} for secret in secret_metadata
     ]
     if apply(kubectl, fixture_secrets, dry_run=False):
         msg = "Could not stage recovery fixture Secret references"
@@ -93,15 +99,32 @@ def stage(kubectl: list[str], lock: dict[str, Any], crd_files: list[Path]) -> No
 def admit(kubectl: list[str], lock: dict[str, Any]) -> bool:
     """Report each API/kind batch admitted by the clean server."""
     batches: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    namespaces: dict[str, dict[str, bool]] = {}
+    rejected: set[tuple[str, str]] = set()
     for entry in lock["objects"]:
         doc = entry["object"]
-        if entry.get("namespace") and not doc["metadata"].get("namespace"):
-            doc = {**doc, "metadata": {**doc["metadata"], "namespace": entry["namespace"]}}
-        batches.setdefault((doc["apiVersion"], doc["kind"]), []).append(doc)
+        api, kind = doc["apiVersion"], doc["kind"]
+        if api not in namespaces:
+            endpoint = f"/apis/{api}" if "/" in api else f"/api/{api}"
+            discovery = command([*kubectl, "get", "--raw", endpoint], allowed=(0, 1))
+            resources = (
+                json.loads(discovery.stdout)["resources"] if discovery.returncode == 0 else []
+            )
+            namespaces[api] = {
+                resource["kind"]: resource["namespaced"]
+                for resource in resources
+                if "/" not in resource["name"]
+            }
+        scope = namespaces[api].get(kind)
+        metadata = doc["metadata"]
+        if scope is None or (not scope and metadata.get("namespace")):
+            rejected.add((api, kind))
+        if scope and entry.get("namespace") and not metadata.get("namespace"):
+            doc = {**doc, "metadata": {**metadata, "namespace": entry["namespace"]}}
+        batches.setdefault((api, kind), []).append(doc)
     total = 0
     for (api, kind), docs in sorted(batches.items()):
-        status = apply(kubectl, docs, dry_run=True)
-        if status:
+        if (api, kind) in rejected or apply(kubectl, docs, dry_run=True):
             print(f"Admission incomplete: {api} {kind} ({len(docs)} objects)")
         else:
             total += len(docs)
