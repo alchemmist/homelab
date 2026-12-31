@@ -35,17 +35,19 @@ def render(*args: str) -> str:
             *args,
         ],
         text=True,
+        stderr=subprocess.PIPE,
     )
 
 
 def test_pilot_requires_explicit_reviewed_image() -> None:
     """The active release never consumes this credential."""
     assert "oidc" not in render().lower()
-    for value in ("--set-string", "--set"):
-        with pytest.raises(subprocess.CalledProcessError):
-            render(value, "oidcPilot=true", "--set", f"image.digest=sha256:{'a' * 64}")
-    with pytest.raises(subprocess.CalledProcessError):
+    with pytest.raises(subprocess.CalledProcessError) as bad_digest:
+        render("--set", "oidcPilot=true", "--set", f"image.digest=sha256:{'a' * 64}")
+    assert "Review the pilot API digest" in bad_digest.value.stderr
+    with pytest.raises(subprocess.CalledProcessError) as bad_type:
         render("--set-string", "oidcPilot=true", "--set", f"image.digest={PILOT}")
+    assert "oidcPilot must be a boolean" in bad_type.value.stderr
 
 
 def test_pilot_contract() -> None:
@@ -85,6 +87,8 @@ def test_pilot_contract() -> None:
     deployment = docs.pop("Deployment")
     baseline.pop("Deployment")
     assert docs == baseline
+    migration = yaml.safe_dump(docs["Job"]).lower()
+    assert "oidc" not in migration and "boardgames_auth_enabled" not in migration
     pod = deployment["spec"]["template"]["spec"]
     (container,) = pod["containers"]
     env = {entry["name"]: entry["value"] for entry in container["env"]}
