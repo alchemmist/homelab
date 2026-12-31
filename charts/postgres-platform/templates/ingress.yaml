@@ -35,6 +35,8 @@ spec:
           podSelector: {matchLabels: {app.kubernetes.io/name: grafana, app.kubernetes.io/instance: kube-prometheus-stack}}
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: wishlist}}
           podSelector: {matchLabels: {app.kubernetes.io/name: wishlist, app.kubernetes.io/instance: wishlist}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: wishlist}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: wishlist-bot-worker, app.kubernetes.io/instance: wishlist, app: wishlist}}
         # The bot is hostNetwork on socrat-2. CNI can present its host or flannel address.
         - ipBlock: {cidr: 10.250.0.2/32}
         - ipBlock: {cidr: 10.42.0.0/32}
