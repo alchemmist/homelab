@@ -84,7 +84,7 @@ _UNCHANGED_FUNCTION_DIGESTS = {
     "check_ansible": "e7f4c4134b3e3508",
     "check_docker": "62b3f92b54fea0d7",
     "check_javascript": "70bbea6e28d158c7",
-    "check_secrets": "46fc20d34f62eaed",
+    "check_secrets": "a01871dcaa4841b1",
     "run": "451657b3c955b7a4",
 }
 _PREVIOUS_CHECK_DEPENDENCIES = "256df8f69c0d5d07"

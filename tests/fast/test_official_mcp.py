@@ -83,7 +83,10 @@ def test_all_current_applications_are_audited_with_reason() -> None:
     declared = {p.stem for p in (ROOT / "deploy/argocd/apps").glob("*.yaml")} | {"root"}
     stack = tomllib.loads((ROOT / "kosm.toml").read_text())
     declared.update(
-        name for name, config in stack.items() if config.get("enabled") is True or "chart" in config
+        name
+        for name, config in stack.items()
+        if config.get("enabled") is True
+        or ("chart" in config and config.get("enabled", True) is True)
     )
     if (ROOT / "deploy/kosm-active/kustomization.yaml").is_file():
         declared.add("kosm")

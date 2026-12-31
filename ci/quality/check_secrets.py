@@ -65,7 +65,13 @@ def check_secrets(_names: list[str]) -> tuple[list[Finding], int]:
                     path,
                     1 if lock else line,
                     "Potential secret: inspect privately; do not paste its value into reports.",
-                    context=lock_lines[line - 1].strip() if lock else None,
+                    context=(
+                        lock_lines[line - 1].strip()
+                        if lock and 1 <= line <= len(lock_lines)
+                        else "invalid canonical lock location"
+                        if lock
+                        else None
+                    ),
                 )
             )
         return result, len(tracked_names)
