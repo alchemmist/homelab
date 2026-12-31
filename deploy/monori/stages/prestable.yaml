@@ -13,7 +13,6 @@ backClaim: monori-prestable-back
 syncClaim: monori-prestable-sync
 imagePullSecrets: [monori-project-pull]
 oidc:
-  traefikClusterIP: 10.43.218.222
   enabled: true
   issuer: https://auth.socrat.alchemmist.xyz/application/o/monori-prestable/
   clientId: socrat-monori-prestable

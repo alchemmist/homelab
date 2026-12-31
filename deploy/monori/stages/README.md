@@ -18,6 +18,9 @@ is parked: all three deployments have **zero** replicas, no Ingress, no egress
 exceptions and no schema hook. Synced is not evidence that a release is running.
 Use the reviewed first promotion to replace all pins and set `internalOnly: false`
 together after the prerequisites below. Keep the foundation default-deny policy.
+Before activation, verify that cluster DNS resolves the issuer hostname to the
+permitted Traefik route and that HTTPS discovery succeeds with certificate
+verification. Keep the slot parked if this fails. Do not pin a Pod host alias.
 Only the API may reach the pg-common primary and Traefik for OIDC; the connector
 has no outbound access. Fresh stage volumes use application-generated keys, never
 the production key files. Production still requires existing keys at startup.
