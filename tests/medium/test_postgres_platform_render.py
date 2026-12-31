@@ -107,6 +107,7 @@ def test_rendered_cnpg_services_and_policies_follow_operator_role_labels() -> No
     assert set(services) == {"pg-common-primary-metrics", "pg-critical-primary-metrics", "pgadmin"}
     assert set(policies) == {
         "pg-common-boardgames",
+        "pg-common-monori-prestable",
         "pg-common-ingress",
         "pg-common-push-ledgers",
         "pg-critical-ingress",
@@ -327,6 +328,8 @@ def test_ledger_rules_without_wishlist() -> None:
         "host all wiki_openapi_ledger_app all reject",
         "hostssl boardgames boardgames_migrator,boardgames_api all scram-sha-256",
         "host all boardgames_migrator,boardgames_api all reject",
+        "hostssl monori monori_prestable all scram-sha-256",
+        "host all monori_prestable all reject",
     ]
     for name in ("pg-critical", "pg-internal"):
         assert "_ledger_app" not in str(clusters[name])

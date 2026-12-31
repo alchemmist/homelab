@@ -103,3 +103,11 @@ Prestable OIDC egress follows normal DNS. Verified discovery and JWKS over TLS
 from a disposable tokenless Pod in `monori-prestable` with only DNS and HOME
 `109.173.40.247/32:443` allowed. Recheck before changing public ingress IPs;
 never add a workload hosts override or permit arbitrary HTTPS egress.
+
+`monori-prestable/monori-postgres` contains only `MONORI_DATABASE_URL` with
+`sslmode=verify-full` and `/pg-ca/ca.crt`. The dedicated `monori_prestable`
+login has a limit of eight connections and no role memberships, database or
+schema creation, migration, console or sync ownership rights. Only the API
+can connect to the common primary on TCP 5432. The runtime verifies its login,
+database and privilege boundaries. New tables require explicit privilege review;
+never grant `monori_writer` membership or copy Production's URL.
