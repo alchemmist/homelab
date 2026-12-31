@@ -11,6 +11,22 @@ from services.public_entry.route_bundle import n8n_password_deny
 
 HOST = "n8n.socrat.alchemmist.xyz"
 DRIFT = "unreviewed n8n release"
+PUBLISHER_VALUES = {
+    "botPublishers": {
+        "bot-alerts": {
+            "enabled": True,
+            "run": True,
+            "admit": False,
+            "volumeName": "pvc-86006375-12a3-41a7-840e-f0eba14d7e57",
+        },
+        "bot-failures": {
+            "enabled": True,
+            "run": True,
+            "admit": False,
+            "volumeName": "pvc-a973df90-9b3d-4604-9687-9befc4c71417",
+        },
+    }
+}
 
 
 def render() -> "dict[str, object]":
@@ -31,6 +47,7 @@ def render() -> "dict[str, object]":
             "path": "charts/n8n",
             "helm": {
                 "releaseName": "n8n",
+                "valuesObject": PUBLISHER_VALUES,
                 "parameters": [{"name": "ingress.publicWeb", "value": "true"}],
             },
         }
@@ -50,13 +67,15 @@ def render() -> "dict[str, object]":
                     "automation",
                     "--set-string",
                     "ingress.publicWeb=true",
-                ]
+                    "--values=-",
+                ],
+                stdin=json.dumps(PUBLISHER_VALUES),
             ).stdout
         )
     )
     if (
         hashlib.sha256(json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        != "f3cf097b3b17cd66d9a8f49effbfed7dffd0394099dc561cbba3d1c2ff720644"
+        != "3637607d4135442166b4c5506fe5c5d2ba533815b8e2effea0413254fca0e427"
     ):
         raise ValueError(DRIFT)
     routers = {"n8n-password-deny": n8n_password_deny()}
