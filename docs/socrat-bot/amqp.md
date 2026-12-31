@@ -1,0 +1,21 @@
+# Bot messaging rollout
+
+Staged only. [Bot implementation brief and wire contract](amqp-agent-prompt.md) · [RabbitMQ owner runbook](../data/rabbitmq/README.md) · [HTTP rollback reference](public-api-cutover.md).
+
+Each `botChannel: true` catalog tenant has one vhost, two independent users, two direct paths and an operator-only dead queue. Producer `<channel>` writes `events` / `work` and reads `results`; `responder-<channel>` reads `work` and writes `responses` / `results`. Both queues dead-letter to `failures` / `dead`. Neither role configures topology or reads dead letters. No new human developer groups. Credentials are projected by separate named PATCH jobs. These are not the existing SPI or Wishlist internal worker tenants.
+
+| Vhost | Producer namespace / required app label | Source to migrate after bot handoff |
+| --- | --- | --- |
+| bot-alerts | automation / bot-alerts | Dedicated publisher for Socrat Alerts, including the SPI mirror workflow and Telegram receipt forwarding |
+| bot-failures | automation / bot-failures | Separate publisher for n8n workflow failures; never recursively report its own delivery failure |
+| bot-spi | automation / spi-triage | SPI card read/link and authorized note operations |
+| bot-wishlist | wishlist / wishlist | Signed notification and pairing flows; preserve separate signing authority |
+
+The two n8n publisher workloads are future work, not the shared n8n worker. Do not mount both grants in a generic workflow runner. Each producer needs a durable outbox and a results consumer with a transactional receipt ledger. Use an immutable UUID per logical request, serialize lifecycle changes per incident and persist bytes before publish. Mandatory persistent publish with confirms is not completion. On missing result retry identical bytes and ID with backoff before expiry, then quarantine and reconcile. ACK results after durable commit. Forward the same receipt to SPI idempotently. Never use simultaneous HTTP and AMQP side effects. Keep signing keys and API tokens out of the broker. Review broker storage privacy and user access before moving private payloads.
+
+1. Review the catalog, both Secret names per lane, labels, namespace ownership, Common capacity and operator readiness. Check the observer and existing tenants. After merge use only the manual `rabbitmq-platform` sync, without pruning. Wait for all topology resources and CA/credential delivery. Check `socrat-rabbitmq-<channel>` in the producer namespace and `socrat-rabbitmq-responder-<channel>` in `socrat-bot` by key names only. Check both queue directions, policy, ACLs and observer metrics in isolation. No live probes with business payloads.
+2. Verify bot handoff, tested image, migrations, principal mapping, private metrics, TLS, NetworkPolicies and publisher-side recovery. Set `botChannels` in `deploy/socrat-bot/values.yaml` one lane at a time after the corresponding result consumer is ready. Default is empty. Do not change HTTP availability or forum settings here. Reconcile only the intended release and verify the consumer on `work` and the client on `results`.
+3. Cut over one source at a time behind an exclusive transport switch, starting with a low-risk source, critical alerts last. Inventory live n8n workflows, release installers, callbacks and external clients before retiring any endpoint. Preserve webhook, Telegram egress, human console, health and metrics. Keep external protocol adapters separate from service commands. Observe queue depth, missing queues, dead letters, receipts, pending outbox age and uncertain delivery. Maintain an independent non-bot alarm path for broker failure. Block critical alert cutover until outage detection and recovery are rehearsed and single-broker risk accepted or Critical is commissioned with new identities.
+4. On rollback stop new AMQP submissions, reconcile outstanding IDs and uncertain effects, drain under approval, route only new requests over HTTP, then remove the channel from bot values. Keep retained topology and ledgers. No purge, blind replay or cross-transport retries. Common can lose confirmed messages; recover from application ledgers, not broker state.
+
+Before rolling back to `telegramRelay.routeBot: false`, restore HTTP delivery, drain the AMQP lanes and clear `botChannels`. The host-network fallback cannot rely on the broker pod-selector policy.
