@@ -30,6 +30,7 @@ data:
 {{- range $targets }}
 {{- $secret := printf "socrat-rabbitmq-%s" .name }}
 {{- $job := printf "deliver-%s" $secret }}
+{{- if gt (len $job) 52 }}{{ fail (printf "delivery CronJob name exceeds 52 characters: %s" $job) }}{{- end }}
 ---
 apiVersion: v1
 kind: Secret
