@@ -314,3 +314,15 @@ announcement remains conditional on the journal flag.
 The Socrat Bot render moves from `aba9b7eb5afa` to `2b2a4e6ec0ce` after
 `10b66a534`. Reversing the promoted image digest and source tag in the
 render reproduces the previous digest. Neither change alters the routes.
+
+## OpenHands release dispatch and bounded publish retries
+
+Comparing `d0dd7e56c` with `0de157756` moves the OpenHands digest from
+`36575b13b955` to `3646dadbd12c`. Both renders contain 38 objects. The bridge
+now dispatches Monori releases directly, records a receipt after dispatch and
+requests cancellation or a bounded publish retry for eligible runs. Only the
+`release-bridge` ConfigMap's `release_bridge.py` and the Deployment pod template's
+`code-sha` changed. Each annotation matches the concatenated mutation bridge,
+release bridge and publisher sources. Reverting those two fields restores the
+previous render exactly, including all public routes, TLS, OIDC settings,
+network policies and RBAC.
