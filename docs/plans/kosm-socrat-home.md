@@ -40,6 +40,61 @@ in those Applications. For disaster recovery, restore the referenced
 credentials and persistent data from the relevant service backups
 before deploying the lock with operator Kubernetes credentials.
 
+## Rehearse recovery on an empty cluster
+
+Pin the reviewed Socrat commit, its `kosm.lock`, and the compatible Kosm CLI
+or platform image before starting. The recovery operator uses an independent
+Kubernetes admin credential. The locked plan only covers the Socrat resources
+listed in it.
+
+For an API admission rehearsal, create a disposable k3d cluster named
+`socrat-recovery-<unique-name>` with a loopback API endpoint, Traefik disabled,
+and both default kubeconfig update and context switching disabled. Export that
+cluster's kubeconfig to a private file. Render the reviewed cert-manager CRDs
+from `charts/cert-manager` with `crds.enabled=true`, use the CRDs from the
+reviewed Prometheus Operator chart, and provide the Traefik CRDs that match the
+cluster distribution. Supply the management CRDs from the reviewed Rancher
+installation if available.
+
+```sh
+PYTHONPATH="$PWD" uv run --locked python scripts/rehearse-kosm-recovery.py \
+  --kubeconfig "$REHEARSAL_CONFIG" \
+  --crds "$CERT_MANAGER_CRDS" --crds "$PROMETHEUS_CRDS" \
+  --crds "$TRAEFIK_CRDS" --crds "$RANCHER_CRDS"
+```
+
+Omit a `--crds` input when it is unavailable. The rehearsal installs only
+namespaces, CRDs, and empty Secret references in the disposable cluster.
+It sends the locked objects through server-side dry run and reports failed
+API group/kind batches and the admitted object count. Record the Kubernetes
+version, reviewed Git revision, source of each CRD set, and result. Delete the
+dedicated cluster after collecting the result. Pod readiness, controller
+reconciliation, and data restoration are separate recovery acceptance checks.
+
+A local rehearsal on k3s v1.36.0 admitted 243 of 246 locked objects against
+the clean API server. The remaining three were `GlobalRole`, `RoleTemplate`,
+and `ClusterRoleTemplateBinding` in `management.cattle.io/v3`. Their Rancher
+CRDs were absent. The rehearsal used synthetic Secret references and did not
+start application workloads or restore data.
+
+For a functional restore, isolate the replacement cluster from production
+DNS, external webhooks, and public ingress until an operator authorizes
+traffic. Restore the required CRDs and cluster prerequisites before applying
+the plan. Recreate namespaces, storage classes, node placement prerequisites,
+registry pull credentials, database CA and runtime Secrets, and TLS and OIDC
+credentials from the protected recovery inventory. Restore and validate the
+PostgreSQL and Harbor data on isolated storage using the service backup
+runbooks. Ensure the reviewed container digests and delegated Argo sources
+remain reachable from the replacement environment.
+
+Use the replacement cluster's explicit kubeconfig with
+`kosm diff --locked --platform` to validate the plan and
+`kosm deploy --locked --platform` to apply it. Verify Argo CD CRD discovery and
+catalog reconciliation, Authentik's database connection and OIDC login,
+Harbor repository reads, and the published service routes against the restored
+environment. Record which backup sets were restored and compare the results
+against their recovery checks before authorizing any traffic.
+
 ## Run the one-time cutover
 
 Merge [Kosm PR #106](https://github.com/markmelix/kosm/pull/106) and wait for
