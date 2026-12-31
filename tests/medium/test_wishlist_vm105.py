@@ -96,6 +96,7 @@ class WishlistMove(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory() as t:
             root = pathlib.Path(t)
+            (root / "app.py").write_text("bot_commands = object()\n")
             (root / "psycopg.py").write_text("""\
 import json
 import os
@@ -148,7 +149,9 @@ class Cursor:
     def test_retained_sqlite_mode_refuses_missing_empty_or_invalid_database(
         self,
     ) -> None:
-        docs = self.render("--set", "postgresEnabled=false")
+        docs = self.render(
+            "--set", "postgresEnabled=false,wishlistNotifications=false,botTransport=http"
+        )
         d = next(
             d
             for d in docs
