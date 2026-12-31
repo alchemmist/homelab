@@ -159,8 +159,14 @@ spec:
                 target=marker.read_text().strip() if marker.exists() else '0022'
                 assert c.execute("SELECT version_num FROM alembic_version").fetchall()==[(target,)]
                 assert c.execute('SELECT EXISTS(SELECT FROM users), EXISTS(SELECT FROM accounts)').fetchone()==(True,True)
+            {{- if eq .Values.releaseStage "prestable" }}
+                assert c.execute("SELECT current_database(),current_user,has_schema_privilege('public','CREATE')").fetchone()==('monori','monori_prestable',False)
+                assert c.execute("SELECT has_table_privilege('transactions','INSERT'),has_table_privilege('sync_leases','UPDATE'),has_table_privilege('alembic_version','UPDATE')").fetchone()==(True,False,False)
+                assert 'MONORI_CONSOLE_DATABASE_URL' not in os.environ
+            {{- else }}
             with psycopg.connect(os.environ['MONORI_CONSOLE_DATABASE_URL'],connect_timeout=6) as c:
                 assert c.execute("SELECT current_user,has_schema_privilege('public','CREATE')").fetchone()==('monori_console',False)
+            {{- end }}
         envFrom: [{secretRef: {name: monori-postgres}}]
         volumeMounts: [{name: data, mountPath: /app/data, readOnly: true}, {name: pg-ca, mountPath: /pg-ca, readOnly: true}]
       {{- else if .Values.requireExistingData }}

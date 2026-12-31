@@ -87,6 +87,8 @@ spec:
       {{- end }}
       - hostssl boardgames boardgames_migrator,boardgames_api all scram-sha-256
       - host all boardgames_migrator,boardgames_api all reject
+      - hostssl monori monori_prestable all scram-sha-256
+      - host all monori_prestable all reject
   {{- else if eq $tier "critical" }}
   postgresql:
     parameters:
