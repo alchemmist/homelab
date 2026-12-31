@@ -5,11 +5,12 @@
 {{ .fallback }}
 {{- end -}}
 {{- end -}}
+{{- $parked := and (eq .Values.releaseStage "prestable") .Values.internalOnly }}
 apiVersion: apps/v1
 kind: Deployment
 metadata: {namespace: {{ $.Release.Namespace | quote }}, name: monori-sync }
 spec:
-  replicas: {{ .Values.syncReplicaCount }}
+  replicas: {{ ternary 0 .Values.syncReplicaCount $parked }}
   {{- if .Values.statefulRecreate }}
   strategy: {type: Recreate}
   {{- end }}
@@ -120,7 +121,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata: {namespace: {{ $.Release.Namespace | quote }}, name: monori-back }
 spec:
-  replicas: {{ .Values.backReplicaCount }}
+  replicas: {{ ternary 0 .Values.backReplicaCount $parked }}
   {{- if .Values.statefulRecreate }}
   strategy: {type: Recreate}
   {{- end }}
@@ -137,6 +138,11 @@ spec:
         {{- end }}
       {{- end }}
       nodeSelector: { kubernetes.io/hostname: {{ .Values.statefulNodeName | quote }} }
+      {{- if eq .Values.releaseStage "prestable" }}
+      hostAliases:
+        - ip: {{ required "Prestable requires the internal Traefik ClusterIP" .Values.oidc.traefikClusterIP | quote }}
+          hostnames: [auth.socrat.alchemmist.xyz]
+      {{- end }}
       {{- if .Values.postgresEnabled }}
       initContainers:
       - name: require-monori-ledger
@@ -146,7 +152,7 @@ spec:
           - |
             import os, pathlib, psycopg
             p=pathlib.Path('/app/data')
-            {{- if ne .Values.releaseStage "dev" }}
+            {{- if not .Values.releaseStage }}
             assert all((p/k).stat().st_size for k in ('.auth_secret','.encryption_key'))
             {{- end }}
             with psycopg.connect(os.environ['MONORI_DATABASE_URL'],connect_timeout=6) as c:
@@ -299,7 +305,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata: {namespace: {{ $.Release.Namespace | quote }}, name: monori }
 spec:
-  replicas: 1
+  replicas: {{ ternary 0 1 $parked }}
   selector: { matchLabels: { app: monori } }
   template:
     metadata:
