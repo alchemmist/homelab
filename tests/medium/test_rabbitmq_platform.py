@@ -1,6 +1,9 @@
 """Exercise the staged messaging catalog without credentials or network access."""
 
+import hashlib
 import json
+import runpy
+import ssl
 import subprocess
 from pathlib import Path
 
@@ -152,9 +155,24 @@ def test_tiers_and_runtime_rights() -> None:
         == 5
     )
     rules = field(resources["PrometheusRule", "socrat-rabbitmq"], "spec", "groups", 0, "rules")
-    assert len(entries(rules)) == 29
+    jobs = {name for kind, name in resources if kind == "CronJob"}
+    assert len(entries(rules)) == 29 + len(jobs)
     for rule in entries(rules):
         tier_label = plain(field(rule, "labels", "rabbitmq_tier"))
+        if field(rule, "alert") == "RabbitMQDeliveryStale":
+            job = plain(field(rule, "labels", "cronjob"))
+            jobs.remove(job)
+            schedule = field(resources["CronJob", job], "spec")
+            assert field(schedule, "schedule") == "*/5 * * * *"
+            assert field(schedule, "startingDeadlineSeconds") == 240
+            assert field(schedule, "concurrencyPolicy") == "Forbid"
+            metric = (
+                f'kube_cronjob_status_last_successful_time{{namespace="rabbitmq",cronjob="{job}"}}'
+            )
+            expr = plain(field(rule, "expr"))
+            assert f"absent({metric})" in expr and expr.count(metric) == 2
+            assert "> 600" in expr and field(rule, "for") == "10m"
+            continue
         if tier_label == "shared":
             assert field(rule, "labels", "certificate") == "rabbitmq-ca"
             continue
@@ -162,6 +180,7 @@ def test_tiers_and_runtime_rights() -> None:
         assert tier_label in plain(field(rule, "expr"))
         if field(rule, "alert") == "RabbitMQQuorumLost":
             assert tier_label == "critical"
+    assert not jobs
     for title in ("overview", "applications", "queues"):
         dashboard = view(resources["ConfigMap", "socrat-rabbitmq-" + title]["data"])
         assert json.loads(plain(next(iter(dashboard.values()))))["panels"]
@@ -625,12 +644,42 @@ def test_wishlist_notifications_are_opt_in(app: str) -> None:
 def test_bot_lanes() -> None:
     """Keep bot replies and producer commands on opposite sides of each ACL."""
     resources = render()
-    for lane in ("bot-alerts", "bot-failures", "bot-spi", "bot-wishlist"):
+    host = "rabbitmq-common.rabbitmq.svc.cluster.local"
+    assert host in entries(field(resources["Certificate", "rabbitmq-common"], "spec", "dnsNames"))
+    for lane, namespace, app in (
+        ("bot-alerts", "automation", "bot-alerts"),
+        ("bot-failures", "automation", "bot-failures"),
+        ("bot-spi", "automation", "spi-triage"),
+        ("bot-wishlist", "wishlist", "wishlist"),
+    ):
         responder = "responder-" + lane
-        for user, write, read in (
-            (lane, "events", "results"),
-            (responder, "responses", "work"),
+        assert field(resources["Vhost", lane], "spec", "limits") == {"queues": 3, "connections": 8}
+        ingress = field(resources["NetworkPolicy", "amqp-" + lane], "spec", "ingress", 0)
+        assert field(ingress, "ports") == [{"port": 5671}]
+        assert field(ingress, "from") == [
+            {
+                "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": ns}},
+                "podSelector": {"matchLabels": {"app": label}},
+            }
+            for ns, label in ((namespace, app), ("socrat-bot", "socrat-bot"))
+        ]
+        for user, target, write, read in (
+            (lane, namespace, "events", "results"),
+            (responder, "socrat-bot", "responses", "work"),
         ):
+            assert field(resources["User", user], "spec", "usernameFromMeta") is True
+            secret = "socrat-rabbitmq-" + user
+            assert field(resources["Secret", secret], "metadata", "namespace") == target
+            job = resources["CronJob", "deliver-" + secret]
+            pod = field(job, "spec", "jobTemplate", "spec", "template", "spec")
+            assert field(pod, "containers", 0, "env") == [
+                {"name": "TARGET", "value": f"{target}/secrets/{secret}"},
+                {"name": "TENANT", "value": lane},
+                {"name": "HOST", "value": host},
+            ]
+            sources = field(pod, "volumes", 1, "projected", "sources")
+            assert field(sources, 0, "secret", "name") == "rabbitmq-ca"
+            assert field(sources, 1, "secret", "name") == f"{user}-user-credentials"
             permission = resources["Permission", user]
             assert field(permission, "spec", "vhost") == lane
             assert field(permission, "spec", "userReference", "name") == user
@@ -649,21 +698,53 @@ def test_bot_lanes() -> None:
             assert field(binding, "spec", "routingKey") == queue
             assert field(binding, "spec", "destination") == queue
             assert field(binding, "spec", "vhost") == lane
-        secret = "socrat-rabbitmq-" + responder
-        assert field(resources["Secret", secret], "metadata", "namespace") == "socrat-bot"
-        job = resources["CronJob", "deliver-" + secret]
-        env = field(
-            job,
-            "spec",
-            "jobTemplate",
-            "spec",
-            "template",
-            "spec",
-            "containers",
-            0,
-            "env",
-        )
-        assert {"name": "TENANT", "value": lane} in entries(env)
+            queue_spec = field(resources["Queue", lane + "-" + queue], "spec")
+            assert field(queue_spec, "durable") is True
+            assert field(queue_spec, "vhost") == lane
+            assert field(queue_spec, "deletionPolicy") == "retain"
+        policy = field(resources["Policy", lane], "spec")
+        assert field(policy, "pattern") == "^(work|results)$"
+        assert field(policy, "definition", "dead-letter-exchange") == "failures"
+        assert field(policy, "definition", "dead-letter-routing-key") == "dead"
+        assert field(resources["OperatorPolicy", lane], "spec", "definition") == {
+            "max-length-bytes": 268435456,
+            "overflow": "reject-publish",
+        }
+
+
+def test_delivery_pins_projection_and_checks_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Use only one Kubernetes projection and never deliver the opposite role's credentials."""
+    project = runpy.run_path(str(ROOT / "charts/rabbitmq-platform/files/deliver.py"))[
+        "read_projection"
+    ]
+    generation = tmp_path / "..generation"
+    generation.mkdir()
+    (tmp_path / "..data").symlink_to(generation)
+    roots = ssl.create_default_context().get_ca_certs(binary_form=True)
+    ca, overlap = [ssl.DER_cert_to_PEM_cert(root) for root in roots[:2]]
+    (generation / "ca.crt").write_text(ca)
+    monkeypatch.delenv("TENANT", raising=False)
+    assert project(tmp_path, "", "rabbitmq-system/secrets/socrat-rabbitmq-ca") == {"ca.crt": ca}
+    monkeypatch.setenv("TENANT", "bot-spi")
+    monkeypatch.setenv("HOST", "rabbitmq-common.rabbitmq.svc.cluster.local")
+    target = "socrat-bot/secrets/socrat-rabbitmq-responder-bot-spi"
+    (generation / "username").write_text("responder-bot-spi")
+    (generation / "password").write_text("fixture")
+    values = project(tmp_path, overlap.strip(), target)
+    assert values["ca.crt"] == ca + overlap
+    assert values["RABBITMQ_CA_SHA256"] == hashlib.sha256((ca + overlap).encode()).hexdigest()
+    assert values["RABBITMQ_VHOST"] == "bot-spi"
+    assert values["RABBITMQ_PORT"] == "5671"
+    assert values["RABBITMQ_USERNAME"] == "responder-bot-spi"
+    (generation / "username").write_text("bot-spi")
+    with pytest.raises(SystemExit, match="invalid tenant credentials"):
+        project(tmp_path, "", target)
+    (generation / "username").write_text("responder-bot-spi")
+    monkeypatch.setenv("TENANT", "bot-alerts")
+    with pytest.raises(SystemExit, match="invalid tenant credentials"):
+        project(tmp_path, "", target)
 
 
 def test_bot_transport_opt_in() -> None:
