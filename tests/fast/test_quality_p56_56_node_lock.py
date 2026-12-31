@@ -222,20 +222,16 @@ def _digest(name: str) -> str:
                 guards = [
                     item
                     for item in ast.walk(node)
-                    if isinstance(item, ast.If)
-                    and ast.dump(item.test) == ast.dump(expected)
+                    if isinstance(item, ast.If) and ast.dump(item.test) == ast.dump(expected)
                 ]
                 assert len(guards) == 1, "Unexpected skipped-distribution guard"
                 guards[0].test = ast.parse('value.get("skip_reason")', mode="eval").body
             if name == "_audit_python_source":
-                expected = ast.parse(
-                    "_python_audit_payload(process.stdout)", mode="eval"
-                ).body
+                expected = ast.parse("_python_audit_payload(process.stdout)", mode="eval").body
                 decoders = [
                     item
                     for item in ast.walk(node)
-                    if isinstance(item, ast.Call)
-                    and ast.dump(item) == ast.dump(expected)
+                    if isinstance(item, ast.Call) and ast.dump(item) == ast.dump(expected)
                 ]
                 assert len(decoders) == 1, "Unexpected Python audit decoder"
                 decoders[0].func = ast.Attribute(
@@ -252,23 +248,14 @@ def _digest(name: str) -> str:
                 "mypy_status",
                 "python_syntax_findings",
             }
-            if (
-                name not in historically_documented
-                and ast.get_docstring(node) is not None
-            ):
+            if name not in historically_documented and ast.get_docstring(node) is not None:
                 node.body.pop(0)
             if name == "run":
-                handlers = [
-                    item
-                    for item in ast.walk(node)
-                    if isinstance(item, ast.ExceptHandler)
-                ]
+                handlers = [item for item in ast.walk(node) if isinstance(item, ast.ExceptHandler)]
                 assert len(handlers) == 1
                 assert handlers[0].type is not None
                 assert ast.dump(handlers[0].type) == ast.dump(
-                    ast.parse(
-                        "(OSError, RuntimeError, TypeError, ValueError)", mode="eval"
-                    ).body
+                    ast.parse("(OSError, RuntimeError, TypeError, ValueError)", mode="eval").body
                 )
                 handlers[0].type = ast.Name(id="Exception", ctx=ast.Load())
             if name == "check_docker":
@@ -618,9 +605,7 @@ def test_unsafe_version_three_lock_refuses_before_the_advisory_request(
     document = _document({"fixture-package": "1.0.0"})
     entry = _entry(document, "fixture-package")
     if mutate == "resolved":
-        entry["resolved"] = (
-            "http://registry.npmjs.org/fixture-package/-/fixture-package-1.0.0.tgz"
-        )
+        entry["resolved"] = "http://registry.npmjs.org/fixture-package/-/fixture-package-1.0.0.tgz"
     elif mutate == "integrity":
         entry["integrity"] = "sha1-not-a-sha512-digest"
     elif mutate == "install":
@@ -636,9 +621,7 @@ def test_unsafe_version_three_lock_refuses_before_the_advisory_request(
     elif mutate == "path":
         packages = document["packages"]
         assert isinstance(packages, dict)
-        packages["node_modules/parent/arbitrary/node_modules/fixture-package"] = dict(
-            entry
-        )
+        packages["node_modules/parent/arbitrary/node_modules/fixture-package"] = dict(entry)
     else:
         entry["peerDependencies"] = {"required-peer": "^1.2.3"}
     _write(tmp_path, relative, json.dumps(document))
@@ -692,11 +675,7 @@ def test_compressed_lock_is_bound_to_manifest_and_audited(
     assert [item["ruleId"] for item in findings] == expected
     assert count == 1 + len(posted)
     rows = sorted(
-        {
-            (k.rsplit("node_modules/", 1)[-1], v["version"])
-            for k, v in packages.items()
-            if k
-        }
+        {(k.rsplit("node_modules/", 1)[-1], v["version"]) for k, v in packages.items() if k}
     )
     assert posted == rows
     manifest.write_text("{}")
@@ -1006,9 +985,7 @@ def test_docker_selector_proof_refuses_argument_mutation(
     assert source.count(original) == 1
     destination = tmp_path / _owner("check_docker")
     destination.parent.mkdir(parents=True)
-    destination.write_text(
-        source.replace(original, "files = docker_targets(names[:1])")
-    )
+    destination.write_text(source.replace(original, "files = docker_targets(names[:1])"))
     monkeypatch.setattr(sys.modules[__name__], "_REPO", tmp_path)
     with pytest.raises(AssertionError, match="Unexpected Docker selector shape"):
         _digest("check_docker")
@@ -1067,9 +1044,7 @@ def test_python_decoder_proof_refuses_wrong_stream(
     assert source.count(original) == 1
     destination = tmp_path / "ci/quality/check_dependencies.py"
     destination.parent.mkdir(parents=True)
-    destination.write_text(
-        source.replace(original, "_python_audit_payload(process.stderr)")
-    )
+    destination.write_text(source.replace(original, "_python_audit_payload(process.stderr)"))
     monkeypatch.setattr(sys.modules[__name__], "_REPO", tmp_path)
     with pytest.raises(AssertionError, match="Unexpected Python audit decoder"):
         _digest("_audit_python_source")
@@ -1098,9 +1073,7 @@ def test_reviewed_archive_admission_is_exact(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
 ) -> None:
     """A local source is not a generic file: exception or an advisory exemption."""
-    relative = (
-        "tools/elsewhere/package-lock.json" if mutation == "owner" else _OWNED_LOCK
-    )
+    relative = "tools/elsewhere/package-lock.json" if mutation == "owner" else _OWNED_LOCK
     lock = tmp_path / relative
     lock.parent.mkdir(parents=True)
     document = json.loads((_REPO / _OWNED_LOCK).read_bytes())
@@ -1129,9 +1102,7 @@ def test_reviewed_archive_admission_is_exact(
         assert audit_result is not None, "hook mutation must reach the npm lock audit"
         findings, count = audit_result
         assert count == 0
-        assert [finding["ruleId"] for finding in findings] == [
-            "DEPENDENCY_INSTALL_SCRIPT"
-        ]
+        assert [finding["ruleId"] for finding in findings] == ["DEPENDENCY_INSTALL_SCRIPT"]
         return
     with pytest.raises(ValueError, match="unsupported or unsafe"):
         lint.node_lock_packages(lock)
@@ -1157,9 +1128,7 @@ def test_transient_osv_retry_preserves_advisories(
     )
     with (
         patch.object(lint, "node_lock_packages", return_value=[("fixture", "1.0.0")]),
-        patch.object(
-            http.client, "HTTPSConnection", side_effect=[first, second]
-        ) as connect,
+        patch.object(http.client, "HTTPSConnection", side_effect=[first, second]) as connect,
         patch("ci.quality.check_dependencies.time.sleep") as sleep,
     ):
         result = lint._npm_lock_audit(Path(_OWNED_LOCK), _OWNED_LOCK)
@@ -1173,9 +1142,7 @@ def test_transient_osv_retry_preserves_advisories(
     assert "private-detail" not in capsys.readouterr().err
 
 
-@pytest.mark.parametrize(
-    "mode", ["exhausted", "certificate", "forbidden", "malformed", "missing"]
-)
+@pytest.mark.parametrize("mode", ["exhausted", "certificate", "forbidden", "malformed", "missing"])
 def test_osv_retries_remain_bounded_and_fail_closed(mode: str) -> None:
     """TLS refusals, malformed payloads and coverage gaps never get a second chance."""
     conn = _Connection("unused")

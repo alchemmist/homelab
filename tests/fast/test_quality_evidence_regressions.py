@@ -202,15 +202,11 @@ def test_private_evidence_permissions_and_separate_runs(tmp_path: Path) -> None:
         base = tmp_path / "private"
         first = strict_report.create_evidence_directory(base, "a" * _GIT_SHA1_LENGTH)
         strict_report.write_private(first / "summary.json", "previous run")
-        second = strict_report.create_evidence_directory(
-            base, "ab" * (_GIT_SHA256_LENGTH // 2)
-        )
+        second = strict_report.create_evidence_directory(base, "ab" * (_GIT_SHA256_LENGTH // 2))
         assert first != second
         assert (first / "summary.json").read_text() == "previous run"
         assert not (second / "summary.json").exists()
-        assert (
-            stat.S_IMODE((first / "summary.json").stat().st_mode) == _PRIVATE_FILE_MODE
-        )
+        assert stat.S_IMODE((first / "summary.json").stat().st_mode) == _PRIVATE_FILE_MODE
         for directory in (base, base / "runs", first, second):
             assert stat.S_IMODE(directory.stat().st_mode) == _PRIVATE_DIRECTORY_MODE
         assert list(first.glob(".strict-evidence-*")) == []
@@ -257,9 +253,7 @@ def test_symlink_evidence_is_refused_before_write(tmp_path: Path, kind: str) -> 
 
 
 @pytest.mark.parametrize("head", ["", "../escape", "g" * _GIT_SHA1_LENGTH])
-def test_invalid_commit_creates_no_evidence_directory(
-    tmp_path: Path, head: str
-) -> None:
+def test_invalid_commit_creates_no_evidence_directory(tmp_path: Path, head: str) -> None:
     """Reject an unvalidated commit before creating a private directory."""
     base = tmp_path / "private"
     with pytest.raises(ValueError, match="Invalid source commit"):
@@ -268,9 +262,7 @@ def test_invalid_commit_creates_no_evidence_directory(
 
 
 @pytest.mark.parametrize("link_at", ["base", "runs"])
-def test_symlinked_evidence_directory_is_not_mutated(
-    tmp_path: Path, link_at: str
-) -> None:
+def test_symlinked_evidence_directory_is_not_mutated(tmp_path: Path, link_at: str) -> None:
     """Do not chmod or populate a symlinked private evidence directory."""
     outside = tmp_path / "outside"
     outside.mkdir()
