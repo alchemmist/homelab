@@ -14,7 +14,6 @@ ca_secret = "pg-common-ca"
 enabled = true
 url = "https://auth.socrat.alchemmist.xyz"
 version = "2026.8.6"
-chart_sha256 = "c3073629a531470339a35a73950dee11f1dd23ab2f1c72e70af923b94d7b63dc"
 runtime_secret = "authentik-runtime"
 service_account = "identity-runtime"
 preferred_nodes = ["socrat-0", "socrat-1", "socrat-5"]
@@ -80,7 +79,6 @@ settings.observerAccess = { enabled = true, privateEntranceServiceIP = "10.43.25
 [argo-cd]
 enabled = true
 chart_version = "10.20.14"
-chart_sha256 = "7968492da54e6185dfcdb87d51b15cea29b8a07025e263111d20bc77a2e5fb43"
 apps = "deploy/argocd/apps/*"
 host = "argocd.socrat.alchemmist.xyz"
 ingress.labels = { "homelab.alchemmist.xyz/public-web" = "true" }
@@ -118,7 +116,11 @@ workloads.server = { cpu = "50m", memory = "128Mi", memory_limit = "512Mi" }
 grafana_notifications.annotation_url = "http://kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local/api/annotations"
 grafana_notifications.secret = "argocd-notifications-secret"
 
+[images.home]
+oci = { repository = "harbor.socrat.alchemmist.xyz/homelab/socrat-home", tag = "latest" }
+
 [socrat-home]
+artifact_bindings = { image = "home" }
 chart = "charts/socrat-home"
 namespace = "socrat-home"
 values = "deploy/socrat-home/values.yaml"

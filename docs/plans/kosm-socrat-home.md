@@ -13,8 +13,11 @@ runtime, password and CA Secrets. Website middleware and Authentik
 blueprints are source assets. The old local Authentik chart and Helm values
 provide an offline render reference for existing quality checks.
 
-The stack pins the reviewed Argo CD chart version and its archive SHA-256.
-Kosm verifies the archive before rendering it and skips initialization hooks when the Redis Secret exists.
+The stack selects the Argo CD and Authentik chart versions. The lock carries
+their reviewed archive SHA-256 digests, which Kosm verifies before rendering.
+The Rancher observer proxy keeps its reviewed image digest. The Rancher helper
+image is used by chart hooks that the native renderer skips.
+Kosm skips Argo CD initialization hooks when the Redis Secret exists.
 It derives the Argo OIDC issuer from the Authentik URL, preserves the
 existing client ID and Secret and reconciles the corresponding Authentik
 application. The bootstrap identity needs access to execute in the
@@ -26,7 +29,9 @@ Authentik server pod.
 Run `kosm render --runtime-overlay deploy/kosm-active` after changing
 the platform declarations or its chart and manifest inputs. Run
 `kosm render --check` to compare a fresh render with the checked-in
-lock. Review both files in the same PR. The cutover Job requires the
+lock. Review both files in the same PR. The named `home` image pins the
+homepage deployment in the lock. Use `kosm update home` to refresh its
+selected registry tag and review the new digest. The cutover Job requires the
 lock, and scheduled reconciliation consumes its rendered objects.
 
 The lock records each delegated Argo Application and its digest.

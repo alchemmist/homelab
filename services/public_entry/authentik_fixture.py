@@ -10,7 +10,7 @@ import yaml
 from ci.quality.public_web_catalog import CATALOG, ROOT
 
 HOST = "auth.socrat.alchemmist.xyz"
-STACK_DIGEST = "6a2b075323f06fbbb727410ec2ce933850d5f7561f52179aab21887f05f51f6c"
+STACK_DIGEST = "1281e59e4332c983588a0b61b47db55f7576f5f7c691e41a3311df568a6c64f3"
 PINS = {
     path: digest
     for digest, path in (
