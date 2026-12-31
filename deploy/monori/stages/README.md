@@ -15,7 +15,9 @@ access controls to troubleshoot a browser test. When withdrawing ingress,
 verify removal separately because the application does not auto-prune. Both applications are registered under `deploy/argocd/apps/`.
 Prestable auto-syncs with pruning disabled. While `internalOnly: true` the slot
 is parked: all three deployments have **zero** replicas, no Ingress, no egress
-exceptions and no schema hook. Synced is not evidence that a release is running.
+exceptions and no schema hook. The chart owns `monori-prestable-tls` independently
+of application ingress, so cert-manager can issue and renew the certificate before
+activation. Only Traefik can reach temporary HTTP-01 solver pods on port 8089. Synced is not evidence that a release is running.
 Use the reviewed first promotion to replace all pins and set `internalOnly: false`
 together after the prerequisites below. Keep the foundation default-deny policy.
 Before activation, verify that cluster DNS resolves the issuer hostname to the

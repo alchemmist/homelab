@@ -236,9 +236,8 @@ def test_dev_public_entry_never_targets_unguarded_port() -> None:
 def test_stage_solver_accepts_only_traefik() -> None:
     """Default deny must still allow the temporary HTTP-01 solver, not the API."""
     for stage in ("dev", "prestable"):
-        assert (
-            "stage-http01" not in command([*stage_args(stage), "--set", "internalOnly=true"]).stdout
-        )
+        parked = command([*stage_args(stage), "--set", "internalOnly=true"]).stdout
+        assert ("stage-http01" in parked) == (stage == "prestable")
         public = command([*stage_args(stage), "--set", "internalOnly=false"]).stdout
         [rule] = [
             d["spec"] for d in yaml.safe_load_all(public) if d["metadata"]["name"] == "stage-http01"
@@ -258,9 +257,18 @@ def test_prestable_baseline_cannot_serve_or_access_ledger() -> None:
     args = stage_args("prestable")
     parked = list(yaml.safe_load_all(command(args).stdout))
     assert [d["spec"]["replicas"] for d in parked if d["kind"] == "Deployment"] == [0, 0, 0]
-    assert not any(d["kind"] in {"Ingress", "NetworkPolicy"} for d in parked)
+    assert not any(d["kind"] == "Ingress" for d in parked)
+    assert [d["metadata"]["name"] for d in parked if d["kind"] == "NetworkPolicy"] == [
+        "stage-http01"
+    ]
+    [certificate] = [d for d in parked if d["kind"] == "Certificate"]
+    assert certificate["spec"]["dnsNames"] == ["prestable.monori.alchemmist.xyz"]
+    assert certificate["spec"]["secretName"] == "monori-prestable-tls"
     enabled = list(yaml.safe_load_all(command([*args, "--set", "internalOnly=false"]).stdout))
     assert [d["spec"]["replicas"] for d in enabled if d["kind"] == "Deployment"] == [1, 1, 1]
+    assert [d for d in enabled if d["kind"] == "Certificate"] == [certificate]
+    [ingress] = [d for d in enabled if d["kind"] == "Ingress"]
+    assert "cert-manager.io/cluster-issuer" not in ingress["metadata"].get("annotations", {})
     policies = {d["metadata"]["name"]: d["spec"] for d in enabled if d["kind"] == "NetworkPolicy"}
     assert set(policies) == {"prestable-api", "prestable-web", "prestable-dns", "stage-http01"}
     api = policies["prestable-api"]
