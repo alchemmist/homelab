@@ -329,7 +329,10 @@ def test_render_and_workflow_parity() -> None:
         assert deploy["spec"]["replicas"] == 0 and not spec["automountServiceAccountToken"]
         assert "socrat-rabbitmq-" + lane in str(spec) and other not in str(spec)
         assert ("WORKER_TOKEN" in str(spec)) == (lane == ALERTS)
-        assert "subPath" not in str(spec)
+        mounts = spec["containers"][0]["volumeMounts"]
+        assert [m for m in mounts if "subPath" in m] == [
+            {"name": "ledger", "mountPath": "/data", "subPath": "data"}
+        ]
     for name, mirror in (
         ("docs/n8n/socrat-bot/workflow.json", "alert-workflow.json"),
         ("scripts/n8n/rollback/alerts.json", "alert-workflow-http.json"),
@@ -337,6 +340,54 @@ def test_render_and_workflow_parity() -> None:
         assert (root / name).read_bytes() == (
             root / "services/spi/integrations/n8n" / mirror
         ).read_bytes()
+
+
+def test_production_publishers_require_pinned_dedicated_storage() -> None:
+    root = Path(__file__).resolve().parents[3]
+    app = yaml.safe_load((root / "deploy/argocd/apps/n8n.yaml").read_text())["spec"]
+    helm = app["source"]["helm"]
+    cmd = [
+        "helm",
+        "template",
+        helm["releaseName"],
+        str(root / app["source"]["path"]),
+        "-n",
+        app["destination"]["namespace"],
+        "-f",
+        "-",
+    ]
+    values = yaml.safe_dump(helm["valuesObject"])
+    rendered = subprocess.check_output(cmd, input=values, text=True)
+    assert "SocratAmqpAlertWebhook" not in rendered
+    docs = [o for o in yaml.safe_load_all(rendered) if o]
+    volumes = set()
+    for lane in (ALERTS, FAILURES):
+        name = f"{lane}-ledger"
+        [pvc] = [o for o in docs if o["metadata"]["name"] == name]
+        assert pvc["kind"] == "PersistentVolumeClaim"
+        assert pvc["metadata"]["annotations"]["argocd.argoproj.io/sync-options"] == (
+            "Prune=false,Delete=false"
+        )
+        assert pvc["spec"]["storageClassName"] == "local-hdd"
+        assert pvc["spec"]["accessModes"] == ["ReadWriteOnce"]
+        assert pvc["spec"]["resources"]["requests"]["storage"] == "5Gi"
+        volumes.add(pvc["spec"]["volumeName"])
+        [deploy] = [o for o in docs if o["kind"] == "Deployment" and o["metadata"]["name"] == lane]
+        assert deploy["spec"]["replicas"] == 1 and deploy["spec"]["strategy"]["type"] == "Recreate"
+        spec = deploy["spec"]["template"]["spec"]
+        assert spec["nodeSelector"] == {"kubernetes.io/hostname": "socrat-5"}
+        [ledger] = [v for v in spec["volumes"] if v["name"] == "ledger"]
+        assert ledger["persistentVolumeClaim"] == {"claimName": name}
+        assert {"name": "ADMIT", "value": "false"} in spec["containers"][0]["env"]
+        unpinned = subprocess.run(
+            [*cmd, "--set-string", f"botPublishers.{lane}.volumeName="],
+            capture_output=True,
+            check=False,
+            input=values,
+            text=True,
+        )
+        assert unpinned.returncode and "pin provisioned ledger PV" in unpinned.stderr
+    assert len(volumes) == len((ALERTS, FAILURES))
 
 
 def test_reload_generation_and_manual_consumer(tmp_path: Path) -> None:
