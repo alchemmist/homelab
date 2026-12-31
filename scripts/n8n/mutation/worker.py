@@ -108,6 +108,25 @@ def execute(sha: str, scope: str, key: str) -> Report:
         (ROOT / "stage.sh", "/stage.sh"),
     ]:
         cmd += ["--ro-bind", str(src), dst]
+    if scope == "back":
+        group = Path("/proc/self/cgroup").read_text().strip()
+        group = group.removeprefix("0::/")
+        stats = Path("/sys/fs/cgroup") / group / "memory.stat"
+        failures = ROOT / (key + ".back.failures")
+        count = int(failures.read_text()) if failures.exists() else 0
+        jobs = max(1, 4 >> min(count, 2))
+        print(f"Backend admission ceiling: {jobs}", flush=True)
+        cmd += [
+            "--ro-bind",
+            str(stats),
+            "/memory.stat",
+            "--ro-bind",
+            str(ROOT / "admission.py"),
+            "/admission.py",
+            "--setenv",
+            "BACKEND_JOBS",
+            str(jobs),
+        ]
     cmd += [
         "--bind",
         str(WORK),

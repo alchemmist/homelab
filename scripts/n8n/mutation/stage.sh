@@ -17,6 +17,8 @@ if [[ $2 == front ]]; then
     make m-front MUTATION_THRESHOLD=0
 else
     uv sync --locked --group mutation
-    make m-back MUTATION_JOBS=1 MUTATION_THRESHOLD=0
+    test -f .venv/bin/mutmut
+    install -m 755 /admission.py .venv/bin/mutmut
+    make m-back MUTATION_JOBS="${BACKEND_JOBS:?}" MUTATION_THRESHOLD=0
 fi
 node scripts/sweep-report.mjs "$2" "$1"
