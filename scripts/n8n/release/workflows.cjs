@@ -59,7 +59,7 @@ function prepare(input, config) {
 }
 
 function build(config) {
-  for (const key of ["control", "station", "bot", "chat", "child"]) {
+  for (const key of config.clockOnly ? ["control"] : ["control", "station", "bot", "chat"]) {
     if (!config[key]) throw new Error(`Missing ${key}`);
   }
   const credential = (key, type = "httpHeaderAuth") => ({
@@ -107,12 +107,14 @@ function build(config) {
     const node = post(
       name,
       "http://release-bridge.openhands.svc.cluster.local:8091/" + route,
-      ["clock", "health"].includes(route)
+      ["clock", "incident", "health"].includes(route)
         ? "{}"
         : "={{ JSON.stringify($json.command) }}",
       "control",
     );
     node.parameters.options.timeout = 90000;
+    if (route === "clock")
+      Object.assign(node, { retryOnFail: true, maxTries: 5, waitBetweenTries: 5000 });
     return node;
   };
   const tick = workflow(
@@ -132,6 +134,9 @@ function build(config) {
       [1, 2],
     ],
   );
+  tick.settings.saveDataErrorExecution = "all";
+  tick.settings.saveDataSuccessExecution = "all";
+  if (config.clockOnly) return [tick];
   const voice = template("calendar-voice-reminder").nodes.find(
     (n) => n.type === "CUSTOM.yandexStation",
   );
@@ -228,8 +233,6 @@ function build(config) {
   };
   child.settings.saveDataSuccessExecution = "all";
   child.settings.saveDataErrorExecution = "all";
-  tick.settings.saveDataErrorExecution = "all";
-  tick.settings.saveDataSuccessExecution = "all";
   return [tick, child];
 }
 

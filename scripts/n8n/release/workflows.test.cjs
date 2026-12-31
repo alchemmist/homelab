@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { prepare, build } = require("./workflows.cjs");
-const config = { chat: 1, child: "child", control: {}, bot: {}, station: {} };
+const config = { chat: 1, control: {}, bot: {}, station: {} };
 const input = {
   phase: "fix",
   run: 52156580618,
@@ -25,6 +25,11 @@ test("clock and guarded voice branch", () => {
   const [clock, child] = build(config);
   assert.equal(clock.nodes[0].parameters.rule.interval[0].minutesInterval, 5);
   assert.equal(clock.nodes.length, 3);
+  assert.equal(clock.connections["Validate clock response"], undefined);
+  assert.doesNotMatch(JSON.stringify(clock), /incident|executeWorkflow/i);
+  assert.equal(build({ clockOnly: true, control: {} }).length, 1);
+  assert.equal(clock.nodes[1].maxTries, 5);
+  assert.equal(clock.nodes[1].retryOnFail, true);
   assert.match(clock.nodes[1].parameters.url, /\/clock$/);
   assert.equal(child.connections["Notify or update"].main[0].length, 2);
   const run = (i, data) =>
