@@ -21,3 +21,4 @@ Use lowercase inventory node names. A change made only in Rancher is not a durab
 - [Placement and data ownership](kubernetes/workload-placement.md): where a workload was verified and where to check now.
 - [Safety constraints](operational-boundaries.md): operational boundaries and outstanding risks.
 - [Implementation history](../records/handoffs/infrastructure-refactoring-history.md): dated changes and acceptance limits, not current rollout instructions.
+- [Cluster chronology through 16 November 2026](../records/handoffs/cluster-chronology-20261116.md)

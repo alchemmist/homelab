@@ -189,6 +189,11 @@
       "upstream": "https://github.com/rancher/rancher-ai-mcp"
     },
     {
+      "application": "rancher-public-entry",
+      "decision": "infrastructure-covered",
+      "reason": "Kosm-managed public entry for Rancher. It has no separate agent-facing API or MCP connector."
+    },
+    {
       "application": "redis-common",
       "decision": "not-connected",
       "reason": "No project MCP access configured to Redis keys or credentials; database browser deployment does not change this boundary."
