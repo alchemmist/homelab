@@ -1,5 +1,5 @@
 ---
-botChannels: [bot-failures, bot-alerts]
+botChannels: []
 wishlistNotifications: true
 databaseSecret: socrat-bot-pg-common
 publicApiEnabled: true

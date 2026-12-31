@@ -21,17 +21,17 @@ def render() -> "dict[str, object]":
     """
     values = {
         "botPublishers": {
-            "extensions": True,
+            "extensions": False,
             "bot-alerts": {
                 "enabled": True,
-                "run": True,
-                "admit": True,
+                "run": False,
+                "admit": False,
                 "volumeName": "pvc-86006375-12a3-41a7-840e-f0eba14d7e57",
             },
             "bot-failures": {
                 "enabled": True,
-                "run": True,
-                "admit": True,
+                "run": False,
+                "admit": False,
                 "volumeName": "pvc-a973df90-9b3d-4604-9687-9befc4c71417",
             },
         }
@@ -77,7 +77,7 @@ def render() -> "dict[str, object]":
     )
     if (
         hashlib.sha256(json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        != "91c63d74f93bbcd1fed0251d2b80f024769ff3e91ee1cbcb7640b01480f84947"
+        != "5871845cf1023c8d8464383ae5dfe1a7f0c4fa235b02fbfc675e8f908ea4a260"
     ):
         raise ValueError(DRIFT)
     routers = {"n8n-password-deny": n8n_password_deny()}
