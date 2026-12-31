@@ -1,4 +1,7 @@
 ---
+wishlistNotifications: true
+botTransport: drain
+botWorkerStopped: false
 image:
   repository: harbor.socrat.alchemmist.xyz/wishlist/wishlist
   tag: df2ac1b141c6740a339d9c72c4930c8240387fbf
