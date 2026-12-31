@@ -1,4 +1,5 @@
 {{- define "boardgames-dev.pod" -}}
+{{- $pilot := and (eq .role "api") (default false .oidcPilot) -}}
 automountServiceAccountToken: false
 securityContext:
   fsGroup: 10001
@@ -8,7 +9,7 @@ securityContext:
   seccompProfile:
     type: RuntimeDefault
 volumes:
-  {{- if .oidcPilot }}
+  {{- if $pilot }}
   - name: oidc
     secret:
       secretName: boardgames-dev-oidc
@@ -41,7 +42,7 @@ containers:
         cpu: 500m
         memory: 256Mi
     env:
-      {{- if .oidcPilot }}
+      {{- if $pilot }}
       - name: BOARDGAMES_AUTH_ENABLED
         value: "true"
       - name: BOARDGAMES_ORIGIN
@@ -70,7 +71,7 @@ containers:
       - name: PGSSLROOTCERT
         value: /etc/boardgames/ca.crt
     volumeMounts:
-      {{- if .oidcPilot }}
+      {{- if $pilot }}
       - name: oidc
         mountPath: /run/secrets/boardgames-oidc
         readOnly: true
