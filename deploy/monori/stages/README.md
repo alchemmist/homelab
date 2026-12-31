@@ -23,7 +23,7 @@ together after the prerequisites below. Keep the foundation default-deny policy.
 Before activation, verify that cluster DNS resolves the issuer hostname to the
 permitted Traefik route and that HTTPS discovery succeeds with certificate
 verification. Keep the slot parked if this fails. Do not pin a Pod host alias.
-Only the API may reach the pg-common primary and Traefik for OIDC; the connector
+Only the API may reach the pg-common primary and the public issuer endpoint for OIDC; the connector
 has no outbound access. Fresh stage volumes use application-generated keys, never
 the production key files. Production still requires existing keys at startup.
 The chart renders three workloads with the same immutable
@@ -98,3 +98,8 @@ promotion removes the file. On cancellation after push, inspect Argo and the
 schema revision before any new rollout. An applied migration is not undone by
 canceling Actions or reverting Git. Keep the candidate migrator pinned while
 serving the compatible predecessor; never force a downgrade.
+
+Prestable OIDC egress follows normal DNS. Verified discovery and JWKS over TLS
+from a disposable tokenless Pod in `monori-prestable` with only DNS and HOME
+`109.173.40.247/32:443` allowed. Recheck before changing public ingress IPs;
+never add a workload hosts override or permit arbitrary HTTPS egress.
