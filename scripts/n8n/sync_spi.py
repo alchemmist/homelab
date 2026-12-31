@@ -88,5 +88,5 @@ if __name__ == "__main__":
     sync(
         "docs/n8n/spi/triage-workflow.json"
         if args.triage
-        else "docs/n8n/spi/alerts-intake.json"
+        else "docs/n8n/socrat-bot/workflow.json"
     )

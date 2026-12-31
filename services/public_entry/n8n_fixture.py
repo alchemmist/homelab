@@ -21,7 +21,7 @@ def render() -> "dict[str, object]":
     """
     values = {
         "botPublishers": {
-            "extensions": False,
+            "extensions": True,
             "bot-alerts": {
                 "enabled": True,
                 "run": False,
@@ -77,7 +77,7 @@ def render() -> "dict[str, object]":
     )
     if (
         hashlib.sha256(json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        != "5871845cf1023c8d8464383ae5dfe1a7f0c4fa235b02fbfc675e8f908ea4a260"
+        != "0f94a279a071cf6822ceb49a80fc861c332b353d52478ba9f1a6bc1a949f9bb1"
     ):
         raise ValueError(DRIFT)
     routers = {"n8n-password-deny": n8n_password_deny()}
