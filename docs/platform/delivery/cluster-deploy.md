@@ -224,7 +224,11 @@ An authorized Argo CD administrator issues an expiring key with
 Capture stdout privately, never in CI logs or Git. Verify `get` on `default/monori`
 and denial of `sync` and access to `default/monori-beta`. Supply the token as
 `ARGOCD_MONORI_TOKEN` in the Monori `production` and `production-auto` GitHub
-environments only. Renew before expiration, verify both consumers and revoke the
+environments. The main-only `prestable` environment needs its own expiring
+key for this same production read-only account, separate from the stage observer.
+The shared database handoff checks production health before pinning Prestable
+and again during smoke. Missing bindings must block migration. Verify all three
+consumers before expiration and revoke the
 superseded token by ID. Do not copy the existing MCP or administrator credential.
 Use the Monori Release workflow's `reconcile` operation to enroll a healthy
 revision without changing the running images. Review the current GitOps SHA and
