@@ -196,6 +196,9 @@ def test_release_schema_request(tmp_path: Path) -> None:
     assert {r["kind"] for r in changes} == {"ServiceAccount", "Job"}
     [job] = [r for r in changes if r["kind"] == "Job"]
     assert job["metadata"]["name"] == "monori-schema"
+    assert job["spec"]["backoffLimit"] == 0
+    assert job["spec"]["activeDeadlineSeconds"] == 240
+    assert list(yaml.safe_load_all(command(args).stdout)) == resources
     assert job["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PreSync"
     pod = job["spec"]["template"]["spec"]
     node = yaml.safe_load(values.read_text())["statefulNodeName"]
@@ -209,8 +212,15 @@ def test_release_schema_request(tmp_path: Path) -> None:
         assert request["digest"] not in command(stage_cmd).stdout
     path.write_text(json.dumps(request | {"base": "0" * 40}))
     assert command(args).stdout == baseline
-    path.write_text(json.dumps(request | {"digest": "latest"}))
-    command(args, allowed=(1,))
+    for override in (
+        {"digest": "latest"},
+        {"candidate": request["base"]},
+        {"protocol": "unknown"},
+        {"sql": "SELECT 1"},
+        {"run": ""},
+    ):
+        path.write_text(json.dumps(request | override))
+        command(args, allowed=(1,))
 
 
 def test_dev_public_entry_never_targets_unguarded_port() -> None:

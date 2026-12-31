@@ -94,7 +94,16 @@ After Dev acceptance and compatibility review, the release `migrate` job writes
 hand. Only the matching production predecessor consumes it. The ServiceAccount
 annotation starts auto-sync without replacing serving Pods; Argo runs the
 transactional PreSync Job with the candidate backend digest. The normal release
-promotion removes the file. On cancellation after push, inspect Argo and the
+promotion removes the file. The four fields are `base`, `candidate`, `digest`
+and `run`; unknown protocols fail rendering rather than falling back to the
+embedded executor. A matching request has no Kubernetes retries. This does not
+prevent another Argo operation. On timeout, SIGTERM or a lost commit response,
+inspect the exact Git revision, operation result, hook phase and image, then
+obtain a read-only schema and catalog check before authorizing a repeat.
+A missing hook is not proof of failure. Never restore an old request when
+reverting a promotion: matching the old base would reactivate it. A rollback to
+an older image without a compatible migrator can fail PreSync; stop and review
+rather than changing the version marker. On cancellation after push, inspect Argo and the
 schema revision before any new rollout. An applied migration is not undone by
 canceling Actions or reverting Git. Keep the candidate migrator pinned while
 serving the compatible predecessor; never force a downgrade.
