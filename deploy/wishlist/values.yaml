@@ -1,6 +1,6 @@
 ---
 wishlistNotifications: true
-botTransport: drain
+botTransport: amqp
 botWorkerStopped: false
 image:
   repository: harbor.socrat.alchemmist.xyz/wishlist/wishlist
