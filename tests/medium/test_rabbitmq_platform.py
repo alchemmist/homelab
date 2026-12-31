@@ -660,7 +660,21 @@ def test_bot_lanes() -> None:
         ("bot-wishlist", "wishlist", "wishlist"),
     ):
         responder = "responder-" + lane
-        assert field(resources["Vhost", lane], "spec", "limits") == {"queues": 3, "connections": 8}
+        wishlist = lane == "bot-wishlist"
+        limits = {"queues": 4 if wishlist else 3, "connections": 8}
+        assert field(resources["Vhost", lane], "spec", "limits") == limits
+        if wishlist:
+            retry = lane + "-retry.30s"
+            assert field(resources["Queue", retry], "spec", "type") == "quorum"
+            assert field(resources["Binding", retry], "spec", "routingKey") == "work"
+            assert field(resources["Binding", retry], "spec", "source") == "retry"
+            assert field(resources["Policy", lane + "-retry"], "spec", "definition") == {
+                "message-ttl": 30000,
+                "dead-letter-exchange": "events",
+                "dead-letter-routing-key": "work",
+                "dead-letter-strategy": "at-least-once",
+                "overflow": "reject-publish",
+            }
         ingress = field(resources["NetworkPolicy", "amqp-" + lane], "spec", "ingress", 0)
         assert field(ingress, "ports") == [{"port": 5671}]
         assert field(ingress, "from") == [
@@ -672,7 +686,7 @@ def test_bot_lanes() -> None:
         ]
         for user, target, write, read in (
             (lane, namespace, "events", "results"),
-            (responder, "socrat-bot", "responses", "work"),
+            (responder, "socrat-bot", "(responses|retry)" if wishlist else "responses", "work"),
         ):
             assert field(resources["User", user], "spec", "usernameFromMeta") is True
             secret = "socrat-rabbitmq-" + user

@@ -80,6 +80,6 @@ tenants:
     tier: common
     app: wishlist
     connections: 8
-    queues: 3
+    queues: 4
     botChannel: true
 ...
