@@ -13,7 +13,12 @@ import pytest
 import yaml
 
 from ci.quality import closed_socrat_bot_paths as bot
-from ci.quality.closed_harbor_paths import HOST, compile_fixture, owner_command
+from ci.quality.closed_harbor_paths import (
+    HOST,
+    compile_fixture,
+    owner_command,
+    owner_settings,
+)
 from ci.quality.closed_socrat_bot_paths import NS as BOT_NS
 from ci.quality.public_web import CATALOG
 
@@ -36,7 +41,9 @@ def inputs() -> tuple[list[dict[str, object]], dict[str, object]]:
     """Read the owner-rendered Harbor release and the public catalog."""
     docs: list[dict[str, object]] = [
         cast("dict[str, object]", doc)
-        for doc in yaml.safe_load_all(subprocess.check_output(owner_command()))
+        for doc in yaml.safe_load_all(
+            subprocess.check_output(owner_command(), input=owner_settings(), text=True)
+        )
         if doc
     ]
     catalog = cast("dict[str, object]", yaml.safe_load(CATALOG.read_text()))

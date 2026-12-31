@@ -215,7 +215,7 @@ class InfrastructureContracts(unittest.TestCase):
         """Keep empty bootstrap opt-in false and install-only for the Argo playbook."""
         p = yaml.safe_load((ROOT / "ansible/playbooks/argocd.yml").read_text())[0]
         assert not p["vars"]["argocd_allow_empty_bootstrap"]
-        assert p["vars"]["argocd_values_local"].endswith("/deploy/platform/argo-cd/values.yaml")
+        assert p["vars"]["argocd_stack_local"].endswith("/kosm.toml")
         tasks = p["tasks"]
         assert "ansible.builtin.assert" in tasks[0]
         assert "ansible.builtin.assert" in tasks[2]
@@ -228,12 +228,13 @@ class InfrastructureContracts(unittest.TestCase):
         assert "upgrade" not in helm
         assert "--install" not in helm
 
-    def test_bootstrap_compatibility_path_is_same_canonical_source(self) -> None:
-        """Require the compatibility values path to be the canonical Argo source."""
-        alias = ROOT / "deploy/argocd/values.yaml"
-        assert alias.is_symlink()
-        assert alias.resolve() == (ROOT / "deploy/platform/argo-cd/values.yaml").resolve()
-        assert alias.read_bytes() == alias.resolve().read_bytes()
+    def test_bootstrap_reads_values_from_the_stack(self) -> None:
+        """Check that the legacy bootstrap renders values from the same TOML."""
+        play = yaml.safe_load((ROOT / "ansible/playbooks/argocd.yml").read_text())[0]
+        read = next(task for task in play["tasks"] if task.get("register") == "argocd_stack_values")
+        copy = next(task for task in play["tasks"] if task["name"] == "Copy Argo CD chart values")
+        assert read["delegate_to"] == "localhost"
+        assert copy["ansible.builtin.copy"]["content"] == "{{ argocd_stack_values.stdout }}"
 
 
 if __name__ == "__main__":

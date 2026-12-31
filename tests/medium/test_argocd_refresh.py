@@ -1,5 +1,6 @@
 """Offline deployment contracts; no credentials, cluster calls or fixture writes."""
 
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -13,46 +14,25 @@ class ArgoRefreshTests(unittest.TestCase):
 
     def test_short_tokens_with_refresh_and_native_tls(self) -> None:
         """Require offline access, a short refresh threshold, and native TLS."""
-        v = yaml.safe_load((ROOT / "deploy/argocd/values.yaml").read_text())
-        oidc = yaml.safe_load(v["configs"]["cm"]["oidc.config"])
-        assert "offline_access" in oidc["requestedScopes"]
-        assert oidc["refreshTokenThreshold"] == "60s"
-        assert v["configs"]["cm"]["users.session.duration"] == "8h"
-        assert not v["configs"]["params"]["server.insecure"]
-        a = v["server"]["service"]["annotations"]
-        assert a["traefik.ingress.kubernetes.io/service.serversscheme"] == "https"
-        assert (
-            a["traefik.ingress.kubernetes.io/service.serverstransport"]
-            == "argocd-argocd-verified-tls@kubernetescrd"
-        )
+        stack = tomllib.loads((ROOT / "kosm.toml").read_text())
+        assert stack["defaults"]["ingress"] == {"class": "traefik", "issuer": "letsencrypt-http01"}
+        assert stack["authentik"]["enabled"]
+        assert stack["authentik"]["url"] == "https://auth.socrat.alchemmist.xyz"
         source = (ROOT / "ansible/roles/argocd_oidc/files/configure.py").read_text()
         assert 'required=["openid","profile","email","offline_access"]' in source
         assert '"access_token_validity":"minutes=5","refresh_token_validity":"hours=8"' in source
 
-    def test_live_gitops_and_bootstrap_values_cannot_drift(self) -> None:
-        """Require live GitOps values to match the bootstrap chart and transport."""
-        bootstrap = yaml.safe_load((ROOT / "deploy/argocd/values.yaml").read_text())
-        live = yaml.safe_load((ROOT / "deploy/platform/argo-cd/values.yaml").read_text())
-        assert live == bootstrap
-        transport = yaml.safe_load((ROOT / "deploy/argocd/server-transport.yaml").read_text())
-        assert live["extraObjects"] == [transport]
-        app = yaml.safe_load((ROOT / "deploy/argocd/apps/argo-cd.yaml").read_text())
-        assert app["spec"]["sources"][0]["helm"]["valueFiles"] == [
-            "$values/deploy/platform/argo-cd/values.yaml",
-        ]
-
     def test_monori_observers_only_read_their_own_application(self) -> None:
-        """No cross-stage read, sync, login or inherited role for a release observer."""
-        values = yaml.safe_load((ROOT / "deploy/platform/argo-cd/values.yaml").read_text())
-        configs = values["configs"]
-        assert configs["rbac"]["policy.default"] == "role:unassigned"
-        rules = configs["rbac"]["policy.csv"].splitlines()
+        """Keep release observer credentials scoped to their own applications."""
+        argo = tomllib.loads((ROOT / "kosm.toml").read_text())["argo-cd"]
+        assert argo["access"]["default_role"] == "role:unassigned"
         for app in ("monori", "monori-dev", "monori-prestable"):
             observer = f"{app}-observer"
-            assert configs["cm"][f"accounts.{observer}"] == "apiKey"
-            assert [rule for rule in rules if observer in rule] == [
-                f"p, {observer}, applications, get, default/{app}, allow",
+            assert observer in argo["api_accounts"]
+            assert [rule for rule in argo["access"]["permissions"] if rule[0] == observer] == [
+                [observer, "applications", "get", f"default/{app}", "allow"]
             ]
+            assert all(group[0] != observer for group in argo["access"]["groups"])
 
     def test_backend_certificate_verification_is_enabled(self) -> None:
         """Require the named backend certificate and refuse skipped verification."""

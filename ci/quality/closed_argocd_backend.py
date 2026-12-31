@@ -8,6 +8,7 @@ external chart.
 
 import argparse
 import hashlib
+import json
 from pathlib import Path
 
 import yaml
@@ -28,8 +29,7 @@ HOST = "argocd.socrat.alchemmist.xyz"
 SERVER = "argo-cd-argocd-server"
 TRANSPORT = "argocd-verified-tls"
 SELECTOR = {"app.kubernetes.io/name": "argocd-server", "app.kubernetes.io/instance": "argo-cd"}
-VALUES = ROOT / "deploy/platform/argo-cd/values.yaml"
-VALUES_SHA256 = "d8323bb78072a203c6b6602b666edda0096e38f0ea5711bfc396e389c9cfb023"
+VALUES_SHA256 = "53a8c6ebd160171eaca32169c53fa882feef6e1e87e296e30ef39abc8019d24e"
 TRANSPORT_SPEC = {"serverName": HOST, "insecureSkipVerify": False}
 
 
@@ -39,13 +39,14 @@ def eligible(catalog: dict[str, object]) -> bool:
         owner = public_argocd_tls.owner()
     except (KeyError, ValueError, TypeError):
         return False
+    values = public_argocd_tls.values()
     hosts = view(view(catalog["hosts"]).get("argocd", {}))
     return (
         owner == ("argocd", HOST, "argocd-server-tls")
         and hosts.get(HOST) == {"dns": "managed", "tlsSourceName": "argocd-server-tls"}
-        and hashlib.sha256(VALUES.read_bytes()).hexdigest() == VALUES_SHA256
+        and hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest() == VALUES_SHA256
         and yaml.safe_load((ROOT / "deploy/argocd/server-transport.yaml").read_text())
-        == yaml.safe_load(VALUES.read_text())["extraObjects"][0]
+        == entries(values["extraObjects"])[0]
     )
 
 
@@ -123,12 +124,21 @@ def verify(archive: Path) -> None:
     """Validate the external --archive render against the reviewed contract."""
     public_argocd_tls.verify(archive)
     if not eligible(yaml.safe_load(CATALOG.read_text())):
-        changed = "Argo owner or external render inputs changed"
+        changed = (
+            "Argo owner or external render inputs changed. "
+            "Review the render before updating VALUES_SHA256."
+        )
         raise ValueError(changed)
-    args = ["helm", "template", "argo-cd", str(archive), "-n", "argocd", "-f", str(VALUES)]
+    args = ["helm", "template", "argo-cd", str(archive), "-n", "argocd", "-f", "-"]
     for path in SHOW_ONLY:
         args += ["--show-only", "templates/" + path + ".yaml"]
-    docs = [d for d in yaml.safe_load_all(command(args).stdout) if d]
+    docs = [
+        d
+        for d in yaml.safe_load_all(
+            command(args, stdin=json.dumps(public_argocd_tls.values())).stdout
+        )
+        if d
+    ]
     rows = {d["kind"]: d for d in docs}
     if len(docs) != len(SHOW_ONLY) or len(rows) != len(SHOW_ONLY):
         missing = "expected four distinct owner resources"

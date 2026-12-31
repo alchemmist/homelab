@@ -4,8 +4,10 @@
 
 | Component | Canonical owner/source | Maintenance boundary |
 |---|---|---|
-| Argo CD | Application `argo-cd`; `deploy/platform/argo-cd/values.yaml` | Existing release: Git reconciliation only. `ansible/playbooks/argocd.yml` defaults to refusal; explicit empty-cluster bootstrap only, refuses existing namespace workloads, uses Helm install (never upgrade). |
-| Rancher | Application `rancher`; `charts/rancher`, `deploy/platform/rancher/values.yaml` | Ansible placement role refreshes existing Git Application; no upstream `--reuse-values` fallback. Legacy `ansible/playbooks/rancher.yml` is retired: controller-side refusal only, no Helm/bootstrap/auxiliary patches or imported follow-up plays. |
+| Argo CD | `[argo-cd]` in `kosm.toml`; `[argo-cd]` in `kosm.toml` | Existing release: Git reconciliation only. `ansible/playbooks/argocd.yml` defaults to refusal; explicit empty-cluster bootstrap only, refuses existing namespace workloads, uses Helm install (never upgrade). |
+| Rancher | `[rancher]` in `kosm.toml` and the vendored renderer | Kosm applies the management and public-entry releases. Ansible checks placement after reconciliation. |
+| Harbor | `[harbor]` in `kosm.toml` and the vendored renderer | Kosm preserves existing registry credentials, database references and PVCs. |
+| Kosm | `KOSM_STACK_RUNTIME_PATH` set by the operator bootstrap | The external bootstrap installs the scheduler. Its Job applies the Kosm runtime overlay independently of Argo CD. |
 | LiteLLM | Application `litellm`; vendored `charts/litellm`, `deploy/platform/litellm/values.yaml` | Legacy `ansible/playbooks/litellm.yml` is retired: no key initialization, Helm, branding upload or imported identity reconciliation. Infrastructure/branding have separate owners; preserve schema guards and existing data. |
 | Grafana | Application `grafana`; `charts/grafana`, `deploy/grafana/values.yaml` | Accepted on socrat-5 with grafana-socrat5 local PVC; old original claim protected. See vm105-grafana-20261116.md. |
 | Grafana MCP | Application `grafana-mcp`; `charts/grafana-mcp` | Stateless server; preserve exact image, credential Secret, read-only authorization and endpoint. |
@@ -13,7 +15,7 @@
 | Scoped issuer route | `deploy/contracts/infrastructure.json` | Existing kube-system/traefik Service; retain issuer/SNI/TLS/callback/PKCE and application-specific policies. |
 | Wiki content | Authoritative runtime volume, supported editor/import/Git synchronization | Git may lag publication. No concurrent edits in managed runtime tree; source README updates do not prove public publication. |
 
-`deploy/argocd/values.yaml` is a compatibility **symlink**, not a second values
+`[argo-cd]` in `kosm.toml` is a compatibility **symlink**, not a second values
 file. Old readers get identical canonical bytes. Do not replace it with a copy.
 Empty-cluster bootstrap still requires all other existing security prerequisites;
 the opt-in is not authorization to reinstall a running release or reset OIDC.

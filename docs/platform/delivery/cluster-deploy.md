@@ -169,7 +169,7 @@ running pods are not stopped.
 
 The `argo-cd-argocd-notifications-controller` subscribes to all Applications
 except `root`. The `on-deployed` condition in
-`deploy/platform/argo-cd/values.yaml`: sync `Succeeded`, health `Healthy`, the
+`[argo-cd]` in `kosm.toml`: sync `Succeeded`, health `Healthy`, the
 operation finished less than 10 minutes ago. `oncePer: app.status.sync.revision`
 prevents a repeat mark on the same commit. An application without
 `operationState` is skipped by the condition.
@@ -197,7 +197,7 @@ Installation and private credential storage are described in the
 Do not run the credential helper to display the token and do not revive the
 old user wrapper from the historical instructions.
 
-The canonical `deploy/platform/argo-cd/values.yaml` keeps `accounts.mcp:
+The canonical `[argo-cd]` in `kosm.toml` keeps `accounts.mcp:
 apiKey`, `g, mcp, role:readonly` and the existing server-side grant
 `p, mcp, applications, sync, */*, allow`. This is the difference between the
 credential's capabilities and the client's read-only mode, not permission to
@@ -252,8 +252,7 @@ After a rollout, verify a fresh root comparison at the expected Git revision and
 check for cluster cache errors. Pod readiness alone is insufficient.
 The stateless repo-server trades CPU for a smaller Go heap with `GOGC=70`.
 Check repository refresh and manifest generation after a placement change. UI: `https://argocd.socrat.alchemmist.xyz`, native
-Authentik OIDC. Canonical values: `deploy/platform/argo-cd/values.yaml`; the
-old path is a compatibility symlink. `ansible/playbooks/argocd.yml` permits
+Authentik OIDC. Canonical values: `[argo-cd]` in `kosm.toml`. `ansible/playbooks/argocd.yml` permits
 only an explicit empty-cluster bootstrap and refuses when workloads already
 exist. Current contract: [context](../system-overview.md); acceptance:
 [management handoff](https://github.com/alchemmist/homelab/blob/2fd1179442b3c7b05c9049dfa4bbaa47bfbc3790/docs/vm105-management-20261116.md).
@@ -262,22 +261,17 @@ The base scheme and NetBird:
 
 | Name | From | What it does |
 | --- | --- | --- |
-| `root` | `deploy/argocd/root.yaml`, applied once | Watches the `deploy/argocd/apps` catalog and maintains the Applications there. `prune: true`, `selfHeal: true`. Itself is not in the catalog. |
-| `netbird` | `deploy/argocd/apps/netbird.yaml` | Chart `charts/netbird`, values `deploy/netbird/values.yaml`. The whole NetBird Kubernetes stack, including management/dashboard, edge, relays, STUN and machine agents; `prune: false`, `selfHeal: true`. PVCs/own namespaces are protected with `Prune=false,Delete=false`; secrets remain private bootstrap dependencies. |
-| `blog` | `deploy/argocd/apps/blog.yaml` | Chart `charts/blog`, values `deploy/blog/values.yaml`, namespace `blog`. `prune: false`, `selfHeal: true`, `CreateNamespace=true`. |
+| Kosm | `argo-cd.apps` in `kosm.toml` | Applies each listed Application. Argo executes the declared Applications. |
+| `netbird` | `deploy/argocd/apps/netbird.yaml` | Chart `charts/netbird`, values `deploy/netbird/values.yaml`; owns the NetBird Kubernetes stack. |
+| `blog` | `deploy/argocd/apps/blog.yaml` | Chart `charts/blog`, values `deploy/blog/values.yaml`, namespace `blog`. |
 
-`root` is the ordinary app-of-apps scheme without an ApplicationSet. Delete
-the `blog` Application — `root` will create it again from Git. Delete the file
-from `deploy/argocd/apps` — `root` will delete the Application too. The blog
-has the finalizer `resources-finalizer.argocd.argoproj.io`, so deleting the
-Application also removes its resources. `root` has no finalizer: deleting
-`root` itself does not erase the child Applications. `root` can be restored
-only by re-running `kubectl apply -f deploy/argocd/root.yaml`.
+Kosm recreates missing Applications from Git. The catalog glob discovers new Application manifests. Removing a catalog entry
+requires an explicit retirement. The previous app-of-apps definition
+`deploy/argocd/root.yaml` provides the rollback entry point described in the
+[Socrat cutover](../../plans/kosm-socrat-home.md).
 
-Pods are restored by the Deployment's ReplicaSet, not `root`. `root` restores
-Applications. Old zero-pod ReplicaSets are the Deployment's history
-(`revisionHistoryLimit` defaults to 10). Live replicas exist only for the
-current one.
+The Deployment's ReplicaSet restores pods. Old zero-pod ReplicaSets hold
+the Deployment's history.
 
 Harbor is a single instance, on socrat-0. A socrat-0 outage breaks push and
 uncached pulls. Already running containers are not stopped by that. On a cold

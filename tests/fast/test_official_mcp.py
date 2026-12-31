@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import subprocess
+import tomllib
 import types
 from pathlib import Path
 
@@ -15,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 def module(name: str) -> types.ModuleType:
     """Test behavior for module."""
     spec = importlib.util.spec_from_file_location(
-        name, ROOT / (".agents" if name == "setup-official-mcp" else "scripts") / f"{name}.py"
+        name,
+        ROOT / (".agents" if name == "setup-official-mcp" else "scripts") / f"{name}.py",
     )
     assert spec is not None
     assert spec.loader is not None
@@ -79,6 +81,15 @@ def test_all_current_applications_are_audited_with_reason() -> None:
     """Require every current application audit row to carry a decision and reason."""
     audit = json.loads((ROOT / "deploy/mcp/service-audit.json").read_text())
     declared = {p.stem for p in (ROOT / "deploy/argocd/apps").glob("*.yaml")} | {"root"}
+    stack = tomllib.loads((ROOT / "kosm.toml").read_text())
+    declared.update(
+        name
+        for name, config in stack.items()
+        if config.get("enabled") is True
+        or ("chart" in config and config.get("enabled", True) is True)
+    )
+    if (ROOT / "deploy/kosm-active/kustomization.yaml").is_file():
+        declared.add("kosm")
     assert {r["application"] for r in audit["applications"]} == declared
     assert all(r["decision"] and r["reason"] for r in audit["applications"])
     audited_workloads_floor = 100

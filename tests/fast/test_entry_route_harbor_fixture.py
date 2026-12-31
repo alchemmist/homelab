@@ -5,7 +5,7 @@ import subprocess
 import pytest
 import yaml
 
-from ci.quality.closed_harbor_paths import owner_command
+from ci.quality.closed_harbor_paths import owner_command, owner_settings
 from ci.quality.common import command
 from services.public_entry import harbor_fixture as harbor
 
@@ -47,7 +47,7 @@ def test_alternate_route_prevents_any_cli_output(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     argv = owner_command()
-    raw = command(argv).stdout
+    raw = command(argv, stdin=owner_settings()).stdout
     extra = yaml.safe_dump(
         {
             "apiVersion": "gateway.networking.k8s.io/v1",

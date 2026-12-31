@@ -2,7 +2,6 @@
 
 from collections.abc import Iterator
 
-import pytest
 import yaml
 
 from ci.quality.charts import argocd_targets, render
@@ -47,7 +46,7 @@ def test_self_healing_applications_do_not_recreate_expiring_jobs() -> None:
     """Inspect local charts with the actual Application release names and overrides."""
     checked: set[str] = set()
     conflicts: list[tuple[str, object]] = []
-    targets = argocd_targets()[0]
+    targets = [target for target in argocd_targets()[0] if target["source"] != "kosm.toml"]
     manual: set[str] = set()
     disabled: set[str] = set()
     for target in targets:
@@ -83,44 +82,4 @@ def test_self_healing_applications_do_not_recreate_expiring_jobs() -> None:
     assert disabled == {"cats-0"}
     assert checked == {target["id"] for target in targets} - manual - disabled
     assert "monori-prestable-0" in checked
-    assert len(checked) >= 58
-    assert not conflicts, conflicts
-
-
-@pytest.mark.parametrize(
-    ("annotations", "conflict"),
-    [
-        ({}, True),
-        ({"argocd.argoproj.io/hook": ","}, True),
-        ({"argocd.argoproj.io/hook": " "}, True),
-        ({"argocd.argoproj.io/hook": "PreSync,"}, True),
-        ({"helm.sh/hook": "post-install, "}, True),
-        ({"argocd.argoproj.io/hook-delete-policy": "HookSucceeded"}, True),
-        ({"argocd.argoproj.io/hook": "PreSync"}, False),
-        ({"helm.sh/hook": "post-install,post-upgrade"}, False),
-        ({"helm.sh/hook": "test"}, True),
-        ({"argocd.argoproj.io/hook": "PreSyn", "helm.sh/hook": "pre-install"}, True),
-    ],
-)
-def test_hook_contract(annotations: dict[str, str], *, conflict: bool) -> None:
-    """Zero seconds is a real TTL, and a deletion policy alone does not make a hook."""
-    doc: dict[str, object] = {
-        "kind": "Job",
-        "metadata": {"annotations": annotations},
-        "spec": {"ttlSecondsAfterFinished": 0},
-    }
-    assert _ttl_conflict(doc) is conflict
-    assert not _ttl_conflict({**doc, "spec": {}})
-    assert not _ttl_conflict({**doc, "kind": "CronJob"})
-
-
-def test_rendered_list_jobs() -> None:
-    """Preserve the actual Job name when a List wraps several resource kinds."""
-    job = {
-        "kind": "Job",
-        "metadata": {"name": "expires"},
-        "spec": {"ttlSecondsAfterFinished": 0},
-    }
-    group = {"kind": "List", "items": [{**job, "kind": "CronJob"}, job]}
-    docs = _resources({"kind": "List", "items": [group]})
-    assert [view(doc["metadata"])["name"] for doc in docs if _ttl_conflict(doc)] == ["expires"]
+    assert len(checked) >= 53

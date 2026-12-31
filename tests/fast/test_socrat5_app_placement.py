@@ -6,6 +6,8 @@ from typing import cast
 
 import yaml
 
+from ci.quality.native_values import rancher_values
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -18,7 +20,9 @@ def document(path: str) -> dict[str, object]:
 class VMApplicationPlacementTests(unittest.TestCase):
     """Verify vm application placement keeps original claims."""
 
-    def test_n8n_uses_original_vm_claim_without_repointing_recovery_storage(self) -> None:
+    def test_n8n_uses_original_vm_claim_without_repointing_recovery_storage(
+        self,
+    ) -> None:
         values = document("charts/n8n/values.yaml")
         assert values["nodeName"] == "socrat-5"
         persistence = cast("dict[str, object]", values["persistence"])
@@ -40,7 +44,7 @@ class VMApplicationPlacementTests(unittest.TestCase):
         assert values["replicaCount"] == 1
 
     def test_rancher_single_replica_recovery_preserves_native_oidc_trust(self) -> None:
-        values = document("deploy/platform/rancher/values.yaml")
+        values = rancher_values(ROOT)
         role = document("ansible/roles/rancher_placement/defaults/main.yml")
         assert values["replicas"] == 1
         assert values["antiAffinity"] == "preferred"

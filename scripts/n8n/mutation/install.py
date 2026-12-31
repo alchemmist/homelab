@@ -152,7 +152,7 @@ def install_cleanup() -> None:
     nodes = cast("list[dict[str,object]]", current["nodes"])
     edges = cast("dict[str,object]", current["connections"])
     settings = cast("dict[str,object]", current["settings"])
-    generated = build(None, None, probe=False, transport="amqp")
+    generated = build(None, probe=False)
     additions = cast("list[dict[str,object]]", generated["nodes"])[-2:]
     if [n["name"] for n in nodes[-2:]] == [n["name"] for n in additions] and nodes[-2].get(
         "webhookId"

@@ -7,6 +7,9 @@ from pathlib import Path
 
 import yaml
 
+from ci.quality.closed_root_backend import entries, view
+from ci.quality.native_values import harbor_values
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -24,9 +27,10 @@ class HarborGitopsRuntimeTests(unittest.TestCase):
                 "-n",
                 "harbor",
                 "-f",
-                "deploy/platform/harbor/values.yaml",
+                "-",
             ],
             cwd=ROOT,
+            input=json.dumps(harbor_values(ROOT)),
             text=True,
         )
 
@@ -65,18 +69,19 @@ class HarborGitopsRuntimeTests(unittest.TestCase):
 
     def test_oidc_config_uses_existing_secret(self) -> None:
         """Source the Authentik OIDC overwrite from the existing secret."""
-        values = yaml.safe_load((ROOT / "deploy/platform/harbor/values.yaml").read_text())
-        env = next(
-            e for e in values["core"]["extraEnvVars"] if e["name"] == "CONFIG_OVERWRITE_JSON"
-        )
+        values = harbor_values(ROOT)
+        core = view(values["core"])
+        env_vars = map(view, entries(core["extraEnvVars"]))
+        env = next(item for item in env_vars if item["name"] == "CONFIG_OVERWRITE_JSON")
         assert "value" not in env
-        assert env["valueFrom"]["secretKeyRef"] == {
+        assert view(env["valueFrom"])["secretKeyRef"] == {
             "name": "socrat-authentik-harbor",
             "key": "config-json",
         }
         assert values["externallyManagedRuntimeSecrets"]
-        assert values["trivy"]["enabled"]
-        assert values["trivy"]["resources"]["limits"]["memory"] == "1Gi"
+        trivy = view(values["trivy"])
+        assert trivy["enabled"]
+        assert view(view(trivy["resources"])["limits"])["memory"] == "1Gi"
 
 
 if __name__ == "__main__":

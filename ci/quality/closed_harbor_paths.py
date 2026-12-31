@@ -4,15 +4,17 @@ Offline fixture input, not authorization to publish, grant backend egress or rea
 The caller must separately establish both the original prefix mode and exclusivity
 of the host across providers. Never publish a partial result on rejection.
 
-The __main__ block feeds the output of owner_command() back on
-stdin; live keys are never accepted.
+The CLI reads rendered manifests on stdin. The Helm command requires
+owner_settings() as its input; live keys are never accepted.
 """
 
+import json
 import sys
 
 import yaml
 
 from ci.quality.closed_root_backend import view
+from ci.quality.native_values import harbor_values
 from ci.quality.public_path_rule import source_priority
 from ci.quality.public_web import CATALOG, ROOT
 
@@ -27,32 +29,16 @@ ANNOTATIONS = {
     "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
     "traefik.ingress.kubernetes.io/router.tls": "true",
 }
-FILES = ["../../deploy/platform/harbor/values.yaml", "../../deploy/platform/harbor/pg-common.yaml"]
+
+
+def owner_settings() -> str:
+    """Return the production Harbor settings as Helm-compatible JSON."""
+    return json.dumps(harbor_values(ROOT))
 
 
 def owner_command() -> list[str]:
-    """Return the exact offline Helm command after checking the Argo release inputs."""
-    app = yaml.safe_load((ROOT / "deploy/argocd/apps/harbor.yaml").read_text())
-    src = app["spec"]["source"]
-    if (
-        app["metadata"]["name"] != "harbor"
-        or app["spec"]["destination"]
-        != {"namespace": "harbor", "server": "https://kubernetes.default.svc"}
-        or src
-        != {
-            "repoURL": "https://github.com/alchemmist/homelab.git",
-            "targetRevision": "main",
-            "path": "charts/harbor",
-            "helm": {"releaseName": "harbor", "valueFiles": FILES},
-        }
-    ):
-        message = "unexpected Harbor release inputs"
-        raise ValueError(message)
-    chart = ROOT / src["path"]
-    args = ["helm", "template", "harbor", str(chart), "-n", "harbor"]
-    for f in FILES:
-        args += ["-f", str(chart / f)]
-    return args
+    """Render the native Harbor release using the production settings."""
+    return ["helm", "template", "harbor", str(ROOT / "charts/harbor"), "-n", "harbor", "-f", "-"]
 
 
 def compile_fixture(
@@ -133,7 +119,6 @@ def compile_fixture(
 
 
 if __name__ == "__main__":
-    owner_command()
     render = [obj for obj in yaml.safe_load_all(sys.stdin) if obj]
     yaml.safe_dump(
         compile_fixture(render, yaml.safe_load(CATALOG.read_text()), source_strict=False),

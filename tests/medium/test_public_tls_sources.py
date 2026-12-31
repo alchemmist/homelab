@@ -13,6 +13,7 @@ from typing import cast
 
 import pytest
 
+from ci.quality.charts import argocd_targets, render
 from ci.quality.public_tls_sources import inventory
 
 CAT: dict[str, object] = {
@@ -249,16 +250,6 @@ def _release_tls_objects(app: str) -> Iterator[tuple[str, dict[str, object]]]:
         helm = _map(source.get("helm", {}))
         assert set(helm) <= {"releaseName", "parameters", "valueFiles", "valuesObject"}
         args = ["helm", "template", cast("str", helm.get("releaseName", app)), str(chart), "-n", ns]
-        if chart.name == "rancher":
-            defaults = _map(
-                yaml.safe_load((ROOT / "ansible/roles/k3s_ha/defaults/main.yml").read_text())
-            )
-            args.extend(
-                [
-                    "--kube-version",
-                    cast("str", defaults["k3s_ha_version"]).removeprefix("v").split("+")[0],
-                ]
-            )
         for file_entry in _objects(helm.get("valueFiles", [])):
             file = _helm_file_arg(sources, repo, ROOT, chart, file_entry)
             args.extend(["-f", str(file)])
@@ -276,6 +267,23 @@ def _release_tls_objects(app: str) -> Iterator[tuple[str, dict[str, object]]]:
                 yield cast("str", _map(d["metadata"]).get("namespace", ns)), d
 
 
+def _kosm_tls_objects() -> Iterator[tuple[str, dict[str, object]]]:
+    """Independently inspect TLS references on chart-backed Kosm releases."""
+    releases = {"socrat-home", "harbor", "authentik", "rancher", "rancher-public-entry"}
+    targets = [
+        target
+        for target in argocd_targets()[0]
+        if target["source"] == "kosm.toml" and target["release"] in releases
+    ]
+    assert {target["release"] for target in targets} == releases
+    for target in targets:
+        docs = render(target)
+        assert docs is not None, target["id"]
+        for doc in docs:
+            if doc["kind"] in {"Ingress", "Certificate"}:
+                yield cast("str", _map(doc["metadata"]).get("namespace", target["namespace"])), doc
+
+
 def test_reviewed_tls_pins_agree_with_separately_rendered_releases() -> None:
     """Verify each reference, route owner and unique issuance request independently.
 
@@ -283,6 +291,7 @@ def test_reviewed_tls_pins_agree_with_separately_rendered_releases() -> None:
     fetched by CI.
     """
     from collections import defaultdict
+    from itertools import chain
 
     import yaml
 
@@ -301,7 +310,6 @@ def test_reviewed_tls_pins_agree_with_separately_rendered_releases() -> None:
         "remark42",
         "schoolbot",
         "socrat-bot",
-        "socrat-home",
         "spi-triage",
         "syncthing",
         "umami",
@@ -313,13 +321,10 @@ def test_reviewed_tls_pins_agree_with_separately_rendered_releases() -> None:
         "litellm-infra",
         "open-webui",
         "searxng",
-        "harbor",
-        "authentik",
         "grafana",
         "openhands",
         "netbird",
         "rustfs",
-        "rancher",
     ]
     policy = yaml.safe_load(CATALOG.read_text())["hosts"]
     pinned = {
@@ -331,33 +336,33 @@ def test_reviewed_tls_pins_agree_with_separately_rendered_releases() -> None:
     routes: set[tuple[str, str]] = set()
     refs: set[tuple[str, str, str]] = set()
     writers = defaultdict(list)
-    for app in apps:
-        for ns, d in _release_tls_objects(app):
-            spec = _map(d["spec"])
-            meta = _map(d["metadata"])
-            if d["kind"] == "Certificate":
-                issuer_ref = _map(spec["issuerRef"])
-                writers[ns, spec["secretName"]].append(
-                    (
-                        issuer_ref["kind"],
-                        issuer_ref["name"],
-                        frozenset(_names(spec["dnsNames"])),
-                    )
+    argo_objects = chain.from_iterable(_release_tls_objects(app) for app in apps)
+    for ns, d in chain(argo_objects, _kosm_tls_objects()):
+        spec = _map(d["spec"])
+        meta = _map(d["metadata"])
+        if d["kind"] == "Certificate":
+            issuer_ref = _map(spec["issuerRef"])
+            writers[ns, spec["secretName"]].append(
+                (
+                    issuer_ref["kind"],
+                    issuer_ref["name"],
+                    frozenset(_names(spec["dnsNames"])),
                 )
-                continue
-            if spec.get("ingressClassName") != "traefik":
-                continue
-            routes.update((ns, cast("str", _map(r)["host"])) for r in _objects(spec["rules"]))
-            for tls in _objects(spec.get("tls", [])):
-                tls_map = _map(tls)
-                for host in _names(tls_map["hosts"]):
-                    if _map(_map(policy.get(ns, {})).get(host, {})).get("route", "web") == "web":
-                        refs.add((ns, host, cast("str", tls_map["secretName"])))
-                issuer = _map(meta.get("annotations", {})).get("cert-manager.io/cluster-issuer")
-                if issuer:
-                    writers[ns, tls_map["secretName"]].append(
-                        ("ClusterIssuer", issuer, frozenset(_names(tls_map["hosts"])))
-                    )
+            )
+            continue
+        if spec.get("ingressClassName") != "traefik":
+            continue
+        routes.update((ns, cast("str", _map(r)["host"])) for r in _objects(spec["rules"]))
+        for tls in _objects(spec.get("tls", [])):
+            tls_map = _map(tls)
+            for host in _names(tls_map["hosts"]):
+                if _map(_map(policy.get(ns, {})).get(host, {})).get("route", "web") == "web":
+                    refs.add((ns, host, cast("str", tls_map["secretName"])))
+            issuer = _map(meta.get("annotations", {})).get("cert-manager.io/cluster-issuer")
+            if issuer:
+                writers[ns, tls_map["secretName"]].append(
+                    ("ClusterIssuer", issuer, frozenset(_names(tls_map["hosts"])))
+                )
     from ci.quality.public_argocd_tls import owner
 
     external = owner()

@@ -11,7 +11,7 @@
     argocd_chart_repo_name: argo
     argocd_chart_repo_url: https://argoproj.github.io/argo-helm
     argocd_namespace: argocd
-    argocd_values_local: "{{ playbook_dir }}/../../deploy/platform/argo-cd/values.yaml"
+    argocd_stack_local: "{{ playbook_dir }}/../../kosm.toml"
     argocd_values_remote: /tmp/homelab-argocd-values.yaml
     argocd_oidc_script_local: "{{ playbook_dir }}/../roles/argocd_oidc/files/configure.py"
     argocd_oidc_script_remote: /home/alchemmist/.cache/homelab-authentik/argocd-oidc.py
@@ -76,9 +76,19 @@
         argv: [helm, repo, update, "{{ argocd_chart_repo_name }}"]
       changed_when: false
 
-    - name: Copy pinned Argo CD values
+    - name: Read Argo CD values from the Kosm stack
+      ansible.builtin.command:
+        argv:
+          - kosm-platform
+          - argo-values
+          - "{{ argocd_stack_local }}"
+      delegate_to: localhost
+      changed_when: false
+      register: argocd_stack_values
+
+    - name: Copy Argo CD chart values
       ansible.builtin.copy:
-        src: "{{ argocd_values_local }}"
+        content: "{{ argocd_stack_values.stdout }}"
         dest: "{{ argocd_values_remote }}"
         mode: "0600"
 

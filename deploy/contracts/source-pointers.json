@@ -49,11 +49,11 @@
     },
     {
       "application": "argo-cd",
-      "source": "deploy/platform/argo-cd/values.yaml",
+      "source": "kosm.toml",
       "path": [
-        "configs",
-        "rbac",
-        "policy.default"
+        "argo-cd",
+        "access",
+        "default_role"
       ],
       "documents": [
         "docs/platform/delivery/cluster-deploy.md"
