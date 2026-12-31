@@ -5,10 +5,15 @@ import json
 import sys
 import uuid
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from native_api import api
+if TYPE_CHECKING:
+    from scripts.n8n.monori_bot import binding
+    from scripts.n8n.native_api import api
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from monori_bot import binding
+    from native_api import api
 
 NAME = "Monori mutation sweep · #851"
 URL = "http://release-bridge.openhands.svc.cluster.local:8091/mutation/"
@@ -26,7 +31,9 @@ severity:'info'},
 annotations:{summary,description:summary}}}}}];"""
 
 
-def build(control: object, bot: object, *, probe: bool) -> dict[str, object]:
+def build(
+    control: object, bot: object, *, probe: bool, transport: str | None = None
+) -> dict[str, object]:
     """Construct the isolated health probe or scheduled delivery workflow."""
     template = json.loads(
         (Path(__file__).resolve().parents[3] / "docs/n8n/workflow-failure-alerts.json").read_text()
@@ -92,10 +99,14 @@ def build(control: object, bot: object, *, probe: bool) -> dict[str, object]:
             },
         )
     else:
+        if transport not in ("http", "amqp"):
+            raise ValueError
         add("Prepare", "code", 2, {"jsCode": PREPARE})
         post(
             "Socrat Bot",
-            "https://bot.socrat.alchemmist.xyz/api/v1/messages",
+            "http://bot-alerts.automation.svc:8080/monori"
+            if transport == "amqp"
+            else "https://bot.socrat.alchemmist.xyz/api/v1/messages",
             "={{ JSON.stringify($json.message) }}",
             bot,
         )
@@ -181,7 +192,7 @@ def install_cleanup() -> None:
     nodes = cast("list[dict[str,object]]", current["nodes"])
     edges = cast("dict[str,object]", current["connections"])
     settings = cast("dict[str,object]", current["settings"])
-    generated = build(None, None, probe=False)
+    generated = build(None, None, probe=False, transport="amqp")
     additions = cast("list[dict[str,object]]", generated["nodes"])[-2:]
     if [n["name"] for n in nodes[-2:]] == [n["name"] for n in additions] and nodes[-2].get(
         "webhookId"
@@ -207,15 +218,9 @@ def main() -> None:
         install_cleanup()
         return
     workflows = cast("list[dict[str,object]]", api("GET", "workflows?limit=250")["data"])
-    [bot] = [
-        cast("dict[str,object]", n["credentials"])["httpHeaderAuth"]
-        for w in workflows
-        if w["name"] == "Socrat Alerts" and w["active"]
-        for n in cast("list[dict[str,object]]", w["nodes"])
-        if n["name"] == "Post Telegram Message"
-    ]
+    transport, bot = binding(sys.argv[1:]) if "--live" in sys.argv else (None, None)
     control = json.loads((Path.home() / ".config/n8n/release-control.json").read_text())
-    body = build(control, bot, probe="--live" not in sys.argv)
+    body = build(control, bot, probe="--live" not in sys.argv, transport=transport)
     matches = [w for w in workflows if w["name"] == NAME]
     if matches:
         [match] = matches

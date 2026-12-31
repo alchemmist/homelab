@@ -27,3 +27,53 @@ test('legacy migration mode cannot enqueue unauthenticated incidents',async()=>{
 test('supports the installed n8n custom-node bound-context calling convention',async()=>{
  const c=context('');const r=await new SocratAlertWebhook().webhook.call(c);assert.equal(c.response.code,401);assert.equal(r.workflowData,undefined);
 });
+
+const {SocratAmqpAlertWebhook}=require('../../charts/n8n/extensions/SocratAmqpAlertWebhook.node');
+const publisher='synthetic-publisher-credential';
+function amqpContext(authorization){
+ const c=context(authorization);
+ const original=c.getCredentials;
+ c.getCredentials=async k=>k==='socratBotPublisher'?{token:publisher}:original(k);
+ return c;
+}
+test('publisher webhook waits for both durable admissions and emits no delivery input',async t=>{
+ const calls=[];
+ t.mock.method(global,'fetch',async (url,options)=>{
+  calls.push({url,options});
+  return {ok:true,json:async()=>({accepted:url.endsWith('/group')?true:1})};
+ });
+ const denied=amqpContext('invalid');
+ await new SocratAmqpAlertWebhook().webhook(denied);
+ assert.equal(denied.response.code,401);
+ assert.equal(calls.length,0);
+ const c=amqpContext();
+ const res=await new SocratAmqpAlertWebhook().webhook.call(c);
+ assert.deepEqual(res.workflowData,[[{json:{accepted:1}}]]);
+ assert.equal(res.webhookResponse.status,'accepted');
+ assert.equal(calls.length,2);
+ const [spi,bot]=calls;
+ assert.equal(spi.options.body,bot.options.body);
+ assert.equal(spi.options.headers['X-Worker-Token'],worker);
+ assert.equal(bot.options.headers['X-Publisher-Token'],publisher);
+ assert.equal(bot.options.headers['X-Worker-Token'],undefined);
+ assert.equal(bot.url,'http://bot-alerts.automation.svc:8080/group');
+ assert.equal(bot.options.redirect,'error');
+ for(const value of [worker,ingress,publisher,'hidden'])assert(!bot.options.body.includes(value));
+});
+test('each unavailable durable leg requests retry, never calls bot HTTP',async t=>{
+ for(const failed of ['/group','/enqueue-group']){
+  let requests=0;
+  const mock=t.mock.method(global,'fetch',async url=>{
+   assert(!url.includes('bot.socrat'));
+   requests++;
+   if(url.endsWith(failed))throw new Error('test');
+   return {ok:true,json:async()=>({accepted:url.endsWith('/group')?true:1})};
+  });
+  const c=amqpContext();
+  const res=await new SocratAmqpAlertWebhook().webhook(c);
+  assert.equal(requests,2);
+  assert.equal(c.response.code,503);
+  assert.deepEqual(res,{noWebhookResponse:true});
+  mock.mock.restore();
+ }
+});

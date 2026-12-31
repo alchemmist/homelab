@@ -13,6 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 SHARED = (
+    "SocratAmqpAlertWebhook.node.js",
+    "SocratBotPublisher.credentials.js",
     "SocratAlertIngress.credentials.js",
     "SocratAlertWebhook.node.js",
     "SocratSpiDispatchWebhook.node.js",
