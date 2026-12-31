@@ -19,6 +19,15 @@ def render() -> "dict[str, object]":
     Pin the native password guards, private Boardgames webhook deny and
     every machine path.
     """
+    values = {
+        "botPublishers": {
+            lane: {"enabled": True, "run": True, "admit": False, "volumeName": volume}
+            for lane, volume in {
+                "bot-alerts": "pvc-86006375-12a3-41a7-840e-f0eba14d7e57",
+                "bot-failures": "pvc-a973df90-9b3d-4604-9687-9befc4c71417",
+            }.items()
+        }
+    }
     app = yaml.safe_load((ROOT / "deploy/argocd/apps/n8n.yaml").read_text())["spec"]
     if (
         app.get("destination")
@@ -31,6 +40,7 @@ def render() -> "dict[str, object]":
             "path": "charts/n8n",
             "helm": {
                 "releaseName": "n8n",
+                "valuesObject": values,
                 "parameters": [{"name": "ingress.publicWeb", "value": "true"}],
             },
         }
@@ -48,15 +58,18 @@ def render() -> "dict[str, object]":
                     str(ROOT / "charts/n8n"),
                     "-n",
                     "automation",
+                    "--values",
+                    "-",
                     "--set-string",
                     "ingress.publicWeb=true",
-                ]
+                ],
+                stdin=json.dumps(app["source"]["helm"]["valuesObject"]),
             ).stdout
         )
     )
     if (
         hashlib.sha256(json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        != "f3cf097b3b17cd66d9a8f49effbfed7dffd0394099dc561cbba3d1c2ff720644"
+        != "3637607d4135442166b4c5506fe5c5d2ba533815b8e2effea0413254fca0e427"
     ):
         raise ValueError(DRIFT)
     routers = {"n8n-password-deny": n8n_password_deny()}
