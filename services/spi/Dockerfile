@@ -18,7 +18,7 @@ RUN mkdir -p /app/spi && ln -s ../github_broker.py /app/spi/github_broker.py \
  && chmod 0555 /app /app/spi /ui /opt/spi-tokenizer \
  && chmod 0444 /app/*.py /ui/* /opt/spi-tokenizer/*.json /opt/spi-tokenizer/*.jinja
 USER 10001:10001
-RUN python -c 'from local_token_counter import LocalCounter; LocalCounter(); import jwt; from cryptography.hazmat.primitives.asymmetric import rsa'
+RUN python -c 'from local_token_counter import LocalCounter; LocalCounter(); import bot_transport; import jwt; from cryptography.hazmat.primitives.asymmetric import rsa'
 WORKDIR /app
 EXPOSE 8080
 CMD ["python", "-B", "/app/service.py"]

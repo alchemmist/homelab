@@ -160,3 +160,63 @@ def test_rabbit_dispatch_is_production_worker_only() -> None:
         failed = subprocess.run([*base, "--set", flag + "=false"], capture_output=True, check=False)
         assert failed.returncode != 0
         assert b"RabbitMQ dispatch requires" in failed.stderr
+
+
+def test_bot_transport_preserves_legacy_and_isolates_the_worker() -> None:
+    """Keep the new command lane independent of the existing n8n ticket lane."""
+    base = [
+        "helm",
+        "template",
+        "spi-triage",
+        str(ROOT / "charts/spi-triage"),
+        "-n",
+        "automation",
+        "-f",
+        str(ROOT / "deploy/spi-triage/values.yaml"),
+    ]
+    legacy = subprocess.check_output(base)
+    assert b"retarget-bot" in legacy and b"spi-bot-api" in legacy
+    assert b"SPI_BOT_TRANSPORT" not in legacy and b"bot-spi" not in legacy
+    http = subprocess.check_output([*base, "--set", "botTransport=http"])
+    assert b"retarget-bot" not in http and b"spi-bot-api" in http
+    assert b"require-bot-transport" in http and b"bot-spi" not in http
+    for mode in ("amqp", "paused", "drain"):
+        raw = subprocess.check_output([*base, "--set", "botTransport=" + mode])
+        assert b"spi-bot-api" not in raw and b"retarget-bot" not in raw
+        assert b"socrat-rabbitmq-spi-triage" in raw
+        assert raw.count(b"socrat-rabbitmq-bot-spi") == 1
+        assert raw.count(b"/run/bot-amqp/bot-spi") == 1
+        docs = {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(raw) if d}
+        pod = docs["Deployment", "spi-triage"]["spec"]["template"]["spec"]
+        (worker,) = pod["containers"]
+        assert {"name": "SPI_BOT_TRANSPORT", "value": mode} in worker["env"]
+        assert {"name": "BOT_INTERNAL_TOKEN", "value": ""} in worker["env"]
+        assert {
+            "name": "bot-amqp",
+            "mountPath": "/run/bot-amqp/bot-spi",
+            "readOnly": True,
+        } in worker["volumeMounts"]
+        (secret,) = [v["secret"] for v in pod["volumes"] if v["name"] == "bot-amqp"]
+        assert secret["secretName"] == "socrat-rabbitmq-bot-spi"
+        assert {v["key"] for v in secret["items"]} == {
+            "RABBITMQ_HOST",
+            "RABBITMQ_PORT",
+            "RABBITMQ_USERNAME",
+            "RABBITMQ_PASSWORD",
+            "RABBITMQ_VHOST",
+            "RABBITMQ_CA_SHA256",
+            "ca.crt",
+        }
+    isolated = subprocess.check_output(
+        [*base, "--set", "botTransport=amqp,rabbitDispatchEnabled=false"]
+    )
+    assert b"port: 5671" in isolated and b"socrat-rabbitmq-spi-triage" not in isolated
+    for extra in (
+        "botTransport=both",
+        "botTransport=amqp,workerReplicas=2",
+        "botTransport=amqp,telegramLinksEnabled=false",
+        "botTransport=http,publicBotApi=false",
+        "botTransport=drain,postgresEnabled=false,rabbitDispatchEnabled=false",
+    ):
+        failed = subprocess.run([*base, "--set", extra], capture_output=True, check=False)
+        assert failed.returncode != 0

@@ -10,6 +10,7 @@ brokerNamespace: pr-agent
 grafanaUrl: http://kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local
 dispatchEnabled: true
 rabbitDispatchEnabled: false
+botTransport: legacy
 telegramLinksEnabled: true
 s3Evidence:
   publicOrigin: https://spi-evidence.socrat.alchemmist.xyz
