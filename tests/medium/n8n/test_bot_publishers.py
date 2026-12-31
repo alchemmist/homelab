@@ -19,6 +19,7 @@ from services.bot_publishers import contract, service
 from services.bot_publishers.contract import ALERTS, FAILURES, OWNER, digest, encode, submissions
 from services.bot_publishers.ledger import Ledger
 from services.bot_publishers.service import Handler, Runtime, Server
+from tests.support.amqp_tls import ca_pem
 
 SOURCE = "https://example.invalid/"
 START = "2026-01-01T04:00:00.123456789+04:00"
@@ -254,9 +255,7 @@ def test_private_admission(tmp_path: Path) -> None:
 
 
 def test_tls_projection_and_spi_confirmation(tmp_path: Path) -> None:
-    ca = ssl.DER_cert_to_PEM_cert(
-        ssl.create_default_context().get_ca_certs(binary_form=True)[0]
-    ).encode()
+    ca = ca_pem("AMQP test CA").encode()
     (tmp_path / "ca.crt").write_bytes(ca)
     for field, value in {
         "CA_SHA256": hashlib.sha256(ca).hexdigest(),

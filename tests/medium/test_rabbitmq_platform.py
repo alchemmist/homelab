@@ -3,7 +3,6 @@
 import hashlib
 import json
 import runpy
-import ssl
 import subprocess
 from pathlib import Path
 
@@ -11,6 +10,7 @@ import pytest
 import yaml
 
 from ci.quality.closed_root_backend import entries, plain, view
+from tests.support.amqp_tls import ca_pem
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "deploy/platform/rabbitmq-platform/messaging-access.yaml"
@@ -722,8 +722,8 @@ def test_delivery_pins_projection_and_checks_identity(
     generation = tmp_path / "..generation"
     generation.mkdir()
     (tmp_path / "..data").symlink_to(generation)
-    roots = ssl.create_default_context().get_ca_certs(binary_form=True)
-    ca, overlap = [ssl.DER_cert_to_PEM_cert(root) for root in roots[:2]]
+    ca = ca_pem("AMQP test CA")
+    overlap = ca_pem("AMQP rollover CA")
     (generation / "ca.crt").write_text(ca)
     monkeypatch.delenv("TENANT", raising=False)
     assert project(tmp_path, "", "rabbitmq-system/secrets/socrat-rabbitmq-ca") == {"ca.crt": ca}
