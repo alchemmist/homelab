@@ -45,12 +45,15 @@ def render(*args: str, reject: str = "", namespace: str = "wishlist") -> str:
 
 def test_notification_rollout_is_explicit() -> None:
     production = render()
-    assert "WISHLIST_BOT_TRANSPORT" not in production
-    assert "socrat-rabbitmq-" not in production
-    assert "wishlist-notifications" not in production
-    assert WORKER not in production
-    http = render("--set", "wishlistNotifications=true")
-    assert http == render("--set", "wishlistNotifications=true,botTransport=http")
+    assert production.count('WISHLIST_BOT_TRANSPORT, value: "amqp"') == 2
+    assert "socrat-rabbitmq-bot-wishlist" in production
+    assert "/run/rabbitmq" not in production
+    off = render("--set", "wishlistNotifications=false,botTransport=http")
+    assert "WISHLIST_BOT_TRANSPORT" not in off
+    assert "socrat-rabbitmq-" not in off
+    assert "wishlist-notifications" not in off
+    assert WORKER not in off
+    http = render("--set", "wishlistNotifications=true,botTransport=http")
     assert http.count('WISHLIST_BOT_TRANSPORT, value: "http"') == 2
     assert http.count("app.notification_worker") == 1
     assert "socrat-rabbitmq-wishlist" in http and "/run/rabbitmq" in http
@@ -61,8 +64,8 @@ def test_notification_rollout_is_explicit() -> None:
     ("settings", "error"),
     [
         ("botTransport=dual", "botTransport must be"),
-        ("botTransport=amqp", "requires wishlistNotifications"),
-        ("botTransport=drain", "requires wishlistNotifications"),
+        ("wishlistNotifications=false,botTransport=amqp", "requires wishlistNotifications"),
+        ("wishlistNotifications=false,botTransport=drain", "requires wishlistNotifications"),
         ("wishlistNotifications=on", "must be booleans"),
         ("wishlistNotifications=true,postgresEnabled=false", "require PostgreSQL"),
         ("wishlistNotifications=true,replicaCount=2", "one API replica"),
