@@ -312,7 +312,6 @@ def observation_key(
     return ("Other", str(index))
 
 
-# Restrict correlation to the same six endpoints as the deployed mesh rule.
 MESH_NODES = frozenset(f"socrat-{n}" for n in range(6))
 LOCAL_PROMETHEUS = "cattle-monitoring-system/kube-prometheus-stack-prometheus"
 REVIEW_QUERY = " or ".join(
@@ -320,15 +319,27 @@ REVIEW_QUERY = " or ".join(
     for kind, expression in (
         (
             "ready",
-            'max by(node)(kube_node_status_condition{job="kube-state-metrics",condition="Ready",status="true"} and (time() - timestamp(kube_node_status_condition{job="kube-state-metrics",condition="Ready",status="true"}) < 90))',
+            (
+                'max by(node)(kube_node_status_condition{job="kube-state-metrics",'
+                'condition="Ready",status="true"} and (time() - '
+                'timestamp(kube_node_status_condition{job="kube-state-metrics",'
+                'condition="Ready",status="true"}) < 90))'
+            ),
         ),
         (
             "kubelet",
-            '(min by(node)(up{job="kubelet"}) == max by(node)(up{job="kubelet"})) and (count by(node)(time() - timestamp(up{job="kubelet"}) < 90) == 3)',
+            (
+                '(min by(node)(up{job="kubelet"}) == max '
+                'by(node)(up{job="kubelet"})) and (count by(node)(time() - '
+                'timestamp(up{job="kubelet"}) < 90) == 3)'
+            ),
         ),
         (
             "mesh",
-            "max by(source,target)(socrat_wg_mesh_reachable and ignoring(target) (socrat_wg_mesh_checked_seconds > time() - 180))",
+            (
+                "max by(source,target)(socrat_wg_mesh_reachable and "
+                "ignoring(target) (socrat_wg_mesh_checked_seconds > time() - 180))"
+            ),
         ),
     )
 )
@@ -349,9 +360,18 @@ def load_review_evidence() -> dict[str, str]:
         return {}
 
 
-def review_evidence(rows: list[dict]) -> dict[str, str]:
+class ReviewRow(TypedDict):
+    """Prometheus instant vector sample."""
+
+    metric: dict[str, str]
+    value: list[str]
+
+
+def review_evidence(rows: list[ReviewRow]) -> dict[str, str]:
     """Require one unavailable node and complete positive observations elsewhere."""
-    ready, kubelets, mesh = {}, {}, {}
+    ready: dict[str, str] = {}
+    kubelets: dict[str, str] = {}
+    mesh: dict[tuple[str, str], str] = {}
     for row in rows:
         labels = row["metric"]
         kind = labels["observation"]

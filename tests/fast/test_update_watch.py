@@ -306,7 +306,7 @@ def test_aggregate_correlation_requires_independent_complete_evidence() -> None:
     assert m.review_evidence(rows[1:] + edges) == {}
     assert m.review_evidence(rows[:-1]) == {}
 
-    def alert(name, **labels):
+    def alert(name: str, **labels: str) -> dict[str, dict[str, str]]:
         return {
             "labels": {
                 "alertname": name,
