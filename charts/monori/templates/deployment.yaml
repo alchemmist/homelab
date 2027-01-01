@@ -157,6 +157,18 @@ spec:
                 {{- end }}
                 marker=pathlib.Path('/app/server/postgres/revision')
                 target=marker.read_text().strip() if marker.exists() else '0022'
+                {{- if and (eq .Release.Namespace "monori") (not .Values.releaseStage) }}
+                {{- with .Values.reviewedLedgerExpansion }}
+                {{- if and (eq $.Values.images.back.digest .backendDigest) (eq (sha256sum ($.Files.Get "files/release-schema.json")) .requestSha256) }}
+                {{- if not (and (regexMatch "^[0-9]{4}$" .from) (regexMatch "^[0-9]{4}$" .to) (lt .from .to)) }}
+                {{- fail "invalid reviewed ledger expansion" }}
+                {{- end }}
+                if target != {{ .from | quote }}:
+                    raise RuntimeError('Unexpected predecessor schema')
+                target={{ .to | quote }}
+                {{- end }}
+                {{- end }}
+                {{- end }}
                 assert c.execute("SELECT version_num FROM alembic_version").fetchall()==[(target,)]
                 assert c.execute('SELECT EXISTS(SELECT FROM users), EXISTS(SELECT FROM accounts)').fetchone()==(True,True)
             {{- if eq .Values.releaseStage "prestable" }}

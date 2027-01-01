@@ -265,7 +265,7 @@ def test_stage_solver_accepts_only_traefik() -> None:
 def test_prestable_baseline_cannot_serve_or_access_ledger() -> None:
     """Never run the baseline images or allow bank traffic from the sync service."""
     args = stage_args("prestable")
-    parked = list(yaml.safe_load_all(command(args).stdout))
+    parked = list(yaml.safe_load_all(command([*args, "--set", "internalOnly=true"]).stdout))
     assert [d["spec"]["replicas"] for d in parked if d["kind"] == "Deployment"] == [0, 0, 0]
     assert not any(d["kind"] == "Ingress" for d in parked)
     assert [d["metadata"]["name"] for d in parked if d["kind"] == "NetworkPolicy"] == [

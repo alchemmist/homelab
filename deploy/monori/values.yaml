@@ -32,6 +32,11 @@ imagePullSecrets:
 # Verified cold restore; single writers, original financial keys preserved.
 backReplicaCount: 1
 postgresEnabled: true
+reviewedLedgerExpansion:
+  backendDigest: sha256:1050db752ff78331d34b1f24c315e29314214595a7f1d2e96954849b135e345b
+  requestSha256: 575f3208331b3aa87701b8a1fa270631f63e8595de0ba002fdc19aa4915c6cea
+  from: "0049"
+  to: "0051"
 syncReplicaCount: 1
 manualPeriodPilots: true
 bankLinks: true
