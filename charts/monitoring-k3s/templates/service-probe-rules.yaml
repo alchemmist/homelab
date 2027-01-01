@@ -13,10 +13,30 @@ spec:
   groups:
     - name: socrat.services.availability
       rules:
+        - record: socrat:muse_probe_success:effective
+          expr: |-
+            (
+              (probe_success{job="service-probes",service_id="vllm"} * 0 + 1)
+              and (probe_http_status_code{job="service-probes",service_id="vllm"} == 401)
+              and (time() - timestamp(probe_http_status_code{job="service-probes",service_id="vllm"}) < 60)
+              and (up{job="service-probes",service_id="vllm"} == 1)
+              and on() (
+                (up{job="muse",namespace="llm",container="admission"} == 1)
+                and (time() - timestamp(up{job="muse",namespace="llm",container="admission"}) < 90)
+                and on(namespace,pod) (
+                  (kube_pod_status_ready{job="kube-state-metrics",namespace="llm",condition="true"} == 1)
+                  and (time() - timestamp(kube_pod_status_ready{job="kube-state-metrics",namespace="llm",condition="true"}) < 90)
+                )
+              )
+            ) or probe_success{job="service-probes",service_id="vllm"}
 {{- range .Values.serviceProbes.targets }}
 {{- if ne (.group | default "") "syncthing" }}
         - alert: {{ .alertName }}
+{{- if eq .id "vllm" }}
+          expr: socrat:muse_probe_success:effective == 0
+{{- else }}
           expr: probe_success{job="service-probes",service_id="{{ .id }}"} == 0
+{{- end }}
           for: 2m
           labels:
             severity: warning
@@ -26,7 +46,11 @@ spec:
             spi_graphs: {{ . | quote }}
             {{- end }}
             summary: {{ printf "%s health check is failing." .title | quote }}
+{{- if eq .id "vllm" }}
+            description: "The Muse probe failed for two minutes. HTTP 401 is expected only with a fresh authenticated metrics scrape and matching ready Muse pod. Inspect probe_http_status_code, up and kube_pod_status_ready. This does not test inference."
+{{- else }}
             description: {{ printf "%s has failed its %s check for 2 minutes. Target: %s. This is an in-cluster service check; TCP checks confirm a listening port, not a complete authenticated application transaction. Inspect probe_success and probe_duration_seconds for this service_id." .title .module .url | quote }}
+{{- end }}
 {{- end }}
 {{- end }}
         - alert: SocratServiceSyncthingUnavailable

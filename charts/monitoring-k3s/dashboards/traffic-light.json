@@ -100,14 +100,14 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Active warning alert instances in Alertmanager, excluding silenced and inhibited instances. Missing data is not zero. Click to open Grafana rules, which also include suppressed alerts. The rule list shows current state, even when the dashboard displays a historical period.",
+      "description": "Active warning review groups, not incident or notification counts. Node and peer signals share a target; service probes, delivery tiers, restarts and Thanos are grouped. Pod readiness, rollout, failed Job and software update signals remain in raw warnings. Unclassified warnings count individually. Missing data is not zero.",
       "fieldConfig": {
         "defaults": {
           "color": {
             "mode": "thresholds"
           },
           "decimals": 0,
-          "displayName": "Warnings",
+          "displayName": "Review",
           "noValue": "No telemetry",
           "thresholds": {
             "mode": "absolute",
@@ -160,7 +160,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(socrat_actionable_alerts{severity=\"warning\"} and on(job,instance) (up{job=\"socrat-actionable-alerts\"} == 1))",
+          "expr": "max(socrat_warning_review_groups and on(job,instance) (up{job=\"socrat-actionable-alerts\"} == 1))",
           "format": "time_series",
           "instant": true,
           "refId": "A"
@@ -6251,5 +6251,5 @@
   "timezone": "browser",
   "title": "Traffic-light panel",
   "uid": "socrat-traffic-light",
-  "version": 54
+  "version": 55
 }
