@@ -24,7 +24,13 @@ class Runner(Protocol):
 
 def budget(available: int, working: int) -> int:
     """Reserve host memory and leave space below MemoryHigh, in MiB."""
-    for slots, reserve, ceiling in ((4, 3072, 1700), (2, 2304, 2000), (1, 1536, 2300)):
+    for slots, reserve, ceiling in (
+        (8, 4096, 1450),
+        (6, 3584, 1575),
+        (4, 3072, 1700),
+        (2, 2304, 2000),
+        (1, 1536, 2300),
+    ):
         if available >= reserve and working < ceiling:
             return slots
     return 0

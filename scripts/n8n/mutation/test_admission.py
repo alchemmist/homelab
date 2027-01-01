@@ -16,9 +16,9 @@ class Admission(unittest.TestCase):
 
     def test_budget(self) -> None:
         """Both host and service pressure reduce the ceiling."""
-        if [a.budget(n, 900) for n in (4000, 2500, 1700, 1100)] != [4, 2, 1, 0]:
+        if [a.budget(n, 900) for n in (4096, 3584, 3072, 2500, 1700, 1100)] != [8, 6, 4, 2, 1, 0]:
             self.fail("Unexpected admission decision")
-        if [a.budget(5000, n) for n in (900, 1800, 2100, 2400)] != [4, 2, 1, 0]:
+        if [a.budget(5000, n) for n in (900, 1450, 1575, 1800, 2100, 2400)] != [8, 6, 4, 2, 1, 0]:
             self.fail("Unexpected admission decision")
 
     def test_gate(self) -> None:
