@@ -1,4 +1,5 @@
 const fs = require("node:fs");
+const { clock } = require("./clock.cjs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const template = (name) =>
@@ -59,7 +60,8 @@ function prepare(input, config) {
 }
 
 function build(config) {
-  for (const key of config.clockOnly ? ["control"] : ["control", "station", "bot", "chat"]) {
+  if (!config.incidentOnly) return [clock(config)];
+  for (const key of ["control", "station", "bot", "chat"]) {
     if (!config[key]) throw new Error(`Missing ${key}`);
   }
   const credential = (key, type = "httpHeaderAuth") => ({
@@ -107,36 +109,14 @@ function build(config) {
     const node = post(
       name,
       "http://release-bridge.openhands.svc.cluster.local:8091/" + route,
-      ["clock", "incident", "health"].includes(route)
+      route === "health"
         ? "{}"
         : "={{ JSON.stringify($json.command) }}",
       "control",
     );
     node.parameters.options.timeout = 90000;
-    if (route === "clock")
-      Object.assign(node, { retryOnFail: true, maxTries: 5, waitBetweenTries: 5000 });
     return node;
   };
-  const tick = workflow(
-    "Monori release clock",
-    [
-      make("Every five minutes", "scheduleTrigger", 1.2, {
-        rule: { interval: [{ field: "minutes", minutesInterval: 5 }] },
-      }),
-      control("Check release", "clock"),
-      make("Validate clock response", "code", 2, {
-        jsCode:
-          "const data=$input.first().json; if(data.idle!==true && !/^[0-9a-f]{40}$/.test(data.requested)) throw new Error('Invalid clock response');return [{json:data}];",
-      }),
-    ],
-    [
-      [0, 1],
-      [1, 2],
-    ],
-  );
-  tick.settings.saveDataErrorExecution = "all";
-  tick.settings.saveDataSuccessExecution = "all";
-  if (config.clockOnly) return [tick];
   const voice = template("calendar-voice-reminder").nodes.find(
     (n) => n.type === "CUSTOM.yandexStation",
   );
@@ -232,7 +212,7 @@ function build(config) {
   child.connections.Prepare.main[0].push({node: publisher.name, type: "main", index: 0});
   child.settings.saveDataSuccessExecution = "all";
   child.settings.saveDataErrorExecution = "all";
-  return [tick, child];
+  return [child];
 }
 
 module.exports = { prepare, build };

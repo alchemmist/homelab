@@ -1,31 +1,105 @@
 # Monori release automation
 
-`Monori release clock` calls `/clock` every five minutes. It checks GitHub
-Release runs before reading main. During verification it inspects all job pages and requests cancellation only for a
-failed check. After a successful graph and candidate, a failed `publish` alone
-requests a rerun of that job and its dependents (two retries maximum). The same
-clock sends `monori-release-control` with the run ID, attempt and SHA. Monori's
-protected executor rechecks current state before acting. A queued or waiting
-release, an operator cancellation and deployment failures cannot trigger a retry. On an
-idle tick it sends a `monori-release` repository dispatch for the latest
-unattempted main. Only after GitHub accepts the dispatch does it write a
-receipt to #853 for deduplication while Actions indexes the run. Editing
-issues does not trigger Release. No Actions write permission is needed. GitHub
-pins its event SHA and verifies main still contains it; later pushes do not
-replace or cancel it. Other failed or cancelled SHAs require an explicit manual
-retry or a new candidate. There is no separate watchdog or train workflow.
+## Direct clock contract
 
-Install only the clock with `python3 scripts/n8n/release/install.py 7ABuDt86hgzrEh7d`
-after comparing live nodes, connections and settings. Keep the Release dashboard #853 open. The former #852 journal is retired. To pause new
-admissions deactivate the clock; to stop a rollout cancel its Release run.
+`Monori Release Clock` is the proposed replacement for the existing n8n
+schedule, not a second scheduler. Every five minutes it uses native nodes
+only. The graph in `clock.cjs` calls `api.github.com/repos/alchemmist/monori`
+directly. It needs no bridge, issue, custom node, Code node, other workflow,
+model or notification credential. This source is not proof of installation.
 
-The clock ends after response validation. It does not call `/incident`,
-launch OpenHands or create repair PRs. Failed checks still stop the Release.
-Fix failures on main; the next eligible tick selects the updated commit.
+1. Read the last durable claim, then list `github-release.yml` runs before
+   reading main. Stop for nonterminal runs, including queues and environment
+   waits. Beyond one 100-run page check active statuses across the workflow.
+2. Read protected main. Retry only when it still matches the latest failed
+   main `workflow_dispatch` titled `Release <head_sha>`. A new main tip takes
+   precedence. Read `jobs?filter=all` (at most ten 100-job pages);
+   reject incomplete, duplicate or mixed-run data. Require successful
+   `Admission: admitted`, `qg-verified` and `candidate`. Exactly one `publish`
+   job per attempt must have failed with a failed **Transient
+   registry failure** step. Every other job must be successful or skipped.
+   Only attempts 1 and 2 can request `POST actions/jobs/<job-id>/rerun`.
+   GitHub reruns that job and dependents, never the entire workflow. No
+   automatic cancellation, migration, test or deployment retry.
+3. For a new tip check the workflow's `head_sha` history
+   independently of the first page. A failed, cancelled,
+   skipped or successful attempt counts. The one exception is a pre-admission
+   failure where `Release <A>` was dispatched with `main_sha=A` but GitHub
+   resolved `ref: main` to B. Monori must use `inputs.main_sha || github.sha`
+   in the title and reject that mismatch before admission. This consumes A,
+   not B. Multiple pushes during a release collapse to the newest eligible tip.
+4. Recheck protected main and the Release snapshot for either action,
+   atomically reserve, then send **one** POST. The release endpoint is
+   `actions/workflows/github-release.yml/dispatches` with
+   `{"ref":"main","inputs":{"operation":"release","bump":"patch","main_sha":"<40 lowercase hex>"}}`.
+   The workflow's protected admission and concurrency remain authoritative:
+   GitHub offers no transaction between these reads and the POST.
+
+## Credentials and controlled replacement
+
+- Use a dedicated `httpHeaderAuth` credential **Monori Release Actions** with
+  `Authorization: Bearer <token>` limited to `alchemmist/monori`, Actions
+  read/write and Contents read (plus implicit Metadata read). No Issues,
+  Contents write, administration, classic full-repo token or pasted secret.
+- On existing PostgreSQL, have the database owner provision a separate
+  `monori_clock_writer` login and run [ledger.sql](ledger.sql) once as a
+  different owner. Use a dedicated n8n `postgres` credential with verified
+  TLS and access only to this database/schema and the granted SELECT and
+  column INSERT privileges. No n8n internal-table access, schema ownership,
+  CREATE, UPDATE, DELETE, inherited elevated roles or owner credential.
+  Verify effective privileges including PUBLIC grants. Retain the ledger and
+  back it up independently of workflow edits and execution retention.
+- Store **only** the two `{"id":"…","name":"…"}` credential references in
+  `~/.config/n8n/monori-release-github.json` and `monori-release-ledger.json`
+  respectively (directory `0700`, files `0600`). Bind the project explicitly.
+  The existing private native API key is for installation only.
+- After approval, back up and compare the current definition/settings,
+  deactivate and drain the old clock and reconcile outstanding requests.
+  Confirm the new Monori admission, run title and marker are on protected
+  main. `python3 scripts/n8n/release/install.py 7ABuDt86hgzrEh7d` only updates
+  that existing ID. It does not create or activate workflows. Review the
+  readback, failure handler and credential references before activation.
+  Verify the next natural scheduled graph, not just the API definition;
+  [duplicate schedulers have occurred](../../../docs/n8n/n8n-workflows.md).
+  To pause or roll back, deactivate and drain first; never operate both
+  clocks or replay saved executions. Keep the legacy bridge for its remaining
+  users. Do not enable the parked incident workflow as part of this change.
+
+## Deduplication and recovery
+
+The PostgreSQL reservation commits **before** the GitHub request. The next
+integer generation is a primary key: two readers of the same generation
+cannot both win even if they saw different main tips. Separate unique indexes
+protect every dispatch SHA and each `(run_id, attempt)` retry indefinitely.
+The scheduler cannot edit or expire a claim. A new generation is accepted
+only after the previous dispatch appears as a newer numbered main run with
+the expected title, or the exact retry run advances its attempt. If that
+evidence falls outside the first page the clock also stops. Conflicts are
+idle, not authorization to send. There is no workflow static data or POST
+retry. API errors before reservation leave the next tick to read afresh.
+
+This provides at-most-once requests **not guaranteed delivery**. A lost
+response, request rejection, crash after reservation, or ambiguous database
+commit can block all later work, including different SHAs. Pause scheduling,
+drain executions and compare the newest `monori_clock.claim` row privately
+against GitHub run numbers, titles, attempts and times. Do not replay a node,
+remove a claim, use a TTL or assume a missing run means rejection. If the
+effect is still uncertain, stay paused. Only after independent reconciliation
+and explicit approval may the database owner record `reviewed_at` on that
+specific outstanding generation to unblock future work. This never frees
+its unique key. A proven missing release requires an operator decision,
+not an automatic resend. Reconcile again after restoring an older database.
+
+Offline verification: `node --test scripts/n8n/release/*.test.cjs` evaluates
+rendered graph edges and expressions with GitHub fixtures. Prefix with
+`CLOCK_TEST_POSTGRES=1` to also race real inserts and test restart and grants
+in a disposable, socket-only local PostgreSQL (`initdb`, `pg_ctl`, `psql` as
+non-root). `uv run --locked python -m pytest -q scripts/n8n/release` checks
+the installer and existing integrations. None is a live execution test.
 
 ## Parked repair integration
 
-`--incident-only` requires an explicit `--http` or `--amqp` and matching private credential reference; see [publisher cutover](../../../docs/n8n/bot-publishers.md). Do not activate the parked handler for migration. The clock does not need either grant.
+`--incident-only` is a separate, parked update path. See [publisher cutover](../../../docs/n8n/bot-publishers.md). Do not activate the parked handler for migration.
 
 The following describes the disconnected incident handler. Only a failed code check
 in a terminal run can create a repair. This includes fail-fast cancellations
@@ -62,17 +136,6 @@ only, the next deterministic retry alternates Muse Turbo and this alternate
 profile. `muse-auto` shares the Muse backend and is not an independent outage
 route. A completed unsuccessful repair does not switch providers. Preserve the
 active personal profile, and never broaden the release profile on lookup failure.
-
-## Clock recovery
-
-Only the serialized, receipt-deduplicated `/clock` request retries short
-connection failures (five attempts, five seconds apart). A longer outage
-waits for the next scheduled tick. Do not retry incident delivery or agent
-launch at the HTTP node. Incident classification reads up to ten complete
-100-job pages and fails closed on incomplete results.
-
-Before dispatching, defer to active main Hotfix runs. Release admission
-remains authoritative if a Hotfix starts after the clock check.
 
 ## Publishing the operator compatibility review
 
