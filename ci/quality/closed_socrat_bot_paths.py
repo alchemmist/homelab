@@ -32,11 +32,15 @@ def render() -> "list[dict[str, object]]":
     module = tomllib.loads((ROOT / "kosm.toml").read_text())[NS]
     chart = ROOT / "charts/socrat-bot"
     values = ROOT / "deploy/socrat-bot/values.yaml"
-    if module != {
-        "chart": "charts/socrat-bot",
-        "namespace": NS,
-        "values": "deploy/socrat-bot/values.yaml",
-    } or yaml.safe_load(values.read_text())["publicWeb"] is not True:
+    if (
+        module
+        != {
+            "chart": "charts/socrat-bot",
+            "namespace": NS,
+            "values": "deploy/socrat-bot/values.yaml",
+        }
+        or yaml.safe_load(values.read_text())["publicWeb"] is not True
+    ):
         msg = "unexpected release inputs"
         raise ValueError(msg)
     result = command(
