@@ -5,6 +5,7 @@ import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
+from typing import TypedDict
 
 ALERTS = (
     "/api/v1/namespaces/cattle-monitoring-system/services/"
@@ -12,7 +13,15 @@ ALERTS = (
 )
 
 
-def preview(alerts: list[dict], pods: dict[tuple[str, str], str]) -> dict:
+class Preview(TypedDict):
+    """Counts and candidate node cards."""
+
+    active: int
+    candidate_cards: list[dict[str, str | int]]
+    independent_pod_signals: int
+
+
+def preview(alerts: list[dict[str, dict[str, str]]], pods: dict[tuple[str, str], str]) -> Preview:
     """Count candidates, not proven causes. Never use this snapshot to silence alerts."""
     active = [a["labels"] for a in alerts if a["status"]["state"] == "active"]
     roots = Counter(
@@ -23,7 +32,7 @@ def preview(alerts: list[dict], pods: dict[tuple[str, str], str]) -> dict:
         and a.get("node")
         and a.get("prometheus")
     )
-    linked = Counter()
+    linked: Counter[tuple[str, str]] = Counter()
     for a in active:
         if a.get("alertname") != "KubePodNotReady" or a.get("severity") != "warning":
             continue
@@ -37,9 +46,7 @@ def preview(alerts: list[dict], pods: dict[tuple[str, str], str]) -> dict:
             {"prometheus": source, "node": node, "pod_warnings": count}
             for (source, node), count in sorted(linked.items())
         ],
-        "independent_pod_signals": sum(
-            a.get("alertname") == "KubePodNotReady" for a in active
-        )
+        "independent_pod_signals": sum(a.get("alertname") == "KubePodNotReady" for a in active)
         - sum(linked.values()),
     }
 

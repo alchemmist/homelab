@@ -3,6 +3,7 @@
 import sys
 import unittest
 from pathlib import Path
+from typing import Literal, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 
@@ -12,6 +13,7 @@ from incident_shadow import (
     Intent,
     Observation,
     Placement,
+    PodSymptom,
     classify,
     recipient_replay,
     related_pod,
@@ -21,18 +23,18 @@ from incident_shadow import (
 
 
 class ShadowTests(unittest.TestCase):
-    def test_precedence(self):
-        for name in ["Watchdog", "KubePodNotReady", "Unregistered"]:
-            self.assertEqual(classify(name, "critical").priority, "P1")
-            self.assertEqual(
-                classify(name, "warning", Evidence(integrity_risk=True)).priority, "P0"
-            )
-        self.assertEqual(classify("Unregistered", "warning").priority, "review")
-        self.assertEqual(
-            classify("RabbitMQDeliveryStale", "warning").reason, "schedule"
-        )
+    """Check offline incident decisions."""
 
-    def test_independent_impact(self):
+    def test_precedence(self) -> None:
+        """Check precedence."""
+        for name in ["Watchdog", "KubePodNotReady", "Unregistered"]:
+            assert classify(name, "critical").priority == "P1"
+            assert classify(name, "warning", Evidence(integrity_risk=True)).priority == "P0"
+        assert classify("Unregistered", "warning").priority == "review"
+        assert classify("RabbitMQDeliveryStale", "warning").reason == "schedule"
+
+    def test_independent_impact(self) -> None:
+        """Check independent impact."""
         for seconds, failures, empty, expected in [
             (119, 2, True, "P2"),
             (120, 1, False, "P2"),
@@ -45,17 +47,14 @@ class ShadowTests(unittest.TestCase):
                 independent_failures=failures,
                 no_capacity=empty,
             )
-            self.assertEqual(
-                classify("TargetDown", "warning", facts).priority, expected
-            )
+            assert classify("TargetDown", "warning", facts).priority == expected
         facts = Evidence(service="dns", blind_seconds=301)
-        self.assertEqual(
-            classify("TargetDown", "warning", facts).reason, "critical-visibility-lost"
-        )
+        assert classify("TargetDown", "warning", facts).reason == "critical-visibility-lost"
 
-    def test_no_name_or_time_only_correlation(self):
+    def test_no_name_or_time_only_correlation(self) -> None:
+        """Check no name or time only correlation."""
         placement = Placement("c", "p", "n", 100, 500)
-        sample = {
+        sample: PodSymptom = {
             "cluster": "c",
             "pod_uid": "p",
             "node_uid": "n",
@@ -64,19 +63,27 @@ class ShadowTests(unittest.TestCase):
             "pod_start": 300,
             "priority": "P2",
         }
-        self.assertTrue(related_pod(placement, **sample))
-        for change in [
+        assert related_pod(placement, **sample)
+        changes: list[dict[str, object]] = [
             {"cluster": "b"},
             {"pod_uid": ""},
             {"node_uid": "new"},
             {"priority": "P1"},
             {"pod_start": 179},
             {"pod_start": 500},
-        ]:
-            self.assertFalse(related_pod(placement, **(sample | change)))
+        ]
+        for change in changes:
+            assert not related_pod(placement, **cast("PodSymptom", {**sample, **change}))
 
-    def test_replay(self):
-        def event(at, state="firing", priority="P1", episode="a"):
+    def test_replay(self) -> None:
+        """Check replay."""
+
+        def event(
+            at: int,
+            state: Literal["firing", "healthy", "unknown"] = "firing",
+            priority: str = "P1",
+            episode: str = "a",
+        ) -> Observation:
             return Observation(episode, at, state, Decision(priority, "test"))
 
         events = [
@@ -91,32 +98,29 @@ class ShadowTests(unittest.TestCase):
         ]
         events.extend(event(t, "healthy") for t in range(125, 426, 60))
         events.extend([event(430), event(431, episode="b"), event(420, "healthy")])
-        self.assertEqual(
-            replay(events),
-            [
-                "timeline",
-                "open",
-                "ignored",
-                "timeline",
-                "escalate",
-                "timeline",
-                "recovering",
-                "unknown",
-            ]
-            + ["recovering"] * 5
-            + ["resolve", "ignored", "open", "ignored"],
-        )
+        assert replay(events) == [
+            "timeline",
+            "open",
+            "ignored",
+            "timeline",
+            "escalate",
+            "timeline",
+            "recovering",
+            "unknown",
+        ] + ["recovering"] * 5 + ["resolve", "ignored", "open", "ignored"]
 
-    def test_no_payload_output(self):
+    def test_no_payload_output(self) -> None:
+        """Check no payload output."""
         alert = {
             "labels": {"alertname": "Watchdog", "severity": "none", "pod": "private"},
             "status": {"state": "active"},
         }
         result = summarize([alert, alert | {"status": {"state": "suppressed"}}])
-        self.assertEqual(result["label_only"], {"Info": 1})
-        self.assertNotIn("private", str(result))
+        assert result["label_only"] == {"Info": 1}
+        assert "private" not in str(result)
 
-    def test_subscription_and_burst(self):
+    def test_subscription_and_burst(self) -> None:
+        """Check subscription and burst."""
         archive = [Intent(str(i), i, "P1", "open") for i in range(83)]
         events = [Intent(str(i), i, "P1", "open") for i in range(100, 105)]
         events.extend(
@@ -128,9 +132,11 @@ class ShadowTests(unittest.TestCase):
             ]
         )
         effects = recipient_replay(archive + events, 90, 705)
-        self.assertEqual(
-            effects,
-            ["skip"] * 83
-            + ["push-P1"] * 3
-            + ["push-burst", "edit-burst", "push-P0", "skip", "push-P1", "skip"],
-        )
+        assert effects == ["skip"] * 83 + ["push-P1"] * 3 + [
+            "push-burst",
+            "edit-burst",
+            "push-P0",
+            "skip",
+            "push-P1",
+            "skip",
+        ]

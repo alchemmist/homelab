@@ -51,7 +51,10 @@ def test_observation_contracts(tmp_path: Path) -> None:
             "probe_http_status_code" + labels: f"{code}x10",
             "up" + labels: "1x10",
             'up{job="muse",namespace="llm",container="admission",pod="muse-a"}': scrape,
-            f'kube_pod_status_ready{{job="kube-state-metrics",namespace="llm",condition="true",pod="{replica}"}}': ready,
+            (
+                f'kube_pod_status_ready{{job="kube-state-metrics",namespace="llm",'
+                f'condition="true",pod="{replica}"}}'
+            ): ready,
         }
         scenarios.append(
             {
@@ -59,7 +62,10 @@ def test_observation_contracts(tmp_path: Path) -> None:
                 "input_series": [{"series": key, "values": value} for key, value in inputs.items()],
                 "promql_expr_test": [
                     {
-                        "expr": 'count(ALERTS{alertname="SocratServiceVllmUnavailable",alertstate="firing"}) or vector(0)',
+                        "expr": (
+                            'count(ALERTS{alertname="SocratServiceVllmUnavailable",'
+                            'alertstate="firing"}) or vector(0)'
+                        ),
                         "eval_time": "5m",
                         "exp_samples": [{"labels": "{}", "value": expected}],
                     }
@@ -86,7 +92,10 @@ def test_observation_contracts(tmp_path: Path) -> None:
                 "input_series": series,
                 "promql_expr_test": [
                     {
-                        "expr": 'count(ALERTS{alertname="QueueWithoutConsumers",alertstate="firing"}) or vector(0)',
+                        "expr": (
+                            'count(ALERTS{alertname="QueueWithoutConsumers",'
+                            'alertstate="firing"}) or vector(0)'
+                        ),
                         "eval_time": "15m",
                         "exp_samples": [{"labels": "{}", "value": expected}],
                     }
