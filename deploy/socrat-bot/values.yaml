@@ -6,6 +6,7 @@ publicApiEnabled: true
 disableLegacyApi: true
 replicaCount: 1
 deliveryCutover:
+  enabled: false
   tag: 6c886e9698592bfa25ed923178f900a407c5e18d
   globalMs: 334
 telegramRelay:

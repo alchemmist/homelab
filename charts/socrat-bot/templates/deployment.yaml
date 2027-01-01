@@ -7,7 +7,7 @@
 {{- $mq := ternary $.Values.botChannels (list) (eq $component.component "bot") }}
 {{- $notify := and $.Values.wishlistNotifications (eq $component.component "bot") }}
 {{- $profile := default dict $.Values.deliveryCutover }}
-{{- $cutover := and $profile (eq $.Values.image.tag $profile.tag) (eq $component.component "bot") }}
+{{- $cutover := and (eq true (default false $profile.enabled)) $profile.tag (eq $.Values.image.tag $profile.tag) (eq $component.component "bot") }}
 {{- if $i }}
 ---
 {{- end }}

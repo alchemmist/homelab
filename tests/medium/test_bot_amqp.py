@@ -150,8 +150,7 @@ def test_enabled_channel_alerts(tmp_path: Path) -> None:
 
 
 def test_delivery_cutover() -> None:
-    tag = "6c886e9698592bfa25ed923178f900a407c5e18d"
-    docs = render(BOT, *FLAGS, "--set-string", f"image.tag={tag}")
+    docs = render(BOT, *FLAGS, "--set", "deliveryCutover.enabled=true")
     dep = view(docs["Deployment", BOT]["spec"])
     assert dep["strategy"] == {"type": "Recreate"}
     pod = view(view(dep["template"])["spec"])
@@ -162,3 +161,14 @@ def test_delivery_cutover() -> None:
     assert [view(item)["name"] for item in entries(init["env"])] == ["DATABASE_URL"]
     assert {"name": "BOT_TELEGRAM_DELIVERY", "value": '{"global_ms":334}'} in entries(main["env"])
     assert view(view(main["readinessProbe"])["httpGet"])["path"] == "/internal/readyz"
+
+
+@pytest.mark.parametrize("override", ["", "deliveryCutover.enabled=true,deliveryCutover.tag="])
+def test_inactive_delivery_cutover(override: str) -> None:
+    args = ("--set", override) if override else ()
+    docs = render(BOT, *FLAGS, *args)
+    dep = view(docs["Deployment", BOT]["spec"])
+    pod = view(view(dep["template"])["spec"])
+    assert "initContainers" not in pod
+    main = view(entries(pod["containers"])[0])
+    assert view(view(main["readinessProbe"])["httpGet"])["path"] == "/healthz"
