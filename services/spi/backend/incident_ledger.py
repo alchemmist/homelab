@@ -6,17 +6,20 @@ import hashlib
 import json
 import re
 import sqlite3
+import time
 import uuid
+from datetime import datetime
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
-    from services.spi.backend.incident_shadow import POLICY, Decision, classify
+    from services.spi.backend.incident_shadow import POLICY, RECOVERY_GAP, Decision, classify
 else:
-    from incident_shadow import POLICY, Decision, classify
+    from incident_shadow import POLICY, RECOVERY_GAP, Decision, classify
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS shadow_gaps (
     batch_id TEXT PRIMARY KEY, observed REAL NOT NULL, signals INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS shadow_gap_time ON shadow_gaps(observed);
 CREATE TABLE IF NOT EXISTS shadow_incidents (
     incident_id TEXT PRIMARY KEY, scope TEXT NOT NULL, priority TEXT NOT NULL,
     reason TEXT NOT NULL, policy TEXT NOT NULL, name TEXT NOT NULL,
@@ -28,6 +31,12 @@ CREATE TABLE IF NOT EXISTS shadow_members (
     episode TEXT PRIMARY KEY, incident_id TEXT REFERENCES shadow_incidents(incident_id),
     resolved INTEGER NOT NULL, observed REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS shadow_active_members ON shadow_members(incident_id,resolved);
+CREATE INDEX IF NOT EXISTS shadow_member_seen ON shadow_members(resolved,observed);
+CREATE TABLE IF NOT EXISTS shadow_expiry (
+    episode TEXT PRIMARY KEY REFERENCES shadow_members(episode), expires REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS shadow_recovery (
+    incident_id TEXT PRIMARY KEY REFERENCES shadow_incidents(incident_id),
+    checked REAL NOT NULL, status TEXT NOT NULL, since REAL, probe REAL, readiness REAL);
 CREATE TABLE IF NOT EXISTS shadow_decisions (
     event_key TEXT PRIMARY KEY, incident_id TEXT REFERENCES shadow_incidents(incident_id),
     revision INTEGER NOT NULL, action TEXT NOT NULL, priority TEXT NOT NULL,
@@ -39,6 +48,7 @@ CREATE TABLE IF NOT EXISTS shadow_intents (
     UNIQUE(incident_id,revision));
 """
 
+UNSEEN_AFTER = 12 * 3600 + 300
 PAGE_SIZE = 10
 MAX_OFFSET = 100000
 PRIORITIES = ("P0", "P1", "P2", "P3", "Info", "review")
@@ -107,15 +117,20 @@ def transition(
         return incident_id, revision, "update" if remaining else "recovery-pending"
     scope = scope_key(event, labels, decision)
     current = c.execute(
-        "SELECT incident_id,revision FROM shadow_incidents WHERE scope=? AND state='open'", (scope,)
+        """SELECT incident_id,revision,state FROM shadow_incidents
+        WHERE scope=? AND state IN ('open','recovering')
+        ORDER BY state,observed DESC,incident_id LIMIT 1""",
+        (scope,),
     ).fetchone()
     if current:
         incident_id = current["incident_id"]
         revision = current["revision"] + 1
         c.execute(
-            "UPDATE shadow_incidents SET revision=?,observed=? WHERE incident_id=?",
+            "UPDATE shadow_incidents SET state='open',revision=?,observed=? WHERE incident_id=?",
             (revision, now, incident_id),
         )
+        if current["state"] == "recovering":
+            c.execute("DELETE FROM shadow_recovery WHERE incident_id=?", (incident_id,))
         action = "update"
     else:
         incident_id = str(uuid.uuid4())
@@ -145,6 +160,17 @@ def transition(
     return incident_id, revision, action
 
 
+def _expiry(c: sqlite3.Connection, event: dict[str, object]) -> None:
+    """Keep firing deadlines for review only, including updates from repeats."""
+    ends = event.get("endsAt")
+    if event["status"] == "firing" and isinstance(ends, str):
+        c.execute(
+            """INSERT INTO shadow_expiry(episode,expires) VALUES(?,?)
+            ON CONFLICT(episode) DO UPDATE SET expires=excluded.expires""",
+            (event["episode"], datetime.fromisoformat(ends).timestamp()),
+        )
+
+
 def observe(c: sqlite3.Connection, event: dict[str, object], now: float) -> None:
     """Consume only existing normalized events under the serialized intake transaction."""
     labels = cast("dict[str,str]", event["labels"])
@@ -156,9 +182,11 @@ def observe(c: sqlite3.Connection, event: dict[str, object], now: float) -> None
                 "UPDATE shadow_members SET observed=? WHERE episode=? AND resolved=0",
                 (now, event["episode"]),
             )
+            _expiry(c, event)
         return
     decision = classify(labels["alertname"], labels.get("severity", ""))
     iid, revision, action = transition(c, event, labels, now, decision)
+    _expiry(c, event)
     c.execute(
         "INSERT INTO shadow_decisions VALUES(?,?,?,?,?,?,?,?)",
         (
@@ -185,7 +213,7 @@ def project_batch(c: sqlite3.Connection, events: list[dict[str, object]], now: f
     try:
         for event in events:
             observe(c, event, now)
-    except (sqlite3.Error, TypeError, KeyError, ValueError, AttributeError):
+    except (sqlite3.Error, TypeError, KeyError, ValueError, AttributeError, OverflowError, OSError):
         c.execute("ROLLBACK TO SAVEPOINT shadow_projection")
         c.execute("INSERT INTO shadow_gaps VALUES(?,?,?)", (str(uuid.uuid4()), now, len(events)))
     c.execute("RELEASE SAVEPOINT shadow_projection")
@@ -231,11 +259,53 @@ def metrics(c: sqlite3.Connection) -> list[str]:
             f'socrat_spi_shadow_incidents{{priority="{priority}",'
             f'state="{state}"}} {counts.get((state, priority), 0)}'
         )
-        for state in ("open", "recovering")
+        for state in ("open", "recovering", "resolved")
         for priority in PRIORITIES
     ]
     total = c.execute("SELECT count(*) FROM shadow_intents").fetchone()[0]
     lines.append(f"socrat_spi_shadow_candidate_opens {total}")
     gaps = c.execute("SELECT count(*) FROM shadow_gaps").fetchone()[0]
     lines.append(f"socrat_spi_shadow_failed_batches {gaps}")
+    lines.extend(_reconciliation_metrics(c, time.time()))
     return lines
+
+
+def _reconciliation_metrics(c: sqlite3.Connection, now: float) -> list[str]:
+    """Project silence and stale checks as operator work, never as positive health."""
+    active = c.execute(
+        """SELECT coalesce(min(m.observed),?) AS oldest,
+        count(CASE WHEN m.observed<? THEN 1 END) AS unseen,
+        count(CASE WHEN e.expires<=? THEN 1 END) AS expired
+        FROM shadow_members m LEFT JOIN shadow_expiry e ON m.episode=e.episode
+        WHERE m.resolved=0""",
+        (now, now - UNSEEN_AFTER, now),
+    ).fetchone()
+    rows = c.execute(
+        """SELECT CASE WHEN r.checked IS NULL THEN 'pending'
+        WHEN r.checked<? OR r.probe<? OR r.readiness<? THEN 'stale'
+        WHEN r.since<=(SELECT max(observed) FROM shadow_gaps) THEN 'unknown'
+        ELSE r.status END AS health, count(*) AS n, min(i.observed) AS oldest
+        FROM shadow_incidents i LEFT JOIN shadow_recovery r ON r.incident_id=i.incident_id
+        WHERE i.state='recovering' GROUP BY health""",
+        (now - RECOVERY_GAP,) * 3,
+    ).fetchall()
+    counts = {row["health"]: row["n"] for row in rows}
+    oldest = min((row["oldest"] for row in rows), default=now)
+    return [
+        f"socrat_spi_shadow_unseen_members {active['unseen']}",
+        f"socrat_spi_shadow_expired_members {active['expired']}",
+        f"socrat_spi_shadow_oldest_active_seconds {max(0, int(now - active['oldest']))}",
+        f"socrat_spi_shadow_oldest_recovering_seconds {max(0, int(now - oldest))}",
+        *[
+            f'socrat_spi_shadow_recovery{{status="{status}"}} {counts.get(status, 0)}'
+            for status in (
+                "pending",
+                "verifying",
+                "unknown",
+                "firing",
+                "unseen",
+                "expired",
+                "stale",
+            )
+        ],
+    ]
