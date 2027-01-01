@@ -614,9 +614,9 @@ def test_wishlist_notifications_are_opt_in(app: str) -> None:
     production = subprocess.check_output(args, text=True)
     assert "wishlist-notifications" in production
     if app == "wishlist":
-        assert "socrat-rabbitmq-" not in production  # only the dedicated worker connects
+        assert "socrat-rabbitmq-" not in production
         assert 'WISHLIST_BOT_TRANSPORT, value: "amqp"' in production
-        args.extend(["--set", "botTransport=http"])  # exercise the legacy rollback separately
+        args.extend(["--set", "botTransport=http"])
     else:
         assert "socrat-rabbitmq-responder-bot-wishlist" in production
         args.extend(["--set-json", "botChannels=[]"])
