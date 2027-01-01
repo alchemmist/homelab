@@ -236,6 +236,19 @@ async def cycle(events, sent):
         await conn.close()
 
 
+async def publish(events, sent):
+    """Retry broker startup without polling Actions or changing command identities."""
+    for delay in (0, 5, 15, 30):
+        await asyncio.sleep(delay)
+        try:
+            async with asyncio.timeout(30):
+                await cycle(events, sent)
+            return
+        except (OSError, RuntimeError):
+            if delay == 30:
+                raise
+
+
 async def main():
     config = json.loads(os.environ["RELEASE_CONFIG"])
     sent = {}
@@ -243,8 +256,7 @@ async def main():
         try:
             events = await asyncio.to_thread(evidence, config)
             sent = {key: at for key, at in sent.items() if at > time.time() - 86400}
-            async with asyncio.timeout(90):
-                await cycle(events, sent)
+            await publish(events, sent)
             Path("/tmp/healthy").touch()
             print("release observation complete", len(events), flush=True)
         except Exception as exc:

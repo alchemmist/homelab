@@ -130,3 +130,18 @@ def test_observer_scope():
             "verbs": ["get"],
         }
     ]
+
+
+def test_publish_retry(monkeypatch):
+    """Retry broker startup without creating new command IDs."""
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    cycle = AsyncMock(side_effect=[ConnectionError(), None])
+    publish = observer["publish"]
+    monkeypatch.setitem(publish.__globals__, "cycle", cycle)
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    events = [{"id": "stable"}]
+    asyncio.run(publish(events, {}))
+    assert cycle.await_count == 2
+    assert all(call.args[0] is events for call in cycle.await_args_list)
