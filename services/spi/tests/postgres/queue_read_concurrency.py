@@ -72,6 +72,31 @@ class PostgresQueueReads(unittest.TestCase):
                 with store.db() as cleanup:
                     cleanup.execute("DELETE FROM dispatch WHERE singleton=1")
 
+    def test_z_shadow_parallel_intake(self) -> None:
+        """Independent intake connections serialize one decision and one candidate intent."""
+        from concurrent.futures import ThreadPoolExecutor
+        from core import normalize
+        from incident_ledger import summary
+
+        url = "host=" + os.environ["SPI_TEST_PG_SOCKET"] + " dbname=spi_queue_test"
+        event = normalize(
+            {
+                "alert": {
+                    "status": "firing",
+                    "labels": {"alertname": "Fixture", "severity": "critical"},
+                    "startsAt": "2027-01-01T00:00:00Z",
+                }
+            }
+        )
+        with patch.dict(os.environ, SPI_POSTGRES_URL=url, SPI_INCIDENT_SHADOW="true"):
+            store = Store(":memory:")
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                list(pool.map(store.enqueue, [event] * 8))
+            with store.read_db() as reader:
+                assert summary(reader)["gaps"] == 0
+                assert reader.execute("SELECT count(*) FROM shadow_intents").fetchone()[0] == 1
+                assert reader.execute("SELECT count(*) FROM shadow_decisions").fetchone()[0] == 1
+
 
 if __name__ == "__main__":
     unittest.main()

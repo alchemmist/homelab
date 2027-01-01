@@ -1,0 +1,16 @@
+{
+  "version": "socrat-shadow-v1",
+  "core": ["access", "dns", "ingress", "shared-database", "storage", "alert-delivery"],
+  "approved_applications": [],
+  "families": {
+    "node": ["KubeNodeNotReady", "KubeNodeUnreachable", "KubeletInstanceUnreachable", "SocratNodeMetricsStale"],
+    "workload": ["KubePodCrashLooping", "SocratContainerRestartsFrequent", "KubePodNotReady", "KubeDeploymentReplicasMismatch", "KubeDeploymentRolloutStuck", "KubeDaemonSetRolloutStuck", "KubeDaemonSetMisScheduled"],
+    "messaging": ["RabbitMQQueueWithoutConsumers"],
+    "schedule": ["KubeJobFailed", "SocratScheduledJobStale", "RabbitMQDeliveryStale"],
+    "network": ["SocratWireGuardPeerUnreachable", "SocratWireGuardMeshProbesIncomplete"],
+    "probe": ["SocratServiceVllmUnavailable", "TargetDown"],
+    "monitoring": ["ThanosCascadeStale", "ThanosCompactorScaledDown"],
+    "maintenance": ["SocratSoftwareUpdateAvailable", "SocratNodeSchedulingDisabled"],
+    "diagnostic": ["CPUThrottlingHigh", "KubeQuotaFullyUsed", "Watchdog", "InfoInhibitor"]
+  }
+}

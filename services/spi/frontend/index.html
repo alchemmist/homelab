@@ -8,6 +8,12 @@
 <header><h1>SPI / Queue</h1><button id="logout" type="button">Sign out of SPI</button></header>
 <p>Backend jobs, not n8n execution history. Cancelling removes a pending job from processing while preserving its history.</p>
 <section aria-label="Queue summary"><p id="counts">Loading…</p><p id="limits"></p></section>
+<details><summary>Incident review · shadow only</summary>
+<p>No Telegram messages. Only signals received since observation started. Recovery pending is not verified recovery.</p>
+<button type="button" id="incident-refresh">Load observations</button>
+<button type="button" id="incident-prev" disabled>Previous</button>
+<button type="button" id="incident-next" disabled>Next</button>
+<p id="incident-status" role="status"></p><ol id="incident-list"></ol></details>
 <nav aria-label="Queue controls">
 <label>Show <select id="filter"><option value="pending">Active and pending</option><option value="processing">Active / Wait</option><option value="queued">Queued</option><option value="retry">Waiting to retry</option><option value="dead">Stopped (dead)</option><option value="complete">Completed</option><option value="cancelled">Cancelled</option><option value="dry_run">Dry run</option></select></label>
 <button id="refresh" type="button">Refresh</button>
