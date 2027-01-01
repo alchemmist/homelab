@@ -153,11 +153,20 @@ def test_enabled_channel_alerts(tmp_path: Path) -> None:
 
 TAG = "38653ff78ef43cd9d54e55ecdc443ae20e3ffc1b"
 DIGEST = "sha256:de153fd59440204b8d4ea989c564ca2d747c92dbf89e31e18ff1991764e400f3"
-RELEASE = f"image.tag={TAG},image.digest={DIGEST}"
+
+
+def test_reviewed_release_pins() -> None:
+    """Catch CI image-only updates and stale production overrides before locking."""
+    chart = yaml.safe_load((ROOT / "charts/socrat-bot/values.yaml").read_text())
+    prod = yaml.safe_load((ROOT / "deploy/socrat-bot/values.yaml").read_text())
+    assert prod["deliveryCutover"]["enabled"] is True
+    for pin in (chart["image"], prod["image"], prod["deliveryCutover"]):
+        assert (pin["tag"], pin["digest"]) == (TAG, DIGEST)
 
 
 def test_delivery_cutover() -> None:
-    docs = render(BOT, *FLAGS, "--set", f"{RELEASE},deliveryCutover.enabled=true")
+    """Render the production inputs without forcing a matching profile."""
+    docs = render(BOT, "-f", "deploy/socrat-bot/values.yaml")
     dep = view(docs["Deployment", BOT]["spec"])
     assert dep["strategy"] == {"type": "Recreate"}
     pod = view(view(dep["template"])["spec"])
@@ -166,6 +175,12 @@ def test_delivery_cutover() -> None:
     main, _ = map(view, entries(pod["containers"]))
     expected = f"harbor.socrat.alchemmist.xyz/homelab/socrat-bot@{DIGEST}"
     assert init["image"] == main["image"] == expected
+    assert init["name"] == "delivery-cutover"
+    assert init["command"] == [
+        "python",
+        "-c",
+        "import time; time.sleep(61); from socrat_bot.db import init_schema; init_schema()",
+    ]
     assert [view(item)["name"] for item in entries(init["env"])] == ["DATABASE_URL"]
     assert {"name": "BOT_TELEGRAM_DELIVERY", "value": '{"global_ms":334}'} in entries(main["env"])
     assert view(view(main["readinessProbe"])["httpGet"])["path"] == "/internal/readyz"
@@ -176,17 +191,19 @@ def test_delivery_cutover() -> None:
     [
         "deliveryCutover.enabled=null",
         "deliveryCutover.enabled=false",
-        "deliveryCutover.enabled=true,deliveryCutover.tag=",
-        "deliveryCutover.enabled=true,image.tag=other",
-        "deliveryCutover.enabled=true,image.digest=sha256:other",
-        "deliveryCutover.enabled=true,image.digest=",
+        "deliveryCutover.tag=",
+        "deliveryCutover.digest=",
+        "image.tag=other",
+        "image.digest=sha256:other",
+        "image.digest=",
+        "image.tag=other,image.digest=sha256:other",
     ],
 )
 def test_inactive_delivery_cutover(override: str) -> None:
-    args = ("--set", f"{RELEASE},{override}")
-    docs = render(BOT, *FLAGS, *args)
+    docs = render(BOT, *FLAGS, "--set", override)
     dep = view(docs["Deployment", BOT]["spec"])
     pod = view(view(dep["template"])["spec"])
-    assert "initContainers" not in pod
+    assert "initContainers" not in pod and "terminationGracePeriodSeconds" not in pod
     main = view(entries(pod["containers"])[0])
+    assert "BOT_TELEGRAM_DELIVERY" not in {view(item)["name"] for item in entries(main["env"])}
     assert view(view(main["readinessProbe"])["httpGet"])["path"] == "/healthz"

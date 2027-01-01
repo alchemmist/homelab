@@ -9,7 +9,13 @@
 
 Kosm applies the locked Helm render directly. Do not run `helm upgrade` or create an Argo CD Application for the bot.
 
-To release or roll back, set `image.tag` and `image.digest` in `deploy/socrat-bot/values.yaml` to the reviewed Harbor build. Run `kosm render --runtime-overlay deploy/kosm-active` and repeat with `--check`. Review the lock for unrelated changes before committing both files. Verify the platform Job and all three Deployments in `socrat-bot` after reconciliation.
+## Reviewed delivery release
+
+[Bot release 53165070625](https://github.com/alchemmist/socrat-bot/actions/runs/53165070625) follows `6c886e9` and adds private `/incidents` summaries without a new migration. Homelab `792eacc83` records `38653ff78ef43cd9d54e55ecdc443ae20e3ffc1b` and `sha256:de153fd59440204b8d4ea989c564ca2d747c92dbf89e31e18ff1991764e400f3`. This is build provenance, not rollout evidence.
+
+1. Check both `charts/socrat-bot/values.yaml` and `deploy/socrat-bot/values.yaml`. Image CI updates `image.tag` and `image.digest`, not the production `deliveryCutover` pair or the Kosm lock. A mismatch drops the migration init container, 334 ms delivery profile and private readiness check. Review the build before updating all three pairs together. Preserve [mixed forum routing](README.md#forum-delivery) and the Wishlist and SPI channels.
+2. Compare the Helm render before refreshing the full bot render hash in `services/public_entry/native_bundle.py`. Update the reviewed release in `tests/medium/test_bot_amqp.py`. Run `python -m pytest tests/medium/test_bot_amqp.py tests/medium/test_socrat_forum.py tests/fast/test_native_web_bundle.py -k 'bot or forum'`. For the lock review, run `kosm render --runtime-overlay deploy/kosm-active` and repeat with `--check`. Require only the intended bot Deployment change for an image-only release.
+3. Before rollout verify a recoverable `pg-common/socrat` backup, quiescent old writers and the [broker cutover prerequisites](https://github.com/alchemmist/socrat-bot/blob/38653ff78ef43cd9d54e55ecdc443ae20e3ffc1b/docs/telegram-delivery-handoff.md). Do not bypass a blocked migration or downgrade the schema. After reconciliation verify the platform Job, all three Deployments and one ready bot running the reviewed digest. Check `delivery-cutover` completed with exit 0 after its 61-second delay and `/internal/readyz` is the readiness path. Obtain separate DB-owner evidence of Alembic `0032_broker`; Pod status alone does not verify the stored revision or Telegram delivery.
 
 ## Layers
 
