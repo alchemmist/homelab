@@ -4,7 +4,6 @@ kind: ConfigMap
 metadata:
   namespace: {{ $.Release.Namespace | quote }}
   name: socrat-telegram-relay-vpn
-  annotations: {argocd.argoproj.io/sync-wave: "-2"}
 data:
   prepare.py: |
 {{ .Files.Get "service-vpn/prepare.py" | indent 4 }}
@@ -16,7 +15,6 @@ kind: ConfigMap
 metadata:
   namespace: {{ $.Release.Namespace | quote }}
   name: socrat-telegram-relay
-  annotations: {argocd.argoproj.io/sync-wave: "-2"}
 data:
   nginx.conf: |
     worker_processes 1;
@@ -39,7 +37,6 @@ kind: NetworkPolicy
 metadata:
   namespace: {{ $.Release.Namespace | quote }}
   name: socrat-telegram-relay
-  annotations: {argocd.argoproj.io/sync-wave: "-2"}
 spec:
   podSelector: {matchLabels: {app: socrat-telegram-relay}}
   policyTypes: [Ingress, Egress]
@@ -61,7 +58,6 @@ kind: Service
 metadata:
   namespace: {{ $.Release.Namespace | quote }}
   name: socrat-telegram-relay
-  annotations: {argocd.argoproj.io/sync-wave: "-1"}
 spec:
   clusterIP: {{ .Values.telegramRelay.clusterIP }}
   selector: {app: socrat-telegram-relay}
@@ -72,7 +68,6 @@ kind: Deployment
 metadata:
   namespace: {{ $.Release.Namespace | quote }}
   name: socrat-telegram-relay
-  annotations: {argocd.argoproj.io/sync-wave: "-1"}
 spec:
   replicas: 1
   selector: {matchLabels: {app: socrat-telegram-relay}}
