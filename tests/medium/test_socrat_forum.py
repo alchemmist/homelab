@@ -26,36 +26,32 @@ def test_forum_destinations() -> None:
             ],
             cwd=ROOT,
             check=True,
+            timeout=30,
             capture_output=True,
             text=True,
         ).stdout
         manifest = next(
             obj
             for obj in yaml.safe_load_all(rendered)
-            if obj
-            and obj["kind"] == "Deployment"
-            and obj["metadata"]["name"] == "socrat-bot"
+            if obj and obj["kind"] == "Deployment" and obj["metadata"]["name"] == "socrat-bot"
         )
         env = manifest["spec"]["template"]["spec"]["containers"][0]["env"]
         names = [entry["name"] for entry in env]
         index = names.index("BOT_DESTINATIONS")
-        assert (
-            names.index("TELEGRAM_OWNER_ID") < index
-            and names.index("FORUM_CHAT_ID") < index
-        )
+        assert names.index("TELEGRAM_OWNER_ID") < index and names.index("FORUM_CHAT_ID") < index
+        assert env[names.index("FORUM_CHAT_ID")]["valueFrom"]["secretKeyRef"] == {
+            "name": "socrat-bot-forum-v1",
+            "key": "chat-id",
+        }
         raw = env[index]["value"]
         config = json.loads(
-            raw.replace("$(FORUM_CHAT_ID)", "-1001234567890").replace(
-                "$(TELEGRAM_OWNER_ID)", "42"
-            )
+            raw.replace("$(FORUM_CHAT_ID)", "-1001234567890").replace("$(TELEGRAM_OWNER_ID)", "42")
         )
         assert config["mode"] == mode
         assert config.get("exclude_dm", []) == ([42] if mode == "mixed" else [])
         topics = config["destinations"]
         assert all(t["chat_id"] == -1001234567890 for t in topics.values())
-        assert (
-            len({t["message_thread_id"] for t in topics.values()}) == len(topics) == 6
-        )
+        assert len({t["message_thread_id"] for t in topics.values()}) == len(topics) == 6
         if mode == "dm":
             assert "rules" not in config and "default" not in config
             continue
@@ -69,9 +65,7 @@ def test_forum_destinations() -> None:
 
 def test_forum_scrape() -> None:
     """One internal-only target on repeated bundle builds."""
-    add = runpy.run_path(str(ROOT / "scripts/otel-scrape-config.py"))[
-        "add_forum_scrape"
-    ]
+    add = runpy.run_path(str(ROOT / "scripts/otel-scrape-config.py"))["add_forum_scrape"]
     result = add({"scrape_configs": []})
     assert add(result) == result
     assert result["scrape_configs"][0]["metrics_path"] == "/internal/forum-metrics"
