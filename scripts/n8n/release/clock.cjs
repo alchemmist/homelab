@@ -433,3 +433,7 @@ function clock({ github, ledger }) {
   };
 }
 module.exports = { clock };
+if (require.main === module) {
+  const input = require("node:fs").readFileSync(0, "utf8");
+  process.stdout.write(JSON.stringify(clock(JSON.parse(input))));
+}

@@ -62,8 +62,7 @@ model or notification credential. This source is not proof of installation.
   Verify the next natural scheduled graph, not just the API definition;
   [duplicate schedulers have occurred](../../../docs/n8n/n8n-workflows.md).
   To pause or roll back, deactivate and drain first; never operate both
-  clocks or replay saved executions. Keep the legacy bridge for its remaining
-  users. Do not enable the parked incident workflow as part of this change.
+  clocks or replay saved executions. The mutation sweep still uses the bridge.
 
 ## Deduplication and recovery
 
@@ -97,47 +96,11 @@ in a disposable, socket-only local PostgreSQL (`initdb`, `pg_ctl`, `psql` as
 non-root). `uv run --locked python -m pytest -q scripts/n8n/release` checks
 the installer and existing integrations. None is a live execution test.
 
-## Parked repair integration
+## Interrupted schema requests only
 
-`--incident-only` is a separate, parked update path. See [publisher cutover](../../../docs/n8n/bot-publishers.md). Do not activate the parked handler for migration.
-
-The following describes the disconnected incident handler. Only a failed code check
-in a terminal run can create a repair. This includes fail-fast cancellations
-with actual failed jobs but not a manual cancellation alone. The bridge records
-the SHA and run in #852 and reuses a deterministic Canvas session. A published
-PR ends authoring, not CI or review; verify the diff and checks before merging.
-`resolved` is the consumed incident cursor, not a claim that CI passed. Terminal
-blockers retain their explanation and release the cursor for future incidents.
-
-## Canvas model
-
-`ssh socrat-0 'python3 -' < scripts/n8n/release/provision_muse.py` provisions the dedicated `monori-release-muse-turbo` provider, LLM and agent without changing the active profile. It uses the existing LiteLLM provisioning authority on the operator host, creates an independent single-model virtual key and stores it in the `openhands-release-muse` Secret. Repeating the operation checks the model list and agent reference without sending a prompt. Stop on any ambiguous create; do not rotate an existing credential to retry. The agent has no GitHub credentials. A scoped publisher and a restricted authenticated trigger are separate requirements. Do not expose the Canvas session bootstrap to automation workers.
-
-## Blocked repairs
-
-Install the incident child first (`install.py --incident-only <existing-id>`), then reconcile the chart after review. The clock stays unchanged. `blocked` is a notification, never a journal phase or launch command. A terminal Canvas `FinishAction` may report `OUTCOME: infrastructure`, `OUTCOME: path_rejected` or `OUTCOME: publisher` on its first line to stop retries. Only mapped reasons leave the bridge. `published` never proves success: GitHub must show the expected PR or ready state. Missing markers and `unresolved` keep the existing retry budget. A journal comment deduplicates notification attempts, not confirmed Telegram delivery. Inspect the referenced run and session before recovery; do not reset the journal. Do not publish on behalf of the agent as evidence of an autonomous repair.
-
-For Canvas `error` sessions the bridge reads the latest `ConversationErrorEvent`
-via GET `events/search`. Transient LLM service, timeout, connection and rate
-errors share three infrastructure retries per stage, after 5, 10 and 20 minutes
-(measured from the error timestamp, checked on clock ticks). These sessions do
-not consume the three completed repair attempts. A fourth outage, unknown error
-or explicit stop escalates as infrastructure without launching another agent.
-Session suffixes count all launches, not completed repairs. Inspect the event
-code in Canvas; never paste its free-form detail into GitHub or Telegram.
-
-Provision the alternate profile separately with
-`ssh socrat-0 'python3 - --fallback' < scripts/n8n/release/provision_muse.py`.
-The non-default `monori-release-v-deepseek-uc` profile uses a distinct
-single-model LiteLLM key, concurrency one, and only terminal and file editor.
-It routes through the Venice bridge, not the local GPU; never include private
-records or credentials in tasks or diagnostics. On transient provider errors
-only, the next deterministic retry alternates Muse Turbo and this alternate
-profile. `muse-auto` shares the Muse backend and is not an independent outage
-route. A completed unsuccessful repair does not switch providers. Preserve the
-active personal profile, and never broaden the release profile on lookup failure.
-
-## Publishing the operator compatibility review
+Ordinary releases run compatibility checks in Monori CI. Do not prepare a
+manual review for each release. Only use the following recovery procedure
+when the interrupted schema request requires external evidence.
 
 Use a dedicated clean detached Homelab worktree at the reviewed main revision.
 After verifying the pair, archive and live prerequisites in Monori's staged

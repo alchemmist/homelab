@@ -1,13 +1,12 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { build } = require("./workflows.cjs");
+const { clock } = require("./clock.cjs");
 
 const config = {
-  clockOnly: true,
   github: { id: "gh-ref", name: "GitHub" },
   ledger: { id: "ledger-ref", name: "Postgres" },
 };
-const [flow] = build(config);
+const flow = clock(config);
 const nodes = new Map(flow.nodes.map((n) => [n.name, n]));
 const base = "https://api.github.com/repos/alchemmist/monori/";
 const workflow = "actions/workflows/github-release.yml";
@@ -231,9 +230,9 @@ test("five-minute graph uses only reviewed native nodes, fixed repository, refer
     JSON.stringify(flow),
     /incident|bridge|openhands|issues|repository_dispatch|\$env|jsCode|staticData/i,
   );
-  assert.throws(() => build({ control: {} }));
+  assert.throws(() => clock({ control: {} }));
   assert.throws(() =>
-    build({ ...config, github: { ...config.github, value: "secret" } }),
+    clock({ ...config, github: { ...config.github, value: "secret" } }),
   );
   for (const node of flow.nodes) {
     assert.match(
