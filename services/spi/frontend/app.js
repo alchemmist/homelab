@@ -340,3 +340,31 @@ $('logout').onclick = async () => {
       : 'Unable to reach the server to sign out. Check your connection and try again.';
   }
 };
+let incidentOffset = 0;
+async function incidentPage(offset) {
+  const controls = ['incident-refresh', 'incident-prev', 'incident-next'].map($);
+  controls.forEach(button => { button.disabled = true; });
+  $('incident-status').textContent = 'Reading observations…';
+  $('incident-list').replaceChildren();
+  try {
+    const result = await api('incidents', {offset});
+    if (result.mode !== 'shadow') {
+      $('incident-status').textContent = 'Observation is disabled. No conclusion about current health.';
+      return;
+    }
+    incidentOffset = result.offset;
+    $('incident-status').textContent = `${result.policy} · ${result.gaps} missed batches · Page ${1 + offset / 10} · ${result.items.length} records`;
+    for (const item of result.items) {
+      node('li', `${item.priority} · ${item.name} · ${item.state} · ${item.reason} · ${item.members} active signals · Last observed ${date(item.last_seen)}`, $('incident-list'));
+    }
+    $('incident-prev').disabled = offset === 0;
+    $('incident-next').disabled = !result.more;
+  } catch (error) {
+    $('incident-status').textContent = errorMessage(error);
+  } finally {
+    $('incident-refresh').disabled = false;
+  }
+}
+$('incident-refresh').onclick = () => incidentPage(0);
+$('incident-prev').onclick = () => incidentPage(Math.max(0, incidentOffset - 10));
+$('incident-next').onclick = () => incidentPage(incidentOffset + 10);

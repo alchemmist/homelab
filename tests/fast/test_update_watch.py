@@ -232,3 +232,107 @@ def test_truncated_release_response_cannot_stop_refresh() -> None:
     assert [call.args[0] for call in fetch.call_args_list] == list("aabbc")
     assert b'socrat_software_update_check_success{app="b"} 0' in state.body
     assert state.body.count(b"} 1\n") == 2
+
+
+def test_warning_review_preserves_raw_critical_and_unknown_instances() -> None:
+    """Keep raw totals independent of dashboard grouping and diagnostic visibility."""
+    render = load_module().actionable_metrics
+
+    def alert(name: str, **labels: str) -> dict[str, dict[str, str]]:
+        return {
+            "labels": {"severity": "warning", "alertname": name, **labels},
+            "status": {"state": "active"},
+        }
+
+    alerts = [
+        alert("KubeNodeNotReady", node="n"),
+        alert("KubeNodeUnreachable", node="n"),
+        alert("SocratWireGuardPeerUnreachable", target="n"),
+        alert("KubeNodeNotReady", node="n", cluster="other"),
+        alert("KubeNodeNotReady"),
+        alert("KubePodNotReady", severity="critical"),
+        alert("NewWarning"),
+        alert("NewWarning"),
+        alert("SocratServiceVllmUnavailable", service_id="vllm"),
+        alert("SocratServiceVllmUnavailable", service_id="vllm"),
+        alert("KubeJobFailed"),
+    ] + [alert("KubePodNotReady") for _ in range(37)]
+    lines = render(alerts).decode().splitlines()
+    assert 'socrat_actionable_alerts{severity="critical"} 1' in lines
+    assert 'socrat_actionable_alerts{severity="warning"} 47' in lines
+    assert "socrat_warning_review_groups 6" in lines
+    assert "socrat_warning_diagnostic_instances 38" in lines
+    assert 'socrat_warning_review_by_area{area="Node"} 2' in lines
+    assert 'socrat_warning_review_by_area{area="Other"} 3' in lines
+    assert b"socrat_warning_review_groups 0\n" in render([])
+
+
+def test_review_grouping_boundaries() -> None:
+    """Group related symptoms only inside the dashboard policy's scope."""
+    key = load_module().warning_key
+    tier = {"namespace": "rabbitmq", "alertname": "RabbitMQDeliveryStale"}
+    assert key(tier, 1) != key(tier, 2)
+    common = {**tier, "rabbitmq_tier": "common"}
+    assert key(common, 1) == key(common, 2)
+    assert key(common, 1) != key({**tier, "rabbitmq_tier": "critical"}, 2)
+    stale = {"alertname": "SocratScheduledJobStale", "namespace": "cattle-monitoring-system"}
+    assert key({**stale, "cronjob": "thanos-cascade"}, 1)[0] == "Thanos"
+    assert key({**stale, "cronjob": "backups"}, 2)[0] == "Other"
+    assert key({"alertname": "KubePodCrashLooping", "uid": "a"}, 1) == key(
+        {"alertname": "SocratContainerRestartsFrequent", "uid": "a"}, 2
+    )
+
+
+def test_aggregate_correlation_requires_independent_complete_evidence() -> None:
+    """Never infer missing sources or reduce alerts without an active local root."""
+    m = load_module()
+    root = "socrat-3"
+    rows = [
+        {"metric": {"observation": kind, "node": node}, "value": [0, str(int(node != root))]}
+        for kind in ("ready", "kubelet")
+        for node in sorted(m.MESH_NODES)
+    ]
+    edges = [
+        {
+            "metric": {"observation": "mesh", "source": source, "target": target},
+            "value": [0, str(int(target != root))],
+        }
+        for source in sorted(m.MESH_NODES - {root})
+        for target in sorted(m.MESH_NODES - {source})
+    ]
+    evidence = m.review_evidence(rows + edges)
+    assert evidence == {"TargetDown": root, "SocratWireGuardMeshProbesIncomplete": root}
+    assert m.review_evidence(rows + edges[1:]) == {"TargetDown": root}
+    assert m.review_evidence(rows[1:] + edges) == {}
+    assert m.review_evidence(rows[:-1]) == {}
+
+    def alert(name, **labels):
+        return {
+            "labels": {
+                "alertname": name,
+                "severity": "warning",
+                "prometheus": m.LOCAL_PROMETHEUS,
+                **labels,
+            },
+            "status": {"state": "active"},
+        }
+
+    alerts = [
+        alert(
+            "TargetDown",
+            job="kubelet",
+            namespace="kube-system",
+            service="kube-prometheus-stack-kubelet",
+        ),
+        alert("SocratWireGuardMeshProbesIncomplete"),
+        alert("TargetDown", job="unrelated"),
+    ]
+    assert b"socrat_warning_review_groups 3\n" in m.actionable_metrics(alerts, evidence)
+    alerts.append(alert("KubeNodeNotReady", node=root))
+    assert b"socrat_warning_review_groups 4\n" in m.actionable_metrics(alerts)
+    result = m.actionable_metrics(alerts, evidence)
+    assert b"socrat_warning_review_groups 2\n" in result
+    assert b"socrat_warning_linked_aggregates 2\n" in result
+    assert b'socrat_actionable_alerts{severity="warning"} 4\n' in result
+    alerts[-1]["status"]["state"] = "suppressed"
+    assert b"socrat_warning_review_groups 3\n" in m.actionable_metrics(alerts, evidence)

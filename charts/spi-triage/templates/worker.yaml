@@ -137,6 +137,9 @@ spec:
             {{- if .Values.queueUI.enabled }}
             - {name: SPI_QUEUE_UI_ENABLED, value: 'true'}
             {{- end }}
+            {{- if .Values.incidentShadow }}
+            - {name: SPI_INCIDENT_SHADOW, value: 'true'}
+            {{- end }}
             - name: SPI_DURABLE_WAIT_ENABLED
               value: {{ .Values.durableWaitEnabled | quote }}
             {{- with .Values.llmRetryModel }}

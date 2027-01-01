@@ -201,7 +201,7 @@ services:
     failure_domains: [pg-common, external-messaging]
     decision_owner: alchemmist
     tier: T2
-    sources: [deploy/argocd/apps/socrat-bot.yaml]
+    sources: [deploy/socrat-bot/values.yaml]
     runbook: docs/socrat-bot/operations.md
     dashboard: services
     requires: [pg-common, dns]

@@ -460,6 +460,7 @@ class Store:
         self.path = str(path)
         self.pg_url = os.environ.get("SPI_POSTGRES_URL")
         self.rabbit_dispatch = rabbit_dispatch
+        self.incident_shadow = os.environ.get("SPI_INCIDENT_SHADOW", "false") == "true"
         if not self.pg_url:
             with closing(sqlite3.connect(self.path)) as c:
                 c.execute("PRAGMA temp_store=MEMORY")
@@ -496,6 +497,12 @@ class Store:
             CREATE INDEX IF NOT EXISTS runnable ON jobs(state,available,lease);
             CREATE INDEX IF NOT EXISTS episode ON jobs(episode);
             """)
+            if self.incident_shadow:
+                if TYPE_CHECKING:
+                    from services.spi.backend.incident_ledger import SCHEMA
+                else:
+                    from incident_ledger import SCHEMA
+                c.executescript(SCHEMA)
         if TYPE_CHECKING:
             from services.spi.backend.durable_wait import WaitOwners
         else:
@@ -797,7 +804,14 @@ class Store:
         """Enqueue a batch of events inside one transaction."""
         now = time.time()
         with self.db(intake=True) as c:
-            return [self._enqueue(c, event, now) for event in events]
+            receipts = [self._enqueue(c, event, now) for event in events]
+            if self.incident_shadow:
+                if TYPE_CHECKING:
+                    from services.spi.backend.incident_ledger import project_batch
+                else:
+                    from incident_ledger import project_batch
+                project_batch(c, events, now)
+            return receipts
 
     def _enqueue(
         self, c: sqlite3.Connection, event: dict[str, object], now: float

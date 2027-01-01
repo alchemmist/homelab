@@ -1,5 +1,6 @@
 """Compile a loopback-only HTTP route fixture, not a public listener or egress grant."""
 
+import tomllib
 from typing import cast
 
 import yaml
@@ -28,27 +29,18 @@ PATHS = [
 
 def render() -> "list[dict[str, object]]":
     """Render the pinned bot chart with reviewed public exposure enabled."""
-    app = cast(
-        "dict[str, object]",
-        yaml.safe_load((ROOT / "deploy/argocd/apps/socrat-bot.yaml").read_text()),
-    )
+    module = tomllib.loads((ROOT / "kosm.toml").read_text())[NS]
     chart = ROOT / "charts/socrat-bot"
-    values = "../../deploy/socrat-bot/values.yaml"
-    source = {
-        "repoURL": "https://github.com/alchemmist/homelab.git",
-        "targetRevision": "main",
-        "path": "charts/socrat-bot",
-        "helm": {
-            "releaseName": NS,
-            "valueFiles": [values],
-            "parameters": [{"name": "publicWeb", "value": "true"}],
-        },
-    }
-    spec = cast("dict[str, object]", app["spec"])
-    if spec["source"] != source or spec["destination"] != {
-        "namespace": NS,
-        "server": "https://kubernetes.default.svc",
-    }:
+    values = ROOT / "deploy/socrat-bot/values.yaml"
+    if (
+        module
+        != {
+            "chart": "charts/socrat-bot",
+            "namespace": NS,
+            "values": "deploy/socrat-bot/values.yaml",
+        }
+        or yaml.safe_load(values.read_text())["publicWeb"] is not True
+    ):
         msg = "unexpected release inputs"
         raise ValueError(msg)
     result = command(
@@ -60,9 +52,7 @@ def render() -> "list[dict[str, object]]":
             "-n",
             NS,
             "-f",
-            str(chart / values),
-            "--set-string",
-            "publicWeb=true",
+            str(values),
         ],
         timeout=15,
     )

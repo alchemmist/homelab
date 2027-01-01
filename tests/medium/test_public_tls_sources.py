@@ -249,7 +249,14 @@ def _release_tls_objects(app: str) -> Iterator[tuple[str, dict[str, object]]]:
             continue
         helm = _map(source.get("helm", {}))
         assert set(helm) <= {"releaseName", "parameters", "valueFiles", "valuesObject"}
-        args = ["helm", "template", cast("str", helm.get("releaseName", app)), str(chart), "-n", ns]
+        args = [
+            "helm",
+            "template",
+            cast("str", helm.get("releaseName", app)),
+            str(chart),
+            "-n",
+            ns,
+        ]
         for file_entry in _objects(helm.get("valueFiles", [])):
             file = _helm_file_arg(sources, repo, ROOT, chart, file_entry)
             args.extend(["-f", str(file)])
@@ -269,7 +276,14 @@ def _release_tls_objects(app: str) -> Iterator[tuple[str, dict[str, object]]]:
 
 def _kosm_tls_objects() -> Iterator[tuple[str, dict[str, object]]]:
     """Independently inspect TLS references on chart-backed Kosm releases."""
-    releases = {"socrat-home", "harbor", "authentik", "rancher", "rancher-public-entry"}
+    releases = {
+        "socrat-bot",
+        "socrat-home",
+        "harbor",
+        "authentik",
+        "rancher",
+        "rancher-public-entry",
+    }
     targets = [
         target
         for target in argocd_targets()[0]
@@ -281,7 +295,13 @@ def _kosm_tls_objects() -> Iterator[tuple[str, dict[str, object]]]:
         assert docs is not None, target["id"]
         for doc in docs:
             if doc["kind"] in {"Ingress", "Certificate"}:
-                yield cast("str", _map(doc["metadata"]).get("namespace", target["namespace"])), doc
+                yield (
+                    cast(
+                        "str",
+                        _map(doc["metadata"]).get("namespace", target["namespace"]),
+                    ),
+                    doc,
+                )
 
 
 def test_reviewed_tls_pins_agree_with_separately_rendered_releases() -> None:
@@ -309,7 +329,6 @@ def test_reviewed_tls_pins_agree_with_separately_rendered_releases() -> None:
         "pr-agent",
         "remark42",
         "schoolbot",
-        "socrat-bot",
         "spi-triage",
         "syncthing",
         "umami",

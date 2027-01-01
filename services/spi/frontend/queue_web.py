@@ -39,6 +39,7 @@ ASSETS = {
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
 ROUTES = {
+    "/api/incidents": "/operator/queue/incidents",
     "/api/cancel-batch": "/operator/queue/cancel-batch",
     "/api/list": "/operator/queue/list",
     "/api/cancel": "/operator/queue/cancel",

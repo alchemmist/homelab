@@ -1305,6 +1305,12 @@ class Handler(BaseHTTPRequestHandler):
             "socrat_spi_oldest_pending_seconds " + str(healthy["oldest_pending_seconds"]),
         ]
         with context.store.read_db() as c:
+            if context.store.incident_shadow:
+                if TYPE_CHECKING:
+                    from services.spi.backend.incident_ledger import metrics
+                else:
+                    from incident_ledger import metrics
+                lines.extend(metrics(c))
             pending = c.execute("SELECT count(*)FROM spi_links WHERE state!='applied'").fetchone()[
                 0
             ]
@@ -1335,6 +1341,7 @@ class Handler(BaseHTTPRequestHandler):
         """Serve the authenticated queue and workflow surfaces."""
         if self.path in (
             "/operator/queue/list",
+            "/operator/queue/incidents",
             "/operator/queue/cancel",
             "/operator/queue/cancel-batch",
         ):
@@ -1398,6 +1405,20 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             data = read_request_body(cast("BodyReaderApi", self))
+            if self.path.endswith("/incidents"):
+                if TYPE_CHECKING:
+                    from services.spi.backend.incident_ledger import summary
+                else:
+                    from incident_ledger import summary
+                if not context.store.incident_shadow:
+                    self.send(HTTP_OK, {"mode": "disabled"})
+                    return
+                if data.keys() - {"offset"}:
+                    raise ValueError("Invalid incident query")
+                with context.store.read_db() as reader:
+                    result = summary(reader, cast("int", data.get("offset", 0)))
+                self.send(HTTP_OK, result)
+                return
             if self.path.endswith("/list"):
                 self.send(HTTP_OK, panel.list(data))
                 return
