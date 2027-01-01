@@ -41,7 +41,10 @@ spec:
       annotations: {checksum/observer: {{ $.Files.Get "files/release_observer.py" | sha256sum }}}
     spec:
       serviceAccountName: release-observer
-      imagePullSecrets: {{ $.Values.imagePullSecrets | toJson }}
+      imagePullSecrets:
+        {{- range $.Values.imagePullSecrets }}
+        - name: {{ . | quote }}
+        {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532

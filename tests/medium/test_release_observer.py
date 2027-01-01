@@ -90,3 +90,43 @@ def test_identity_and_history():
     )
     failed = list(commands(CONFIG, [{**RUN, "conclusion": "failure"}], {}, now))
     assert failed[0]["payload"]["body"]["failure"] == "pipeline"
+
+
+def test_observer_scope():
+    """Use Kubernetes LocalObjectReferences and isolate publisher credentials."""
+    import subprocess
+
+    import yaml
+
+    docs = yaml.safe_load_all(
+        subprocess.check_output(
+            [
+                "helm",
+                "template",
+                "socrat-bot",
+                "charts/socrat-bot",
+                "-n",
+                "socrat-bot",
+                "-f",
+                "deploy/socrat-bot/values.yaml",
+                "--show-only",
+                "templates/release-observer.yaml",
+            ],
+            cwd=ROOT,
+            timeout=30,
+        )
+    )
+    objects = {doc["kind"]: doc for doc in docs if doc}
+    pod = objects["Deployment"]["spec"]["template"]["spec"]
+    assert pod["imagePullSecrets"] == [{"name": "socrat-bot-harbor-pull"}]
+    assert [v["secret"]["secretName"] for v in pod["volumes"] if "secret" in v] == [
+        "socrat-rabbitmq-bot-releases"
+    ]
+    assert objects["Role"]["rules"] == [
+        {
+            "apiGroups": ["apps"],
+            "resources": ["deployments"],
+            "resourceNames": ["socrat-bot"],
+            "verbs": ["get"],
+        }
+    ]
