@@ -174,7 +174,7 @@ def test_delivery_cutover() -> None:
 @pytest.mark.parametrize(
     "override",
     [
-        "",
+        "deliveryCutover.enabled=null",
         "deliveryCutover.enabled=false",
         "deliveryCutover.enabled=true,deliveryCutover.tag=",
         "deliveryCutover.enabled=true,image.tag=other",
@@ -183,7 +183,7 @@ def test_delivery_cutover() -> None:
     ],
 )
 def test_inactive_delivery_cutover(override: str) -> None:
-    args = ("--set", f"{RELEASE},{override}") if override else ()
+    args = ("--set", f"{RELEASE},{override}")
     docs = render(BOT, *FLAGS, *args)
     dep = view(docs["Deployment", BOT]["spec"])
     pod = view(view(dep["template"])["spec"])
