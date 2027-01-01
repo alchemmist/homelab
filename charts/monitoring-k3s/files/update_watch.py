@@ -255,38 +255,48 @@ DIAGNOSTIC_WARNINGS = frozenset(
 )
 
 
-def warning_key(labels: Mapping[str, object], index: int) -> tuple[str, ...] | None:
-    """Group review work, not causes. Keep unknown and incomplete warnings independent."""
-    name = str(labels["alertname"])
-    scope = (str(labels.get("cluster", "")), str(labels.get("prometheus", "")))
-    if name in DIAGNOSTIC_WARNINGS:
-        return None
+def warning_node(name: str, labels: Mapping[str, object]) -> str | None:
+    """Identify the shared node target of node and peer warnings."""
     if name in {
         "KubeNodeNotReady",
         "KubeNodeUnreachable",
         "KubeletInstanceUnreachable",
         "SocratNodeMetricsStale",
     } and labels.get("node"):
-        return ("Node", *scope, str(labels["node"]))
+        return str(labels["node"])
     if name == "SocratWireGuardPeerUnreachable" and labels.get("target"):
-        return ("Node", *scope, str(labels["target"]))
-    if (
-        name.startswith("SocratService")
-        and name.endswith("Unavailable")
-        and labels.get("service_id")
-    ):
-        return ("Service", *scope, name, str(labels["service_id"]))
-    if (
-        name == "RabbitMQDeliveryStale"
-        and labels.get("rabbitmq_tier")
-        and labels.get("namespace")
-    ):
+        return str(labels["target"])
+    return None
+
+
+def warning_key(labels: Mapping[str, object], index: int) -> tuple[str, ...] | None:
+    """Group review work, not causes. Keep unknown and incomplete warnings independent."""
+    name = str(labels["alertname"])
+    scope = (str(labels.get("cluster", "")), str(labels.get("prometheus", "")))
+    if name in DIAGNOSTIC_WARNINGS:
+        return None
+    if name == "RabbitMQDeliveryStale" and labels.get("rabbitmq_tier") and labels.get("namespace"):
         return (
             "Delivery",
             *scope,
             str(labels["namespace"]),
             str(labels["rabbitmq_tier"]),
         )
+    return observation_key(name, labels, scope, index)
+
+
+def observation_key(
+    name: str, labels: Mapping[str, object], scope: tuple[str, str], index: int
+) -> tuple[str, ...]:
+    """Group related observations within a monitoring scope."""
+    if node := warning_node(name, labels):
+        return ("Node", *scope, node)
+    if (
+        name.startswith("SocratService")
+        and name.endswith("Unavailable")
+        and labels.get("service_id")
+    ):
+        return ("Service", *scope, name, str(labels["service_id"]))
     if name in {
         "KubePodCrashLooping",
         "SocratContainerRestartsFrequent",
@@ -294,14 +304,8 @@ def warning_key(labels: Mapping[str, object], index: int) -> tuple[str, ...] | N
         return ("Restarts", *scope, str(labels["uid"]))
     if labels.get("namespace") == "cattle-monitoring-system" and (
         name in {"ThanosCascadeStale", "ThanosCompactorScaledDown"}
-        or (
-            name == "SocratScheduledJobStale"
-            and labels.get("cronjob") == "thanos-cascade"
-        )
-        or (
-            name == "TargetDown"
-            and labels.get("job") == "cattle-monitoring-system/thanos"
-        )
+        or (name == "SocratScheduledJobStale" and labels.get("cronjob") == "thanos-cascade")
+        or (name == "TargetDown" and labels.get("job") == "cattle-monitoring-system/thanos")
     ):
         return ("Thanos", *scope)
     return ("Other", str(index))
