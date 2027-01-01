@@ -114,7 +114,7 @@ def execute(sha: str, scope: str, key: str) -> Report:
         stats = Path("/sys/fs/cgroup") / group / "memory.stat"
         failures = ROOT / (key + ".back.failures")
         count = int(failures.read_text()) if failures.exists() else 0
-        jobs = max(1, 4 >> min(count, 2))
+        jobs = max(1, 8 >> min(count, 3))
         print(f"Backend admission ceiling: {jobs}", flush=True)
         cmd += [
             "--ro-bind",
