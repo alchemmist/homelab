@@ -661,7 +661,16 @@ def test_bot_lanes() -> None:
     ):
         responder = "responder-" + lane
         wishlist = lane == "bot-wishlist"
-        limits = {"queues": 4 if wishlist else 3, "connections": 8}
+        queues = {
+            field(resource, "spec", "name")
+            for (kind, _), resource in resources.items()
+            if kind == "Queue" and field(resource, "spec", "vhost") == lane
+        }
+        expected = {"work", "dead", "results"}
+        if wishlist:
+            expected.add("retry.30s")
+        assert queues == expected
+        limits = {"queues": len(queues), "connections": 8}
         assert field(resources["Vhost", lane], "spec", "limits") == limits
         if wishlist:
             retry = lane + "-retry.30s"
