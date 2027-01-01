@@ -76,6 +76,7 @@ def transition(
     now: float,
     decision: Decision,
 ) -> tuple[str | None, int, str]:
+    """Apply one episode transition and return its ledger outcome."""
     episode = event["episode"]
     member = c.execute(
         "SELECT incident_id,resolved FROM shadow_members WHERE episode=?", (episode,)
@@ -94,7 +95,10 @@ def transition(
         ).fetchone()
         state = "open" if remaining else "recovering"
         c.execute(
-            "UPDATE shadow_incidents SET state=?,revision=revision+1,observed=? WHERE incident_id=?",
+            (
+                "UPDATE shadow_incidents SET state=?,revision=revision+1,"
+                "observed=? WHERE incident_id=?"
+            ),
             (state, now, incident_id),
         )
         revision = c.execute(
@@ -120,7 +124,11 @@ def transition(
         if not re.fullmatch("[a-zA-Z_:][a-zA-Z0-9_:]{0,127}", name):
             name = "Unclassified"
         c.execute(
-            "INSERT INTO shadow_incidents(incident_id,scope,priority,reason,policy,name,revision,state,started,observed) VALUES(?,?,?,?,?,?,1,'open',?,?)",
+            (
+                "INSERT INTO shadow_incidents(incident_id,scope,priority,reason,"
+                "policy,name,revision,state,started,observed) VALUES(?,?,?,?,?,?,1,"
+                "'open',?,?)"
+            ),
             (
                 incident_id,
                 scope,
@@ -186,14 +194,17 @@ def project_batch(c: sqlite3.Connection, events: list[dict[str, object]], now: f
 def summary(c: sqlite3.Connection, offset: int = 0) -> dict[str, object]:
     """Bound the operator DTO. Never return event payloads, recipient IDs or label maps."""
     if type(offset) is not int or not 0 <= offset <= MAX_OFFSET:
-        raise ValueError("Invalid incident offset")
+        msg = "Invalid incident offset"
+        raise ValueError(msg)
     rows = c.execute(
         """SELECT i.incident_id,i.name,i.revision,i.priority,i.reason,i.state,i.started,i.policy,
-        (SELECT count(*) FROM shadow_members m WHERE m.incident_id=i.incident_id AND m.resolved=0) AS members,
+        (SELECT count(*) FROM shadow_members m WHERE m.incident_id=i.incident_id
+        AND m.resolved=0) AS members,
         (SELECT max(observed) FROM shadow_members m WHERE m.incident_id=i.incident_id) AS last_seen
         FROM shadow_incidents i WHERE i.state!='resolved'
         ORDER BY CASE WHEN i.state='open' THEN 0 ELSE 1 END,
-        CASE i.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'review' THEN 2 WHEN 'P2' THEN 3 WHEN 'P3' THEN 4 ELSE 5 END,
+        CASE i.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'review' THEN 2
+        WHEN 'P2' THEN 3 WHEN 'P3' THEN 4 ELSE 5 END,
         i.started DESC,i.incident_id LIMIT ? OFFSET ?""",
         (PAGE_SIZE + 1, offset),
     ).fetchall()
@@ -208,6 +219,7 @@ def summary(c: sqlite3.Connection, offset: int = 0) -> dict[str, object]:
 
 
 def metrics(c: sqlite3.Connection) -> list[str]:
+    """Expose aggregate incident counts by state and priority."""
     counts = {
         (row["state"], row["priority"]): row["n"]
         for row in c.execute(
@@ -215,7 +227,10 @@ def metrics(c: sqlite3.Connection) -> list[str]:
         ).fetchall()
     }
     lines = [
-        f'socrat_spi_shadow_incidents{{priority="{priority}",state="{state}"}} {counts.get((state, priority), 0)}'
+        (
+            f'socrat_spi_shadow_incidents{{priority="{priority}",'
+            f'state="{state}"}} {counts.get((state, priority), 0)}'
+        )
         for state in ("open", "recovering")
         for priority in PRIORITIES
     ]

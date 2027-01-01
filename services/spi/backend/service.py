@@ -1391,6 +1391,22 @@ class Handler(BaseHTTPRequestHandler):
             raise Failure(msg)
         return opted
 
+    def send_incidents(self, context: WorkerContext, data: dict[str, object]) -> None:
+        """Serve the authorized read-only incident query."""
+        if TYPE_CHECKING:
+            from services.spi.backend.incident_ledger import summary
+        else:
+            from incident_ledger import summary
+        if not context.store.incident_shadow:
+            self.send(HTTP_OK, {"mode": "disabled"})
+            return
+        if data.keys() - {"offset"}:
+            msg = "Invalid incident query"
+            raise ValueError(msg)
+        with context.store.read_db() as reader:
+            result = summary(reader, cast("int", data.get("offset", 0)))
+        self.send(HTTP_OK, result)
+
     def post_queue_admin(self) -> None:
         """Serve the token-gated queue administration endpoints."""
         context = self.context_of()
@@ -1406,18 +1422,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             data = read_request_body(cast("BodyReaderApi", self))
             if self.path.endswith("/incidents"):
-                if TYPE_CHECKING:
-                    from services.spi.backend.incident_ledger import summary
-                else:
-                    from incident_ledger import summary
-                if not context.store.incident_shadow:
-                    self.send(HTTP_OK, {"mode": "disabled"})
-                    return
-                if data.keys() - {"offset"}:
-                    raise ValueError("Invalid incident query")
-                with context.store.read_db() as reader:
-                    result = summary(reader, cast("int", data.get("offset", 0)))
-                self.send(HTTP_OK, result)
+                self.send_incidents(context, data)
                 return
             if self.path.endswith("/list"):
                 self.send(HTTP_OK, panel.list(data))

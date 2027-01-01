@@ -2,7 +2,7 @@
 
 The active n8n workflow `Monori mutation sweep · #851` (`9aULQcz09GNQyryp`) calls the authenticated `/mutation/tick` of the OpenHands release bridge every five minutes. It opens a single slot at 01:00 Moscow time. It does not enqueue missed days. Only the body marker on [issue 851](https://github.com/alchemmist/monori/issues/851) controls work; keep this issue open and do not manually change the marker. Never use a comment as an agent prompt. This does not disable Monori's separate GitHub Actions checks.
 
-The `socrat-1` user timer polls the public journal after each previous service exits. A file lock also excludes a manual overlap. In `sweep`, both checkouts use the recorded SHA. The stages run under bubblewrap with a separate home and no writer or GitHub token. The service is limited to six CPU equivalents, 3 GiB, no swap and low scheduling priority. There is no 24-hour timeout. Reporting runs use a zero exit threshold so below-target findings still get published; the project gate remains 85%. Check `systemctl --user status monori-mutation.service`, private `~/mutation-851/stage.log`, and the timestamp, stage and byte counter in `heartbeat.json` for progress. A missing heartbeat for an hour fails the controller check; compare progress over time before diagnosing a hang. A failed stage restarts from that stage, not the last individual mutant. A failed publication reuses the saved result. Three consecutive execution failures back off for two hours so the heartbeat alarm can surface the problem.
+The `socrat-1` user timer polls the public journal after each previous service exits. A file lock also excludes a manual overlap. In `sweep`, both checkouts use the recorded SHA. The stages run under bubblewrap with a separate home and no writer or GitHub token. The service is limited to eight CPU equivalents, 3 GiB, no swap and low scheduling priority. There is no 24-hour timeout. Reporting runs use a zero exit threshold so below-target findings still get published; the project gate remains 85%. Check `systemctl --user status monori-mutation.service`, private `~/mutation-851/stage.log`, and the timestamp, stage and byte counter in `heartbeat.json` for progress. A missing heartbeat for an hour fails the controller check; compare progress over time before diagnosing a hang. A failed stage restarts from that stage, not the last individual mutant. A failed publication reuses the saved result. Three consecutive execution failures back off for two hours so the heartbeat alarm can surface the problem.
 
 The uploader pod holds the dedicated `mutation-writer` Secret. It listens only on the private local volume socket. No public PUT route is needed. `provision.py --apply` is a one-time operator step using the reviewed RustFS port-forward and mc binary. It refuses to modify an existing identity. Pass the private JSON file as Secret key `writer` by stdin only. Use `public/monori/mutation/<date>-<sha>/` for `front` and `back` HTML and JSON. Only publish source-free summaries and finding coordinates. Read back the public bytes before recording completion. The host ledger expires those keys after 30 days; preserve `*.done` receipts. Do not remove the Retain volume.
 
@@ -14,12 +14,14 @@ Run `python3 -m unittest discover -s scripts/n8n/mutation` for offline transport
 
 ## Backend concurrency on socrat-1
 
-Install `admission.py` beside `worker.py` and update `stage.sh` and `monori-mutation.service` between runs under the worker lock. Reload the user manager without restarting the timer. The CPU quota is a ceiling, not a reservation. The self-hosted frontend stays serial. Backend attempts use at most four, two, then one child after consecutive stage failures. No automatic increase to six children.
+Install `admission.py` beside `worker.py` and update `stage.sh` and `monori-mutation.service` between runs under the worker lock. Reload the user manager without restarting the timer. The CPU quota is a ceiling, not a reservation. The self-hosted frontend stays serial. Backend attempts use at most eight, four, two, then one child after consecutive stage failures.
 
 The disposable virtualenv uses an admission wrapper at the mutmut CLI entry point. The repository launcher, timeout handling, test selection and verdicts are unchanged. Only the service's `memory.stat` is bound read-only in addition to the wrapper. Before each submission the gate checks host MemAvailable and the service's anonymous + kernel + shared memory. The following limits apply in MiB, first match wins:
 
 | Host available at least | Service working set below | Target children |
 |---:|---:|---:|
+|4096|1450|8|
+|3584|1575|6|
 |3072|1700|4|
 |2304|2000|2|
 |1536|2300|1|

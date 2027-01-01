@@ -1,15 +1,15 @@
 {
   "cluster": "postgres/pg-common",
-  "predecessor": "98a80e3f04d27d0f47c8087377ed97d34176bda0",
-  "candidate": "a017474a197e714d182187d79630e3f3d009cdc8",
-  "archive_digest": "sha256:cc772d3e630cfb4f01136858b133fcc2b3b849e98bc85ecf654eabd438b89a92",
+  "predecessor": "a017474a197e714d182187d79630e3f3d009cdc8",
+  "candidate": "1e5f68c5f050fc3aeea93198daab08a20135d939",
+  "archive_digest": "sha256:471c051829bf57919929f953daecd8c2959ec7041f3b95395d207cc540978c92",
   "operator": "Release agent under explicit repository owner authorization",
   "sync_owner": "production",
   "two_version_rw": true,
   "sync_handoff": true,
   "predecessor_healthy": true,
   "commission_prestable": false,
-  "reviewed_utc": "2026-12-31T22:41:39.633940+00:00",
-  "expires_utc": "2027-01-01T02:41:39.633940+00:00",
-  "compatibility_report": "Run 53046986249, archive 18364761236. Tree-identical predecessor 278beb53 verified. Isolated locked source rehearsal 0049 to 0049: lock timeout, repeat, DDL rollback, downgrade rejection, overlapping ledger writes and predecessor restart passed. Logical backup restored offline. Reconciled in 53031974116. Matched SSO policy, isolated issuer, Prestable sync disabled and lease UPDATE denied. Production synced and healthy, single sync replica."
+  "reviewed_utc": "2027-01-01T17:10:41.584613+00:00",
+  "expires_utc": "2027-01-01T21:10:41.584613+00:00",
+  "compatibility_report": "Run 53167454961, archive 18413424005. Exact predecessor and candidate; isolated PostgreSQL rehearsal 0049 to 0051 with Homelab 9627671a6: lock timeout, repeat upgrade, DDL rollback, downgrade rejection, overlapping writes and restarted predecessor passed. Confirmed production revision, three live image pins, Synced/Healthy and one production sync replica. Matched SSO policy, isolated Prestable issuer, read-only connections and disabled Prestable sync scheduling/background."
 }

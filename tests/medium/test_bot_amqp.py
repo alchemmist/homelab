@@ -56,9 +56,11 @@ def test_responder_projection_and_private_routes() -> None:
     main, probe = map(view, entries(pod["containers"]))
     assert main["name"] == BOT and view(main["securityContext"])["runAsNonRoot"]
     assert {"name": "BOT_AMQP_CHANNELS", "value": "bot-spi"} in entries(main["env"])
-    assert {"name": "bot-spi", "mountPath": "/run/bot-amqp/bot-spi", "readOnly": True} in entries(
-        main["volumeMounts"]
-    )
+    assert {
+        "name": "bot-spi",
+        "mountPath": "/run/bot-amqp/bot-spi",
+        "readOnly": True,
+    } in entries(main["volumeMounts"])
     assert "bot-spi" not in str(probe)
     (volume,) = [v for v in map(view, entries(pod["volumes"])) if v["name"] == "bot-spi"]
     keys = ["HOST", "PORT", "USERNAME", "PASSWORD", "VHOST", "CA_SHA256"]
@@ -149,16 +151,42 @@ def test_enabled_channel_alerts(tmp_path: Path) -> None:
     subprocess.run(["promtool", "test", "rules", "test.yaml"], cwd=tmp_path, timeout=30, check=True)
 
 
+TAG = "6c886e9698592bfa25ed923178f900a407c5e18d"
+DIGEST = "sha256:2a19cc7bf210ad1cf33306fc7c42cb5892286557cf3e506820d9036369ea0aee"
+RELEASE = f"image.tag={TAG},image.digest={DIGEST}"
+
+
 def test_delivery_cutover() -> None:
-    tag = "6c886e9698592bfa25ed923178f900a407c5e18d"
-    docs = render(BOT, *FLAGS, "--set-string", f"image.tag={tag}")
+    docs = render(BOT, *FLAGS, "--set", f"{RELEASE},deliveryCutover.enabled=true")
     dep = view(docs["Deployment", BOT]["spec"])
     assert dep["strategy"] == {"type": "Recreate"}
     pod = view(view(dep["template"])["spec"])
     assert pod["terminationGracePeriodSeconds"] == 45
     (init,) = map(view, entries(pod["initContainers"]))
     main, _ = map(view, entries(pod["containers"]))
-    assert init["image"] == main["image"]
+    expected = f"harbor.socrat.alchemmist.xyz/homelab/socrat-bot@{DIGEST}"
+    assert init["image"] == main["image"] == expected
     assert [view(item)["name"] for item in entries(init["env"])] == ["DATABASE_URL"]
     assert {"name": "BOT_TELEGRAM_DELIVERY", "value": '{"global_ms":334}'} in entries(main["env"])
     assert view(view(main["readinessProbe"])["httpGet"])["path"] == "/internal/readyz"
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        "deliveryCutover.enabled=null",
+        "deliveryCutover.enabled=false",
+        "deliveryCutover.enabled=true,deliveryCutover.tag=",
+        "deliveryCutover.enabled=true,image.tag=other",
+        "deliveryCutover.enabled=true,image.digest=sha256:other",
+        "deliveryCutover.enabled=true,image.digest=",
+    ],
+)
+def test_inactive_delivery_cutover(override: str) -> None:
+    args = ("--set", f"{RELEASE},{override}")
+    docs = render(BOT, *FLAGS, *args)
+    dep = view(docs["Deployment", BOT]["spec"])
+    pod = view(view(dep["template"])["spec"])
+    assert "initContainers" not in pod
+    main = view(entries(pod["containers"])[0])
+    assert view(view(main["readinessProbe"])["httpGet"])["path"] == "/healthz"
