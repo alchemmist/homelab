@@ -7,7 +7,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 4,
+  "version": 5,
   "refresh": "30s",
   "time": {
     "from": "now-3h",
@@ -102,7 +102,7 @@
     },
     {
       "id": 4,
-      "title": "Warnings",
+      "title": "Warnings to review",
       "type": "stat",
       "gridPos": {
         "x": 6,
@@ -110,7 +110,7 @@
         "w": 6,
         "h": 4
       },
-      "description": "Active warning alert instances in Alertmanager, excluding silenced and inhibited instances. Missing data is not zero. Click to open Grafana rules, which also include suppressed alerts. The rule list shows current state, even when the dashboard displays a historical period.",
+      "description": "Active warning review groups, not incident or notification counts. Node and peer signals share a target; service probes, delivery tiers, restarts and Thanos are grouped. Pod readiness, rollout, failed Job and software update signals remain in raw warnings. Unclassified warnings count individually. Missing data is not zero.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -118,7 +118,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max(socrat_actionable_alerts{severity=\"warning\"} and on(job,instance) (up{job=\"socrat-actionable-alerts\"} == 1))",
+          "expr": "max(socrat_warning_review_groups and on(job,instance) (up{job=\"socrat-actionable-alerts\"} == 1))",
           "instant": true,
           "format": "time_series"
         }
@@ -145,7 +145,7 @@
           },
           "links": [
             {
-              "title": "View alerts",
+              "title": "All firing warnings, including diagnostics and suppressed rules",
               "url": "/alerting/list?search=state%3Afiring%20label%3Aseverity%3Dwarning",
               "targetBlank": false
             }
@@ -317,6 +317,154 @@
       }
     },
     {
+      "id": 401,
+      "title": "Review groups by area",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 18,
+        "h": 3
+      },
+      "description": "Active warning review groups, not incident or notification counts. Node and peer signals share a target; service probes, delivery tiers, restarts and Thanos are grouped. Pod readiness, rollout, failed Job and software update signals remain in raw warnings. Unclassified warnings count individually. Missing data is not zero.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (area) (socrat_warning_review_by_area and on(job,instance) (up{job=\"socrat-actionable-alerts\"} == 1))",
+          "instant": true,
+          "format": "time_series",
+          "legendFormat": "{{area}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "#26783D"
+              },
+              {
+                "value": 1,
+                "color": "#A85D08"
+              }
+            ]
+          },
+          "links": [
+            {
+              "title": "View alerts",
+              "url": "/alerting/list?search=state%3Afiring%20label%3Aseverity%3Dwarning",
+              "targetBlank": false
+            }
+          ],
+          "noValue": "No telemetry"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "text": {
+          "valueSize": 26,
+          "titleSize": 13
+        },
+        "orientation": "horizontal",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 400,
+      "title": "Raw warnings",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 5,
+        "w": 6,
+        "h": 3
+      },
+      "description": "Active warning alert instances in Alertmanager, excluding silenced and inhibited instances. Missing data is not zero. Click to open Grafana rules, which also include suppressed alerts. The rule list shows current state, even when the dashboard displays a historical period.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(socrat_actionable_alerts{severity=\"warning\"} and on(job,instance) (up{job=\"socrat-actionable-alerts\"} == 1))",
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "#26783D"
+              },
+              {
+                "value": 1,
+                "color": "#A85D08"
+              }
+            ]
+          },
+          "links": [
+            {
+              "title": "View alerts",
+              "url": "/alerting/list?search=state%3Afiring%20label%3Aseverity%3Dwarning",
+              "targetBlank": false
+            }
+          ],
+          "noValue": "No telemetry"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "text": {
+          "valueSize": 26
+        },
+        "orientation": "horizontal",
+        "wideLayout": true
+      }
+    },
+    {
       "id": 26,
       "title": "Cluster resource capacity",
       "type": "row",
@@ -324,7 +472,7 @@
       "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 5,
+        "y": 8,
         "w": 24,
         "h": 1
       }
@@ -340,7 +488,7 @@
       "type": "gauge",
       "gridPos": {
         "x": 0,
-        "y": 6,
+        "y": 9,
         "w": 8,
         "h": 5
       },
@@ -499,7 +647,7 @@
       "type": "gauge",
       "gridPos": {
         "x": 8,
-        "y": 6,
+        "y": 9,
         "w": 8,
         "h": 5
       },
@@ -656,7 +804,7 @@
       "type": "gauge",
       "gridPos": {
         "x": 16,
-        "y": 6,
+        "y": 9,
         "w": 8,
         "h": 5
       },
@@ -809,7 +957,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 11,
+        "y": 14,
         "w": 24,
         "h": 1
       },
@@ -821,7 +969,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 15,
         "w": 8,
         "h": 8
       },
@@ -888,7 +1036,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 8,
-        "y": 12,
+        "y": 15,
         "w": 8,
         "h": 8
       },
@@ -953,7 +1101,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 16,
-        "y": 12,
+        "y": 15,
         "w": 8,
         "h": 8
       },
@@ -1012,7 +1160,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 23,
         "w": 24,
         "h": 1
       },
@@ -1029,7 +1177,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 21,
+        "y": 24,
         "w": 4,
         "h": 1
       },
@@ -1128,7 +1276,7 @@
       },
       "gridPos": {
         "x": 4,
-        "y": 21,
+        "y": 24,
         "w": 4,
         "h": 1
       },
@@ -1227,7 +1375,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 21,
+        "y": 24,
         "w": 4,
         "h": 1
       },
@@ -1326,7 +1474,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 21,
+        "y": 24,
         "w": 4,
         "h": 1
       },
@@ -1425,7 +1573,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 21,
+        "y": 24,
         "w": 4,
         "h": 1
       },
@@ -1524,7 +1672,7 @@
       },
       "gridPos": {
         "x": 20,
-        "y": 21,
+        "y": 24,
         "w": 4,
         "h": 1
       },
@@ -1623,7 +1771,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 22,
+        "y": 25,
         "w": 4,
         "h": 1
       },
@@ -1722,7 +1870,7 @@
       },
       "gridPos": {
         "x": 4,
-        "y": 22,
+        "y": 25,
         "w": 4,
         "h": 1
       },
@@ -1821,7 +1969,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 22,
+        "y": 25,
         "w": 4,
         "h": 1
       },
@@ -1920,7 +2068,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 22,
+        "y": 25,
         "w": 4,
         "h": 1
       },
@@ -2019,7 +2167,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 22,
+        "y": 25,
         "w": 4,
         "h": 1
       },
@@ -2118,7 +2266,7 @@
       },
       "gridPos": {
         "x": 20,
-        "y": 22,
+        "y": 25,
         "w": 4,
         "h": 1
       },
@@ -2217,7 +2365,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 23,
+        "y": 26,
         "w": 4,
         "h": 1
       },
@@ -2316,7 +2464,7 @@
       },
       "gridPos": {
         "x": 4,
-        "y": 23,
+        "y": 26,
         "w": 4,
         "h": 1
       },
@@ -2415,7 +2563,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 23,
+        "y": 26,
         "w": 4,
         "h": 1
       },
@@ -2514,7 +2662,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 23,
+        "y": 26,
         "w": 4,
         "h": 1
       },
@@ -2613,7 +2761,7 @@
       },
       "gridPos": {
         "x": 20,
-        "y": 23,
+        "y": 26,
         "w": 4,
         "h": 1
       },
@@ -2712,7 +2860,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 27,
         "w": 4,
         "h": 1
       },
@@ -2811,7 +2959,7 @@
       },
       "gridPos": {
         "x": 4,
-        "y": 24,
+        "y": 27,
         "w": 4,
         "h": 1
       },
@@ -2910,7 +3058,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 24,
+        "y": 27,
         "w": 4,
         "h": 1
       },
@@ -3009,7 +3157,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 24,
+        "y": 27,
         "w": 4,
         "h": 1
       },
@@ -3108,7 +3256,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 24,
+        "y": 27,
         "w": 4,
         "h": 1
       },
@@ -3207,7 +3355,7 @@
       },
       "gridPos": {
         "x": 20,
-        "y": 24,
+        "y": 27,
         "w": 4,
         "h": 1
       },
@@ -3306,7 +3454,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 25,
+        "y": 28,
         "w": 4,
         "h": 1
       },
@@ -3405,7 +3553,7 @@
       },
       "gridPos": {
         "x": 4,
-        "y": 25,
+        "y": 28,
         "w": 4,
         "h": 1
       },
@@ -3504,7 +3652,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 25,
+        "y": 28,
         "w": 4,
         "h": 1
       },
@@ -3603,7 +3751,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 25,
+        "y": 28,
         "w": 4,
         "h": 1
       },
@@ -3702,7 +3850,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 25,
+        "y": 28,
         "w": 4,
         "h": 1
       },
@@ -3801,7 +3949,7 @@
       },
       "gridPos": {
         "x": 20,
-        "y": 25,
+        "y": 28,
         "w": 4,
         "h": 1
       },
@@ -3900,7 +4048,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 26,
+        "y": 29,
         "w": 4,
         "h": 1
       },
@@ -3995,7 +4143,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 30,
         "w": 24,
         "h": 1
       },
@@ -4007,7 +4155,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 31,
         "w": 8,
         "h": 7
       },
@@ -4069,7 +4217,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 8,
-        "y": 28,
+        "y": 31,
         "w": 8,
         "h": 7
       },
@@ -4131,7 +4279,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 16,
-        "y": 28,
+        "y": 31,
         "w": 8,
         "h": 7
       },
@@ -4189,7 +4337,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 35,
+        "y": 38,
         "w": 24,
         "h": 1
       },
@@ -4201,7 +4349,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 36,
+        "y": 39,
         "w": 12,
         "h": 8
       },
@@ -4269,7 +4417,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 12,
-        "y": 36,
+        "y": 39,
         "w": 12,
         "h": 8
       },
@@ -4328,7 +4476,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 44,
+        "y": 47,
         "w": 24,
         "h": 1
       },
@@ -4340,7 +4488,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 45,
+        "y": 48,
         "w": 12,
         "h": 8
       },
@@ -4482,7 +4630,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 12,
-        "y": 45,
+        "y": 48,
         "w": 12,
         "h": 8
       },
