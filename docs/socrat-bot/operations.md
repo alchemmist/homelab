@@ -7,14 +7,16 @@
 > Older OFF/pending/push-blocked checkpoints below do not supersede that receipt.
 > This wiki refresh sends no messages, retries no jobs and changes no workflow.
 
-Release contract matches [cluster-deploy.md](../platform/delivery/cluster-deploy.md): the image lives in Harbor, the version lives in Git, and Argo CD syncs on its own. CI does not call `helm upgrade` and does not write Helm parameters.
+Kosm applies the locked Helm render directly. Do not run `helm upgrade` or create an Argo CD Application for the bot.
+
+To release or roll back, set `image.tag` and `image.digest` in `deploy/socrat-bot/values.yaml` to the reviewed Harbor build. Run `kosm render --runtime-overlay deploy/kosm-active` and repeat with `--check`. Review the lock for unrelated changes before committing both files. Verify the platform Job and all three Deployments in `socrat-bot` after reconciliation.
 
 ## Layers
 
 Three layers. Secrets do not go through Git.
 
 1. **Bot repository** `alchemmist/socrat-bot` builds one image, `harbor.socrat.alchemmist.xyz/homelab/socrat-bot`. The chart runs one process, `python -m socrat_bot`. Version checks are Prometheus alerts, not bot-side upgrades. The Telegram token, Postgres password, and `INTERNAL_TOKEN` live only in the cluster Secret `socrat-bot-env`. The chart does not render that Secret.
-2. **Homelab** holds the chart, values, and Application. `deploy-to-socrat` changes only root `image.tag` and `image.digest`. Postgres stays under `postgres.image` (`postgres:17`).
+2. **Homelab** holds the chart, production values and locked release.
 3. **n8n** receives the Alertmanager webhook and calls internal `POST /v1/messages`. The bot token is not stored in Grafana. `X-Internal-Token` is the n8n credential `Socrat bot internal`.
 
 ## Addresses
@@ -29,13 +31,13 @@ Three layers. Secrets do not go through Git.
 | --- | --- |
 | Chart | `charts/socrat-bot` |
 | Release values | `deploy/socrat-bot/values.yaml` |
-| Application | `deploy/argocd/apps/socrat-bot.yaml` |
+| Kosm module | `[socrat-bot]` in `kosm.toml` |
 | Alertmanager receiver | `deploy/platform/kube-prometheus-stack/values.yaml` |
 | Workflow | `docs/n8n/socrat-bot/workflow.json` |
 | Import notes | `docs/n8n/socrat-bot/setup.md` |
 | Version alerts | `charts/monitoring-k3s` `updateWatch`, rule `SocratSoftwareUpdateAvailable` |
 
-Application: project `default`, namespace `socrat-bot`, `parameters: []`, `prune: false`, `selfHeal: true`. Pull secret `socrat-bot-harbor-pull` is created by the operator.
+Namespace: `socrat-bot`. Pull secret `socrat-bot-harbor-pull` is created by the operator.
 
 ## What the bot is not
 
