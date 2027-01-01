@@ -1,17 +1,17 @@
 {
   "cluster": "postgres/pg-common",
   "predecessor": "a017474a197e714d182187d79630e3f3d009cdc8",
-  "candidate": "68f343cd3c035a3824208e30657299a91a139bce",
-  "archive_digest": "sha256:cdf34fdae6ee197710e738b0795c00303075ab636d784715ed72dafd3c50bdaa",
-  "operator": "Release agent under explicit repository owner authorization",
+  "candidate": "92eecd1f940c1d238c2ee58016a1b371fde9f3ca",
+  "archive_digest": "sha256:d0063bb733843bdb055fc54737bd50b299a8513d3c71fa05f6d759d66ba7458a",
+  "operator": "Release agent under repository owner authorization",
   "sync_owner": "production",
   "two_version_rw": true,
   "sync_handoff": true,
   "predecessor_healthy": true,
   "commission_prestable": false,
-  "reviewed_utc": "2027-01-01T18:09:33.930563+00:00",
-  "expires_utc": "2027-01-01T22:09:33.930563+00:00",
-  "compatibility_report": "Run 53174396471, archive 18416331719. Exact predecessor and candidate; isolated PostgreSQL rehearsal 0049 to 0051 with Homelab 258d0bb79: lock timeout, repeat upgrade, DDL rollback, downgrade rejection, overlapping writes and restarted predecessor passed. Confirmed production revision, three live image pins, Synced/Healthy and one production sync replica. Matched SSO policy, isolated Prestable issuer, read-only connections and disabled Prestable sync scheduling/background. Live read-only catalog 0051 with push_devices, push_outbox and financial_create_receipts; confirmed original PreSync, reconcile lease 53167454961 and identical server/postgres tree. No repeat migration.",
+  "reviewed_utc": "2027-01-01T22:23:25.862804+00:00",
+  "expires_utc": "2027-01-02T02:23:25.862804+00:00",
+  "compatibility_report": "Run 53206072765, images-53206072765-1 artifact 18429267577. Locked two-version rehearsal of a017474a and 92eecd1f on isolated PostgreSQL passed 0049 to 0051, repeated upgrade, lock timeout, DDL rollback, downgrade rejection, overlapping writes and predecessor restart. Production read-only catalog: 0051, push_devices, push_outbox, financial_create_receipts. Rechecked Argo PreSync commit and digest, reconciled lease 53167454961, identical server/postgres tree, healthy predecessor pins in both stages, one production sync replica, separate Prestable issuer with read-only connections and disabled background sync and schedules. Reuse the applied hook; no new schema request.",
   "applied_schema": {
     "request": {
       "base": "a017474a197e714d182187d79630e3f3d009cdc8",
