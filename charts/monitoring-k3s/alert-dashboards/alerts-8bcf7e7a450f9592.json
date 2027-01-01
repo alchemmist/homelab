@@ -4106,7 +4106,7 @@
       "targets": [
         {
           "refId": "1",
-          "expr": "probe_success{job=\"service-probes\",service_id=\"vllm\"}",
+          "expr": "socrat:muse_probe_success:effective",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -4164,7 +4164,7 @@
       "targets": [
         {
           "refId": "1",
-          "expr": "probe_success{job=\"service-probes\",service_id=\"vllm\"} == 0",
+          "expr": "socrat:muse_probe_success:effective == 0",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
