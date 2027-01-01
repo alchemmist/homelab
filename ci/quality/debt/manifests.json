@@ -1889,36 +1889,6 @@
       "rule": "schema-unavailable"
     },
     {
-      "id": "cef2d9bcab387527cb6b39b7749fcfa1880472ab89f87fecd520f467810be1c8.1",
-      "path": "deploy/argocd/apps/socrat-bot.yaml",
-      "rule": "kube-linter-host-network"
-    },
-    {
-      "id": "c15aad6835c2de05539886336dff2098d900dfae5a368ec589ce818cd8bfdd8a.1",
-      "path": "deploy/argocd/apps/socrat-bot.yaml",
-      "rule": "kube-linter-no-read-only-root-fs"
-    },
-    {
-      "id": "04efdf39a22a7254f2beb5b950518f9664f39225b529ad803073ee62ed8b7cfb.1",
-      "path": "deploy/argocd/apps/socrat-bot.yaml",
-      "rule": "kube-linter-run-as-non-root"
-    },
-    {
-      "id": "e31ed41f273c2c747f9edf68c836c8566d830ed7e9592e9c0a13d2ad3fb42562.1",
-      "path": "deploy/argocd/apps/socrat-bot.yaml",
-      "rule": "kube-linter-no-read-only-root-fs"
-    },
-    {
-      "id": "de76f4c0ad9e0c06d074ce2477abbb3802b584645c02a0011d9ff038d7da8de0.1",
-      "path": "deploy/argocd/apps/socrat-bot.yaml",
-      "rule": "kube-linter-run-as-non-root"
-    },
-    {
-      "id": "da3bb4cb49bf1fc161b4a538d1089b2c70612b670e865163bbebf1f62a693e09.1",
-      "path": "deploy/argocd/apps/socrat-bot.yaml",
-      "rule": "image-digest"
-    },
-    {
       "id": "ab80504247f9c6cfe651f701f7c6acce0ade2c877acb68a98c728091a254f34d.1",
       "path": "deploy/argocd/apps/spi-triage.yaml",
       "rule": "kube-linter-no-read-only-root-fs"
