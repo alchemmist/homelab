@@ -21,7 +21,7 @@ def test_forum_destinations() -> None:
                 "charts/socrat-bot",
                 "-f",
                 "deploy/socrat-bot/values.yaml",
-                *([] if mode == "mixed" else ["--set", f"forum.mode={mode}"]),
+                *([] if mode == "forum" else ["--set", f"forum.mode={mode}"]),
             ],
             cwd=ROOT,
             check=True,
@@ -50,13 +50,22 @@ def test_forum_destinations() -> None:
         assert config.get("exclude_dm", []) == ([42] if mode == "mixed" else [])
         topics = config["destinations"]
         assert all(t["chat_id"] == -1001234567890 for t in topics.values())
-        assert len({t["message_thread_id"] for t in topics.values()}) == len(topics) == 6
+        assert len({t["message_thread_id"] for t in topics.values()}) == len(topics) == 7
+        assert {k: v["message_thread_id"] for k, v in topics.items()} == {
+            "alerts.asap": 6,
+            "infra.events": 12,
+            "gpu.events": 37,
+            "cluster.operations": 13,
+            "cluster.reports": 9,
+            "socrat.news": 14,
+            "releases.events": 4,
+        }
         if mode == "dm":
             assert "rules" not in config and "default" not in config
             continue
         assert config["default"] == ["infra.events"]
         assert config["rules"][0] == {
-            "labels": {"severity": "critical"},
+            "labels": {"urgency": "immediate", "impact_confirmed": "true"},
             "targets": ["alerts.asap"],
         }
         assert all(set(r["targets"]) <= topics.keys() for r in config["rules"])
