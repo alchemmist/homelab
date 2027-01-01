@@ -242,13 +242,84 @@ class State:
             self.body = body
 
 
+DIAGNOSTIC_WARNINGS = frozenset(
+    {
+        "KubePodNotReady",
+        "KubeJobFailed",
+        "KubeDeploymentReplicasMismatch",
+        "KubeDeploymentRolloutStuck",
+        "KubeDaemonSetRolloutStuck",
+        "KubeDaemonSetMisScheduled",
+        "SocratSoftwareUpdateAvailable",
+    }
+)
+
+
+def warning_node(name: str, labels: Mapping[str, object]) -> str | None:
+    """Identify the shared node target of node and peer warnings."""
+    if name in {
+        "KubeNodeNotReady",
+        "KubeNodeUnreachable",
+        "KubeletInstanceUnreachable",
+        "SocratNodeMetricsStale",
+    } and labels.get("node"):
+        return str(labels["node"])
+    if name == "SocratWireGuardPeerUnreachable" and labels.get("target"):
+        return str(labels["target"])
+    return None
+
+
+def warning_key(labels: Mapping[str, object], index: int) -> tuple[str, ...] | None:
+    """Group review work, not causes. Keep unknown and incomplete warnings independent."""
+    name = str(labels["alertname"])
+    scope = (str(labels.get("cluster", "")), str(labels.get("prometheus", "")))
+    if name in DIAGNOSTIC_WARNINGS:
+        return None
+    if name == "RabbitMQDeliveryStale" and labels.get("rabbitmq_tier") and labels.get("namespace"):
+        return (
+            "Delivery",
+            *scope,
+            str(labels["namespace"]),
+            str(labels["rabbitmq_tier"]),
+        )
+    return observation_key(name, labels, scope, index)
+
+
+def observation_key(
+    name: str, labels: Mapping[str, object], scope: tuple[str, str], index: int
+) -> tuple[str, ...]:
+    """Group related observations within a monitoring scope."""
+    if node := warning_node(name, labels):
+        return ("Node", *scope, node)
+    if (
+        name.startswith("SocratService")
+        and name.endswith("Unavailable")
+        and labels.get("service_id")
+    ):
+        return ("Service", *scope, name, str(labels["service_id"]))
+    if name in {
+        "KubePodCrashLooping",
+        "SocratContainerRestartsFrequent",
+    } and labels.get("uid"):
+        return ("Restarts", *scope, str(labels["uid"]))
+    if labels.get("namespace") == "cattle-monitoring-system" and (
+        name in {"ThanosCascadeStale", "ThanosCompactorScaledDown"}
+        or (name == "SocratScheduledJobStale" and labels.get("cronjob") == "thanos-cascade")
+        or (name == "TargetDown" and labels.get("job") == "cattle-monitoring-system/thanos")
+    ):
+        return ("Thanos", *scope)
+    return ("Other", str(index))
+
+
 def actionable_metrics(alerts: object) -> bytes:
     """Count Alertmanager instances after silencing and inhibition, not rule states."""
     if not isinstance(alerts, list):
         msg = "expected Alertmanager alert list"
         raise TypeError(msg)
     counts = {"critical": 0, "warning": 0}
-    for alert in alerts:
+    groups: set[tuple[str, ...]] = set()
+    diagnostics = 0
+    for index, alert in enumerate(alerts):
         entry = cast("dict[str, object]", alert)
         labels = cast("dict[str, object]", entry["labels"])
         severity = labels.get("severity")
@@ -260,10 +331,22 @@ def actionable_metrics(alerts: object) -> bytes:
             and str(labels["alertname"]) not in {"Watchdog", "InfoInhibitor"}
         ):
             counts[severity] += 1
-    return "".join(
+            if severity == "warning":
+                key = warning_key(labels, index)
+                if key is None:
+                    diagnostics += 1
+                else:
+                    groups.add(key)
+    output = "".join(
         f'socrat_actionable_alerts{{severity="{severity}"}} {count}\n'
         for severity, count in counts.items()
-    ).encode()
+    )
+    output += f"socrat_warning_review_groups {len(groups)}\n"
+    output += f"socrat_warning_diagnostic_instances {diagnostics}\n"
+    for area in ("Node", "Service", "Delivery", "Restarts", "Thanos", "Other"):
+        count = sum(key[0] == area for key in groups)
+        output += f'socrat_warning_review_by_area{{area="{area}"}} {count}\n'
+    return output.encode()
 
 
 def serve(state: State, port: int) -> None:
