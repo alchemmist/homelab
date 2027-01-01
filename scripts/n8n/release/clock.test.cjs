@@ -4,7 +4,7 @@ const { clock } = require("./clock.cjs");
 
 const config = {
   github: { id: "gh-ref", name: "GitHub" },
-  ledger: { id: "ledger-ref", name: "Postgres" },
+  table: "clockTable",
 };
 const flow = clock(config);
 const nodes = new Map(flow.nodes.map((n) => [n.name, n]));
@@ -167,33 +167,26 @@ function tick(state = {}) {
         output = result ? 0 : 1;
         break;
       }
-      case "postgres": {
-        const [generation, sha, last_run_number, id, attempt, job_id] = value(
-          p.options.queryReplacement,
-        );
-        if (name === "Read last claim")
-          items = [claims.at(-1) ?? { generation: 0 }];
+      case "dataTable": {
+        assert.equal(p.dataTableId.value, config.table);
+        assert.equal(p.filters.conditions[0].keyValue, 1);
+        const current = () => claims[0] ?? { generation: 0 };
+        if (p.operation === "get") items = [current()];
         else {
+          assert.equal(p.operation, "update");
+          assert.equal(p.matchType, "allConditions");
+          const filter = p.filters.conditions[1];
+          assert.equal(filter.keyName, "generation");
+          assert.equal(filter.condition, "eq");
           state.beforeReserve?.();
-          const acquired =
-            generation === claims.length &&
-            !claims.some((c) =>
-              attempt === 0
-                ? c.attempt === 0 && c.sha === sha
-                : c.run_id === String(id) && c.attempt === attempt,
-            );
-          if (acquired)
-            claims.push({
-              generation: generation + 1,
-              sha,
-              last_run_number,
-              run_id: String(id),
-              attempt,
-              job_id,
-            });
-          items = [{ acquired }];
+          if (current().generation !== value(filter.keyValue))
+            return { posts, visited, claims };
+          claims[0] = Object.fromEntries(
+            Object.entries(p.columns.value).map(([k, v]) => [k, value(v)]),
+          );
+          items = [claims[0]];
         }
-        if (state.error === name) throw Error("database unavailable");
+        if (state.error === name) throw Error("table unavailable");
         break;
       }
       case "httpRequest":
@@ -237,7 +230,7 @@ test("five-minute graph uses only reviewed native nodes, fixed repository, refer
   for (const node of flow.nodes) {
     assert.match(
       node.type,
-      /^n8n-nodes-base\.(scheduleTrigger|if|httpRequest|set|aggregate|splitOut|noOp|postgres)$/,
+      /^n8n-nodes-base\.(scheduleTrigger|if|httpRequest|set|aggregate|splitOut|noOp|dataTable)$/,
     );
     if (node.type.endsWith("httpRequest")) {
       assert.deepEqual(node.credentials, { httpHeaderAuth: config.github });
@@ -248,8 +241,8 @@ test("five-minute graph uses only reviewed native nodes, fixed repository, refer
       );
       assert.ok(node.parameters.url.replace(/^=/, "").startsWith(base));
     }
-    if (node.type.endsWith("postgres"))
-      assert.deepEqual(node.credentials, { postgres: config.ledger });
+    if (node.type.endsWith("dataTable"))
+      assert.equal(node.credentials, undefined);
     for (const edge of flow.connections[node.name]?.main.flat() ?? [])
       assert.ok(nodes.has(edge.node));
   }
@@ -440,14 +433,12 @@ test("new protected main supersedes a transient publish; both attempts need posi
   assert.deepEqual(tick(state).posts, []);
 });
 
-test("review permits a future generation, never repeats a prior key", () => {
+test("an unresolved claim is never cleared by age or a different main", () => {
   const state = { error: "Dispatch protected main" };
   assert.throws(() => tick(state), /response lost/);
   state.error = null;
-  state.claims[0].reviewed = true;
-  tick(state);
-  assert.deepEqual(state.posts, [release(A)]);
   state.sha = B;
   tick(state);
-  assert.deepEqual(state.posts, [release(A), release(B)]);
+  assert.deepEqual(state.posts, [release(A)]);
+  assert.equal(state.claims[0].sha, A);
 });

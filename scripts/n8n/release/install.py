@@ -34,7 +34,7 @@ def main() -> None:
         raise SystemExit(msg)
     config = {
         "github": reference("monori-release-github"),
-        "ledger": reference("monori-release-ledger"),
+        "table": (Path.home() / ".config/n8n/monori-clock-table-id").read_text().strip(),
     }
     body = json.loads(
         subprocess.check_output(

@@ -1,24 +1,16 @@
 const { randomUUID } = require("node:crypto");
 
-const read = `SELECT generation, sha, last_run_number, run_id::text, attempt, reviewed_at IS NOT NULL AS reviewed
-FROM monori_clock.claim
-UNION ALL SELECT 0, NULL, 0, '0', 0, false
-ORDER BY generation DESC LIMIT 1`;
-const reserve = `WITH won AS (
-  INSERT INTO monori_clock.claim (generation, sha, last_run_number, run_id, attempt, job_id)
-  VALUES ($1::integer + 1, $2, $3, $4, $5, $6)
-  ON CONFLICT DO NOTHING RETURNING 1
-) SELECT EXISTS (SELECT FROM won) AS acquired`;
-
-function clock({ github, ledger }) {
-  for (const ref of [github, ledger]) {
-    if (
-      !ref ||
-      Object.keys(ref).sort().join() !== "id,name" ||
-      ![ref.id, ref.name].every((v) => typeof v === "string" && v.trim())
+function clock({ github, table }) {
+  if (
+    !github ||
+    Object.keys(github).sort().join() !== "id,name" ||
+    ![github.id, github.name, table].every(
+      (v) => typeof v === "string" && v.trim(),
     )
-      throw new Error("Expected GitHub and ledger credential references only");
-  }
+  )
+    throw new Error(
+      "Expected a GitHub credential reference and a Data Table ID",
+    );
   const nodes = [],
     connections = {};
   const step = (
@@ -95,21 +87,8 @@ function clock({ github, ledger }) {
       },
       [next],
     );
-  const db = (x, y, name, query, args, next) =>
-    step(
-      x,
-      y,
-      name,
-      "postgres",
-      2.6,
-      {
-        operation: "executeQuery",
-        query,
-        options: { queryReplacement: expr(`[${args}]`) },
-      },
-      [next],
-      { credentials: { postgres: ledger }, retryOnFail: false },
-    );
+  const dataTableId = { __rl: true, mode: "id", value: table };
+  const row = { keyName: "id", condition: "eq", keyValue: 1 };
   const api = (
     x,
     y,
@@ -196,7 +175,21 @@ function clock({ github, ledger }) {
     },
     ["Read last claim"],
   );
-  db(1, 0, "Read last claim", read, "", "List Release runs");
+  step(
+    1,
+    0,
+    "Read last claim",
+    "dataTable",
+    1,
+    {
+      resource: "row",
+      operation: "get",
+      dataTableId,
+      filters: { conditions: [row] },
+      limit: 1,
+    },
+    ["List Release runs"],
+  );
   api(2, 0, "List Release runs", runs, "All releases terminal?");
   gate(
     3,
@@ -211,7 +204,7 @@ function clock({ github, ledger }) {
     4,
     0,
     "Last claim visible?",
-    `${previous}.generation === 0 || ${previous}.reviewed === true || $json.workflow_runs.some(r =>
+    `${previous}.generation === 0 || $json.workflow_runs.some(r =>
     ${previous}.attempt === 0 ?
       r.run_number > ${previous}.last_run_number && r.event === 'workflow_dispatch' &&
       r.head_branch === 'main' && r.display_title === 'Release ' + ${previous}.sha :
@@ -389,15 +382,43 @@ function clock({ github, ledger }) {
     `$json.total_count === ${snapshot}.total_count && ${identity("$json")} === ${identity(snapshot)}`,
     "Reserve once",
   );
-  db(
+  step(
     26,
     0,
     "Reserve once",
-    reserve,
-    `${previous}.generation,${intent}.sha,${snapshot}.workflow_runs[0]?.run_number ?? 0,${intent}.run,${intent}.attempt,${intent}.job`,
-    "Won reservation?",
+    "dataTable",
+    1,
+    {
+      resource: "row",
+      operation: "update",
+      dataTableId,
+      matchType: "allConditions",
+      filters: {
+        conditions: [
+          row,
+          {
+            keyName: "generation",
+            condition: "eq",
+            keyValue: expr(`${previous}.generation`),
+          },
+        ],
+      },
+      columns: {
+        mappingMode: "defineBelow",
+        value: {
+          generation: expr(`${previous}.generation + 1`),
+          sha: expr(`${intent}.sha`),
+          last_run_number: expr(
+            `${snapshot}.workflow_runs[0]?.run_number ?? 0`,
+          ),
+          run_id: expr(`${intent}.run`),
+          attempt: expr(`${intent}.attempt`),
+        },
+      },
+      options: {},
+    },
+    ["Retry publish?"],
   );
-  gate(27, 0, "Won reservation?", "$json.acquired === true", "Retry publish?");
   gate(
     28,
     0,

@@ -47,18 +47,13 @@ model or notification credential. This source is not proof of installation.
   `Authorization: Bearer <token>` limited to `alchemmist/monori`, Actions
   read/write and Contents read (plus implicit Metadata read). No Issues,
   Contents write, administration, classic full-repo token or pasted secret.
-- On existing PostgreSQL, have the database owner provision a separate
-  `monori_clock_writer` login and run [ledger.sql](ledger.sql) once as a
-  different owner. Use a dedicated n8n `postgres` credential with verified
-  TLS and access only to this database/schema and the granted SELECT and
-  column INSERT privileges. No n8n internal-table access, schema ownership,
-  CREATE, UPDATE, DELETE, inherited elevated roles or owner credential.
-  Verify effective privileges including PUBLIC grants. Retain the ledger and
-  back it up independently of workflow edits and execution retention.
-- Store **only** the two `{"id":"…","name":"…"}` credential references in
-  `~/.config/n8n/monori-release-github.json` and `monori-release-ledger.json`
-  respectively (directory `0700`, files `0600`). Bind the project explicitly.
-  The existing private native API key is for installation only.
+- In the clock project, use one native n8n Data Table named `Monori Release Clock`.
+  Create numeric columns `generation`, `last_run_number`, `run_id`, `attempt`
+  and a string `sha`. Insert a single initial row (ID 1, all numbers zero).
+  Do not give the workflow database credentials. Save only the table ID in
+  `~/.config/n8n/monori-clock-table-id` and the GitHub credential reference
+  (`{"id":"…","name":"…"}`) in `~/.config/n8n/monori-release-github.json`.
+  Keep these private (directory `0700`, files `0600`).
 - After approval, back up and compare the current definition/settings,
   deactivate and drain the old clock and reconcile outstanding requests.
   Confirm the new Monori admission, run title and marker are on protected
@@ -72,35 +67,26 @@ model or notification credential. This source is not proof of installation.
 
 ## Deduplication and recovery
 
-The PostgreSQL reservation commits **before** the GitHub request. The next
-integer generation is a primary key: two readers of the same generation
-cannot both win even if they saw different main tips. Separate unique indexes
-protect every dispatch SHA and each `(run_id, attempt)` retry indefinitely.
-The scheduler cannot edit or expire a claim. A new generation is accepted
-only after the previous dispatch appears as a newer numbered main run with
-the expected title, or the exact retry run advances its attempt. If that
-evidence falls outside the first page the clock also stops. Conflicts are
-idle, not authorization to send. There is no workflow static data or POST
-retry. API errors before reservation leave the next tick to read afresh.
+GitHub records release history. The Data Table remembers only the last
+request. Before sending a POST, the clock updates row 1 **only if** its
+`generation` still matches the value read at the beginning of this tick.
+On the deployed PostgreSQL-backed n8n, Update returns only changed rows;
+a competing tick gets no output and stops. Do not enable Always Output Data.
 
-This provides at-most-once requests **not guaranteed delivery**. A lost
-response, request rejection, crash after reservation, or ambiguous database
-commit can block all later work, including different SHAs. Pause scheduling,
-drain executions and compare the newest `monori_clock.claim` row privately
-against GitHub run numbers, titles, attempts and times. Do not replay a node,
-remove a claim, use a TTL or assume a missing run means rejection. If the
-effect is still uncertain, stay paused. Only after independent reconciliation
-and explicit approval may the database owner record `reviewed_at` on that
-specific outstanding generation to unblock future work. This never frees
-its unique key. A proven missing release requires an operator decision,
-not an automatic resend. Reconcile again after restoring an older database.
+The next tick must see the requested run title and a newer run number, or
+an increased attempt for the same retry run. On a timeout or crash, no
+visible result means no further requests, even for a newer main. Pause and
+drain the clock, then compare the row to Actions history before intervening.
+Never reset the generation or replay an uncertain POST. If GitHub definitively
+rejected the request, use a deliberate manual dispatch with the same pinned
+SHA if still current, or reconcile the row to the confirmed replacement run
+before resuming. Keep Actions history; the row is not a permanent archive.
 
-Offline verification: `node --test scripts/n8n/release/*.test.cjs` evaluates
-rendered graph edges and expressions with GitHub fixtures. Prefix with
-`CLOCK_TEST_POSTGRES=1` to also race real inserts and test restart and grants
-in a disposable, socket-only local PostgreSQL (`initdb`, `pg_ctl`, `psql` as
-non-root). `uv run --locked python -m pytest -q scripts/n8n/release` checks
-the installer and existing integrations. None is a live execution test.
+Offline verification: `node --test scripts/n8n/release/clock.test.cjs` exercises
+workflow expressions and connections with simulated GitHub and Data Table
+responses. `uv run --locked python -m pytest -q scripts/n8n/release` checks
+the installer and existing integrations. Verify the Data Table race on the
+installed n8n version before cutover, not against production dispatches.
 
 ## Interrupted schema requests only
 

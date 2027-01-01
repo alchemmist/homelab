@@ -30,10 +30,10 @@ class ClockInstallTest(TestCase):
         ):
             folder = Path(home) / ".config/n8n"
             folder.mkdir(parents=True)
-            for key in ("github", "ledger"):
-                (folder / f"monori-release-{key}.json").write_text(
-                    json.dumps({"id": key, "name": key})
-                )
+            (folder / "monori-clock-table-id").write_text("clockTable")
+            (folder / "monori-release-github.json").write_text(
+                json.dumps({"id": "github", "name": "github"})
+            )
             install.main()
             get, put = api.call_args_list
             path = f"workflows/{install.CLOCK_ID}"
