@@ -157,13 +157,23 @@ def test_delivery_cutover() -> None:
     assert pod["terminationGracePeriodSeconds"] == 45
     (init,) = map(view, entries(pod["initContainers"]))
     main, _ = map(view, entries(pod["containers"]))
-    assert init["image"] == main["image"]
+    digest = "sha256:2a19cc7bf210ad1cf33306fc7c42cb5892286557cf3e506820d9036369ea0aee"
+    assert init["image"] == main["image"] == f"harbor.socrat.alchemmist.xyz/homelab/socrat-bot@{digest}"
     assert [view(item)["name"] for item in entries(init["env"])] == ["DATABASE_URL"]
     assert {"name": "BOT_TELEGRAM_DELIVERY", "value": '{"global_ms":334}'} in entries(main["env"])
     assert view(view(main["readinessProbe"])["httpGet"])["path"] == "/internal/readyz"
 
 
-@pytest.mark.parametrize("override", ["", "deliveryCutover.enabled=true,deliveryCutover.tag="])
+@pytest.mark.parametrize(
+    "override",
+    [
+        "",
+        "deliveryCutover.enabled=true,deliveryCutover.tag=",
+        "deliveryCutover.enabled=true,image.tag=other",
+        "deliveryCutover.enabled=true,image.digest=sha256:other",
+        "deliveryCutover.enabled=true,image.digest=",
+    ],
+)
 def test_inactive_delivery_cutover(override: str) -> None:
     args = ("--set", override) if override else ()
     docs = render(BOT, *FLAGS, *args)

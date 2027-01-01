@@ -8,6 +8,7 @@ replicaCount: 1
 deliveryCutover:
   enabled: false
   tag: 6c886e9698592bfa25ed923178f900a407c5e18d
+  digest: sha256:2a19cc7bf210ad1cf33306fc7c42cb5892286557cf3e506820d9036369ea0aee
   globalMs: 334
 telegramRelay:
   routeBot: true
