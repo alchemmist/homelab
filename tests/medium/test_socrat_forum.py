@@ -60,6 +60,9 @@ def test_forum_destinations() -> None:
             "socrat.news": 14,
             "releases.events": 4,
         }
+        assert {t["title"] for t in topics.values()} == {
+            "ASAP", "Alerts", "Releases", "News", "GPU", "Reports", "Operations"
+        }
         if mode == "dm":
             assert "rules" not in config and "default" not in config
             continue

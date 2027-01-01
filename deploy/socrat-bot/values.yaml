@@ -12,6 +12,14 @@ forum:
     gpu.events: 37
     cluster.reports: 9
     cluster.operations: 13
+  titles:
+    alerts.asap: ASAP
+    infra.events: Alerts
+    releases.events: Releases
+    socrat.news: News
+    gpu.events: GPU
+    cluster.reports: Reports
+    cluster.operations: Operations
   default: [infra.events]
   rules:
     - {labels: {urgency: immediate, impact_confirmed: "true"}, targets: [alerts.asap]}
@@ -25,8 +33,8 @@ disableLegacyApi: true
 replicaCount: 1
 deliveryCutover:
   enabled: true
-  digest: sha256:f986f28bd7459681de0e9bdf3461624284c37b239097a6204024e8b7c08fd9e4
-  tag: 77cb293594a4590689bd616b8d476a200a6a3ca1
+  digest: sha256:3f514f87e66fed98088dd194789630df4523ca54e39276383cc80a9560f9bae3
+  tag: b8f302d7738311b51dbeda298203cb3035f3e61b
   globalMs: 334
 telegramRelay:
   routeBot: true

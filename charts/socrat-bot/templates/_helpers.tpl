@@ -71,7 +71,11 @@ livenessProbe:
 {{- $forum := .Values.forum -}}
 {{- $targets := dict -}}
 {{- range $name, $thread := $forum.topics -}}
-{{- $_ := set $targets $name (dict "chat_id" "$(FORUM_CHAT_ID)" "message_thread_id" $thread) -}}
+{{- $address := dict "chat_id" "$(FORUM_CHAT_ID)" "message_thread_id" $thread -}}
+{{- with get ($forum.titles | default dict) $name -}}
+{{- $_ := set $address "title" . -}}
+{{- end -}}
+{{- $_ := set $targets $name $address -}}
 {{- end -}}
 {{- $registry := dict "version" 1 "destinations" $targets "mode" $forum.mode "paused" $forum.paused -}}
 {{- if ne $forum.mode "dm" -}}
