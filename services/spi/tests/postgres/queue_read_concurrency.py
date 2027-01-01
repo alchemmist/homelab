@@ -75,7 +75,6 @@ class PostgresQueueReads(unittest.TestCase):
     def test_z_shadow_parallel_intake(self) -> None:
         """Independent intake connections serialize one decision and one candidate intent."""
         from concurrent.futures import ThreadPoolExecutor
-
         from core import normalize
         from incident_ledger import summary
 

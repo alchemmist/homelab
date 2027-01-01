@@ -8,50 +8,14 @@ import re
 import subprocess
 import sys
 import time
-from collections import defaultdict
-from collections.abc import Iterator
-from typing import TypedDict, cast
+from collections import Counter
 from urllib.parse import urlencode
 
 BASE = "/api/v1/namespaces/cattle-monitoring-system/services/http:"
 LOCAL = "kube-prometheus-stack-prometheus"
 
 
-class Rule(TypedDict):
-    """Monitoring rule fields used for inventory."""
-
-    name: str
-    query: str
-    labels: dict[str, str]
-    duration: float
-    health: str
-
-
-class Group(TypedDict):
-    """Monitoring group with its source file."""
-
-    name: str
-    file: str
-    interval: float
-    rules: list[Rule]
-
-
-class Series(TypedDict):
-    """Range query samples."""
-
-    metric: dict[str, str]
-    values: list[tuple[float, str]]
-
-
-class Data(TypedDict, total=False):
-    """Fields selected from rule and range responses."""
-
-    groups: list[Group]
-    result: list[Series]
-
-
-def get(service: str, path: str, **params: str | int) -> Data:
-    """Require a complete monitoring response."""
+def get(service, path, **params):
     url = BASE + service + ":9090/proxy/api/v1/" + path + "?" + urlencode(params)
     raw = subprocess.check_output(
         [
@@ -68,13 +32,11 @@ def get(service: str, path: str, **params: str | int) -> Data:
     )
     response = json.loads(raw)
     if response.get("status") != "success" or response.get("warnings"):
-        msg = "Incomplete monitoring response"
-        raise ValueError(msg)
-    return cast("Data", response["data"])
+        raise ValueError("Incomplete monitoring response")
+    return response["data"]
 
 
-def owners() -> dict[str, str]:
-    """Index rule resources by tracking owner."""
+def owners():
     url = "/apis/monitoring.coreos.com/v1/namespaces/cattle-monitoring-system/prometheusrules"
     data = json.loads(
         subprocess.check_output(
@@ -93,13 +55,14 @@ def owners() -> dict[str, str]:
     result = {}
     for item in data["items"]:
         meta = item["metadata"]
-        tracking = meta.get("annotations", {}).get("argocd.argoproj.io/tracking-id", "unowned")
+        tracking = meta.get("annotations", {}).get(
+            "argocd.argoproj.io/tracking-id", "unowned"
+        )
         result[meta["namespace"] + "-" + meta["name"]] = tracking.split(":")[0]
     return result
 
 
-def inventory(groups: list[Group], ownership: dict[str, str]) -> Iterator[tuple[object, ...]]:
-    """Yield redacted rule metadata and expression digests."""
+def inventory(groups, ownership):
     for group in groups:
         source = re.sub(r"-[0-9a-f-]{36}\.yaml$", "", group["file"].split("/")[-1])
         for rule in group["rules"]:
@@ -119,21 +82,16 @@ def inventory(groups: list[Group], ownership: dict[str, str]) -> Iterator[tuple[
             )
 
 
-def history(service: str, days: int, end: int) -> Iterator[dict[str, object]]:
-    """Aggregate bounded daily samples by alert name."""
+def history(service, days, end):
     queries = {
         "firing": 'count by(alertname) (ALERTS{alertstate="firing"})',
         "watchdog": 'count(ALERTS{alertname="Watchdog",alertstate="firing"})',
-        "webhook_attempts": (
-            'sum(increase(alertmanager_notifications_total{integration="webhook"}[1h]))'
-        ),
-        "webhook_failures": (
-            'sum(increase(alertmanager_notifications_failed_total{integration="webhook"}[1h]))'
-        ),
+        "webhook_attempts": 'sum(increase(alertmanager_notifications_total{integration="webhook"}[1h]))',
+        "webhook_failures": 'sum(increase(alertmanager_notifications_failed_total{integration="webhook"}[1h]))',
     }
     for day in range(days):
         stop = end - 86400 * day
-        record: dict[str, object] = {"end_utc_epoch": stop, "service": service}
+        record = {"end_utc_epoch": stop, "service": service}
         for name, query in queries.items():
             step = 300 if name in ("firing", "watchdog") else 3600
             options = (
@@ -155,8 +113,8 @@ def history(service: str, days: int, end: int) -> Iterator[dict[str, object]]:
                     step=step,
                     **options,
                 )["result"]
-                values: defaultdict[str, float] = defaultdict(float)
-                totals: defaultdict[float, float] = defaultdict(float)
+                values = Counter()
+                totals = Counter()
                 for row in rows:
                     for timestamp, value in row["values"]:
                         totals[timestamp] += float(value)
@@ -166,9 +124,7 @@ def history(service: str, days: int, end: int) -> Iterator[dict[str, object]]:
                 elif name == "firing":
                     record[name] = {
                         "peak": max(totals.values()),
-                        "series_samples": dict(
-                            sorted(values.items(), key=lambda item: item[1], reverse=True)
-                        ),
+                        "series_samples": dict(values.most_common()),
                     }
                 else:
                     record[name] = {
@@ -208,4 +164,6 @@ if __name__ == "__main__":
                 "expression_labels_sha256",
             ]
         )
-        writer.writerows(sorted(inventory(get(LOCAL, "rules", type="alert")["groups"], owners())))
+        writer.writerows(
+            sorted(inventory(get(LOCAL, "rules", type="alert")["groups"], owners()))
+        )

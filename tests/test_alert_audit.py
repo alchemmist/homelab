@@ -2,20 +2,20 @@
 
 from unittest.mock import patch
 
-from scripts.alert_audit import Group, Rule, history, inventory
+from scripts.alert_audit import history, inventory
 from scripts.alert_node_preview import preview
 
 
-def test_inventory_does_not_export_expressions() -> None:
+def test_inventory_does_not_export_expressions():
     source = "monitoring-test"
-    rule: Rule = {
+    rule = {
         "name": "Test",
         "query": "private",
         "labels": {"severity": "warning", "instance": "private"},
         "duration": 60,
         "health": "ok",
     }
-    group: Group = {
+    group = {
         "file": source + "-12345678-0000-0000-0000-000000000000.yaml",
         "name": "test",
         "interval": 30,
@@ -26,8 +26,12 @@ def test_inventory_does_not_export_expressions() -> None:
     assert "private" not in str(row)
 
 
-def test_history_separates_no_data_failure_and_samples() -> None:
-    result = {"result": [{"metric": {"alertname": "Test"}, "values": [[100, "2"], [400, "3"]]}]}
+def test_history_separates_no_data_failure_and_samples():
+    result = {
+        "result": [
+            {"metric": {"alertname": "Test"}, "values": [[100, "2"], [400, "3"]]}
+        ]
+    }
     with patch(
         "scripts.alert_audit.get",
         side_effect=[result, ValueError(), {"result": []}, result],
@@ -39,8 +43,8 @@ def test_history_separates_no_data_failure_and_samples() -> None:
         assert query.call_args.kwargs["partial_response"] == "false"
 
 
-def test_node_projection_keeps_six_unassigned_separate() -> None:
-    def alert(name: str, **labels: str) -> dict[str, dict[str, str]]:
+def test_node_projection_keeps_six_unassigned_separate():
+    def alert(name, **labels):
         return {
             "labels": {
                 "alertname": name,
@@ -52,10 +56,12 @@ def test_node_projection_keeps_six_unassigned_separate() -> None:
         }
 
     root = alert("KubeNodeNotReady", node="n")
-    alerts = [root] + [alert("KubePodNotReady", namespace="ns", pod=str(i)) for i in range(37)]
+    alerts = [root] + [
+        alert("KubePodNotReady", namespace="ns", pod=str(i)) for i in range(37)
+    ]
     pods = {("ns", str(i)): "n" for i in range(31)}
     result = preview(alerts, pods)
     assert result["candidate_cards"][0]["pod_warnings"] == 31
     assert result["independent_pod_signals"] == 6
-    assert not preview([*alerts, root], pods)["candidate_cards"]
+    assert not preview(alerts + [root], pods)["candidate_cards"]
     assert not preview(alerts[1:], pods)["candidate_cards"]
