@@ -41,9 +41,7 @@ CERT: dict[str, object] = {
     "kind": "Certificate",
     "metadata": {"namespace": "site", "generation": 1},
     "spec": {"secretName": "site-tls", "dnsNames": ["app.test"]},
-    "status": {
-        "conditions": [{"type": "Ready", "status": "True", "observedGeneration": 1}]
-    },
+    "status": {"conditions": [{"type": "Ready", "status": "True", "observedGeneration": 1}]},
 }
 
 
@@ -176,9 +174,7 @@ def test_healthy_observed_alias_cannot_redirect_a_reviewed_secret_pin() -> None:
     }
 
 
-@pytest.mark.parametrize(
-    "change", ["missing", "ambiguous", "non-web", "namespace-path"]
-)
+@pytest.mark.parametrize("change", ["missing", "ambiguous", "non-web", "namespace-path"])
 def test_no_partial_or_cross_namespace_reader_plan(change: str) -> None:
     from ci.quality.public_tls_pins import compare
 
@@ -188,13 +184,9 @@ def test_no_partial_or_cross_namespace_reader_plan(change: str) -> None:
     if change == "missing":
         del site["tlsSourceName"]
     elif change == "ambiguous":
-        _map(_map(_map(catalog["hosts"])["files"])["app.test"])["tlsSourceName"] = (
-            "another"
-        )
+        _map(_map(_map(catalog["hosts"])["files"])["app.test"])["tlsSourceName"] = "another"
     elif change == "non-web":
-        _map(_map(_map(catalog["hosts"])["transit"])["vpn.test"])["tlsSourceName"] = (
-            "nope"
-        )
+        _map(_map(_map(catalog["hosts"])["transit"])["vpn.test"])["tlsSourceName"] = "nope"
     else:
         site["tlsSourceName"] = "other/site-tls"
     report = compare(catalog, [ING, PATH, CERT])
@@ -208,10 +200,7 @@ def _helm_file_arg(
     """Resolve one Helm value file reference, requiring the reviewed values source."""
     f = cast("str", file_ref)
     if f.startswith("$values/"):
-        assert any(
-            _map(s).get("ref") == "values" and _map(s)["repoURL"] == repo
-            for s in sources
-        )
+        assert any(_map(s).get("ref") == "values" and _map(s)["repoURL"] == repo for s in sources)
         return root / f.removeprefix("$values/")
     return chart / f
 
@@ -237,11 +226,7 @@ def _release_tls_objects(app: str) -> Iterator[tuple[str, dict[str, object]]]:
 
     from ci.quality.public_web import ROOT
 
-    spec = _map(
-        yaml.safe_load((ROOT / "deploy/argocd/apps" / f"{app}.yaml").read_text())[
-            "spec"
-        ]
-    )
+    spec = _map(yaml.safe_load((ROOT / "deploy/argocd/apps" / f"{app}.yaml").read_text())["spec"])
     sources = _objects(spec.get("sources") or [spec["source"]])
     repo = "https://github.com/alchemmist/homelab.git"
     ns = cast("str", _map(spec["destination"])["namespace"])
@@ -281,9 +266,7 @@ def _release_tls_objects(app: str) -> Iterator[tuple[str, dict[str, object]]]:
             values = yaml.safe_dump(helm["valuesObject"])
             args.extend(["-f", "-"])
         args.extend(_helm_parameter_args(_objects(helm.get("parameters", []))))
-        for doc in yaml.safe_load_all(
-            subprocess.check_output(args, input=values, text=True)
-        ):
+        for doc in yaml.safe_load_all(subprocess.check_output(args, input=values, text=True)):
             if not doc:
                 continue
             d = _map(doc)
@@ -388,20 +371,13 @@ def test_reviewed_tls_pins_agree_with_separately_rendered_releases() -> None:
             continue
         if spec.get("ingressClassName") != "traefik":
             continue
-        routes.update(
-            (ns, cast("str", _map(r)["host"])) for r in _objects(spec["rules"])
-        )
+        routes.update((ns, cast("str", _map(r)["host"])) for r in _objects(spec["rules"]))
         for tls in _objects(spec.get("tls", [])):
             tls_map = _map(tls)
             for host in _names(tls_map["hosts"]):
-                if (
-                    _map(_map(policy.get(ns, {})).get(host, {})).get("route", "web")
-                    == "web"
-                ):
+                if _map(_map(policy.get(ns, {})).get(host, {})).get("route", "web") == "web":
                     refs.add((ns, host, cast("str", tls_map["secretName"])))
-            issuer = _map(meta.get("annotations", {})).get(
-                "cert-manager.io/cluster-issuer"
-            )
+            issuer = _map(meta.get("annotations", {})).get("cert-manager.io/cluster-issuer")
             if issuer:
                 writers[ns, tls_map["secretName"]].append(
                     ("ClusterIssuer", issuer, frozenset(_names(tls_map["hosts"])))
@@ -434,9 +410,7 @@ def test_unreviewed_external_chart_is_rejected_before_helm(tmp_path: Path) -> No
         verify(wrong)
 
 
-@pytest.mark.parametrize(
-    "payload", ["[]", "{}", '{"items":null}', '{"items":[{}]}', "invalid"]
-)
+@pytest.mark.parametrize("payload", ["[]", "{}", '{"items":null}', '{"items":[{}]}', "invalid"])
 def test_pin_cli_rejects_malformed_input_without_dump(
     payload: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -462,9 +436,7 @@ def test_pin_cli_rejects_malformed_input_without_dump(
         ("ipAddresses", ["192.0.2.1"]),
     ],
 )
-def test_pin_plan_checks_exact_requested_identity_set(
-    field: str, value: list[str]
-) -> None:
+def test_pin_plan_checks_exact_requested_identity_set(field: str, value: list[str]) -> None:
     from ci.quality.public_tls_pins import compare
 
     catalog = copy.deepcopy(CAT)
@@ -503,7 +475,4 @@ def test_terminating_binding_withholds_named_reads(index: int) -> None:
     _map(_map(items[index])["metadata"])["deletionTimestamp"] = "2030-01-01T00:00:00Z"
     report = inventory(CAT, items)
     assert not report["namedGetRules"]
-    assert any(
-        "terminating TLS source object" in error
-        for error in _messages(report["errors"])
-    )
+    assert any("terminating TLS source object" in error for error in _messages(report["errors"]))
