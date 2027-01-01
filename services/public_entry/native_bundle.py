@@ -238,7 +238,7 @@ def bot_routes() -> "dict[str, object]":
     digest = hashlib.sha256(
         json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
-    if digest != "905174057239b7c02ca0b21af8f1fade5d518ff3677de41541370876be104c80":
+    if digest != "4b2a3e613fcbb23ab05f7fc466f75a5d6192a442b705d22bf1d755157a63edd9":
         raise ValueError(DRIFT)
     graph = bot_owner.fixture(docs, yaml.safe_load(CATALOG.read_text()), strict=False)
     http = cast("dict[str, object]", graph["http"])

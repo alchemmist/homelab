@@ -147,3 +147,18 @@ def test_enabled_channel_alerts(tmp_path: Path) -> None:
     test = {"rule_files": ["rules.yaml"], "evaluation_interval": "1m", "tests": cases}
     (tmp_path / "test.yaml").write_text(yaml.safe_dump(test))
     subprocess.run(["promtool", "test", "rules", "test.yaml"], cwd=tmp_path, timeout=30, check=True)
+
+
+def test_delivery_cutover() -> None:
+    tag = "6c886e9698592bfa25ed923178f900a407c5e18d"
+    docs = render(BOT, *FLAGS, "--set-string", f"image.tag={tag}")
+    dep = view(docs["Deployment", BOT]["spec"])
+    assert dep["strategy"] == {"type": "Recreate"}
+    pod = view(view(dep["template"])["spec"])
+    assert pod["terminationGracePeriodSeconds"] == 45
+    (init,) = map(view, entries(pod["initContainers"]))
+    main, _ = map(view, entries(pod["containers"]))
+    assert init["image"] == main["image"]
+    assert [view(item)["name"] for item in entries(init["env"])] == ["DATABASE_URL"]
+    assert {"name": "BOT_TELEGRAM_DELIVERY", "value": '{"global_ms":334}'} in entries(main["env"])
+    assert view(view(main["readinessProbe"])["httpGet"])["path"] == "/internal/readyz"
