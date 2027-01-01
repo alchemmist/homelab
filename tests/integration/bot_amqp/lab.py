@@ -237,7 +237,7 @@ def definitions() -> tuple[dict[str, list[dict[str, object]]], dict[str, str]]:
             )
     passwords = {str(entry["user"]): secrets.token_urlsafe(30) for entry in spec["permissions"]}
     assert set(passwords) == {ADMIN, *LANES, *("responder-" + ch for ch in LANES)}
-    assert len(spec["queues"]) == 12
+    assert len(spec["queues"]) == 13
     spec["users"] = [dict(name=name, password=value, tags=[]) for name, value in passwords.items()]
     return spec, passwords
 

@@ -8,7 +8,7 @@
 {{- if or (hasPrefix "observe-" .name) (hasPrefix "dlx-" .name) }}{{ fail "reserved topology prefix" }}{{ end }}
 {{- if hasPrefix "responder-" .name }}{{ fail "reserved responder prefix" }}{{ end }}
 {{- if .botChannel }}
-{{- if or (not (hasPrefix "bot-" .name)) (ne (int .queues) 3) }}{{ fail "bot channel requires bot- prefix and three queues" }}{{ end }}
+{{- if or (not (hasPrefix "bot-" .name)) (ne (int .queues) (ternary 4 3 (eq .name "bot-wishlist"))) }}{{ fail "bot channel requires bot- prefix and correct queue count" }}{{ end }}
 {{- end }}
 {{- $_ := set $seen .name true }}
 {{- $cluster := printf "rabbitmq-%s" .tier }}
@@ -87,7 +87,7 @@ spec:
   rabbitmqClusterReference: {name: {{ $cluster }}}
   userReference: {name: responder-{{ .name }}}
   vhost: {{ .name | quote }}
-  permissions: {configure: '^$', write: '^responses$', read: '^work$'}
+  permissions: {configure: '^$', write: '{{ ternary "^(responses|retry)$" "^responses$" (eq .name "bot-wishlist") }}', read: '^work$'}
 ---
 apiVersion: rabbitmq.com/v1beta1
 kind: Exchange
@@ -98,6 +98,34 @@ spec:
   name: responses
   type: direct
   durable: true
+{{- if eq .name "bot-wishlist" }}
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Exchange
+metadata: {name: bot-wishlist-retry}
+spec:
+  rabbitmqClusterReference: {name: {{ $cluster }}}
+  vhost: bot-wishlist
+  name: retry
+  type: direct
+  durable: true
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Policy
+metadata: {name: bot-wishlist-retry}
+spec:
+  rabbitmqClusterReference: {name: {{ $cluster }}}
+  vhost: bot-wishlist
+  name: deferred-notifications
+  pattern: '^retry[.]30s$'
+  applyTo: queues
+  definition:
+    message-ttl: 30000
+    dead-letter-exchange: events
+    dead-letter-routing-key: work
+    dead-letter-strategy: at-least-once
+    overflow: reject-publish
+{{- end }}
 {{- end }}
 ---
 apiVersion: rabbitmq.com/v1beta1
@@ -130,7 +158,9 @@ spec:
   durable: true
 {{- $sources := dict "work" "events" "dead" "failures" }}
 {{- if .botChannel }}{{- $_ := set $sources "results" "responses" }}{{- end }}
+{{- if and .botChannel (eq $tenant "bot-wishlist") }}{{- $_ := set $sources "retry.30s" "retry" }}{{- end }}
 {{- range $queue, $source := $sources }}
+{{- $retry := eq $source "retry" }}
 ---
 apiVersion: rabbitmq.com/v1beta1
 kind: Queue
@@ -139,7 +169,7 @@ spec:
   rabbitmqClusterReference: {name: {{ $cluster }}}
   vhost: {{ $tenant | quote }}
   name: {{ $queue }}
-  type: {{ $type }}
+  type: {{ ternary "quorum" $type $retry }}
   deletionPolicy: retain
   durable: true
 ---
@@ -152,7 +182,7 @@ spec:
   source: {{ $source }}
   destination: {{ $queue }}
   destinationType: queue
-  routingKey: {{ $queue }}
+  routingKey: {{ ternary "work" $queue $retry }}
 {{- end }}
 ---
 apiVersion: rabbitmq.com/v1beta1
