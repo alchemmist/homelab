@@ -281,3 +281,58 @@ def test_review_grouping_boundaries() -> None:
     assert key({"alertname": "KubePodCrashLooping", "uid": "a"}, 1) == key(
         {"alertname": "SocratContainerRestartsFrequent", "uid": "a"}, 2
     )
+
+
+def test_aggregate_correlation_requires_independent_complete_evidence() -> None:
+    """Never infer missing sources or reduce alerts without an active local root."""
+    m = load_module()
+    root = "socrat-3"
+    rows = [
+        {"metric": {"observation": kind, "node": node}, "value": [0, str(int(node != root))]}
+        for kind in ("ready", "kubelet")
+        for node in sorted(m.MESH_NODES)
+    ]
+    edges = [
+        {
+            "metric": {"observation": "mesh", "source": source, "target": target},
+            "value": [0, str(int(target != root))],
+        }
+        for source in sorted(m.MESH_NODES - {root})
+        for target in sorted(m.MESH_NODES - {source})
+    ]
+    evidence = m.review_evidence(rows + edges)
+    assert evidence == {"TargetDown": root, "SocratWireGuardMeshProbesIncomplete": root}
+    assert m.review_evidence(rows + edges[1:]) == {"TargetDown": root}
+    assert m.review_evidence(rows[1:] + edges) == {}
+    assert m.review_evidence(rows[:-1]) == {}
+
+    def alert(name, **labels):
+        return {
+            "labels": {
+                "alertname": name,
+                "severity": "warning",
+                "prometheus": m.LOCAL_PROMETHEUS,
+                **labels,
+            },
+            "status": {"state": "active"},
+        }
+
+    alerts = [
+        alert(
+            "TargetDown",
+            job="kubelet",
+            namespace="kube-system",
+            service="kube-prometheus-stack-kubelet",
+        ),
+        alert("SocratWireGuardMeshProbesIncomplete"),
+        alert("TargetDown", job="unrelated"),
+    ]
+    assert b"socrat_warning_review_groups 3\n" in m.actionable_metrics(alerts, evidence)
+    alerts.append(alert("KubeNodeNotReady", node=root))
+    assert b"socrat_warning_review_groups 4\n" in m.actionable_metrics(alerts)
+    result = m.actionable_metrics(alerts, evidence)
+    assert b"socrat_warning_review_groups 2\n" in result
+    assert b"socrat_warning_linked_aggregates 2\n" in result
+    assert b'socrat_actionable_alerts{severity="warning"} 4\n' in result
+    alerts[-1]["status"]["state"] = "suppressed"
+    assert b"socrat_warning_review_groups 3\n" in m.actionable_metrics(alerts, evidence)

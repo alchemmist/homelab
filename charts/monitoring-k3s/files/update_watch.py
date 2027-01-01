@@ -11,6 +11,7 @@ import struct
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -311,7 +312,74 @@ def observation_key(
     return ("Other", str(index))
 
 
-def actionable_metrics(alerts: object) -> bytes:
+# Restrict correlation to the same six endpoints as the deployed mesh rule.
+MESH_NODES = frozenset(f"socrat-{n}" for n in range(6))
+LOCAL_PROMETHEUS = "cattle-monitoring-system/kube-prometheus-stack-prometheus"
+REVIEW_QUERY = " or ".join(
+    f'label_replace(({expression}), "observation", "{kind}", "", "")'
+    for kind, expression in (
+        (
+            "ready",
+            'max by(node)(kube_node_status_condition{job="kube-state-metrics",condition="Ready",status="true"} and (time() - timestamp(kube_node_status_condition{job="kube-state-metrics",condition="Ready",status="true"}) < 90))',
+        ),
+        (
+            "kubelet",
+            '(min by(node)(up{job="kubelet"}) == max by(node)(up{job="kubelet"})) and (count by(node)(time() - timestamp(up{job="kubelet"}) < 90) == 3)',
+        ),
+        (
+            "mesh",
+            "max by(source,target)(socrat_wg_mesh_reachable and ignoring(target) (socrat_wg_mesh_checked_seconds > time() - 180))",
+        ),
+    )
+)
+
+
+def load_review_evidence() -> dict[str, str]:
+    """Return only verified aggregate-to-node mappings; incomplete data never lowers counts."""
+    url = "http://kube-prometheus-stack-prometheus:9090/api/v1/query?" + urllib.parse.urlencode(
+        {"query": REVIEW_QUERY}
+    )
+    try:
+        with urllib.request.urlopen(url, timeout=2) as response:
+            data = json.load(response)
+        if data.get("status") != "success" or data.get("warnings"):
+            return {}
+        return review_evidence(data["data"]["result"])
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, IndexError):
+        return {}
+
+
+def review_evidence(rows: list[dict]) -> dict[str, str]:
+    """Require one unavailable node and complete positive observations elsewhere."""
+    ready, kubelets, mesh = {}, {}, {}
+    for row in rows:
+        labels = row["metric"]
+        kind = labels["observation"]
+        value = row["value"][1]
+        if value not in ("0", "1"):
+            return {}
+        if kind == "mesh":
+            mesh[labels["source"], labels["target"]] = value
+        elif kind in ("ready", "kubelet"):
+            (ready if kind == "ready" else kubelets)[labels["node"]] = value
+    failed = [name for name, value in ready.items() if value == "0"]
+    if len(failed) != 1 or ready.keys() != MESH_NODES:
+        return {}
+    node = failed[0]
+    result = {}
+    if kubelets == ready:
+        result["TargetDown"] = node
+    expected = {
+        (source, target): ("0" if target == node else "1")
+        for source in MESH_NODES - {node}
+        for target in MESH_NODES - {source}
+    }
+    if mesh == expected:
+        result["SocratWireGuardMeshProbesIncomplete"] = node
+    return result
+
+
+def actionable_metrics(alerts: object, evidence: Mapping[str, str] | None = None) -> bytes:
     """Count Alertmanager instances after silencing and inhibition, not rule states."""
     if not isinstance(alerts, list):
         msg = "expected Alertmanager alert list"
@@ -319,6 +387,8 @@ def actionable_metrics(alerts: object) -> bytes:
     counts = {"critical": 0, "warning": 0}
     groups: set[tuple[str, ...]] = set()
     diagnostics = 0
+    roots = set()
+    candidates = {}
     for index, alert in enumerate(alerts):
         entry = cast("dict[str, object]", alert)
         labels = cast("dict[str, object]", entry["labels"])
@@ -333,11 +403,36 @@ def actionable_metrics(alerts: object) -> bytes:
             counts[severity] += 1
             if severity == "warning":
                 key = warning_key(labels, index)
+                name = str(labels["alertname"])
+                if (
+                    evidence
+                    and labels.get("prometheus") == LOCAL_PROMETHEUS
+                    and not labels.get("cluster")
+                ):
+                    if name == "KubeNodeNotReady" and key:
+                        roots.add(key)
+                    elif (
+                        name in evidence
+                        and key
+                        and (
+                            name == "SocratWireGuardMeshProbesIncomplete"
+                            or (
+                                name == "TargetDown"
+                                and labels.get("job") == "kubelet"
+                                and labels.get("namespace") == "kube-system"
+                                and labels.get("service") == "kube-prometheus-stack-kubelet"
+                            )
+                        )
+                    ):
+                        candidates[key] = ("Node", "", LOCAL_PROMETHEUS, evidence[name])
                 if key is None:
                     diagnostics += 1
                 else:
                     groups.add(key)
-    output = "".join(
+    linked = {key for key, root in candidates.items() if roots == {root}}
+    groups.difference_update(linked)
+    output = f"socrat_warning_linked_aggregates {len(linked)}\n"
+    output += "".join(
         f'socrat_actionable_alerts{{severity="{severity}"}} {count}\n'
         for severity, count in counts.items()
     )
@@ -364,7 +459,17 @@ def serve(state: State, port: int) -> None:
                         "http://kube-prometheus-stack-alertmanager:9093/api/v2/alerts",
                         timeout=4,
                     ) as response:
-                        body = actionable_metrics(json.load(response))
+                        alerts = json.load(response)
+                    evidence = (
+                        load_review_evidence()
+                        if any(
+                            a["labels"].get("alertname") == "KubeNodeNotReady"
+                            and a["status"]["state"] == "active"
+                            for a in alerts
+                        )
+                        else {}
+                    )
+                    body = actionable_metrics(alerts, evidence)
                 except (OSError, ValueError, KeyError, TypeError, AttributeError):
                     self.send_error(503, "Alertmanager data unavailable")
                     return
