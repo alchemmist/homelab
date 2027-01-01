@@ -1,4 +1,11 @@
 ---
+forum:
+  enabled: false
+  mode: dm
+  paused: false
+telegram:
+  webhookURL: ""
+  webhookIP: ""
 publicWeb: false
 botChannels: []
 wishlistNotifications: false

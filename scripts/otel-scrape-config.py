@@ -406,6 +406,26 @@ def add_service_path_scrape(scrape: _JSON) -> _JSON:
     return result
 
 
+def add_forum_scrape(scrape: _JSON) -> _JSON:
+    """Collect forum backlog from the private bot Service once per cluster."""
+    result = copy.deepcopy(scrape)
+    job: _JSON = {
+        "job_name": "socrat-forum",
+        "metrics_path": "/internal/forum-metrics",
+        "scrape_interval": "30s",
+        "scrape_timeout": "4s",
+        "static_configs": [{"targets": ["socrat-bot.socrat-bot.svc:8080"]}],
+    }
+    jobs = cast("list[_JSON]", result["scrape_configs"])
+    matches = [item for item in jobs if item["job_name"] == job["job_name"]]
+    if matches and matches != [job]:
+        msg = "Conflicting forum scrape owner"
+        raise ValueError(msg)
+    if not matches:
+        jobs.append(job)
+    return result
+
+
 def add_pg_platform_scrape(scrape: _JSON) -> _JSON:
     """Add the owned postgres-platform target to the cluster bundle."""
     result = copy.deepcopy(scrape)
@@ -628,6 +648,7 @@ def compile_config(
         refresh_public_edge_probe(add_logging_self_monitoring(outputs["cluster"]))
     )
     outputs["cluster"] = select_native_scrape_cost(add_service_path_scrape(outputs["cluster"]))
+    outputs["cluster"] = add_forum_scrape(outputs["cluster"])
     outputs = cast("dict[str, _JSON]", escape_literals(outputs))
     contract["dollarEscaping"] = (
         "literal Prometheus dollars escaped before Collector confmap resolution"

@@ -128,6 +128,7 @@ def configure(bundle: Path, *, cutover: bool) -> "dict[str, object]":
         native_scrape.add_pg_platform_scrape(native_scrape.add_logging_self_monitoring(scrape))
     )
     scrape = native_scrape.select_native_scrape_cost(native_scrape.add_service_path_scrape(scrape))
+    scrape = native_scrape.add_forum_scrape(scrape)
     cm = bootstrap.resource("ConfigMap", "otel-cluster-config", api="v1")
     cm["data"] = {
         "collector.yaml": yaml.safe_dump(config, sort_keys=False),

@@ -189,6 +189,15 @@ spec:
               value: {{ $.Values.alertmanagerUrl | quote }}
             {{- end }}
             {{- if eq $component.component "bot" }}
+            {{- if $.Values.forum.enabled }}
+            - name: FORUM_CHAT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "forum.chatSecret is required" $.Values.forum.chatSecret }}
+                  key: chat-id
+            - name: BOT_DESTINATIONS
+              value: {{ include "socrat-bot.registry" $ | quote }}
+            {{- end }}
             {{- if $.Values.disableLegacyApi }}
             - {name: BOT_DISABLE_LEGACY_API, value: "true"}
             {{- end }}
