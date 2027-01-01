@@ -125,3 +125,8 @@ artifact_bindings = { image = "home" }
 chart = "charts/socrat-home"
 namespace = "socrat-home"
 values = "deploy/socrat-home/values.yaml"
+
+[socrat-bot]
+chart = "charts/socrat-bot"
+namespace = "socrat-bot"
+values = "deploy/socrat-bot/values.yaml"

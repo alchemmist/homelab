@@ -52,4 +52,5 @@ resources:
 graphs:
   enabled: true
   existingSecret: socrat-bot-graph-client
+publicWeb: true
 ...

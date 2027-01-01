@@ -2918,7 +2918,7 @@
     "resource": "monitoring-service-availability",
     "group": "socrat.services.availability",
     "alert": "SocratServiceVllmUnavailable",
-    "expr": "probe_success{job=\"service-probes\",service_id=\"vllm\"} == 0",
+    "expr": "socrat:muse_probe_success:effective == 0",
     "uid": null,
     "graphs": {
       "version": 1,
