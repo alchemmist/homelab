@@ -656,6 +656,7 @@ def test_bot_lanes() -> None:
     for lane, namespace, app in (
         ("bot-alerts", "automation", "bot-alerts"),
         ("bot-failures", "automation", "bot-failures"),
+        ("bot-releases", "socrat-bot", "release-observer"),
         ("bot-spi", "automation", "spi-triage"),
         ("bot-wishlist", "wishlist", "wishlist"),
     ):

@@ -68,6 +68,13 @@ tenants:
     connections: 8
     queues: 3
     botChannel: true
+  - name: bot-releases
+    namespace: socrat-bot
+    tier: common
+    app: release-observer
+    connections: 8
+    queues: 3
+    botChannel: true
   - name: bot-spi
     namespace: automation
     tier: common
