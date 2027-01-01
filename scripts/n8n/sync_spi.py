@@ -86,7 +86,5 @@ if __name__ == "__main__":
     choice.add_argument("--alerts", action="store_true")
     args = parser.parse_args()
     sync(
-        "docs/n8n/spi/triage-workflow.json"
-        if args.triage
-        else "docs/n8n/socrat-bot/workflow.json"
+        "docs/n8n/spi/triage-workflow.json" if args.triage else "docs/n8n/socrat-bot/workflow.json"
     )

@@ -16,7 +16,14 @@ import pytest
 import yaml
 
 from services.bot_publishers import contract, service
-from services.bot_publishers.contract import ALERTS, FAILURES, OWNER, digest, encode, submissions
+from services.bot_publishers.contract import (
+    ALERTS,
+    FAILURES,
+    OWNER,
+    digest,
+    encode,
+    submissions,
+)
 from services.bot_publishers.ledger import Ledger
 from services.bot_publishers.service import Handler, Runtime, Server
 from tests.support.amqp_tls import ca_pem
@@ -44,7 +51,14 @@ CARD = {
 
 
 def success(uid: str) -> dict[str, object]:
-    return {"v": 1, "id": uid, "ok": True, "op": "postMessage", "status": 200, "data": CARD}
+    return {
+        "v": 1,
+        "id": uid,
+        "ok": True,
+        "op": "postMessage",
+        "status": 200,
+        "data": CARD,
+    }
 
 
 def props(uid: str) -> Mock:
@@ -114,7 +128,9 @@ def test_ledger_recovery_and_ordering(tmp_path: Path) -> None:
     assert ledger.gauges()["spi_pending"] == 0
     ledger.submit(
         submissions(
-            ALERTS, "/group", {**GROUP, "alerts": [{**ALERT, "startsAt": "2026-02-01T00:00:00Z"}]}
+            ALERTS,
+            "/group",
+            {**GROUP, "alerts": [{**ALERT, "startsAt": "2026-02-01T00:00:00Z"}]},
         )
     )
     assert ledger.next_command() is not None
@@ -134,7 +150,10 @@ def test_confirm_return_storage_failure_and_ack(tmp_path: Path) -> None:
     channel.basic_publish.side_effect = None
     assert runtime.publish(driver, channel)
     driver.BasicProperties.assert_called_with(
-        content_type="application/json", delivery_mode=2, message_id=uid, correlation_id=uid
+        content_type="application/json",
+        delivery_mode=2,
+        message_id=uid,
+        correlation_id=uid,
     )
     args = channel.basic_publish.call_args_list
     assert args[0] == args[1] and args[0].args[:2] == ("events", "work")
@@ -210,7 +229,8 @@ def test_expiry_duplicate_and_lane_boundary(tmp_path: Path) -> None:
     for start in [START, "2026-01-01T01:10:00Z"]:
         assert (
             runtime.accept(
-                "/failure", encode({"chat_id": OWNER, "alert": {**failure, "startsAt": start}})
+                "/failure",
+                encode({"chat_id": OWNER, "alert": {**failure, "startsAt": start}}),
             )
             == 202
         )
@@ -228,15 +248,25 @@ def test_expiry_duplicate_and_lane_boundary(tmp_path: Path) -> None:
 def test_private_admission(tmp_path: Path) -> None:
     secret = tmp_path / "token"
     secret.write_text("x" * 40)
-    with patch.object(service, "ACCESS", secret), Server(("127.0.0.1", 0), Handler) as server:
+    with (
+        patch.object(service, "ACCESS", secret),
+        Server(("127.0.0.1", 0), Handler) as server,
+    ):
         server.runtime = Runtime(Ledger(tmp_path / "ledger", ALERTS), admit=True)
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
-            oversized = {**ALERT, "annotations": {str(i): "x" * 16000 for i in range(17)}}
+            oversized = {
+                **ALERT,
+                "annotations": {str(i): "x" * 16000 for i in range(17)},
+            }
             for token, body, expected in [
                 ("wrong", encode(GROUP), 401),
-                (secret.read_text(), encode({**GROUP, "alerts": [ALERT, oversized]}), 400),
+                (
+                    secret.read_text(),
+                    encode({**GROUP, "alerts": [ALERT, oversized]}),
+                    400,
+                ),
                 (secret.read_text(), encode(GROUP), 202),
             ]:
                 client = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
@@ -244,7 +274,10 @@ def test_private_admission(tmp_path: Path) -> None:
                     "POST",
                     "/group",
                     body=body,
-                    headers={"Content-Type": "application/json", "X-Publisher-Token": token},
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-Publisher-Token": token,
+                    },
                 )
                 assert client.getresponse().status == expected
                 client.close()
@@ -381,8 +414,11 @@ def test_production_publishers_require_pinned_dedicated_storage() -> None:
         assert {"name": "ADMIT", "value": "false"} in spec["containers"][0]["env"]
         unpinned = subprocess.run(
             [
-                *cmd, "--set", f"botPublishers.{lane}.run=true",
-                "--set-string", f"botPublishers.{lane}.volumeName=",
+                *cmd,
+                "--set",
+                f"botPublishers.{lane}.run=true",
+                "--set-string",
+                f"botPublishers.{lane}.volumeName=",
             ],
             capture_output=True,
             check=False,
@@ -402,7 +438,10 @@ def test_reload_generation_and_manual_consumer(tmp_path: Path) -> None:
     projection.symlink_to(generations[0])
     driver = Mock()
     driver.exceptions.AMQPError = OSError
-    with patch.object(service, "BROKER", tmp_path), patch.object(service, "connect") as connect:
+    with (
+        patch.object(service, "BROKER", tmp_path),
+        patch.object(service, "connect") as connect,
+    ):
         client = connect.return_value.__enter__.return_value
 
         def rotate(*, time_limit: float) -> None:
@@ -438,7 +477,12 @@ def test_mutation_needs_observed_copy_before_controller_ack(tmp_path: Path) -> N
     }
     [uid] = ledger.submit(submissions(ALERTS, "/monori", data))
     assert ledger.next_command()
-    ledger.record({**success(uid), "data": {"key": "MonoriMutationReady-42/cluster", "copies": []}})
+    ledger.record(
+        {
+            **success(uid),
+            "data": {"key": "MonoriMutationReady-42/cluster", "copies": []},
+        }
+    )
     assert runtime.accept("/monori", encode(data)) == 409
     assert ledger.next_receipt() is None
 
@@ -456,7 +500,10 @@ def test_render_credential_boundaries() -> None:
         document = json.loads((root / path).read_bytes())
         rollback = path.startswith("scripts/")
         bound = render(
-            document, "http-grant" if rollback else "private-admission", "ingress", "spi-worker"
+            document,
+            "http-grant" if rollback else "private-admission",
+            "ingress",
+            "spi-worker",
         )
         encoded = json.dumps(bound)
         assert "_ID" not in encoded
@@ -485,7 +532,10 @@ def test_spi_episode_and_receipt_replay_in_real_store(
     episode = json.loads(row["body"])["payload"]["body"]["alert"]["spi_episode"]
     assert episode == expected["episode"]
     ledger.record(
-        {**success(uid), "data": {**CARD, "episode": episode, "key": "actual-key/spi/" + episode}}
+        {
+            **success(uid),
+            "data": {**CARD, "episode": episode, "key": "actual-key/spi/" + episode},
+        }
     )
     receipt = ledger.next_receipt()
     assert receipt
