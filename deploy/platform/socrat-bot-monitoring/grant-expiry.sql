@@ -11,9 +11,9 @@ BEGIN
   END IF;
 END
 $$;
-CREATE VIEW public.socrat_amqp_grant_expiry_v1 WITH (security_barrier = true) AS
+CREATE OR REPLACE VIEW public.socrat_amqp_grant_expiry_v1 WITH (security_barrier = true) AS
 WITH lanes(channel) AS (
-  VALUES ('bot-alerts'), ('bot-failures'), ('bot-spi'), ('bot-wishlist')
+  VALUES ('bot-alerts'), ('bot-failures'), ('bot-spi'), ('bot-wishlist'), ('bot-releases')
 )
 SELECT lanes.channel,
        CASE WHEN p.expires > 0 AND p.expires < 'Infinity'::double precision

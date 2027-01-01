@@ -17,6 +17,14 @@ kind: Deployment
 metadata:
   namespace: {{ $.Release.Namespace | quote }}
   name: {{ $component.name }}
+  {{- if $.Values.releaseObserver }}
+  annotations:
+    socrat.io/release-sha: {{ $.Values.image.tag | quote }}
+    socrat.io/release-image: {{ include "socrat-bot.image" $ | quote }}
+    {{- with $.Values.releaseObserver.rollbackOf }}
+    socrat.io/rollback-of: {{ . | quote }}
+    {{- end }}
+  {{- end }}
   labels:
     app.kubernetes.io/name: {{ $component.name }}
     app.kubernetes.io/instance: {{ $.Release.Name }}
@@ -88,7 +96,7 @@ spec:
       {{- if or $mq $notify $.Values.databaseSecret $.Values.telegramPathProbes.enabled (and $.Values.graphs.enabled (eq $component.component "bot")) }}
       volumes:
         {{- range $mq }}
-        {{- if not (has . (list "bot-alerts" "bot-failures" "bot-spi" "bot-wishlist")) }}{{ fail "unknown bot channel" }}{{ end }}
+        {{- if not (has . (list "bot-alerts" "bot-failures" "bot-spi" "bot-wishlist" "bot-releases")) }}{{ fail "unknown bot channel" }}{{ end }}
         - name: {{ . }}
           secret:
             secretName: socrat-rabbitmq-responder-{{ . }}
@@ -195,6 +203,10 @@ spec:
                 secretKeyRef:
                   name: {{ required "forum.chatSecret is required" $.Values.forum.chatSecret }}
                   key: chat-id
+            {{- with $.Values.releaseObserver }}
+            - name: BOT_RELEASE_PROJECTS
+              value: {{ dict .project (pick . "destination" "repository") | toJson | quote }}
+            {{- end }}
             - name: BOT_DESTINATIONS
               value: {{ include "socrat-bot.registry" $ | quote }}
             {{- end }}

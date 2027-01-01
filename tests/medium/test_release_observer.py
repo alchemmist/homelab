@@ -1,0 +1,92 @@
+"""Verify that CI and GitOps alone cannot attest deployment readiness."""
+
+import runpy
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+observer = runpy.run_path(str(ROOT / "charts/socrat-bot/files/release_observer.py"))
+SHA = "a" * 40
+IMAGE = "repo@sha256:" + "b" * 64
+STAMP = "2027-01-01T10:00:00Z"
+CONFIG = {"since": STAMP, "project": "test", "production": "prod", "container": "bot"}
+RUN = {
+    "id": 42,
+    "run_attempt": 1,
+    "event": "push",
+    "head_branch": "main",
+    "head_sha": SHA,
+    "created_at": STAMP,
+    "run_started_at": STAMP,
+    "status": "completed",
+    "conclusion": "success",
+}
+
+
+def deployment():
+    """Return a fully rolled out pinned image."""
+    return {
+        "metadata": {
+            "generation": 5,
+            "annotations": {
+                "socrat.io/release-sha": SHA,
+                "socrat.io/release-image": IMAGE,
+            },
+        },
+        "spec": {
+            "replicas": 1,
+            "template": {"spec": {"containers": [{"name": "bot", "image": IMAGE}]}},
+        },
+        "status": {
+            "observedGeneration": 5,
+            "replicas": 1,
+            "updatedReplicas": 1,
+            "readyReplicas": 1,
+            "availableReplicas": 1,
+        },
+    }
+
+
+def test_stage_evidence():
+    """Do not infer prestable, deployment or rollback from workflow success."""
+    prod = deployment()
+    stages = observer["snapshots"]
+    assert list(stages(CONFIG, RUN, {"prod": prod})) == [
+        ("built", None),
+        ("production", None),
+    ]
+    config = {**CONFIG, "prestable": "pre"}
+    prod["status"]["updatedReplicas"] = 0
+    assert list(stages(config, RUN, {"prod": prod, "pre": deployment()})) == [
+        ("built", None),
+        ("prestable", None),
+    ]
+    prod["status"]["conditions"] = [
+        {"type": "Progressing", "status": "False", "reason": "ProgressDeadlineExceeded"}
+    ]
+    assert list(stages(CONFIG, RUN, {"prod": prod}))[-1] == ("failed", "production")
+    prod = deployment()
+    prod["metadata"]["annotations"]["socrat.io/release-sha"] = "b" * 40
+    assert list(stages(CONFIG, RUN, {"prod": prod})) == [("built", None)]
+    prod["metadata"]["annotations"]["socrat.io/rollback-of"] = SHA
+    assert list(stages(CONFIG, RUN, {"prod": prod}))[-1] == ("rollback", None)
+    prod["status"]["observedGeneration"] = 4
+    assert list(stages(CONFIG, RUN, {"prod": prod})) == [("built", None)]
+
+
+def test_identity_and_history():
+    """Redelivery keeps immutable envelopes; no branch or historical replay."""
+    commands = observer["commands"]
+    now = datetime.fromisoformat(STAMP)
+    args = (CONFIG, [RUN], {"prod": deployment()}, now)
+    first = list(commands(*args))
+    assert first == list(commands(*args)) and first[0]["id"] != first[1]["id"]
+    assert not list(commands(CONFIG, [{**RUN, "head_branch": "dev"}], {}, now))
+    assert not list(
+        commands({**CONFIG, "since": "2027-01-02T00:00:00Z"}, [RUN], {}, now)
+    )
+    assert not list(
+        commands(CONFIG, [RUN], {}, datetime.fromisoformat("2027-01-03T00:00:00Z"))
+    )
+    failed = list(commands(CONFIG, [{**RUN, "conclusion": "failure"}], {}, now))
+    assert failed[0]["payload"]["body"]["failure"] == "pipeline"

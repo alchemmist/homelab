@@ -1,0 +1,87 @@
+{{- if and (kindIs "slice" .Values.botChannels) (has "bot-releases" .Values.botChannels) }}
+{{- with required "releaseObserver is required" .Values.releaseObserver }}
+{{- if not (hasKey $.Values.forum.topics .destination) }}{{ fail "unknown release destination" }}{{ end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: release-observer, namespace: {{ $.Release.Namespace }}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: release-observer, namespace: {{ $.Release.Namespace }}}
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: {{ compact (list .production .prestable) | toJson }}
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: release-observer, namespace: {{ $.Release.Namespace }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: release-observer}
+subjects:
+  - {kind: ServiceAccount, name: release-observer, namespace: {{ $.Release.Namespace }}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: release-observer, namespace: {{ $.Release.Namespace }}}
+data:
+  observer.py: |
+{{ $.Files.Get "files/release_observer.py" | indent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: release-observer, namespace: {{ $.Release.Namespace }}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: release-observer}}
+  template:
+    metadata:
+      labels: {app: release-observer}
+      annotations: {checksum/observer: {{ $.Files.Get "files/release_observer.py" | sha256sum }}}
+    spec:
+      serviceAccountName: release-observer
+      imagePullSecrets: {{ $.Values.imagePullSecrets | toJson }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: observer
+          image: {{ include "socrat-bot.image" $ }}
+          command: [python, -B, /code/observer.py]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          env:
+            - name: RELEASE_CONFIG
+              value: {{ omit . "destination" | toJson | quote }}
+          resources:
+            requests: {cpu: 10m, memory: 48Mi}
+            limits: {memory: 160Mi}
+          readinessProbe:
+            exec:
+              command: [python, -B, -c, "import os,time,sys;sys.exit(time.time()-os.stat('/tmp/healthy').st_mtime>600)"]
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: script, mountPath: /code, readOnly: true}
+            - {name: broker, mountPath: /broker, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: script
+          configMap: {name: release-observer}
+        - name: broker
+          secret:
+            secretName: socrat-rabbitmq-bot-releases
+            defaultMode: 0440
+            items:
+              {{- range list "RABBITMQ_HOST" "RABBITMQ_PORT" "RABBITMQ_USERNAME" "RABBITMQ_PASSWORD" "RABBITMQ_VHOST" "RABBITMQ_CA_SHA256" "ca.crt" }}
+              - {key: {{ . }}, path: {{ . }}}
+              {{- end }}
+        - name: tmp
+          emptyDir: {sizeLimit: 2Mi}
+{{- end }}
+{{- end }}

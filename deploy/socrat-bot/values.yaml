@@ -1,5 +1,13 @@
 ---
-botChannels: [bot-wishlist, bot-spi]
+botChannels: [bot-wishlist, bot-spi, bot-releases]
+releaseObserver:
+  project: socrat-bot
+  repository: alchemmist/socrat-bot
+  workflow: ci.yaml
+  production: socrat-bot
+  container: socrat-bot
+  since: "2027-01-01T23:28:00Z"
+  destination: releases.events
 forum:
   enabled: true
   chatSecret: socrat-bot-forum-v1
@@ -33,8 +41,8 @@ disableLegacyApi: true
 replicaCount: 1
 deliveryCutover:
   enabled: true
-  digest: sha256:3f514f87e66fed98088dd194789630df4523ca54e39276383cc80a9560f9bae3
-  tag: b8f302d7738311b51dbeda298203cb3035f3e61b
+  digest: sha256:8ec870bda64b8f6865ca7828d2cc3453b03c2fb73db050b464f19fa66a56c1d5
+  tag: fd1024b69cc66970ed6aaa86849a10434cdd5abc
   globalMs: 334
 telegramRelay:
   routeBot: true
