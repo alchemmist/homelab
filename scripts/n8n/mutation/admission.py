@@ -78,7 +78,7 @@ def main() -> None:
         runner.has_capacity = Gate(runner)
         return cast("Runner", runner)
 
-    cli.get_mutant_runner = bounded
+    vars(cli)["get_mutant_runner"] = bounded
     sys.exit(cli.cli())
 
 

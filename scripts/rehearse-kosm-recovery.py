@@ -5,13 +5,35 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
 from urllib.parse import urlsplit
 
 import yaml
 
 from ci.quality.charts import ManifestLoader
 from ci.quality.common import ROOT, command
+
+
+class Resource(TypedDict):
+    """Fields required to admit a locked resource."""
+
+    apiVersion: str
+    kind: str
+    metadata: dict[str, str]
+
+
+class Entry(TypedDict):
+    """Resource and default namespace."""
+
+    namespace: str
+    object: Resource
+
+
+class Lock(TypedDict):
+    """Recovery inputs from the platform lock."""
+
+    objects: list[Entry]
+    secretReferences: list[dict[str, str]]
 
 
 def local_cluster(config: Path) -> list[str]:
@@ -33,7 +55,7 @@ def local_cluster(config: Path) -> list[str]:
     return kubectl
 
 
-def apply(kubectl: list[str], docs: list[dict[str, Any]], *, dry_run: bool) -> int:
+def apply(kubectl: list[str], docs: list[Resource], *, dry_run: bool) -> int:
     """Apply only the supplied files; hide API output that could include object values."""
     if not docs:
         return 0
@@ -48,7 +70,7 @@ def apply(kubectl: list[str], docs: list[dict[str, Any]], *, dry_run: bool) -> i
     return result.returncode
 
 
-def stage(kubectl: list[str], lock: dict[str, Any], crd_files: list[Path]) -> None:
+def stage(kubectl: list[str], lock: Lock, crd_files: list[Path]) -> None:
     """Stage namespaces, CRDs and fixture-only Secret references, without workloads."""
     objects = [entry["object"] for entry in lock["objects"]]
     crds = {
@@ -88,7 +110,7 @@ def stage(kubectl: list[str], lock: dict[str, Any], crd_files: list[Path]) -> No
         ],
         timeout=110,
     )
-    fixture_secrets = [
+    fixture_secrets: list[Resource] = [
         {"apiVersion": "v1", "kind": "Secret", "metadata": secret} for secret in secret_metadata
     ]
     if apply(kubectl, fixture_secrets, dry_run=False):
@@ -96,9 +118,9 @@ def stage(kubectl: list[str], lock: dict[str, Any], crd_files: list[Path]) -> No
         raise RuntimeError(msg)
 
 
-def admit(kubectl: list[str], lock: dict[str, Any]) -> bool:
+def admit(kubectl: list[str], lock: Lock) -> bool:
     """Report each API/kind batch admitted by the clean server."""
-    batches: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    batches: dict[tuple[str, str], list[Resource]] = {}
     namespaces: dict[str, dict[str, bool]] = {}
     rejected: set[tuple[str, str]] = set()
     for entry in lock["objects"]:

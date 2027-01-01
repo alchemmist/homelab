@@ -22,7 +22,8 @@ fake_platform() {
     case "$1 $2" in
       'create job')
         [[ $3 =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]
-        printf '{"metadata":{"name":"%s"},"spec":{"template":{"spec":{"containers":[{"env":[]}]}}}}\n' "$3"
+        printf '{"metadata":{"name":"%s"},"spec":%s}\n' "$3" \
+          '{"template":{"spec":{"containers":[{"env":[]}]}}}'
         ;;
       'create -f')
         local name

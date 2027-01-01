@@ -46,7 +46,8 @@ def main() -> None:
     if incident:
         publisher = json.loads((Path.home() / ".config/n8n/monori-bot-amqp.json").read_text())
         if set(publisher) != {"id", "name"} or not publisher["id"]:
-            raise ValueError("Missing AMQP admission credential reference")
+            msg = "Missing AMQP admission credential reference"
+            raise ValueError(msg)
         config.update(
             chat=891074228,
             bot=publisher,

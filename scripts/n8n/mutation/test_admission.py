@@ -1,5 +1,6 @@
 """Verify memory admission independently of host load."""
 
+import time
 import unittest
 from typing import TYPE_CHECKING
 from unittest.mock import Mock, patch
@@ -26,9 +27,9 @@ class Admission(unittest.TestCase):
         runner.pending_count.return_value = 1
         runner.has_capacity.return_value = True
         with (
-            patch.object(a.time, "monotonic", return_value=0) as clock,
+            patch.object(time, "monotonic", return_value=0) as clock,
             patch.object(a, "sample", return_value=4) as sample,
-            patch.object(a.time, "sleep") as sleep,
+            patch.object(time, "sleep") as sleep,
         ):
             gate = a.Gate(runner)
             if gate():

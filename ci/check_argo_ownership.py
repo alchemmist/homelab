@@ -8,12 +8,15 @@ import subprocess
 import tarfile
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, TypedDict, cast
 
 import yaml
 
 from ci.quality import charts
 from ci.quality.common import ROOT, command, raw_command_input
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
 
 REPOSITORY = "https://github.com/alchemmist/homelab.git"
 CLUSTER_KINDS = {
@@ -45,7 +48,28 @@ CLUSTER_KINDS = {
 }
 
 
-def documents(text: str) -> list[dict[str, Any]]:
+class Source(TypedDict, total=False):
+    """Supported Argo source settings."""
+
+    repoURL: str
+    targetRevision: str
+    chart: str
+    path: str
+    ref: str
+    helm: dict[str, object]
+    directory: dict[str, bool]
+
+
+class HelmOptions(TypedDict, total=False):
+    """Chart overrides consumed by the renderer."""
+
+    valueFiles: list[str]
+    releaseName: str
+    valuesObject: dict[str, object]
+    parameters: list[dict[str, object]]
+
+
+def documents(text: str) -> list[dict[str, object]]:
     """Read Kubernetes documents, including a flat Kubernetes List."""
     result = []
     for doc in yaml.load_all(text, Loader=charts.ManifestLoader):
@@ -67,41 +91,49 @@ def documents(text: str) -> list[dict[str, Any]]:
             or not isinstance(doc.get("metadata"), dict)
         ):
             msg = "Rendered manifest is missing Kubernetes resource identity"
-            raise ValueError(msg)
+            raise TypeError(msg)
     return result
 
 
-def lock_catalog(lock: dict[str, Any]) -> dict[str, dict[str, Any]]:
+class LockEntry(TypedDict):
+    """One locked Kubernetes resource."""
+
+    identity: str
+    object: dict[str, object]
+
+
+def lock_catalog(lock: dict[str, object]) -> dict[str, dict[str, object]]:
     """Read the exact Application objects the selected plan applies."""
     return {
         entry["identity"]: entry["object"]
-        for entry in lock["objects"]
-        if entry["identity"] in lock["argoApplications"]
+        for entry in cast("list[LockEntry]", lock["objects"])
+        if entry["identity"] in cast("dict[str, str]", lock["argoApplications"])
     }
 
 
-def identity(doc: dict[str, Any], namespace: str, cluster_kinds: set[str]) -> str | None:
+def identity(doc: Mapping[str, object], namespace: str, cluster_kinds: set[str]) -> str | None:
     """Identify a Kubernetes object independently of its served API version."""
     kind = doc["kind"]
-    metadata = doc["metadata"]
+    metadata = cast("dict[str, str]", doc["metadata"])
     name = metadata.get("name")
     if not name and metadata.get("generateName"):
         return None
     if not name:
         msg = f"{kind} has no resource name"
         raise ValueError(msg)
-    group = doc["apiVersion"].rpartition("/")[0] or "core"
+    group = str(doc["apiVersion"]).rpartition("/")[0] or "core"
     scope = "" if kind in cluster_kinds else metadata.get("namespace", namespace)
     return f"{group}/{kind}/{scope}/{name}"
 
 
-def overlaps(owners: list[tuple[str, str, list[dict[str, Any]]]]) -> list[str]:
+def overlaps(owners: Sequence[tuple[str, str, Sequence[Mapping[str, object]]]]) -> list[str]:
     """Report each identity rendered by more than one owner."""
     cluster_kinds = CLUSTER_KINDS | {
-        doc["spec"]["names"]["kind"]
+        cast("dict[str, dict[str, str]]", doc["spec"])["names"]["kind"]
         for _, _, docs in owners
         for doc in docs
-        if doc.get("kind") == "CustomResourceDefinition" and doc["spec"]["scope"] == "Cluster"
+        if doc.get("kind") == "CustomResourceDefinition"
+        and cast("dict[str, object]", doc["spec"])["scope"] == "Cluster"
     }
     claims: dict[str, set[str]] = {}
     for owner, namespace, docs in owners:
@@ -147,16 +179,16 @@ def checkout(revision: str, tmp: Path) -> Path:
 
 
 def helm_docs(
-    source: dict[str, Any],
-    refs: dict[str, dict[str, Any]],
+    source: Source,
+    refs: dict[str, Source],
     location: tuple[Path, Path | None],
     owner: tuple[str, str],
     tmp: Path,
-) -> list[dict[str, Any]]:
+) -> list[dict[str, object]]:
     """Render the declared chart version and apply its Argo Helm overrides."""
     root, path = location
     name, namespace = owner
-    helm = source.get("helm", {})
+    helm = cast("HelmOptions", source.get("helm", {}))
     if set(helm) - {"releaseName", "valuesObject", "valueFiles", "parameters"}:
         msg = "Unsupported Helm options"
         raise ValueError(msg)
@@ -203,12 +235,12 @@ def helm_docs(
 
 
 def render_source(
-    source: dict[str, Any],
-    refs: dict[str, dict[str, Any]],
+    source: Source,
+    refs: dict[str, Source],
     name: str,
     namespace: str,
     tmp: Path,
-) -> list[dict[str, Any]]:
+) -> list[dict[str, object]]:
     """Render a declared Helm, Kustomize, or directory Application source."""
     if "chart" in source:
         return helm_docs(source, refs, (ROOT, None), (name, namespace), tmp)
@@ -233,7 +265,7 @@ def render_source(
         for filename in ("kustomization.yaml", "kustomization.yml", "Kustomization")
     ):
         return documents(command(["kubectl", "kustomize", str(path)], cwd=root, timeout=45).stdout)
-    directory = source.get("directory", {})
+    directory: dict[str, bool] = source.get("directory", {})
     if set(directory) - {"recurse"}:
         msg = "Unsupported directory options"
         raise ValueError(msg)
@@ -244,6 +276,38 @@ def render_source(
         if file.is_file() and file.suffix in {".yaml", ".yml", ".json"}
         for doc in documents(inside(root, file.relative_to(root).as_posix()).read_text())
     ]
+
+
+class AppSpec(TypedDict):
+    """Application rendering inputs."""
+
+    destination: dict[str, str]
+    sources: list[Source]
+    source: Source
+
+
+def legacy_catalog(base: str) -> set[str] | None:
+    """Collect Application identities from a pre-lock revision."""
+    previous: set[str] = set()
+    legacy = command(["git", "show", f"{base}:deploy/argocd/root.yaml"], cwd=ROOT, allowed=(0, 128))
+    if legacy.returncode:
+        print("Base Application catalog unavailable: no lock or legacy root Application")
+        return None
+    (root_app,) = documents(legacy.stdout)
+    source = cast("AppSpec", root_app["spec"])["source"]
+    if source.get("path") != "deploy/argocd/apps" or source.get("directory") != {"recurse": True}:
+        print("Base Application catalog unavailable: unsupported legacy root source")
+        return None
+    paths = command(["git", "ls-tree", "-r", "--name-only", base, "--", source["path"]], cwd=ROOT)
+    for path in paths.stdout.splitlines():
+        if Path(path).suffix not in {".yaml", ".yml"}:
+            continue
+        for doc in documents(command(["git", "show", f"{base}:{path}"], cwd=ROOT).stdout):
+            if doc.get("kind") == "Application":
+                key = identity(doc, "argocd", CLUSTER_KINDS)
+                if key is not None:
+                    previous.add(key)
+    return previous
 
 
 def catalog_diff(current: set[str]) -> None:
@@ -260,30 +324,10 @@ def catalog_diff(current: set[str]) -> None:
     if raw.returncode == 0:
         previous = set(json.loads(raw.stdout)["argoApplications"])
     else:
-        legacy = command(
-            ["git", "show", f"{base}:deploy/argocd/root.yaml"], cwd=ROOT, allowed=(0, 128)
-        )
-        if legacy.returncode:
-            print("Base Application catalog unavailable: no lock or legacy root Application")
+        catalog = legacy_catalog(base)
+        if catalog is None:
             return
-        (root_app,) = documents(legacy.stdout)
-        source = root_app["spec"]["source"]
-        if source.get("path") != "deploy/argocd/apps" or source.get("directory") != {
-            "recurse": True
-        }:
-            print("Base Application catalog unavailable: unsupported legacy root source")
-            return
-        paths = command(
-            ["git", "ls-tree", "-r", "--name-only", base, "--", source["path"]], cwd=ROOT
-        )
-        for path in paths.stdout.splitlines():
-            if Path(path).suffix not in {".yaml", ".yml"}:
-                continue
-            for doc in documents(command(["git", "show", f"{base}:{path}"], cwd=ROOT).stdout):
-                if doc.get("kind") == "Application":
-                    key = identity(doc, "argocd", CLUSTER_KINDS)
-                    if key is not None:
-                        previous.add(key)
+        previous = catalog
     for label, keys in (("Added", current - previous), ("Removed", previous - current)):
         print(f"{label} Applications: {', '.join(sorted(keys)) or '(none)'}")
 
@@ -300,20 +344,25 @@ def check() -> bool:
     incomplete = []
     with tempfile.TemporaryDirectory(prefix="socrat-argo-ownership-") as directory:
         for key, app in sorted(catalog.items()):
-            spec = app["spec"]
+            spec = cast("AppSpec", app["spec"])
             namespace = spec["destination"].get("namespace", "default")
             sources = spec.get("sources", [spec.get("source", {})])
             refs = {source["ref"]: source for source in sources if "ref" in source}
             for index, source in enumerate(sources):
                 try:
                     rendered = render_source(
-                        source, refs, app["metadata"]["name"], namespace, Path(directory)
+                        source,
+                        refs,
+                        cast("dict[str, str]", app["metadata"])["name"],
+                        namespace,
+                        Path(directory),
                     )
                     for doc in rendered:
                         identity(doc, namespace, CLUSTER_KINDS)
                 except (
                     KeyError,
                     OSError,
+                    TypeError,
                     ValueError,
                     RuntimeError,
                     subprocess.SubprocessError,
@@ -324,8 +373,8 @@ def check() -> bool:
                     owners.append((key, namespace, rendered))
     rendered_count = len(owners) - len(lock["objects"])
     print(f"Application catalog: {len(catalog)}; rendered sources: {rendered_count}")
-    for source in incomplete:
-        print(f"Ownership coverage incomplete: {source}")
+    for missing in incomplete:
+        print(f"Ownership coverage incomplete: {missing}")
     conflicts = overlaps(owners)
     for conflict in conflicts:
         print(f"Resource ownership conflict: {conflict}")
