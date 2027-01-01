@@ -7,7 +7,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 5,
+  "version": 6,
   "refresh": "30s",
   "time": {
     "from": "now-3h",
@@ -2853,7 +2853,7 @@
       "id": 319,
       "title": "",
       "type": "stat",
-      "description": "Muse Glimmer: http_2xx probe of http://muse.llm.svc.cluster.local:8000/health every 30 seconds, with an 8-second timeout. Firing after 2 minutes of failed probes. Green means successful check, orange means a failed check awaiting the firing duration, red means Firing, and gray means no fresh probe or rule evaluation. Click to open this service alert. Checks run inside the cluster; TCP confirms a listening port only, and these checks do not verify public DNS, external ingress or an authenticated VPN tunnel.",
+      "description": "Muse Glimmer: the admission gate protects /health. HTTP 401 requires both a fresh authenticated metrics scrape and a ready pod for the same Muse replica. This does not test inference. Firing after 2 minutes of failed probes. Green means successful check, orange means a failed check awaiting the firing duration, red means Firing, and gray means no fresh probe or rule evaluation. Click to open this service alert. Checks run inside the cluster; TCP confirms a listening port only, and these checks do not verify public DNS, external ingress or an authenticated VPN tunnel.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2867,7 +2867,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(max(2 * ALERTS{alertname=\"SocratServiceVllmUnavailable\",service_id=\"vllm\",alertstate=\"firing\"} or ALERTS{alertname=\"SocratServiceVllmUnavailable\",service_id=\"vllm\",alertstate=\"pending\"})) or ((1 - max(probe_success{job=\"service-probes\",service_id=\"vllm\"})) and on() ((max(up{job=\"service-probes\",service_id=\"vllm\"}) == 1) and on() (time() - max(timestamp(up{job=\"service-probes\",service_id=\"vllm\"})) < 90) and on() (time() - max(timestamp(probe_success{job=\"service-probes\",service_id=\"vllm\"})) < 90) and on() (time() - max(prometheus_rule_group_last_evaluation_timestamp_seconds{rule_group=~\".*;socrat.services.availability\"}) < 90))) or vector(-2)",
+          "expr": "(max(2 * ALERTS{alertname=\"SocratServiceVllmUnavailable\",service_id=\"vllm\",alertstate=\"firing\"} or ALERTS{alertname=\"SocratServiceVllmUnavailable\",service_id=\"vllm\",alertstate=\"pending\"})) or ((1 - max(socrat:muse_probe_success:effective)) and on() ((max(up{job=\"service-probes\",service_id=\"vllm\"}) == 1) and on() (time() - max(timestamp(up{job=\"service-probes\",service_id=\"vllm\"})) < 90) and on() (time() - max(timestamp(probe_success{job=\"service-probes\",service_id=\"vllm\"})) < 90) and on() (time() - max(prometheus_rule_group_last_evaluation_timestamp_seconds{rule_group=~\".*;socrat.services.availability\"}) < 90))) or vector(-2)",
           "instant": true,
           "range": false,
           "format": "time_series"
