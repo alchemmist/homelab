@@ -34,18 +34,16 @@ spec:
           resources:
             requests: {cpu: 20m, memory: 48Mi}
             limits: {cpu: 250m, memory: 256Mi}
-          ports: [{containerPort: 8091}, {containerPort: 8092}]
+          ports: [{containerPort: 8091}]
           readinessProbe: {tcpSocket: {port: 8091}}
           volumeMounts:
             - {name: code, mountPath: /code, readOnly: true}
             - {name: credential, mountPath: /credential, readOnly: true}
             - {name: control, mountPath: /control, readOnly: true}
-            - {name: canvas, mountPath: /canvas/key, subPath: openhands/agent-canvas/api-key.txt, readOnly: true}
       volumes:
         - {name: code, configMap: {name: release-bridge}}
         - {name: credential, secret: {secretName: monori-publisher-user}}
         - {name: control, secret: {secretName: monori-release-control}}
-        - {name: canvas, persistentVolumeClaim: {claimName: data-openhands-0, readOnly: true}}
 ---
 apiVersion: v1
 kind: Service
@@ -54,7 +52,6 @@ spec:
   selector: {app: release-bridge}
   ports:
     - {name: control, port: 8091, targetPort: 8091}
-    - {name: publisher, port: 8092, targetPort: 8092}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -69,22 +66,5 @@ spec:
             matchExpressions:
               - {key: app, operator: In, values: [n8n-worker, n8n]}
       ports: [{port: 8091, protocol: TCP}]
-    - from: [{podSelector: {matchLabels: {statefulset.kubernetes.io/pod-name: openhands-0}}}]
-      ports: [{port: 8092, protocol: TCP}]
-  egress:
-    - to: [{podSelector: {matchLabels: {statefulset.kubernetes.io/pod-name: openhands-0}}}]
-      ports: [{port: 8000, protocol: TCP}]
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata: {name: release-bridge-canvas, namespace: {{ .Release.Namespace }}}
-spec:
-  podSelector: {matchLabels: {statefulset.kubernetes.io/pod-name: openhands-0}}
-  policyTypes: [Ingress, Egress]
-  ingress:
-    - from: [{podSelector: {matchLabels: {app: release-bridge}}}]
-      ports: [{port: 8000, protocol: TCP}]
-  egress:
-    - to: [{podSelector: {matchLabels: {app: release-bridge}}}]
-      ports: [{port: 8092, protocol: TCP}]
+  egress: []
 {{- end }}

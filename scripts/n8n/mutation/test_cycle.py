@@ -9,7 +9,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "charts/openhands/files/steward"))
+sys.path.insert(
+    0, str(Path(__file__).resolve().parents[3] / "charts/openhands/files/steward")
+)
 if TYPE_CHECKING:
     from charts.openhands.files.steward import mutation_bridge as m
     from charts.openhands.files.steward import release_bridge as release
@@ -20,7 +22,6 @@ else:
 
 def _api(
     sha: str,
-    pr: dict[str, object],
     comments: list[dict[str, object]],
     path: str,
     body: dict[str, object] | None = None,
@@ -41,10 +42,6 @@ def _api(
         return comments[-1]
     if path == "issues/comments/901":
         return comments[0]
-    if path == "pulls/92":
-        return pr
-    if path == "issues/92/comments":
-        return {}
     raise AssertionError(path)
 
 
@@ -63,14 +60,6 @@ class Cycle(unittest.TestCase):
         s: dict[str, object] = {"phase": "idle"}
         now = datetime(2026, 12, 27, 22, 0, tzinfo=UTC)
         sha = "a" * 40
-        pr: dict[str, object] = {
-            "number": 92,
-            "head": {"ref": "mutation-851-20261228", "sha": sha},
-            "base": {"ref": "main"},
-            "state": "open",
-            "merged": False,
-            "draft": False,
-        }
         comments: list[dict[str, object]] = []
 
         def tick() -> dict[str, object]:
@@ -79,11 +68,9 @@ class Cycle(unittest.TestCase):
         with (
             patch.object(m, "journal", side_effect=s.copy),
             patch.object(m, "save", side_effect=s.update),
-            patch.object(release, "api", side_effect=partial(_api, sha, pr, comments)),
+            patch.object(release, "api", side_effect=partial(_api, sha, comments)),
             patch.object(m, "datetime") as clock,
             patch.object(m, "fetch") as fetch,
-            patch.object(release, "owned", return_value=pr),
-            patch.object(release, "agent") as publisher,
         ):
             clock.now.return_value = now
             tick()
@@ -94,32 +81,15 @@ class Cycle(unittest.TestCase):
             if s["run"] != RUN:
                 self.fail("Unexpected s['run']")
             fetch.side_effect = None
-            fetch.return_value = {k: {"score": 80, "count": 1} for k in ["front", "back"]}
+            fetch.return_value = {
+                k: {"score": 80, "count": 1} for k in ["front", "back"]
+            }
             tick()
             tick()
             if len(comments) != 1:
                 self.fail("Unexpected len(comments)")
             tick()
             self._phase(s, "complete")
-            publisher.assert_not_called()
             clock.now.return_value = now.replace(day=30)
             tick()
             self._phase(s, "sweep")
-
-    def test_publication_scope(self) -> None:
-        """Refuse publication outside test paths."""
-        state = {"mutation": True, "phase": "authoring", "run": 20261228}
-        try:
-            release.publish(
-                state,
-                {
-                    "head": "a" * 40,
-                    "title": "mutation updates",
-                    "files": {"server/app/app.py": "forbidden"},
-                    "action": "create",
-                },
-            )
-        except ValueError:
-            pass
-        else:
-            self.fail("Expected ValueError")

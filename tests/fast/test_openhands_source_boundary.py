@@ -156,7 +156,6 @@ def _assert_owner_inventory(documents: list[dict[str, object]]) -> None:
         ("Deployment", "openhands", "release-bridge"),
         ("Service", "openhands", "release-bridge"),
         ("NetworkPolicy", "openhands", "release-bridge"),
-        ("NetworkPolicy", "openhands", "release-bridge-canvas"),
         ("NetworkPolicy", "openhands", "automation-postgres-egress"),
         ("ResourceQuota", "openhands", "openhands-budget"),
         ("ServiceAccount", "openhands", "openhands"),

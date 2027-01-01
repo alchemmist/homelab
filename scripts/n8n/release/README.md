@@ -1,5 +1,11 @@
 # Monori release automation
 
+The existing clock still uses `/clock` until the direct credential is available.
+It skips active runs without inspecting or cancelling jobs. Only a terminal
+failure with the explicit transient publication marker can request a retry.
+The incident workflow, Canvas health timer and agent publication port are gone.
+The separate mutation sweep still needs the authenticated service on 8091.
+
 ## Direct clock contract
 
 `Monori Release Clock` is the proposed replacement for the existing n8n

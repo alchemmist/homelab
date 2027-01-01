@@ -352,3 +352,12 @@ Stage the SPI responder independently alongside Wishlist on the verified empty l
 ### Staged SPI command publication
 
 `b478f55c` to `dabccb37`: the only rendered delta is `SPI_BOT_TRANSPORT` from `paused` to `amqp`. Apply this stage separately after the paused rollout, receipt review, confirmed responder availability and a fresh idle check. Do not merge the stages together.
+
+## Retire the Monori release repair path
+
+The OpenHands render moves from `98be30206797` to `101d77f99065`. The
+bridge no longer mounts the Canvas key or PVC, serves the agent publisher
+on 8092, or permits bridge-to-Canvas traffic. Its ConfigMap and pod checksum
+change together. The authenticated n8n port on 8091 still handles the
+mutation sweep and the legacy release clock during cutover. No public
+entry, SSO, application storage or production rollout resource changes.
