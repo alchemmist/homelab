@@ -267,6 +267,20 @@ function clock({ github, table }) {
     ${latest}.display_title === 'Release ' + ${latest}.head_sha && ${latest}.head_sha === ${sha} &&
     ${latest}.conclusion === 'failure' && ${latest}.run_attempt < 3`,
     "Read all attempts",
+    "Read production hotfixes",
+  );
+  api(
+    14,
+    1,
+    "Read production hotfixes",
+    "actions/workflows/hotfix.yml/runs?branch=main&per_page=100",
+    "No active hotfix?",
+  );
+  gate(
+    15,
+    1,
+    "No active hotfix?",
+    `${page} && $json.workflow_runs.every(r => r.status === 'completed')`,
     "Find SHA history",
   );
   api(

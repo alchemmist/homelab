@@ -109,6 +109,10 @@ function tick(state = {}) {
           ...(node.name === "Recheck main" ? state.changed : {}),
         },
       ];
+    if (path === "actions/workflows/hotfix.yml/runs?branch=main&per_page=100") {
+      const hotfixes = state.hotfixes ?? [];
+      return [{ total_count: hotfixes.length, workflow_runs: hotfixes }];
+    }
     if (path === `${workflow}/runs?per_page=100&head_sha=${sha}`)
       return [
         { total_count: history.length, workflow_runs: history.slice(0, 100) },
@@ -441,4 +445,12 @@ test("an unresolved claim is never cleared by age or a different main", () => {
   tick(state);
   assert.deepEqual(state.posts, [release(A)]);
   assert.equal(state.claims[0].sha, A);
+});
+
+test("a hotfix delays rather than consumes the next release", () => {
+  const state = { hotfixes: [{ status: "waiting" }] };
+  assert.deepEqual(tick(state).posts, []);
+  assert.deepEqual(state.claims, []);
+  state.hotfixes[0].status = "completed";
+  assert.deepEqual(tick(state).posts, [release(A)]);
 });

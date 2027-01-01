@@ -27,7 +27,7 @@ model or notification credential. This source is not proof of installation.
    Only attempts 1 and 2 can request `POST actions/jobs/<job-id>/rerun`.
    GitHub reruns that job and dependents, never the entire workflow. No
    automatic cancellation, migration, test or deployment retry.
-3. For a new tip check the workflow's `head_sha` history
+3. Wait for any production hotfix to finish before reserving a new tip. Check the workflow's `head_sha` history
    independently of the first page. A failed, cancelled,
    skipped or successful attempt counts. The one exception is a pre-admission
    failure where `Release <A>` was dispatched with `main_sha=A` but GitHub
