@@ -6,6 +6,9 @@
 {{- range $i, $component := $components }}
 {{- $mq := ternary $.Values.botChannels (list) (eq $component.component "bot") }}
 {{- $notify := and $.Values.wishlistNotifications (eq $component.component "bot") }}
+{{- $profile := default dict $.Values.deliveryCutover }}
+{{- $cutover := and (eq $component.component "bot") (eq true (default false $profile.enabled)) $profile.tag $profile.digest (eq $.Values.image.tag $profile.tag) (eq $.Values.image.digest $profile.digest) }}
+{{- if and $cutover (ne (int $.Values.replicaCount) 1) }}{{ fail "delivery cutover requires one replica" }}{{- end }}
 {{- if $i }}
 ---
 {{- end }}
@@ -116,6 +119,26 @@ spec:
             items: [{key: telegram, path: telegram}]
         {{- end }}
       {{- end }}
+      {{- if $cutover }}
+      terminationGracePeriodSeconds: 45
+      initContainers:
+        - name: delivery-cutover
+          image: {{ include "socrat-bot.image" $ | quote }}
+          command: ["python", "-c", "import time; time.sleep(61); from socrat_bot.db import init_schema; init_schema()"]
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: {{ required "cutover requires databaseSecret" $.Values.databaseSecret }}, key: DATABASE_URL}
+          volumeMounts:
+            - {name: pg-common-ca, mountPath: /etc/pg-common, readOnly: true}
+          resources:
+            {{- toYaml $.Values.resources | nindent 12 }}
+      {{- end }}
       containers:
         - name: {{ $component.container }}
           image: {{ include "socrat-bot.image" $ | quote }}
@@ -147,6 +170,10 @@ spec:
             {{- end }}
           {{- end }}
           env:
+            {{- if $cutover }}
+            - name: BOT_TELEGRAM_DELIVERY
+              value: {{ dict "global_ms" (int $profile.globalMs) | toJson | quote }}
+            {{- end }}
             {{- if $mq }}
             - {name: BOT_AMQP_CHANNELS, value: {{ join "," $mq | quote }}}
             {{- end }}
@@ -176,7 +203,7 @@ spec:
             - name: ACTION_WEBHOOK_URL
               value: {{ $.Values.actionWebhookURL | default "" | quote }}
             {{- end }}
-          {{- include "socrat-bot.probes" $ | nindent 10 }}
+          {{- include "socrat-bot.probes" (dict "cutover" $cutover) | nindent 10 }}
           {{- with $.Values.resources }}
           resources:
             {{- toYaml . | nindent 12 }}

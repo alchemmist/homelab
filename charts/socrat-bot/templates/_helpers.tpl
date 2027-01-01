@@ -53,7 +53,7 @@ items:
 {{- define "socrat-bot.probes" -}}
 readinessProbe:
   httpGet:
-    path: /healthz
+    path: {{ if .cutover }}/internal/readyz{{ else }}/healthz{{ end }}
     port: http
   timeoutSeconds: 5
   periodSeconds: 10
