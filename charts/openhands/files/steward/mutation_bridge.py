@@ -109,6 +109,7 @@ def announce(s: Doc, summary: Doc) -> None:
             s,
             phase="complete",
             comment=row["id"],
+            published=row["created_at"],
             total=total,
         )
     )
@@ -123,6 +124,17 @@ def control(path: str, data: Doc) -> Doc:
     return _tick(s)
 
 
+def _resting(s: Doc, now: datetime) -> bool:
+    """Allow a full day after publication, measured at the scheduled slot."""
+    if s["phase"] != "complete":
+        return False
+    published = s.get("published")
+    if published is None:
+        published = b.api(f"issues/comments/{pub.count(s['comment'])}")["created_at"]
+    slot = now.replace(minute=0, second=0, microsecond=0)
+    return slot < datetime.fromisoformat(pub.text(published)) + timedelta(days=1)
+
+
 def _tick(s: Doc) -> Doc:
     now = datetime.now(UTC)
     day = now + timedelta(hours=3)
@@ -130,6 +142,8 @@ def _tick(s: Doc) -> Doc:
     phase = s["phase"]
     if phase in ("idle", "complete"):
         if day.hour == 1 and day.minute < START_MINUTES and pub.count(s.get("run", 0)) < run:
+            if _resting(s, now):
+                return {"idle": True}
             sha = pub.one(b.api("git/ref/heads/main"), "object")["sha"]
             save(
                 {

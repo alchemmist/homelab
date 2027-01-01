@@ -37,6 +37,7 @@ def _api(
                 user={"login": "alchemmist"},
                 issue_url="/monori/issues/851",
                 id=901,
+                created_at="2026-12-29T22:20:02Z",
             )
         )
         return comments[-1]
@@ -69,7 +70,7 @@ class Cycle(unittest.TestCase):
             patch.object(m, "journal", side_effect=s.copy),
             patch.object(m, "save", side_effect=s.update),
             patch.object(release, "api", side_effect=partial(_api, sha, comments)),
-            patch.object(m, "datetime") as clock,
+            patch.object(m, "datetime", wraps=datetime) as clock,
             patch.object(m, "fetch") as fetch,
         ):
             clock.now.return_value = now
@@ -91,5 +92,11 @@ class Cycle(unittest.TestCase):
             tick()
             self._phase(s, "complete")
             clock.now.return_value = now.replace(day=30)
+            tick()
+            self._phase(s, "complete")
+            del s["published"]
+            tick()
+            self._phase(s, "complete")
+            clock.now.return_value = now.replace(day=31)
             tick()
             self._phase(s, "sweep")

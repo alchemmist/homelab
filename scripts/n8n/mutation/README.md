@@ -8,7 +8,7 @@ The uploader pod holds the dedicated `mutation-writer` Secret. It listens only o
 
 For installation copy `stage.sh` and `worker.py` to `~/mutation-851` (0700), create its `spool` directory (0700), install the matching `wasm-bindgen` CLI in `bin/`, and check the system Node, npm, Git, bubblewrap, `~/.local/bin/uv`, stable Rust and wasm32 target. Copy the two units into `~/.config/systemd/user/`, then use `systemctl --user daemon-reload` and `systemctl --user enable --now monori-mutation.timer`. Linger must be enabled. Stop the timer to pause new sweeps without interrupting an active process. Pause the n8n workflow separately to stop controller ticks. To stage the n8n health-only workflow run `python3 install.py` with the exact existing ID for updates. Verify the scheduled health check before using `python3 install.py 9aULQcz09GNQyryp --live`.
 
-The controller posts one summary comment and completes the cycle regardless of findings. No agent, branch, PR, review notification or merge gate is involved. The next eligible daily slot starts independently.
+The controller posts one summary comment and completes the cycle regardless of findings. No agent, branch, PR, review notification or merge gate is involved. The next sweep starts at the first 01:00 Moscow slot at least 24 hours after GitHub published the summary. For example, a report at 01:20 on January 1 skips January 2 and allows January 3 at 01:00.
 
 Run `python3 -m unittest discover -s scripts/n8n/mutation` for offline transport, replay and lifecycle checks. No test needs paid inference, a real PR or a Telegram delivery.
 
