@@ -56,9 +56,11 @@ def test_responder_projection_and_private_routes() -> None:
     main, probe = map(view, entries(pod["containers"]))
     assert main["name"] == BOT and view(main["securityContext"])["runAsNonRoot"]
     assert {"name": "BOT_AMQP_CHANNELS", "value": "bot-spi"} in entries(main["env"])
-    assert {"name": "bot-spi", "mountPath": "/run/bot-amqp/bot-spi", "readOnly": True} in entries(
-        main["volumeMounts"]
-    )
+    assert {
+        "name": "bot-spi",
+        "mountPath": "/run/bot-amqp/bot-spi",
+        "readOnly": True,
+    } in entries(main["volumeMounts"])
     assert "bot-spi" not in str(probe)
     (volume,) = [v for v in map(view, entries(pod["volumes"])) if v["name"] == "bot-spi"]
     keys = ["HOST", "PORT", "USERNAME", "PASSWORD", "VHOST", "CA_SHA256"]
@@ -162,7 +164,8 @@ def test_delivery_cutover() -> None:
     assert pod["terminationGracePeriodSeconds"] == 45
     (init,) = map(view, entries(pod["initContainers"]))
     main, _ = map(view, entries(pod["containers"]))
-    assert init["image"] == main["image"] == f"harbor.socrat.alchemmist.xyz/homelab/socrat-bot@{DIGEST}"
+    expected = f"harbor.socrat.alchemmist.xyz/homelab/socrat-bot@{DIGEST}"
+    assert init["image"] == main["image"] == expected
     assert [view(item)["name"] for item in entries(init["env"])] == ["DATABASE_URL"]
     assert {"name": "BOT_TELEGRAM_DELIVERY", "value": '{"global_ms":334}'} in entries(main["env"])
     assert view(view(main["readinessProbe"])["httpGet"])["path"] == "/internal/readyz"
