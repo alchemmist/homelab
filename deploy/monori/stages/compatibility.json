@@ -1,17 +1,17 @@
 {
   "cluster": "postgres/pg-common",
   "predecessor": "a017474a197e714d182187d79630e3f3d009cdc8",
-  "candidate": "92eecd1f940c1d238c2ee58016a1b371fde9f3ca",
-  "archive_digest": "sha256:d0063bb733843bdb055fc54737bd50b299a8513d3c71fa05f6d759d66ba7458a",
+  "candidate": "314db162ef3247b32c834ca96f503f6195985f28",
+  "archive_digest": "sha256:0ce71e17b05b72d0c317d1f9dce577a0869e9e2e36bc1d71f0f4d21127fd80df",
   "operator": "Release agent under repository owner authorization",
   "sync_owner": "production",
   "two_version_rw": true,
   "sync_handoff": true,
   "predecessor_healthy": true,
   "commission_prestable": false,
-  "reviewed_utc": "2027-01-01T22:23:25.862804+00:00",
-  "expires_utc": "2027-01-02T02:23:25.862804+00:00",
-  "compatibility_report": "Run 53206072765, images-53206072765-1 artifact 18429267577. Locked two-version rehearsal of a017474a and 92eecd1f on isolated PostgreSQL passed 0049 to 0051, repeated upgrade, lock timeout, DDL rollback, downgrade rejection, overlapping writes and predecessor restart. Production read-only catalog: 0051, push_devices, push_outbox, financial_create_receipts. Rechecked Argo PreSync commit and digest, reconciled lease 53167454961, identical server/postgres tree, healthy predecessor pins in both stages, one production sync replica, separate Prestable issuer with read-only connections and disabled background sync and schedules. Reuse the applied hook; no new schema request.",
+  "reviewed_utc": "2027-01-02T00:11:26.245978+00:00",
+  "expires_utc": "2027-01-02T04:11:26.245978+00:00",
+  "compatibility_report": "Run 53218904276, images-53218904276-1 artifact 18433937862. Locked two-version rehearsal of a017474a and 314db162 on isolated PostgreSQL passed 0049 to 0051, repeated upgrade, lock timeout, DDL rollback, downgrade rejection, overlapping writes and predecessor restart. Production read-only catalog: 0051, push_devices, push_outbox, financial_create_receipts. Rechecked Argo PreSync commit and digest, reconciled lease 53167454961, identical server/postgres tree, healthy restarted production predecessor and healthy Prestable 92eecd1f pins, one production sync replica, separate Prestable issuer with read-only connections and disabled background sync and schedules. Reuse the applied hook; no new schema request.",
   "applied_schema": {
     "request": {
       "base": "a017474a197e714d182187d79630e3f3d009cdc8",
@@ -20,7 +20,7 @@
       "run": "53167454961"
     },
     "tree": "0ddc017ec78a785aa0cd1e826bb5276bbfe4b2eb",
-    "commit": "258d0bb79001b9f55af93a4af7eb0cf881b0a4e3",
+    "commit": "99b9170b29c55d762b9ab5f5e2594bd3b7e79583",
     "catalog_verified": true
   }
 }
