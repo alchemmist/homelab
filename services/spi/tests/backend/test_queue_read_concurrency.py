@@ -24,7 +24,9 @@ class QueueReadConcurrencyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             store = Store(Path(directory) / "queue.sqlite")
             with store.db() as writer:
-                writer.execute("INSERT INTO dispatch VALUES(1,?,?,?)", ("reserved", 42, 1))
+                writer.execute(
+                    "INSERT INTO dispatch VALUES(1,?,?,?)", ("reserved", 42, 1)
+                )
                 assert store.health()["counts"] == {}
                 assert store.dispatch_status()["attempts"] == 0
                 with (
@@ -47,3 +49,35 @@ class QueueReadConcurrencyTests(unittest.TestCase):
                 assert first is not None
                 assert (first["id"], due) == ("0", 0)
                 assert not any("AS durable_stage" in q for q in queries)
+
+
+def test_critical_queue_sheds_load(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ack dropped batches without admitting warnings, stale work or excess jobs."""
+    from datetime import UTC, datetime
+
+    monkeypatch.setenv("SPI_BOUNDED_CRITICAL", "true")
+    store = Store(tmp_path / "queue.sqlite")
+    event: dict[str, object] = {
+        "episode": "a",
+        "event_key": "a",
+        "labels": {"severity": "critical"},
+        "startsAt": datetime.now(UTC).isoformat(),
+        "status": "firing",
+    }
+    assert (
+        store.enqueue({**event, "labels": {"severity": "warning"}})["dropped"]
+        == "policy"
+    )
+    assert (
+        store.enqueue({**event, "startsAt": "2020-01-01T00:00:00Z"})["dropped"]
+        == "policy"
+    )
+    results = store.enqueue_many([{**event, "event_key": str(i)} for i in range(10)])
+    assert [r.get("dropped") for r in results] == [None] * 5 + ["capacity"] * 5
+    with store.db() as db:
+        db.execute("UPDATE jobs SET created=0")
+        db.execute("UPDATE jobs SET intent='protected' WHERE id='0'")
+    assert store.enqueue(event)["job_id"] == "a"
+    assert store.health()["counts"] == {"queued": 2, "cancelled": 4}

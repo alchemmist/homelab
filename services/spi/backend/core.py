@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 
     from durable_wait import WaitOwners
 
+TRIAGE_CAPACITY = 5
+TRIAGE_MAX_AGE = 900
 MAX_RETRY_AFTER_SECONDS = 86400
 RATE_METADATA_MAX = 1e12
 MAX_SCHEMA_KEYS = 64
@@ -460,6 +462,7 @@ class Store:
         self.path = str(path)
         self.pg_url = os.environ.get("SPI_POSTGRES_URL")
         self.rabbit_dispatch = rabbit_dispatch
+        self.critical_only = os.environ.get("SPI_BOUNDED_CRITICAL") == "true"
         self.incident_shadow = os.environ.get("SPI_INCIDENT_SHADOW", "false") == "true"
         if not self.pg_url:
             with closing(sqlite3.connect(self.path)) as c:
@@ -803,8 +806,10 @@ class Store:
     def enqueue_many(self, events: list[dict[str, object]]) -> list[dict[str, object]]:
         """Enqueue a batch of events inside one transaction."""
         now = time.time()
-        with self.db(intake=True) as c:
-            receipts = [self._enqueue(c, event, now) for event in events]
+        with self.db(intake=not self.critical_only) as c:
+            if self.critical_only:
+                self._shed_backlog(c, now)
+            receipts = [self._admit_review(c, event, now) for event in events]
             if self.incident_shadow:
                 if TYPE_CHECKING:
                     from services.spi.backend.incident_ledger import project_batch
@@ -812,6 +817,45 @@ class Store:
                     from incident_ledger import project_batch
                 project_batch(c, events, now)
             return receipts
+
+    def _admit_review(
+        self, c: sqlite3.Connection, event: dict[str, object], now: float
+    ) -> dict[str, object]:
+        if self.critical_only:
+            labels = cast("dict[str, str]", event["labels"])
+            stamp = (
+                event["startsAt"]
+                if event["status"] == "firing"
+                else event.get("endsAt")
+            )
+            if (
+                labels.get("severity") != "critical"
+                or not stamp
+                or not (
+                    -60
+                    <= now - datetime.fromisoformat(str(stamp)).timestamp()
+                    < TRIAGE_MAX_AGE
+                )
+            ):
+                return {"job_id": "", "dropped": "policy"}
+            count = c.execute(
+                "SELECT count(*) FROM jobs WHERE state IN ('queued','retry','processing')"
+            ).fetchone()[0]
+            if count >= TRIAGE_CAPACITY:
+                return {"job_id": "", "dropped": "capacity"}
+        return self._enqueue(c, event, now)
+
+    @staticmethod
+    def _shed_backlog(c: sqlite3.Connection, now: float) -> None:
+        """Cancel stale unowned work only; never discard a publication or live lease."""
+        c.execute(
+            "UPDATE jobs SET state='cancelled',lease=0,updated=?,error='QUEUE_EXPIRED' "
+            "WHERE state IN ('queued','retry') AND created<=? AND intent IS NULL AND issue=0 "
+            "AND json_extract(result,'$.primary_publication') IS NULL AND NOT EXISTS "
+            "(SELECT 1 FROM workflow_wait_owner o WHERE o.job_id=jobs.id AND "
+            "o.phase IN ('ready','waiting','running','complete'))",
+            (now, now - TRIAGE_MAX_AGE),
+        )
 
     def _enqueue(
         self, c: sqlite3.Connection, event: dict[str, object], now: float
@@ -922,6 +966,8 @@ class Store:
         claim and the dispatcher wakes.
         """
         self._reconcile_owners(c, now)
+        if self.critical_only:
+            self._shed_backlog(c, now)
         active = c.execute(
             "SELECT min(min(expires,deadline)) FROM workflow_wait_owner WHERE phase IN "
             "('ready','waiting','running')"
