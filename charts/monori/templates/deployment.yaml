@@ -6,6 +6,11 @@
 {{- end -}}
 {{- end -}}
 {{- $parked := and (eq .Values.releaseStage "prestable") .Values.internalOnly }}
+{{- if and .Values.postgresEnabled (has .Release.Namespace (list "monori" "monori-prestable")) }}
+{{- if or (not .Values.statefulRecreate) (ne (toString .Values.syncReplicaCount) "1") (ne (toString .Values.backReplicaCount) "1") }}
+{{- fail "Shared ledger requires singleton Recreate workloads" }}
+{{- end }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata: {namespace: {{ $.Release.Namespace | quote }}, name: monori-sync }

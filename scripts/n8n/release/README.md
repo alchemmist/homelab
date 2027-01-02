@@ -88,19 +88,11 @@ responses. `uv run --locked python -m pytest -q scripts/n8n/release` checks
 the installer and existing integrations. Verify the Data Table race on the
 installed n8n version before cutover, not against production dispatches.
 
-## Interrupted schema requests only
+## Migrations
 
-Ordinary releases run compatibility checks in Monori CI. Do not prepare a
-manual review for each release. Only use the following recovery procedure
-when the interrupted schema request requires external evidence.
-
-Use a dedicated clean detached Homelab worktree at the reviewed main revision.
-After verifying the pair, archive and live prerequisites in Monori's staged
-promotion runbook, commit only `deploy/monori/stages/compatibility.json`.
-Run `python3 scripts/n8n/release/publish_review.py` from the worktree root.
-The helper publishes existing evidence, never grants approval. It handles a
-concurrent Dev pin update or unrelated main advance by replaying only the
-review commit and checking the remote blob. It never force-pushes. A changed
-Monori chart, production pin, Prestable configuration or competing review
-requires fresh inspection. Check the printed commit before migration; a local
-commit alone is not delivery. Never reuse evidence for a new archive.
+Dev applies the candidate migrations before E2E. After acceptance the shared
+ledger has one writer: the production Argo PreSync hook. Prestable never
+migrates or owns background sync. An interrupted release can reuse the same
+successful hook only for an identical schema tree, request and production
+base. A different pending request requires operator inspection. The clock
+never approves or retries a migration.

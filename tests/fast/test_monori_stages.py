@@ -19,7 +19,9 @@ def stage_args(stage: str) -> list[str]:
     app = yaml.safe_load(source.read_text())["spec"]
     name = f"monori-{stage}"
     assert app["source"]["helm"]["valueFiles"] == [f"../../{STAGES}/{stage}.yaml"]
-    assert app["destination"]["namespace"] == name == app["source"]["helm"]["releaseName"]
+    assert (
+        app["destination"]["namespace"] == name == app["source"]["helm"]["releaseName"]
+    )
     assert app["source"]["targetRevision"] == "main"
     assert app["source"]["helm"]["parameters"] == []
     assert app["syncPolicy"]["syncOptions"] == ["CreateNamespace=false"]
@@ -81,7 +83,9 @@ def test_stage_boundaries(stage: str) -> None:
     result = command(stage_args(stage)).stdout
     manifests = list(yaml.safe_load_all(result))
     workloads = [
-        doc["spec"]["template"]["spec"] for doc in manifests if doc["kind"] == "Deployment"
+        doc["spec"]["template"]["spec"]
+        for doc in manifests
+        if doc["kind"] == "Deployment"
     ]
     assert len(workloads) == 3
     images = yaml.safe_load((STAGES / f"{stage}.yaml").read_text())["images"]
@@ -100,8 +104,13 @@ def test_stage_boundaries(stage: str) -> None:
         else "MONORI_OIDC" not in result
     )
     if stage == "dev":
-        [schema] = [doc for doc in manifests if doc["metadata"]["name"] == "monori-schema"]
-        assert schema["spec"]["template"]["spec"]["nodeSelector"] == workloads[0]["nodeSelector"]
+        [schema] = [
+            doc for doc in manifests if doc["metadata"]["name"] == "monori-schema"
+        ]
+        assert (
+            schema["spec"]["template"]["spec"]["nodeSelector"]
+            == workloads[0]["nodeSelector"]
+        )
         assert "ledger-dev" in result
         assert "monori_dev" in result
         assert "monori-pg-migrator" in result
@@ -162,7 +171,10 @@ def test_stage_boundaries(stage: str) -> None:
         ("dev", "images.back.tag=" + "a" * 40),
         ("prestable", "oidc.enabled=false"),
         ("prestable", "oidc.issuer=https://wrong.invalid"),
-        ("prestable", "oidc.issuer=https://auth.socrat.alchemmist.xyz/application/o/monori/"),
+        (
+            "prestable",
+            "oidc.issuer=https://auth.socrat.alchemmist.xyz/application/o/monori/",
+        ),
         ("prestable", "oidc.secretName=monori-oidc"),
         ("prestable", "oidc.clientId=socrat-monori"),
         ("prestable", "oidc.onlyUserIds[0]=1"),
@@ -205,7 +217,10 @@ def test_release_schema_request(tmp_path: Path) -> None:
     assert pod["nodeSelector"] == {"kubernetes.io/hostname": node}
     [container] = pod["containers"]
     assert container["imagePullPolicy"] == "IfNotPresent"
-    assert container["image"] == "harbor.socrat.alchemmist.xyz/monori/monori@" + request["digest"]
+    assert (
+        container["image"]
+        == "harbor.socrat.alchemmist.xyz/monori/monori@" + request["digest"]
+    )
     for stage in ("dev", "prestable"):
         stage_cmd = stage_args(stage)
         stage_cmd[3] = str(chart)
@@ -226,13 +241,17 @@ def test_release_schema_request(tmp_path: Path) -> None:
 def test_dev_public_entry_never_targets_unguarded_port() -> None:
     """The only public backend must require the Dev cookie even for registration."""
     docs = list(
-        yaml.safe_load_all(command([*stage_args("dev"), "--set", "internalOnly=false"]).stdout)
+        yaml.safe_load_all(
+            command([*stage_args("dev"), "--set", "internalOnly=false"]).stdout
+        )
     )
     [entry] = [d for d in docs if d["kind"] == "Ingress"]
     assert entry["spec"]["tls"] == [
         {"hosts": ["dev.monori.alchemmist.xyz"], "secretName": "monori-dev-tls"}
     ]
-    [web] = [d for d in docs if d["kind"] == "Service" and d["metadata"]["name"] == "monori"]
+    [web] = [
+        d for d in docs if d["kind"] == "Service" and d["metadata"]["name"] == "monori"
+    ]
     assert web["spec"]["ports"][0]["targetPort"] == 8001
     [policy] = [d for d in docs if d["metadata"]["name"] == "dev-web"]
     assert policy["spec"]["ingress"][0]["ports"] == [{"protocol": "TCP", "port": 8001}]
@@ -250,13 +269,19 @@ def test_stage_solver_accepts_only_traefik() -> None:
         assert ("stage-http01" in parked) == (stage == "prestable")
         public = command([*stage_args(stage), "--set", "internalOnly=false"]).stdout
         [rule] = [
-            d["spec"] for d in yaml.safe_load_all(public) if d["metadata"]["name"] == "stage-http01"
+            d["spec"]
+            for d in yaml.safe_load_all(public)
+            if d["metadata"]["name"] == "stage-http01"
         ]
-        assert rule["podSelector"]["matchLabels"] == {"acme.cert-manager.io/http01-solver": "true"}
+        assert rule["podSelector"]["matchLabels"] == {
+            "acme.cert-manager.io/http01-solver": "true"
+        }
         [entry] = rule["ingress"]
         assert entry["ports"] == [{"protocol": "TCP", "port": 8089}]
         [source] = entry["from"]
-        assert source["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "traefik"}
+        assert source["podSelector"]["matchLabels"] == {
+            "app.kubernetes.io/name": "traefik"
+        }
         assert source["namespaceSelector"]["matchLabels"] == {
             "kubernetes.io/metadata.name": "kube-system"
         }
@@ -265,8 +290,14 @@ def test_stage_solver_accepts_only_traefik() -> None:
 def test_prestable_baseline_cannot_serve_or_access_ledger() -> None:
     """Never run the baseline images or allow bank traffic from the sync service."""
     args = stage_args("prestable")
-    parked = list(yaml.safe_load_all(command([*args, "--set", "internalOnly=true"]).stdout))
-    assert [d["spec"]["replicas"] for d in parked if d["kind"] == "Deployment"] == [0, 0, 0]
+    parked = list(
+        yaml.safe_load_all(command([*args, "--set", "internalOnly=true"]).stdout)
+    )
+    assert [d["spec"]["replicas"] for d in parked if d["kind"] == "Deployment"] == [
+        0,
+        0,
+        0,
+    ]
     assert not any(d["kind"] == "Ingress" for d in parked)
     assert [d["metadata"]["name"] for d in parked if d["kind"] == "NetworkPolicy"] == [
         "stage-http01"
@@ -274,13 +305,30 @@ def test_prestable_baseline_cannot_serve_or_access_ledger() -> None:
     [certificate] = [d for d in parked if d["kind"] == "Certificate"]
     assert certificate["spec"]["dnsNames"] == ["prestable.monori.alchemmist.xyz"]
     assert certificate["spec"]["secretName"] == "monori-prestable-tls"
-    enabled = list(yaml.safe_load_all(command([*args, "--set", "internalOnly=false"]).stdout))
-    assert [d["spec"]["replicas"] for d in enabled if d["kind"] == "Deployment"] == [1, 1, 1]
+    enabled = list(
+        yaml.safe_load_all(command([*args, "--set", "internalOnly=false"]).stdout)
+    )
+    assert [d["spec"]["replicas"] for d in enabled if d["kind"] == "Deployment"] == [
+        1,
+        1,
+        1,
+    ]
     assert [d for d in enabled if d["kind"] == "Certificate"] == [certificate]
     [ingress] = [d for d in enabled if d["kind"] == "Ingress"]
-    assert "cert-manager.io/cluster-issuer" not in ingress["metadata"].get("annotations", {})
-    policies = {d["metadata"]["name"]: d["spec"] for d in enabled if d["kind"] == "NetworkPolicy"}
-    assert set(policies) == {"prestable-api", "prestable-web", "prestable-dns", "stage-http01"}
+    assert "cert-manager.io/cluster-issuer" not in ingress["metadata"].get(
+        "annotations", {}
+    )
+    policies = {
+        d["metadata"]["name"]: d["spec"]
+        for d in enabled
+        if d["kind"] == "NetworkPolicy"
+    }
+    assert set(policies) == {
+        "prestable-api",
+        "prestable-web",
+        "prestable-dns",
+        "stage-http01",
+    }
     api = policies["prestable-api"]
     assert api["podSelector"]["matchLabels"] == {"app": "monori-back"}
     assert api["egress"][1:] == [
@@ -294,3 +342,24 @@ def test_prestable_baseline_cannot_serve_or_access_ledger() -> None:
         "cnpg.io/cluster": "pg-common",
         "cnpg.io/instanceRole": "primary",
     }
+
+
+def test_shared_ledger_requires_singleton_recreate() -> None:
+    """Reject overlapping writers in the chart, before Argo starts a migration."""
+    production = [
+        "helm",
+        "template",
+        "monori",
+        "charts/monori",
+        "-n",
+        "monori",
+        "-f",
+        "deploy/monori/values.yaml",
+    ]
+    for args in (production, stage_args("prestable")):
+        for override in (
+            "statefulRecreate=false",
+            "syncReplicaCount=2",
+            "backReplicaCount=2",
+        ):
+            command([*args, "--set", override], allowed=(1,))
