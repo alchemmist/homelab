@@ -80,7 +80,7 @@ def snapshots(config, run, deployments):
         return
     yield "built", None
     for stage in ("prestable", "production"):
-        if stage not in config:
+        if stage not in config or config[stage] not in deployments:
             continue
         state = rollout(
             deployments[config[stage]], run["head_sha"], config["container"]
@@ -100,6 +100,7 @@ def envelope(config, run, stage, failure):
     body = dict(
         project=config["project"],
         run=run["id"],
+        number=run["run_number"],
         attempt=run["run_attempt"],
         sha=run["head_sha"],
         stage=stage,
@@ -130,39 +131,49 @@ def commands(config, runs, deployments, now):
             yield envelope(config, run, stage, failure)
 
 
+def service_runs(config, runs):
+    """Match immutable workflow paths, never names or commit subjects."""
+    for name, service in config["projects"].items():
+        path = ".github/workflows/" + service["workflow"]
+        selected = [run for run in runs if run["path"] == path]
+        if selected:
+            yield dict(service, project=name, since=config["since"]), selected
+
+
 def evidence(config):
     import httpx
 
-    repo, workflow = config["repository"], config["workflow"]
-    url = f"https://api.github.com/repos/{repo}/actions/workflows/{workflow}/runs"
+    url = f"https://api.github.com/repos/{config['repository']}/actions/runs"
     result = httpx.get(
-        url, params={"branch": "main", "per_page": 30}, timeout=15
+        url, params={"branch": "main", "per_page": 100}, timeout=15
     ).raise_for_status()
     runs = result.json()["workflow_runs"]
-    for run in runs[:2]:
-        if run["status"] == "in_progress" and run["created_at"] >= config["since"]:
-            url = f"https://api.github.com/repos/{repo}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs"
-            jobs = httpx.get(url, timeout=15).raise_for_status().json()["jobs"]
-            run["image_built"] = any(
-                step["name"] == "Build and push immutable image"
-                and step["conclusion"] == "success"
-                for job in jobs
-                for step in job.get("steps", [])
-            )
     namespace = (SA / "namespace").read_text().strip()
     headers = {"Authorization": "Bearer " + (SA / "token").read_text().strip()}
-    deployments = {}
+    events = []
     with httpx.Client(
         verify=ssl.create_default_context(cafile=str(SA / "ca.crt")),
         headers=headers,
         trust_env=False,
     ) as kube:
-        for stage in ("prestable", "production"):
-            if stage in config:
-                name = config[stage]
-                url = f"https://kubernetes.default.svc/apis/apps/v1/namespaces/{namespace}/deployments/{name}"
-                deployments[name] = kube.get(url).raise_for_status().json()
-    return list(commands(config, runs, deployments, datetime.now(UTC)))
+        for service, selected in service_runs(config, runs):
+            deployments = {}
+            ns = service.get("namespace", namespace)
+            for stage in ("prestable", "production"):
+                if stage in service:
+                    name = service[stage]
+                    endpoint = f"https://kubernetes.default.svc/apis/apps/v1/namespaces/{ns}/deployments/{name}"
+                    try:
+                        deployments[name] = kube.get(endpoint).raise_for_status().json()
+                    except httpx.HTTPError as error:
+                        print(
+                            "rollout unavailable",
+                            name,
+                            type(error).__name__,
+                            flush=True,
+                        )
+            events.extend(commands(service, selected, deployments, datetime.now(UTC)))
+    return events
 
 
 async def connect():

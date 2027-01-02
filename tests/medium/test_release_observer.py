@@ -12,6 +12,7 @@ STAMP = "2027-01-01T10:00:00Z"
 CONFIG = {"since": STAMP, "project": "test", "production": "prod", "container": "bot"}
 RUN = {
     "id": 42,
+    "run_number": 209,
     "run_attempt": 1,
     "event": "push",
     "head_branch": "main",
@@ -80,6 +81,7 @@ def test_identity_and_history():
     now = datetime.fromisoformat(STAMP)
     args = (CONFIG, [RUN], {"prod": deployment()}, now)
     first = list(commands(*args))
+    assert first[0]["payload"]["body"]["number"] == 209
     assert first == list(commands(*args)) and first[0]["id"] != first[1]["id"]
     assert not list(commands(CONFIG, [{**RUN, "head_branch": "dev"}], {}, now))
     assert not list(
@@ -116,20 +118,32 @@ def test_observer_scope():
             timeout=30,
         )
     )
-    objects = {doc["kind"]: doc for doc in docs if doc}
+    rendered = [doc for doc in docs if doc]
+    roles = {
+        doc["metadata"]["namespace"]: doc["rules"][0]["resourceNames"]
+        for doc in rendered
+        if doc["kind"] == "Role"
+    }
+    assert roles == {
+        "identity": ["authwall"],
+        "automation": ["spi-triage"],
+        "socrat-bot": ["socrat-bot"],
+    }
+    objects = {doc["kind"]: doc for doc in rendered}
     pod = objects["Deployment"]["spec"]["template"]["spec"]
     assert pod["imagePullSecrets"] == [{"name": "socrat-bot-harbor-pull"}]
     assert [v["secret"]["secretName"] for v in pod["volumes"] if "secret" in v] == [
         "socrat-rabbitmq-bot-releases"
     ]
-    assert objects["Role"]["rules"] == [
-        {
-            "apiGroups": ["apps"],
-            "resources": ["deployments"],
-            "resourceNames": ["socrat-bot"],
-            "verbs": ["get"],
-        }
-    ]
+    for role in (doc for doc in rendered if doc["kind"] == "Role"):
+        assert role["rules"] == [
+            {
+                "apiGroups": ["apps"],
+                "resources": ["deployments"],
+                "resourceNames": roles[role["metadata"]["namespace"]],
+                "verbs": ["get"],
+            }
+        ]
 
 
 def test_publish_retry(monkeypatch):
@@ -145,3 +159,12 @@ def test_publish_retry(monkeypatch):
     asyncio.run(publish(events, {}))
     assert cycle.await_count == 2
     assert all(call.args[0] is events for call in cycle.await_args_list)
+
+
+def test_match_release_paths_only():
+    """Do not announce unrelated quality runs on the same SHA."""
+    config = {"since": STAMP, "projects": {"spi": {"workflow": "spi-release.yml"}}}
+    release = dict(RUN, path=".github/workflows/spi-release.yml")
+    other = dict(RUN, path=".github/workflows/quality-graph.yml")
+    [(service, selected)] = observer["service_runs"](config, [release, other])
+    assert service["project"] == "spi" and selected == [release]

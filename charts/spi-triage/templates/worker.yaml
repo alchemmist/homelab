@@ -19,6 +19,9 @@ kind: Deployment
 metadata:
   namespace: {{ $.Release.Namespace | quote }}
   name: spi-triage
+  annotations:
+    socrat.io/release-sha: {{ .Values.image.tag | quote }}
+    socrat.io/release-image: {{ include "spi-triage.image" . | quote }}
 spec:
   replicas: {{ .Values.workerReplicas }}
   strategy:

@@ -4,6 +4,11 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: authwall
+  {{- with .Values.releaseSha }}
+  annotations:
+    socrat.io/release-sha: {{ . | quote }}
+    socrat.io/release-image: {{ $.Values.image | quote }}
+  {{- end }}
 spec:
   replicas: {{ .Values.replicas }}
 {{- if .Values.rabbitDispatchEnabled }}

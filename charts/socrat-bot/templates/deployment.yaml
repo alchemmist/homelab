@@ -208,8 +208,12 @@ spec:
                   name: {{ required "forum.chatSecret is required" $.Values.forum.chatSecret }}
                   key: chat-id
             {{- with $.Values.releaseObserver }}
+            {{- $registry := dict }}
+            {{- range $name, $_ := .projects }}
+            {{- $_ := set $registry $name (pick $.Values.releaseObserver "destination" "repository") }}
+            {{- end }}
             - name: BOT_RELEASE_PROJECTS
-              value: {{ dict .project (pick . "destination" "repository") | toJson | quote }}
+              value: {{ $registry | toJson | quote }}
             {{- end }}
             - name: BOT_DESTINATIONS
               value: {{ include "socrat-bot.registry" $ | quote }}
