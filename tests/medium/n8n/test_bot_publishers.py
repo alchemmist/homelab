@@ -439,7 +439,7 @@ def test_production_publishers_require_pinned_dedicated_storage() -> None:
         assert spec["nodeSelector"] == {"kubernetes.io/hostname": "socrat-5"}
         [ledger] = [v for v in spec["volumes"] if v["name"] == "ledger"]
         assert ledger["persistentVolumeClaim"] == {"claimName": name}
-        assert {"name": "ADMIT", "value": "false"} in spec["containers"][0]["env"]
+        assert {"name": "ADMIT", "value": "true"} in spec["containers"][0]["env"]
         assert {"name": "BOUNDED_INTAKE", "value": "true"} in spec["containers"][0]["env"]
         unpinned = subprocess.run(
             [

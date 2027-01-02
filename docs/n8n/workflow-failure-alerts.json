@@ -28,7 +28,7 @@
     {
       "id": "e8a11000-0003-4000-8000-000000000003",
       "name": "Send Failure Alert",
-      "disabled": true,
+      "disabled": false,
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
