@@ -62,15 +62,16 @@ class ReleaseTest(unittest.TestCase):
             failure["steps"] = [
                 {"name": "Transient registry failure", "conclusion": "failure"}
             ]
-            api.side_effect = [
-                {"workflow_runs": [run]},
-                {"jobs": jobs, "total_count": 4},
-                {},
-            ]
-            if bridge.release_clock()["reason"] != "retry-publish":
-                self.fail("Unexpected release control response")
-            if api.call_args.args[1]["event_type"] != "monori-release-control":
-                self.fail("Unexpected release control response")
+            for event in ("repository_dispatch", "workflow_dispatch"):
+                api.side_effect = [
+                    {"workflow_runs": [dict(run, event=event)]},
+                    {"jobs": jobs, "total_count": 4},
+                    {},
+                ]
+                self.assertEqual(bridge.release_clock()["reason"], "retry-publish")
+                self.assertEqual(
+                    api.call_args.args[1]["event_type"], "monori-release-control"
+                )
             api.side_effect = [{"jobs": jobs, "total_count": 4}]
             if bridge.clock_control(dict(run, run_attempt=2)) is not None:
                 self.fail("Unexpected control request")

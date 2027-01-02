@@ -451,7 +451,7 @@ function clock({ github, table }) {
   );
   api(29, 1, "Dispatch protected main", `${workflow}/dispatches`, null, {
     post: true,
-    body: `{ref:'main',inputs:{operation:'release',bump:'patch',main_sha:${intent}.sha}}`,
+    body: `{ref:'main',inputs:{main_sha:${intent}.sha,bump:'patch'}}`,
   });
   return {
     name: "Monori Release Clock",

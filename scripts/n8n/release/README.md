@@ -1,8 +1,10 @@
 # Monori release automation
 
-The existing clock still uses `/clock` until the direct credential is available.
-It skips active runs without inspecting or cancelling jobs. Only a terminal
-failure with the explicit transient publication marker can request a retry.
+The existing n8n schedule calls the [legacy bridge](../../../charts/openhands/files/steward/release_bridge.py)
+on `/clock`. It uses `repository_dispatch` with event type `monori-release`
+for a full release and records acceptance in issue #853. It skips active runs
+without inspecting or cancelling jobs. Only a terminal failure with the explicit
+transient publication marker can request a retry via `monori-release-control`.
 The incident workflow, Canvas health timer and agent publication port are gone.
 The separate mutation sweep still needs the authenticated service on 8091.
 
@@ -24,20 +26,23 @@ model or notification credential. This source is not proof of installation.
    `Admission: admitted`, `qg-verified` and `candidate`. Exactly one `publish`
    job per attempt must have failed with a failed **Transient
    registry failure** step. Every other job must be successful or skipped.
-   Only attempts 1 and 2 can request `POST actions/jobs/<job-id>/rerun`.
+   No deployment may have started. Only attempts 1 and 2 can request
+   `POST actions/jobs/<job-id>/rerun`.
    GitHub reruns that job and dependents, never the entire workflow. No
    automatic cancellation, migration, test or deployment retry.
-3. Wait for any production hotfix to finish before reserving a new tip. Check the workflow's `head_sha` history
-   independently of the first page. A failed, cancelled,
-   skipped or successful attempt counts. The one exception is a pre-admission
-   failure where `Release <A>` was dispatched with `main_sha=A` but GitHub
+3. Wait for any production hotfix to finish before reserving a new tip. Check
+   the workflow's `head_sha` history independently of the first page. A failed,
+   cancelled, skipped or successful attempt counts, including a legacy
+   `repository_dispatch`. The one exception is a pre-admission failure where
+   `Release <A>` was dispatched with `main_sha=A` but GitHub
    resolved `ref: main` to B. Monori must use `inputs.main_sha || github.sha`
    in the title and reject that mismatch before admission. This consumes A,
    not B. Multiple pushes during a release collapse to the newest eligible tip.
 4. Recheck protected main and the Release snapshot for either action,
-   atomically reserve, then send **one** POST. The release endpoint is
-   `actions/workflows/github-release.yml/dispatches` with
-   `{"ref":"main","inputs":{"operation":"release","bump":"patch","main_sha":"<40 lowercase hex>"}}`.
+   atomically reserve, then send **one** POST. For a full Release through
+   Dev, Prestable and production, send only the pinned SHA and patch bump to
+   `actions/workflows/github-release.yml/dispatches`:
+   `{"ref":"main","inputs":{"main_sha":"<40 lowercase hex>","bump":"patch"}}`.
    The workflow's protected admission and concurrency remain authoritative:
    GitHub offers no transaction between these reads and the POST.
 
@@ -73,10 +78,11 @@ request. Before sending a POST, the clock updates row 1 **only if** its
 On the deployed PostgreSQL-backed n8n, Update returns only changed rows;
 a competing tick gets no output and stops. Do not enable Always Output Data.
 
-The next tick must see the requested run title and a newer run number, or
-an increased attempt for the same retry run. On a timeout or crash, no
-visible result means no further requests, even for a newer main. Pause and
-drain the clock, then compare the row to Actions history before intervening.
+The next tick must see a main `workflow_dispatch` with the requested run title
+and a newer run number, or an increased attempt for the same retry run.
+On a timeout or crash, no visible result means no further requests, even for
+a newer main. Pause and drain the clock, then compare the row to Actions
+history before intervening.
 Never reset the generation or replay an uncertain POST. If GitHub definitively
 rejected the request, use a deliberate manual dispatch with the same pinned
 SHA if still current, or reconcile the row to the confirmed replacement run

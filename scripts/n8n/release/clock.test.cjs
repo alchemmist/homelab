@@ -14,7 +14,7 @@ const release = (sha) => ({
   path: `${workflow}/dispatches`,
   body: {
     ref: "main",
-    inputs: { operation: "release", bump: "patch", main_sha: sha },
+    inputs: { main_sha: sha, bump: "patch" },
   },
 });
 const A = "a".repeat(40),
@@ -302,6 +302,19 @@ test("coalesce pushes and dispatch only never-attempted protected main", () => {
   );
   assert.deepEqual(tick({ last: [run(B, { status: "queued" })] }).posts, []);
   assert.deepEqual(tick({ page: { total_count: 1 } }).posts, []);
+});
+test("legacy repository dispatches block duplicate releases but cannot confirm a direct claim", () => {
+  const legacy = run(A, { event: "repository_dispatch" });
+  assert.deepEqual(tick({ runs: [legacy] }).posts, []);
+  const state = { sha: A, runs: [] };
+  tick(state);
+  state.sha = B;
+  state.runs = [legacy];
+  tick(state);
+  assert.deepEqual(state.posts, [release(A)]);
+  state.runs = [run(A)];
+  tick(state);
+  assert.deepEqual(state.posts, [release(A), release(B)]);
 });
 test("an unresolved generation fences every SHA through timeout, stale reads and restart", () => {
   const state = { error: "Dispatch protected main" };

@@ -230,9 +230,9 @@ The shared database handoff checks production health before pinning Prestable
 and again during smoke. Missing bindings must block migration. Verify all three
 consumers before expiration and revoke the
 superseded token by ID. Do not copy the existing MCP or administrator credential.
-Use the Monori Release workflow's `reconcile` operation to enroll a healthy
-revision without changing the running images. Review the current GitOps SHA and
-check for an active release before approval.
+To verify the observer, compare the current GitOps revision and image digests
+with Argo CD using read-only access. Do not dispatch [Monori Release](../../../scripts/n8n/release/README.md)
+as a health check: it starts a full release.
 
 ## Monori stage observers
 
