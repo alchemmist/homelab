@@ -20,14 +20,14 @@ oidc:
 images:
   front:
     repository: harbor.socrat.alchemmist.xyz/monori/monori
-    tag: 92eecd1f940c1d238c2ee58016a1b371fde9f3ca
-    digest: sha256:d2ac2b36f914153b9fcbba01e7b2677411689bbb53781048d911809057820c68
+    tag: 314db162ef3247b32c834ca96f503f6195985f28
+    digest: sha256:eb8b9d8bf1db93153a3c8afec7077c5b0831dabee182ad3bc78b6c1678ee57e9
   back:
     repository: harbor.socrat.alchemmist.xyz/monori/monori
-    tag: 92eecd1f940c1d238c2ee58016a1b371fde9f3ca
-    digest: sha256:3a8967b37365722123de3280a7b5f1009ee5dd2e84a44a09be11d71c6996e6ce
+    tag: 314db162ef3247b32c834ca96f503f6195985f28
+    digest: sha256:f28c0a5559fc4ca4bdab4fc76eff835d16e4645e7e89841a47cb3f747f15d782
   sync:
     repository: harbor.socrat.alchemmist.xyz/monori/monori
-    tag: 92eecd1f940c1d238c2ee58016a1b371fde9f3ca
-    digest: sha256:04eab1cd851aa2b6d1190ab305dc20b65028d18129c84f0c3670d8d6283c1c5c
+    tag: 314db162ef3247b32c834ca96f503f6195985f28
+    digest: sha256:530d74b04a4018ed147fce97a820639691894a4a275767e7f59133fb721c7ca9
 ...
