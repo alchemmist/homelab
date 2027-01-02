@@ -72,6 +72,12 @@ def test_forum_destinations() -> None:
             "targets": ["alerts.asap"],
         }
         assert all(set(r["targets"]) <= topics.keys() for r in config["rules"])
+        assert all("alerts.asap" not in r["targets"] for r in config["rules"][1:])
+        for name in ("SocratBotAmqpGrantUnavailable", "SocratRequiredHddMountUnobserved"):
+            for extra in ({}, {"urgency": "immediate"}, {"impact_confirmed": "true"}):
+                labels = {"severity": "critical", "alertname": name, **extra}
+                match = next(r for r in config["rules"] if r["labels"].items() <= labels.items())
+                assert match["targets"] == ["infra.events"]
 
 
 def test_forum_scrape() -> None:

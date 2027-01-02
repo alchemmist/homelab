@@ -35,7 +35,7 @@ forum:
   default: [infra.events]
   rules:
     - {labels: {urgency: immediate, impact_confirmed: "true"}, targets: [alerts.asap]}
-    - {labels: {severity: critical}, targets: [alerts.asap]}
+    - {labels: {severity: critical}, targets: [infra.events]}
     - {labels: {service_id: vllm}, targets: [gpu.events]}
     - {labels: {namespace: llm}, targets: [gpu.events]}
     - {labels: {daemonset: nvidia-device-plugin}, targets: [gpu.events]}
