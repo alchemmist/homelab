@@ -94,6 +94,7 @@ spec:
           ports: [{name: http, containerPort: 8080}]
           env:
             - {name: LANE, value: {{ $lane }}}
+            - {name: BOUNDED_INTAKE, value: "true"}
             - {name: ADMIT, value: {{ $settings.admit | quote }}}
           securityContext:
             allowPrivilegeEscalation: false

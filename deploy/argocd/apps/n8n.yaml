@@ -19,12 +19,12 @@ spec:
           extensions: true
           bot-alerts:
             enabled: true
-            run: false
+            run: true
             admit: false
             volumeName: pvc-86006375-12a3-41a7-840e-f0eba14d7e57
           bot-failures:
             enabled: true
-            run: false
+            run: true
             admit: false
             volumeName: pvc-a973df90-9b3d-4604-9687-9befc4c71417
       parameters:

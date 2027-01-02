@@ -202,6 +202,26 @@ spec:
     delivery-limit: 5
     dead-letter-strategy: at-least-once
     {{- end }}
+{{- if has .name (list "bot-alerts" "bot-failures" "spi-triage") }}
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Policy
+metadata: {name: {{ .name }}-fresh-work}
+spec:
+  name: fresh-work
+  rabbitmqClusterReference: {name: {{ $cluster }}}
+  vhost: {{ .name | quote }}
+  priority: 20
+  pattern: '^work$'
+  applyTo: queues
+  definition:
+    overflow: reject-publish
+    max-length: {{ get (dict "bot-alerts" 3 "bot-failures" 1 "spi-triage" 5) .name }}
+    message-ttl: {{ ternary 900000 300000 (eq .name "spi-triage") }}
+    {{- if eq $type "quorum" }}
+    delivery-limit: 5
+    {{- end }}
+{{- end }}
 ---
 apiVersion: rabbitmq.com/v1beta1
 kind: OperatorPolicy

@@ -733,6 +733,11 @@ def test_bot_lanes() -> None:
             assert field(queue_spec, "durable") is True
             assert field(queue_spec, "vhost") == lane
             assert field(queue_spec, "deletionPolicy") == "retain"
+        if lane in {"bot-alerts", "bot-failures"}:
+            bounded = field(resources["Policy", lane + "-fresh-work"], "spec")
+            assert field(bounded, "pattern") == "^work$"
+            assert field(bounded, "definition", "max-length") == (3 if lane == "bot-alerts" else 1)
+            assert field(bounded, "definition", "message-ttl") == 300000
         policy = field(resources["Policy", lane], "spec")
         assert field(policy, "pattern") == "^(work|results)$"
         assert field(policy, "definition", "dead-letter-exchange") == "failures"

@@ -23,12 +23,12 @@ receivers:
           scrape_interval: 30s
           scrape_timeout: 5s
           follow_redirects: false
-          sample_limit: 64
+          sample_limit: 96
           static_configs:
             - targets: [socrat-bot.socrat-bot.svc.cluster.local:8080]
           metric_relabel_configs:
             - source_labels: [__name__, channel]
-              regex: 'socrat_amqp_(up|disconnects|intake|poison|denied|duplicate|conflict|attempts|failures|terminal|pending|oldest_seconds|uncertain|quarantined|latency_seconds_sum);bot-(alerts|failures|spi|wishlist)'
+              regex: 'socrat_amqp_(up|disconnects|intake|poison|denied|duplicate|conflict|attempts|failures|terminal|pending|oldest_seconds|uncertain|quarantined|latency_seconds_sum);bot-(alerts|failures|spi|wishlist|releases)'
               action: keep
             - {action: labelkeep, regex: '__name__|channel|instance|job'}
         - job_name: wishlist
