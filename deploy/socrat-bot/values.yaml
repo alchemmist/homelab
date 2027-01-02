@@ -1,5 +1,6 @@
 ---
-botChannels: [bot-wishlist, bot-spi, bot-releases]
+botChannels: [bot-wishlist, bot-spi, bot-releases, bot-alerts, bot-failures]
+boundedAlerts: true
 releaseObserver:
   project: socrat-bot
   repository: alchemmist/socrat-bot
@@ -31,6 +32,7 @@ forum:
   default: [infra.events]
   rules:
     - {labels: {urgency: immediate, impact_confirmed: "true"}, targets: [alerts.asap]}
+    - {labels: {severity: critical}, targets: [alerts.asap]}
     - {labels: {service_id: vllm}, targets: [gpu.events]}
     - {labels: {namespace: llm}, targets: [gpu.events]}
     - {labels: {daemonset: nvidia-device-plugin}, targets: [gpu.events]}
@@ -41,8 +43,8 @@ disableLegacyApi: true
 replicaCount: 1
 deliveryCutover:
   enabled: true
-  digest: sha256:8ec870bda64b8f6865ca7828d2cc3453b03c2fb73db050b464f19fa66a56c1d5
-  tag: fd1024b69cc66970ed6aaa86849a10434cdd5abc
+  digest: sha256:148be9635536c95c7cbdd1f22b121679ae25ce52410d1b8761e70b40040e91b7
+  tag: e34129d12ae61ef700c79bd7867380156beac73a
   globalMs: 334
 telegramRelay:
   routeBot: true

@@ -183,6 +183,10 @@ spec:
               value: {{ dict "global_ms" (int $profile.globalMs) | toJson | quote }}
             {{- end }}
             {{- if $mq }}
+            {{- if $.Values.boundedAlerts }}
+            {{- if ne $.Values.forum.mode "forum" }}{{ fail "bounded alerts require exclusive forum routing" }}{{ end }}
+            - {name: BOT_BOUNDED_ALERTS, value: "true"}
+            {{- end }}
             - {name: BOT_AMQP_CHANNELS, value: {{ join "," $mq | quote }}}
             {{- end }}
             {{- if and $.Values.graphs.enabled (eq $component.component "bot") }}

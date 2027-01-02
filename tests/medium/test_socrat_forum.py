@@ -21,7 +21,7 @@ def test_forum_destinations() -> None:
                 "charts/socrat-bot",
                 "-f",
                 "deploy/socrat-bot/values.yaml",
-                *([] if mode == "forum" else ["--set", f"forum.mode={mode}"]),
+                *([] if mode == "forum" else ["--set", f"forum.mode={mode}", "--set", "boundedAlerts=false"]),
             ],
             cwd=ROOT,
             check=True,

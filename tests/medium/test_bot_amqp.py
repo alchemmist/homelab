@@ -151,8 +151,8 @@ def test_enabled_channel_alerts(tmp_path: Path) -> None:
     subprocess.run(["promtool", "test", "rules", "test.yaml"], cwd=tmp_path, timeout=30, check=True)
 
 
-TAG = "fd1024b69cc66970ed6aaa86849a10434cdd5abc"
-DIGEST = "sha256:8ec870bda64b8f6865ca7828d2cc3453b03c2fb73db050b464f19fa66a56c1d5"
+TAG = "e34129d12ae61ef700c79bd7867380156beac73a"
+DIGEST = "sha256:148be9635536c95c7cbdd1f22b121679ae25ce52410d1b8761e70b40040e91b7"
 
 
 def test_reviewed_release_pins() -> None:
