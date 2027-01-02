@@ -17,11 +17,18 @@ GENERATED = {
     "quality-graph-push-check.yml",
 }
 RELEASE_PUSH = {
-    "spi-release.yml": {"branches": ["main"]},
-    "moex-release.yml": {
+    f"{service}-release.yml": {
         "branches": ["main"],
-        "paths": ["services/moex/**", ".github/workflows/moex-release.yml"],
-    },
+        "paths": [f"services/{directory}/**", f".github/workflows/{service}-release.yml"],
+    }
+    for service, directory in {
+        "spi": "spi",
+        "moex": "moex",
+        "socrat-bot": "socrat-bot",
+        "socrat-compute": "socrat-compute",
+        "authwall": "authwall",
+        "bot-publisher": "bot_publishers",
+    }.items()
 }
 LEGACY = {
     "ci-cleanup.yml",

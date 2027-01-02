@@ -3,6 +3,7 @@ name: Publish homelab SPI image
 on:
   push:
     branches: [main]
+    paths: [services/spi/**, .github/workflows/spi-release.yml]
   workflow_dispatch: {}
 permissions: {contents: read}
 concurrency:

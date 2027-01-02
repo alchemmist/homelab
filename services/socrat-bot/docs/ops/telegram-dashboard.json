@@ -1,0 +1,174 @@
+{
+  "uid": "socrat-tg-delivery",
+  "title": "Socrat Telegram Delivery",
+  "schemaVersion": 39,
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Requests / 5m",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "requests_total",
+          "expr": "max(increase(socrat_telegram_requests_total[5m]))"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "rate_limited_total",
+          "expr": "max(increase(socrat_telegram_rate_limited_total[5m]))"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Card backlog",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "outbox_pending",
+          "expr": "max(socrat_telegram_outbox_pending)"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Age (seconds)",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "outbox_oldest_seconds",
+          "expr": "max(socrat_telegram_outbox_oldest_seconds)"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "critical_oldest_seconds",
+          "expr": "max(socrat_telegram_critical_oldest_seconds)"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Cooldown (seconds)",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "cooldown_seconds",
+          "expr": "max(socrat_telegram_cooldown_seconds)"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Controls",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "circuit_breaker_open",
+          "expr": "max(socrat_telegram_circuit_breaker_open)"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "broadcast_paused",
+          "expr": "max(socrat_telegram_broadcast_paused)"
+        },
+        {
+          "refId": "C",
+          "legendFormat": "paused",
+          "expr": "max(socrat_telegram_paused)"
+        },
+        {
+          "refId": "E",
+          "legendFormat": "token_invalid",
+          "expr": "max(socrat_telegram_token_invalid)"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Unknown receipts",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "uncertain",
+          "expr": "max(socrat_telegram_uncertain)"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Wishlist",
+          "expr": "max(socrat_telegram_unconfirmed_wishlist)"
+        },
+        {
+          "refId": "C",
+          "legendFormat": "Mailing claims incl. in flight",
+          "expr": "max(socrat_telegram_mailing_claims)"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "RabbitMQ ready / unacked",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (vhost,queue) (rabbitmq_queue_messages_ready{vhost=~\"bot-alerts|bot-failures|bot-spi|bot-wishlist\"})",
+          "legendFormat": "{{vhost}} {{queue}} ready"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (vhost,queue) (rabbitmq_queue_messages_unacked{vhost=~\"bot-alerts|bot-failures|bot-spi|bot-wishlist\"})",
+          "legendFormat": "{{vhost}} {{queue}} unacked"
+        }
+      ]
+    }
+  ]
+}

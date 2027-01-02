@@ -1,0 +1,60 @@
+groups:
+  - name: socrat.telegram
+    rules:
+      - alert: TelegramRateLimited
+        expr: max(increase(socrat_telegram_rate_limited_total[5m])) > 0
+        labels: {severity: warning, route: independent}
+        annotations: {summary: 'Telegram 429: inspect cooldown; never flush backlog manually'}
+      - alert: TelegramCircuitBreakerOpen
+        expr: max(socrat_telegram_circuit_breaker_open) > 0
+        labels: {severity: critical, route: independent}
+        annotations: {summary: 'Socrat outbound breaker active'}
+      - alert: TelegramTokenInvalid
+        expr: max(socrat_telegram_token_invalid) > 0
+        labels: {severity: critical, route: independent}
+        annotations: {summary: 'Check Bot API token before resuming delivery'}
+      - alert: TelegramCriticalDeliveryDelayed
+        expr: max(socrat_telegram_critical_oldest_seconds) > 60
+        labels: {severity: critical, route: independent}
+        annotations: {summary: 'Urgent Telegram delivery delayed over 60 seconds'}
+      - alert: TelegramDeliveryUncertain
+        expr: (max(socrat_telegram_uncertain) or vector(0)) + (max(socrat_telegram_unconfirmed_wishlist) or vector(0)) > 0
+        labels: {severity: critical, route: independent}
+        annotations: {summary: 'Reconcile receipt barriers before retrying'}
+      - alert: TelegramDeliveryStalled
+        expr: max(socrat_telegram_outbox_pending) > 0 and max(increase(socrat_telegram_requests_total[2m])) == 0
+        for: 2m
+        labels: {severity: warning, route: independent}
+        annotations: {summary: 'No requests while Telegram cards pending'}
+      - alert: TelegramOutboxGrowing
+        expr: max(deriv(socrat_telegram_outbox_pending[5m])) > 0
+        for: 10m
+        labels: {severity: warning, route: independent}
+        annotations: {summary: 'Socrat queue has been growing for ten minutes'}
+      - alert: TelegramDeliveryUnavailable
+        expr: absent_over_time(socrat_telegram_requests_total[1m])
+        labels: {severity: critical, route: independent}
+        annotations: {summary: 'Socrat delivery database or scrape unavailable'}
+      - alert: SocratResultsStalled
+        expr: max by (channel) (socrat_amqp_oldest_seconds) > 120
+        labels: {severity: warning, route: independent}
+        annotations: {summary: 'AMQP results pending over two minutes'}
+      - alert: SocratAMQPDisconnected
+        expr: >-
+          max by (channel) (socrat_amqp_up{channel=~"bot-alerts|bot-failures|bot-spi|bot-wishlist"}) == 0
+          or absent_over_time(socrat_amqp_up{channel="bot-alerts"}[1m])
+          or absent_over_time(socrat_amqp_up{channel="bot-failures"}[1m])
+          or absent_over_time(socrat_amqp_up{channel="bot-spi"}[1m])
+          or absent_over_time(socrat_amqp_up{channel="bot-wishlist"}[1m])
+        for: 2m
+        labels: {severity: warning, route: independent}
+        annotations: {summary: 'No connected consumer for an expected AMQP channel'}
+      - alert: SocratBrokerBacklogGrowing
+        expr: max by (vhost, queue) (deriv(rabbitmq_queue_messages_ready{vhost=~"bot-alerts|bot-failures|bot-spi|bot-wishlist",queue=~"work|retry.30s"}[5m])) > 0
+        for: 10m
+        labels: {severity: warning, route: independent}
+        annotations: {summary: 'Check work and delayed retry queues in RabbitMQ Management'}
+      - alert: SocratMailingClaimsUnresolved
+        expr: min_over_time(socrat_telegram_mailing_claims[15m]) > 0
+        labels: {severity: warning, route: independent}
+        annotations: {summary: 'Inspect unconfirmed mailing claims and any active batch before retrying'}

@@ -4,7 +4,7 @@ Socrat Bot connects the cluster to Telegram: it delivers alert cards to approved
 
 - **In Telegram:** open the bot and use `/start` to select interests. Select **Alerts** to request alert delivery; it requires owner approval. `/unsubscribe` stops alert delivery without revoking that approval.
 - **From a cluster service:** use the internal API, not the public Telegram webhook. The [Socrat Bot wiki page and OpenAPI reference](https://wiki.socrat.alchemmist.xyz/platform/socrat-bot/) describes the endpoints and how to call them.
-- **To change the bot:** its implementation and `openapi.yaml` live in the [Socrat Bot repository](https://github.com/alchemmist/socrat-bot). This homelab repository owns the [deployment and integration runbook](operations.md).
+- **To change the bot:** use [services/socrat-bot](../../services/socrat-bot) for code, tests, migrations and OpenAPI. Imported from `alchemmist/socrat-bot@56aacc6950170404027234e583c3e6a3777585e8`. The [release workflow](../../.github/workflows/socrat-bot-release.yml) publishes the tested image. Promote its digest and source SHA together following the [deployment runbook](operations.md).
 
 - [Staged RabbitMQ transport and bot handoff](amqp.md)
 

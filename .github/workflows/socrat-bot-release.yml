@@ -1,0 +1,128 @@
+---
+name: socrat-bot release
+on:
+  push:
+    branches: [main]
+    paths: ['services/socrat-bot/**', '.github/workflows/socrat-bot-release.yml']
+  workflow_dispatch: {}
+permissions: {contents: read}
+concurrency:
+  group: socrat-bot-release
+  cancel-in-progress: false
+jobs:
+  test:
+    name: Run pytest
+    defaults:
+      run:
+        working-directory: services/socrat-bot
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: socrat_test
+          POSTGRES_USER: socrat_test
+          POSTGRES_PASSWORD: socrat_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U socrat_test -d socrat_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_POSTGRES_URL: postgresql+psycopg://socrat_test:socrat_test@localhost:5432/socrat_test
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+
+      - name: Install and run pytest
+        run: |
+          pip install -e '.[dev]' pytest httpx ruff
+          ruff check src/socrat_bot/primary_graphs.py src/socrat_bot/primary_delivery.py tests/test_primary_graphs.py alembic/versions/0017_primary_graph.py src/socrat_bot/entities.py tests/test_entities.py alembic/versions/0016_mailing_entities.py src/socrat_bot/media.py tests/test_media.py alembic/versions/0015_alert_images.py src/socrat_bot/mailing_list.py tests/test_mailing_list.py alembic/versions/0014_broadcast_copy_time.py src/socrat_bot/mailing.py alembic/versions/0013_broadcast_copies.py tests/test_mailing_edit.py src/socrat_bot/commands.py tests/test_commands.py src/socrat_bot/escalation.py src/socrat_bot/delivery.py src/socrat_bot/db.py tests/test_escalation.py tests/conftest.py tests/test_migrations.py alembic/versions/0010_escalation.py alembic/versions/0011_delivery_ownership.py alembic/versions/0012_alerts_approval.py
+          ruff check src/socrat_bot/telegram_policy.py src/socrat_bot/{amqp,amqp_work,amqp_delivery,amqp_receipts,broadcast_delivery,delivery_admin}.py tests/test_telegram_delivery.py tests/test_amqp.py scripts/telegram_soak.py scripts/rabbitmq_smoke.py tests/test_card_failures.py tests/test_broadcast_recovery.py alembic/versions/0031_telegram.py alembic/versions/0032_broker.py
+          ruff check --isolated --select E4,E7,E9,F src/socrat_bot/app.py src/socrat_bot/cards.py src/socrat_bot/logic.py src/socrat_bot/models.py alembic/env.py
+          python -m compileall -q src tests alembic
+          pytest -q
+
+  publish:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with: {python-version: '3.13'}
+      - name: Select a TLS-verified Harbor entrance for this ephemeral runner
+        id: entrance
+        shell: bash
+        run: |
+          set -euo pipefail
+          host=harbor.socrat.alchemmist.xyz
+          ips=$(getent ahostsv4 "${host}" | awk '$2=="STREAM" && !seen[$1]++ {print $1}') || {
+            echo 'Failed to resolve Harbor IPv4 entrances.' >&2
+            exit 1
+          }
+          headers=$(mktemp)
+          trap 'rm -f "${headers}"' EXIT
+          while IFS= read -r ip; do
+            status=$(curl -sS --max-time 8 --resolve "${host}:443:${ip}" -D "${headers}" \
+              -o /dev/null -w '%{http_code}' "https://${host}/v2/") || continue
+            if [[ "${status}" == 401 ]] && grep -iq '^www-authenticate: Bearer ' "${headers}"; then
+              echo "${ip} ${host}" | sudo tee -a /etc/hosts >/dev/null
+              echo "ip=${ip}" >> "${GITHUB_OUTPUT:?}"
+              exit 0
+            fi
+          done <<< "${ips}"
+          echo 'No TLS-verified Harbor registry entrance returned the native challenge.' >&2
+          exit 1
+      - name: Verify scoped Harbor robot and prepare credentials
+        env:
+          HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+        run: python3 services/spi/scripts/harbor_ci_auth.py --repository homelab/socrat-bot
+      - name: Configure isolated Docker Buildx
+        id: builder
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+        with:
+          # Per-builder TLS interoperability, not a host/daemon/DNS change.
+          # Retain TLS1.3, certificate verification and native robot token auth.
+          driver-opts: |
+            env.GODEBUG=tlsmlkem=0
+
+      - name: Route the isolated publisher through the same verified entrance
+        env:
+          BUILDER: ${{ steps.builder.outputs.name }}
+          HARBOR_IP: ${{ steps.entrance.outputs.ip }}
+        run: |
+          printf '%s harbor.socrat.alchemmist.xyz\n' "${HARBOR_IP:?}" |
+            docker exec -i "buildx_buildkit_${BUILDER:?}0" sh -c 'cat >> /etc/hosts'
+      - name: Build and push immutable image
+        id: image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        with:
+          context: services/socrat-bot
+          platforms: linux/amd64
+          push: true
+          tags: harbor.socrat.alchemmist.xyz/homelab/socrat-bot:${{ github.sha }}
+      - name: Record immutable digest for reviewed GitOps promotion
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: echo "socrat-bot ${GITHUB_SHA:?} published at ${DIGEST:?}" >> "${GITHUB_STEP_SUMMARY:?}"
+      - name: Remove ephemeral registry credentials
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os,pathlib
+          directory=pathlib.Path(os.environ.get('DOCKER_CONFIG','/nonexistent'))
+          parent=pathlib.Path(os.environ['RUNNER_TEMP'])
+          if directory.name.startswith('harbor-ci-auth-') and directory.parent==parent:
+              (directory/'config.json').unlink(missing_ok=True)
+          PY
