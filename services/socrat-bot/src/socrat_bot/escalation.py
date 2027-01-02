@@ -880,8 +880,9 @@ async def _deliver_work(work: Work) -> bool:
             body.update(fields)
             if method.startswith("send") and p.get("silent_alert"):
                 body["disable_notification"] = True
-            if method == "sendMessage" and p.get("key", "").startswith("@named/release/"):
-                body["disable_notification"] = True
+            if method in ("sendMessage", "editMessageText") and p.get("key", "").startswith("@named/release/"):
+                if method == "sendMessage":
+                    body["disable_notification"] = True
                 body["disable_web_page_preview"] = True
         async with httpx.AsyncClient(timeout=20) as client, tg.permit(
             body["chat_id"], p.get("priority", 1 if p["kind"] == "notice" else 3), 1.5

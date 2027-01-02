@@ -43,6 +43,7 @@ def submit_card(
     labels=None,
     direct=None,
     plain=None,
+    plain_link=None,
     transaction=None,
 ):
     with (nullcontext(transaction) if transaction is not None else session()) as db:
@@ -71,6 +72,8 @@ def submit_card(
             state = delivery_state(db, card.key, chat_id, incident.generation)
             # Route resets new-generation content; annotations intentionally survive.
             text = html.escape(plain) if plain is not None else render_card(card)
+            if plain is not None and plain_link:
+                text = f'<a href="{html.escape(plain_link, quote=True)}">{text}</a>'
             if state.spi_url:
                 text = add_link(text, state.spi_url, state.spi_label or "SPI")
             if state.note:

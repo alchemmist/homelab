@@ -70,6 +70,7 @@ def project(db, event):
         Card(key=event.key, title=""),
         direct=direct,
         plain=event.text(),
+        plain_link=f"https://github.com/{config['repository']}/actions/runs/{event.run}/attempts/{event.attempt}",
         metadata=True,
         transaction=db,
     )
