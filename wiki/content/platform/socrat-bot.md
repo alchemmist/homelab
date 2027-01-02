@@ -21,7 +21,9 @@ Socrat Bot — это Telegram-бот кластера. Через него пр
 список людей на VPN и служебные ответы владельцу.
 
 Алерт приходит одним запросом `POST /api/v1/messages`. Бот рисует карточку и
-отправляет копию одобренным подписчикам с receive_level >= level инцидента. Повтор того же алерта правит
+по умолчанию отправляет копию одобренным подписчикам с receive_level >= level инцидента.
+`BOT_DESTINATIONS` позволяет заменить DM или добавить темы форума. В темах управлять
+карточкой может только владелец, а видеть её могут все участники группы. Повтор того же алерта правит
 ту же карточку, в том числе когда он закрылся. Кнопки Mute ставят одну тишину
 в Alertmanager и убирают кнопки у всех копий. Отдельный процесс может позже
 найти эту карточку и дописать ссылку SPI через `POST /api/v1/cards/links`.
@@ -47,16 +49,17 @@ receive mode не переигрывает существующие firing; но
 
 **Оператор:** откройте [консоль токенов](https://bot.socrat.alchemmist.xyz/).
 Вход через Authentik: достаточно членства в `socrat-bot-admin` **или** `homelab-owner`.
-Интерфейс на английском. Укажите **Token name**, **Expires in (days)** и **Permissions**.
-Для обычных сообщений выберите `messages:send` и перечислите разрешённые **Chat IDs**.
-Нажмите **Issue token** и сразу сохраните секрет: повторно он не показывается.
+Интерфейс на английском. Укажите **Token name**, **Expires in** и **Permissions**.
+Для обычных сообщений выберите `messages:send`. Без ограничений это прямые отправки только в личку.
+Для адресной отправки в темы перечислите имена через запятую в **Destinations**.
+Нажмите **Create token** и сразу сохраните секрет: повторно он не показывается.
 Для ротации выдайте новый токен, переключите клиент и нажмите **Revoke** у старого.
 **Sign out** завершает сеанс консоли, но не отзывает токены интеграций.
 
 **Интеграция:** базовый URL — `https://bot.socrat.alchemmist.xyz/api/v1`;
 передавайте `Authorization: Bearer TOKEN` в заголовке, не в URL. Каждому клиенту — свой токен.
 Два workflow n8n используют отдельные `messages:send` + `messages:advanced`, без `messages:edit`.
-SPI использует только `cards:read` и `cards:link`. [Таблица разрешений](https://github.com/alchemmist/socrat-bot/blob/main/docs/public-api.md).
+SPI использует только `cards:read` и `cards:link`. [Таблица разрешений](https://github.com/alchemmist/homelab/blob/main/services/socrat-bot/docs/public-api.md).
 
 Старые `/v1/*` отключены. `POST /telegram/webhook` по-прежнему проверяет
 `X-Telegram-Bot-Api-Secret-Token`; `/healthz` доступен только внутри кластера.
@@ -71,7 +74,11 @@ SPI использует только `cards:read` и `cards:link`. [Табли�
 Отправить сообщение или карточку алерта
 
 Этот метод вызывает workflow алертов. Один запрос — один алерт.
-Новая firing generation отправляется одобренным подписчикам с receive_level >= level.
+По умолчанию новая firing generation отправляется одобренным подписчикам с receive_level >= level.
+Политика forum заменяет все DM, mixed добавляет темы и может исключать DM по ID.
+Маршрут определяется ботом по labels, сохраняется до закрытия. Копии различаются парой chat_id и message_id.
+Для обычного текста или неинтерактивной card вместо chat_id укажите destination из отдельного гранта.
+Это не допускает alert, alerts, actions, parse_mode или сырой thread ID. Для card требуется messages:advanced.
 Начальный level — максимум ALERT_LEVELS (по умолчанию 20); Escalate понижает на один tier.
 Повторы/Resolved обновляют только доставленные копии текущей generation, даже после disable.
 Изменение receive_level не переигрывает активные инциденты; эскалация явно допускает новых получателей.
@@ -80,7 +87,7 @@ SPI использует только `cards:read` и `cards:link`. [Табли�
 Webhook, outbox, SPI, notes и mute используют общий DB lease на копию и content revisions;
 новые тексты/аннотации не теряются при запросе в полёте. DB transaction во время HTTP не удерживается.
 Без получателей возвращается copies: [], без fallback на chat_id.
-Если получатели есть, но доставка никому не завершена, возвращается 502 с durable retry.
+Если доставка никому не завершена при наличии получателей, возвращается 502. Проверьте очередь перед повтором.
 При частичном успехе copies содержит завершённые копии.
 Поле chat_id в этом случае не выбирает получателей.
 images работает с card, alert и singleton alerts, но не с обычным text (400).
@@ -94,7 +101,7 @@ attachments содержит status pending/sent/superseded по каждому 
 Одинаковые bytes дедуплицируются. Отсутствующее/null/пустое images ничего не удаляет;
 более короткий список сохраняет прежние оставшиеся слоты. Новая generation начинает без фото.
 Фото получают только исходные admitted intents текущей generation и новые intents эскалации;
-перед HTTP проверяется интерес alerts и сохранённое одобрение владельца. Изменение настроек не создаёт backlog.
+для DM перед HTTP проверяется интерес alerts и сохранённое одобрение владельца. Изменение настроек не создаёт backlog.
 Lease finite, ownership fenced; Telegram accepted-but-untracked может дать повтор после timeout,
 exactly-once не гарантируется. Payload images не возвращается в list API.
 Повтор того же алерта правит уже отправленную карточку. Resolved дописывается
@@ -108,6 +115,9 @@ exactly-once не гарантируется. Payload images не возвращ
 - `400` — В запросе больше одного алерта или нет текста
 - `401` — Bearer-токен отсутствует, недействителен, отозван или истёк
 - `403` — Нет нужного разрешения или доступа к чату
+- `409` — Назначение удалено из реестра
+- `422` — Некорректная комбинация адресов или полей
+- `502` — Нет подтверждений доставки. Проверьте очередь и причину остановки.
 
 ### `POST /api/v1/cards/links`
 
@@ -265,7 +275,8 @@ username без символа @. Его может не быть, тогда о
 
 ### Message
 
-- `chat_id`: integer, обязательно — Чат для обычного сообщения. Для алерта получатели определяются incident generation и receive_level; fallback нет.
+- `destination`: string — Вместо chat_id только для текста или неинтерактивной card. Нужен грант с этим именем.
+- `chat_id`: integer — Личный чат. Для инцидентов обязателен, но адресатов определяет сервер; fallback нет.
 - `text`: string
 - `alert`: Alert
 - `alerts`: список Alert
@@ -286,7 +297,7 @@ username без символа @. Его может не быть, тогда о
 - `labels`: object
 - `annotations`: object
 - `fingerprint`: string
-- `spi_episode`: string — Хэш эпизода SPI задаёт неизменяемый ключ карточки. Уведомления о срабатывании и разрешении одного эпизода используют общий ключ; следующее срабатывание получает новый.
+- `spi_episode`: string — Authoritative SPI episode digest. Creates an immutable episode-specific card key; firing/resolved share it, later firings use a new key.
 
 ### Card
 
@@ -305,8 +316,8 @@ username без символа @. Его может не быть, тогда о
 - `label`: string
 - `key`: string — Ключ карточки, если он уже известен.
 - `alert`: Alert
-- `revision`: integer — Номер версии ссылки должен расти. Устаревшая версия возвращает `409`. Требуется `expected_copies`.
-- `expected_copies`: список object — Необязательная атомарная проверка: все указанные пары чата и сообщения должны по-прежнему относиться к этой карточке, иначе запрос вернёт `409`.
+- `revision`: integer — Monotonic desired-link revision; stale revisions return409. Requires expected_copies.
+- `expected_copies`: список object — Optional atomic guard: all listed chat/message identities must still belong to this card, otherwise409.
 
 ### CardLinkResult
 
@@ -316,11 +327,11 @@ username без символа @. Его может не быть, тогда о
 
 ### SentMessage
 
-- `attachments`: список object — Поле присутствует, если сохранены изображения. Наличие текстовой копии не подтверждает доставку фото. Нумерация слотов начинается с нуля. В список ожидающих также входят отключённые получатели и получатели с ошибкой доставки. Сами изображения не возвращаются.
+- `attachments`: список object — Present when retained images exist; text copies do not imply photo success. Slots are zero-based. Pending includes failed/disabled recipients; no bytes are exposed.
 - `id`: integer
 - `chat_id`: integer
 - `replayed`: boolean
-- `key`: string — Ключ карточки. Для обычного сообщения нет.
+- `key`: string — Ключ карточки или внутренний ключ адресной доставки.
 - `copies`: список object — Завершённые копии. Пусто, если нет допустимых получателей; незавершённая доставка сохраняется для durable retry.
 - `episode`: string
 - `immutable_key`: boolean
@@ -359,5 +370,5 @@ username без символа @. Его может не быть, тогда о
 
 - `telegram_id`: integer, обязательно
 - `username`: string
-- `admin_level`: integer — Уровень полномочий: чем меньше число, тем выше полномочия.
-- `receive_level`: integer — Порог доставки новых срабатываний. Значение не может быть меньше `admin_level`.
+- `admin_level`: integer — Assigned authority tier; lower numbers have higher authority.
+- `receive_level`: integer — New firing delivery threshold, greater than or equal to admin_level.

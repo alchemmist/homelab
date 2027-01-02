@@ -139,7 +139,7 @@ class Flow(unittest.TestCase):
     """Tests or helper for Flow."""
 
     def test_ignores_other_branches_without_github(self) -> None:
-        bot = Bot([{"filename": "openapi.yaml"}])
+        bot = Bot([{"filename": "services/socrat-bot/openapi.yaml"}])
         assert (
             stage(
                 "check",
@@ -151,13 +151,34 @@ class Flow(unittest.TestCase):
         assert bot.calls == 0
 
     def test_ignores_push_that_does_not_touch_the_spec(self) -> None:
-        event = {"ref": "refs/heads/main", "before": BEFORE, "after": SHA}
+        event = {
+            "ref": "refs/heads/main",
+            "before": BEFORE,
+            "after": SHA,
+            "repository": {"full_name": "alchemmist/homelab"},
+        }
+        assert not spec_changed(event, [{"filename": "openapi.yaml"}])
+        bot = Bot([{"filename": "services/socrat-bot/openapi.yaml"}])
+        assert (
+            stage(
+                "check", {**event, "repository": {"full_name": "other/repo"}}, bot=bot
+            )
+            == []
+        )
+        assert bot.calls == 0
         assert not spec_changed(event, [{"filename": "README.md"}])
         assert stage("check", event, bot=Bot([{"filename": "README.md"}])) == []
 
     def test_render_and_pr_and_close(self) -> None:
-        event = {"ref": "refs/heads/main", "before": BEFORE, "after": SHA}
-        checked = stage("check", event, bot=Bot([{"filename": "openapi.yaml"}]))
+        event = {
+            "ref": "refs/heads/main",
+            "before": BEFORE,
+            "after": SHA,
+            "repository": {"full_name": "alchemmist/homelab"},
+        }
+        checked = stage(
+            "check", event, bot=Bot([{"filename": "services/socrat-bot/openapi.yaml"}])
+        )
         rendered = stage("render", checked[0], bot=Bot([]))
         markdown_value = rendered[0]["markdown"]
         assert isinstance(markdown_value, str)
@@ -181,7 +202,9 @@ class Flow(unittest.TestCase):
             assert first["number"] == OLDER_PR_NUMBER
             return {"close": [OLDER_PR_NUMBER, CREATED_PR_NUMBER, UNLISTED_PR_NUMBER]}
 
-        done = stage("close-older", created[0], homelab=lab, call_model=decide, write=True)
+        done = stage(
+            "close-older", created[0], homelab=lab, call_model=decide, write=True
+        )
         assert lab.closed == [(OLDER_PR_NUMBER, CREATED_PR_NUMBER)]
         assert done[0]["closed"] == [OLDER_PR_NUMBER]
 

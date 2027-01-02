@@ -608,7 +608,7 @@ class ProvenanceTests(unittest.TestCase):
                     "name": "deployed-source-gitops.json",
                     "content": {
                         "declared_source_revision": ref,
-                        "source_commit_url": "https://github.com/alchemmist/socrat-bot/tree/" + ref,
+                        "source_commit_url": "https://github.com/alchemmist/homelab/tree/" + ref,
                     },
                 }
             ]
@@ -620,6 +620,7 @@ class ProvenanceTests(unittest.TestCase):
         }
         r = DeploymentCollector(h).source_fragments(proof, telemetry)
         assert h.request.call_count == SOURCE_FRAGMENT_REQUESTS
+        assert "/homelab/contents/services/socrat-bot/src/socrat_bot/main.py?" in h.request.call_args.args[1]
         assert "?ref=" + ref in cast("str", h.request.call_args.args[1])
         artifacts = cast("list[dict[str, object]]", r["artifacts"])
         excerpt = cast("dict[str, object]", artifacts[0]["content"])

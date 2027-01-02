@@ -159,7 +159,7 @@ spec:
             - -c
             - >-
               HOME=/tmp pip install --no-cache-dir -q -t /tmp/py pyyaml==6.0.3 && exec python -B
-              /app/wiki_openapi/server.py
+              -m wiki_openapi.server
           envFrom:
             - secretRef:
                 name: wiki-openapi
@@ -167,7 +167,9 @@ spec:
             - name: GITHUB_TOKEN_FILE
               value: /var/run/github/token
             - name: PYTHONPATH
-              value: /tmp/py
+              value: /tmp/py:/app
+            - name: LISTEN_BIND
+              value: "0.0.0.0"
             - name: WRITE_ENABLED
               value: "true"
           securityContext:
@@ -200,7 +202,7 @@ spec:
       volumes:
         - name: code
           configMap:
-            name: wiki-openapi-code
+            name: wiki-openapi-homelab-code
         - name: github
           secret:
             secretName: wiki-openapi-github

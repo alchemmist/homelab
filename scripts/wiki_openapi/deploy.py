@@ -7,7 +7,7 @@ from pathlib import Path
 
 base = Path(__file__).resolve().parents[2]
 maps = [
-    ("wiki-openapi-code", "automation", base / "scripts/wiki_openapi", "*.py"),
+    ("wiki-openapi-homelab-code", "automation", base / "scripts/wiki_openapi", "*.py"),
     (
         "wiki-openapi-broker-code",
         "pr-agent",

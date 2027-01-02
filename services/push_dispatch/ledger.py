@@ -33,7 +33,7 @@ def _sha(value: object) -> str:
 
 def _event(tenant: str, event: Mapping[str, object], after: str) -> dict[str, object]:
     repo = event.get("repository")
-    expected = "alchemmist/blog" if tenant == BLOG else "alchemmist/socrat-bot"
+    expected = "alchemmist/blog" if tenant == BLOG else "alchemmist/homelab"
     if not isinstance(repo, dict) or repo.get("full_name") != expected:
         raise ValueError
     return {

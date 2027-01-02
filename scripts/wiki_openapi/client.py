@@ -1,4 +1,4 @@
-"""GitHub reads for the public bot repo and writes for homelab. No credentials in errors."""
+"""GitHub reads and wiki proposals for homelab. No credentials in errors."""
 
 import base64
 import json
@@ -6,9 +6,8 @@ import urllib.error
 import urllib.request
 from typing import TypedDict, cast
 
-from .engine import MARKER, PAGE, branch_for, require_sha
+from .engine import MARKER, PAGE, SERVICE, branch_for, require_sha
 
-BOT = "alchemmist/socrat-bot"
 HOME = "alchemmist/homelab"
 HTTP_NOT_FOUND = 404
 MAX_COMPARE_FILES = 300
@@ -81,7 +80,7 @@ class BotRepo:
         if before == "0" * 40:
             commit = cast(
                 "_Comparison | None",
-                _request(f"https://api.github.com/repos/{BOT}/commits/{after}"),
+                _request(f"https://api.github.com/repos/{HOME}/commits/{after}"),
             )
             if not commit:
                 msg = "Commit not found"
@@ -90,7 +89,7 @@ class BotRepo:
         require_sha(before)
         compared = cast(
             "_Comparison | None",
-            _request(f"https://api.github.com/repos/{BOT}/compare/{before}...{after}"),
+            _request(f"https://api.github.com/repos/{HOME}/compare/{before}...{after}"),
         )
         if not compared:
             msg = "Compare not found"
@@ -108,7 +107,7 @@ class BotRepo:
             raise GitHubError(msg)
         item = cast(
             "_Content | None",
-            _request(f"https://api.github.com/repos/{BOT}/contents/{path}?ref={sha}"),
+            _request(f"https://api.github.com/repos/{HOME}/contents/{SERVICE}/{path}?ref={sha}"),
         )
         if not item or item.get("encoding") != "base64":
             msg = "Bot file missing"
@@ -177,7 +176,7 @@ class Homelab:
                     "body": (
                         "Regenerated `wiki/content/platform/socrat-bot.md` from the "
                         "current socrat-bot OpenAPI spec.\n\n"
-                        f"Source commit: https://github.com/{BOT}/commit/{after}\n\n"
+                        f"Source commit: https://github.com/{HOME}/commit/{after}\n\n"
                         "Human review required. No auto-merge.\n\n" + MARKER
                     ),
                 },

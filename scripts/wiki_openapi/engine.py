@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
-SPEC = "openapi.yaml"
+SERVICE = "services/socrat-bot"
+SPEC = f"{SERVICE}/openapi.yaml"
 PAGE = "wiki/content/platform/socrat-bot.md"
 MAX_PAGE_CHARS = 200_000
 MARKER = "<!-- wiki-openapi-refresh -->"

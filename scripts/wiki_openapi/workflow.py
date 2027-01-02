@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Protocol
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
-from .client import BotRepo, Homelab
+from .client import HOME, BotRepo, Homelab
 from .engine import UnsafeInputError, page_ok, select_closable, spec_changed
 
 
@@ -123,6 +123,9 @@ def _check_stage(payload: Mapping[str, object], bot: PageBot) -> list[Mapping[st
     """Report the before/after SHAs when a main-branch push touched the spec."""
     event = payload.get("body", payload)
     if not isinstance(event, dict) or event.get("ref") != "refs/heads/main":
+        return []
+    repo = event.get("repository")
+    if not isinstance(repo, dict) or repo.get("full_name") != HOME or event.get("deleted"):
         return []
     if not spec_changed(event, bot.files(event.get("before", ""), event.get("after", ""))):
         return []

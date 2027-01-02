@@ -1,4 +1,4 @@
-"""Render openapi.yaml into the public wiki page. Run from the bot repo."""
+"""Render openapi.yaml into the public wiki page. Run from services/socrat-bot."""
 
 import pathlib
 import sys
@@ -10,7 +10,7 @@ SPEC = ROOT / "openapi.yaml"
 TARGET = pathlib.Path(
     sys.argv[1]
     if len(sys.argv) > 1
-    else "/Users/antonmoss/code/homelab/wiki/content/platform/socrat-bot.md"
+    else ROOT.parents[1] / "wiki/content/platform/socrat-bot.md"
 )
 
 INTRO = """---
@@ -74,7 +74,7 @@ receive mode не переигрывает существующие firing; но
 **Интеграция:** базовый URL — `https://bot.socrat.alchemmist.xyz/api/v1`;
 передавайте `Authorization: Bearer TOKEN` в заголовке, не в URL. Каждому клиенту — свой токен.
 Два workflow n8n используют отдельные `messages:send` + `messages:advanced`, без `messages:edit`.
-SPI использует только `cards:read` и `cards:link`. [Таблица разрешений](https://github.com/alchemmist/socrat-bot/blob/main/docs/public-api.md).
+SPI использует только `cards:read` и `cards:link`. [Таблица разрешений](https://github.com/alchemmist/homelab/blob/main/services/socrat-bot/docs/public-api.md).
 
 Старые `/v1/*` отключены. `POST /telegram/webhook` по-прежнему проверяет
 `X-Telegram-Bot-Api-Secret-Token`; `/healthz` доступен только внутри кластера.

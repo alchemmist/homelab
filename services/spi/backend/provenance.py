@@ -84,7 +84,7 @@ OWNER_RESOURCES = {
     "Job": ("batch/v1", "jobs"),
     "CronJob": ("batch/v1", "cronjobs"),
 }
-GITOPS_MAPPINGS = {"homelab/socrat-bot": ("deploy/socrat-bot/values.yaml", "alchemmist/socrat-bot")}
+GITOPS_MAPPINGS = {"homelab/socrat-bot": ("deploy/socrat-bot/values.yaml", "alchemmist/homelab")}
 
 CODE_READ_IDENTITY_MISSING = "KUBERNETES_READ_IDENTITY_MISSING"
 CODE_REQUEST_BUDGET_EXCEEDED = "REQUEST_BUDGET_EXCEEDED"
@@ -815,7 +815,7 @@ class DeploymentCollector:
         url = cast("str", proof_content.get("source_commit_url", ""))
         if not re.fullmatch(SHORT_SHA_PATTERN, ref):
             return output
-        if url != "https://github.com/alchemmist/socrat-bot/tree/" + ref:
+        if url != "https://github.com/alchemmist/homelab/tree/" + ref:
             return output
         text = json.dumps(telemetry.get("artifacts", []))
         paths: list[str] = []
@@ -833,11 +833,12 @@ class DeploymentCollector:
         from urllib.parse import quote
 
         for path in paths[:FRAGMENT_MAX_FILES]:
+            source_path = "services/socrat-bot/src/" + path.removeprefix("src/")
             try:
                 data = cast("_HttpHost", self.http).request(
                     "GET",
-                    "https://api.github.com/repos/alchemmist/socrat-bot/contents/"
-                    + quote(path, safe="/")
+                    "https://api.github.com/repos/alchemmist/homelab/contents/"
+                    + quote(source_path, safe="/")
                     + "?ref="
                     + ref,
                     timeout=15,
@@ -868,10 +869,10 @@ class DeploymentCollector:
                             "limitation": LIMITATION_FRAGMENT,
                         },
                         "source": {
-                            "url": "https://github.com/alchemmist/socrat-bot/blob/"
+                            "url": "https://github.com/alchemmist/homelab/blob/"
                             + ref
                             + "/"
-                            + path
+                            + source_path
                         },
                     }
                 )

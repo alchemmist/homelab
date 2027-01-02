@@ -33,7 +33,7 @@ class HandoffTests(unittest.TestCase):
         """Drop webhook decorations, keep the revision and filter irrelevant refs."""
         for tenant, stage, repo in (
             (BLOG, "validate", "alchemmist/blog"),
-            (WIKI, "check", "alchemmist/socrat-bot"),
+            (WIKI, "check", "alchemmist/homelab"),
         ):
             event = {
                 "before": "a" * 40,

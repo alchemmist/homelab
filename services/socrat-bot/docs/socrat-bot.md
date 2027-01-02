@@ -59,7 +59,7 @@ receive mode не переигрывает существующие firing; но
 **Интеграция:** базовый URL — `https://bot.socrat.alchemmist.xyz/api/v1`;
 передавайте `Authorization: Bearer TOKEN` в заголовке, не в URL. Каждому клиенту — свой токен.
 Два workflow n8n используют отдельные `messages:send` + `messages:advanced`, без `messages:edit`.
-SPI использует только `cards:read` и `cards:link`. [Таблица разрешений](https://github.com/alchemmist/socrat-bot/blob/main/docs/public-api.md).
+SPI использует только `cards:read` и `cards:link`. [Таблица разрешений](https://github.com/alchemmist/homelab/blob/main/services/socrat-bot/docs/public-api.md).
 
 Старые `/v1/*` отключены. `POST /telegram/webhook` по-прежнему проверяет
 `X-Telegram-Bot-Api-Secret-Token`; `/healthz` доступен только внутри кластера.
