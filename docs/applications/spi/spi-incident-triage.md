@@ -1433,3 +1433,7 @@ No historical replay/reset, fake incident or paid probe was used. Historical
 unrelated matching/backlog receipts are not superseded by this graph deployment.
 
 [Token admission receipt](../../records/handoffs/spi-token-admission.md): two of the three original cards verified; full acceptance was not established.
+
+### Bounded cluster intake
+
+`boundedCritical: true` selects the worker's `SPI_BOUNDED_CRITICAL` policy. A valid group is acknowledged even when jobs are intentionally shed. Only `severity=critical` events are eligible, using firing start or recovery end time (15 minutes, at most 60 seconds of forward skew). The serialized store admits at most five queued, retrying or running jobs together. Older unowned queued/retry work is marked cancelled, never replayed. A live owner, publication intent, primary receipt or issue is not discarded to free capacity. Existing durable owner completion and reconciliation take precedence. The Rabbit `work` limit is separate: those messages are wakeups, not the actual review backlog. Do not replay old alerts to test the cap.

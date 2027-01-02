@@ -128,6 +128,7 @@ def test_rabbit_dispatch_is_production_worker_only() -> None:
     assert {"name": "SPI_DURABLE_WAIT_ENABLED", "value": "true"} in worker["env"]
     assert {"secretRef": {"name": "spi-triage-postgres"}} in worker["envFrom"]
     assert {"name": "SPI_RABBITMQ_DISPATCH", "value": "true"} in worker["env"]
+    assert {"name": "SPI_BOUNDED_CRITICAL", "value": "true"} in worker["env"]
     assert {"name": "rabbitmq", "mountPath": "/rabbitmq", "readOnly": True} in worker[
         "volumeMounts"
     ]

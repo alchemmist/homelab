@@ -159,6 +159,9 @@ spec:
             {{- if .Values.rabbitDispatchEnabled }}
             - {name: SPI_RABBITMQ_DISPATCH, value: "true"}
             {{- end }}
+            {{- if .Values.boundedCritical }}
+            - {name: SPI_BOUNDED_CRITICAL, value: "true"}
+            {{- end }}
             - name: SPI_DISPATCH_ENABLED
               value: {{ .Values.dispatchEnabled | quote }}
             {{- if .Values.graphs.enabled }}
