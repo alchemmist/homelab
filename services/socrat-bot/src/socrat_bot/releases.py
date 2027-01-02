@@ -30,7 +30,7 @@ class Release(BaseModel):
         icon, label = {
             "built": ("📦", "built"),
             "prestable": ("🧪", "in prestable"),
-            "production": ("✅", "in prod"),
+            "production": ("🚀", "in prod"),
             "failed": ("❌", "failed"),
             "rollback": ("↩️", "rolled back"),
         }[self.stage]

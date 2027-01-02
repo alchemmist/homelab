@@ -811,7 +811,7 @@ def test_release_snapshots(store, monkeypatch):
     with db.session() as s:
         state = s.scalars(select(CardDelivery)).one()
         assert state.text == '<a href="https://github.com/org/bot/actions/runs/100/attempts/1">↩️ bot release 209 rolled back</a>'
-    for stage, expected in [('built', '📦 bot release 209 built'), ('failed', '❌ bot release 209 failed'), ('production', '✅ bot release 209 in prod')]:
+    for stage, expected in [('built', '📦 bot release 209 built'), ('failed', '❌ bot release 209 failed'), ('production', '🚀 bot release 209 in prod')]:
         assert releases.Release(**dict(body, stage=stage)).text() == expected
     assert send('bot-releases', command('releaseEvent', {'body': body}))['status'] == 409
 
