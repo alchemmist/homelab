@@ -286,6 +286,9 @@ class Runtime:
         except INVALID:
             self.stats["invalid"] += 1
             return 400
+        self.stats["dropped"] += len(items) - len(ids)
+        if path == "/monori" and not ids:
+            return 403
         self.stats["intake"] += len(ids)
         if path == "/monori" and items[0].incident.startswith("monori-mutation-"):
             deadline = time.monotonic() + 30

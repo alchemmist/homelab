@@ -83,7 +83,9 @@ def test_ledger_recovery_and_ordering(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         Ledger(path, FAILURES)
     ledger.submit(
-        submissions(ALERTS, "/group", {**GROUP, "alerts": [{**ALERT, "status": "resolved"}]})
+        submissions(
+            ALERTS, "/group", {**GROUP, "alerts": [{**ALERT, "status": "resolved"}]}
+        )
     )
     row = ledger.next_command()
     assert row is not None and row["id"] == uid
@@ -107,7 +109,9 @@ def test_ledger_recovery_and_ordering(tmp_path: Path) -> None:
     assert next_row is not None
     assert json.loads(next_row["body"])["issued_at"] > sent["issued_at"]
     ledger.submit(
-        submissions(ALERTS, "/group", {**GROUP, "alerts": [{**ALERT, "summary": "stale"}]})
+        submissions(
+            ALERTS, "/group", {**GROUP, "alerts": [{**ALERT, "summary": "stale"}]}
+        )
     )
     assert ledger.gauges()["pending"] == 1
     receipt = ledger.next_receipt()
@@ -269,7 +273,9 @@ def test_private_admission(tmp_path: Path) -> None:
                 ),
                 (secret.read_text(), encode(GROUP), 202),
             ]:
-                client = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+                client = http.client.HTTPConnection(
+                    "127.0.0.1", server.server_port, timeout=3
+                )
                 client.request(
                     "POST",
                     "/group",
@@ -302,7 +308,11 @@ def test_tls_projection_and_spi_confirmation(tmp_path: Path) -> None:
     driver = Mock()
     service.connect(driver, ALERTS, tmp_path)
     tls, host = driver.SSLOptions.call_args.args
-    assert tls.check_hostname and tls.verify_mode == ssl.CERT_REQUIRED and host == service.HOST
+    assert (
+        tls.check_hostname
+        and tls.verify_mode == ssl.CERT_REQUIRED
+        and host == service.HOST
+    )
     with pytest.raises(ValueError):
         service.connect(driver, FAILURES, tmp_path)
     (tmp_path / "ca.crt").write_bytes(ca + b"\n")
@@ -330,9 +340,9 @@ def test_tls_projection_and_spi_confirmation(tmp_path: Path) -> None:
         )
         service.forward(payload)
         request = connection.return_value.request.call_args
-        assert request.args == ("POST", "/telegram-receipt") and request.kwargs["body"] == encode(
-            payload
-        )
+        assert request.args == ("POST", "/telegram-receipt") and request.kwargs[
+            "body"
+        ] == encode(payload)
         response.read.return_value = encode({"episode": "wrong"})
         with pytest.raises(ValueError):
             service.forward(payload)
@@ -342,7 +352,10 @@ def test_render_and_workflow_parity() -> None:
     root = Path(__file__).resolve().parents[3]
     cmd = ["helm", "template", "n8n", str(root / "charts/n8n"), "-n", "automation"]
     default = subprocess.check_output(cmd, text=True)
-    assert "socrat-rabbitmq-bot-" not in default and "SocratAmqpAlertWebhook" not in default
+    assert (
+        "socrat-rabbitmq-bot-" not in default
+        and "SocratAmqpAlertWebhook" not in default
+    )
     cmd += [
         "--set",
         "botPublishers.bot-alerts.enabled=true,botPublishers.bot-failures.enabled=true",
@@ -354,12 +367,20 @@ def test_render_and_workflow_parity() -> None:
         text=True,
     )
     assert unpinned.returncode and "pin reviewed publisher digest" in unpinned.stderr
-    rendered = subprocess.check_output([*cmd, "--set", "botPublishers.extensions=true"], text=True)
+    rendered = subprocess.check_output(
+        [*cmd, "--set", "botPublishers.extensions=true"], text=True
+    )
     docs = [o for o in yaml.safe_load_all(rendered) if o]
     for lane, other in ((ALERTS, FAILURES), (FAILURES, ALERTS)):
-        [deploy] = [o for o in docs if o["kind"] == "Deployment" and o["metadata"]["name"] == lane]
+        [deploy] = [
+            o
+            for o in docs
+            if o["kind"] == "Deployment" and o["metadata"]["name"] == lane
+        ]
         spec = deploy["spec"]["template"]["spec"]
-        assert deploy["spec"]["replicas"] == 0 and not spec["automountServiceAccountToken"]
+        assert (
+            deploy["spec"]["replicas"] == 0 and not spec["automountServiceAccountToken"]
+        )
         assert "socrat-rabbitmq-" + lane in str(spec) and other not in str(spec)
         assert ("WORKER_TOKEN" in str(spec)) == (lane == ALERTS)
         mounts = spec["containers"][0]["volumeMounts"]
@@ -405,8 +426,15 @@ def test_production_publishers_require_pinned_dedicated_storage() -> None:
         assert pvc["spec"]["accessModes"] == ["ReadWriteOnce"]
         assert pvc["spec"]["resources"]["requests"]["storage"] == "5Gi"
         volumes.add(pvc["spec"]["volumeName"])
-        [deploy] = [o for o in docs if o["kind"] == "Deployment" and o["metadata"]["name"] == lane]
-        assert deploy["spec"]["replicas"] == 0 and deploy["spec"]["strategy"]["type"] == "Recreate"
+        [deploy] = [
+            o
+            for o in docs
+            if o["kind"] == "Deployment" and o["metadata"]["name"] == lane
+        ]
+        assert (
+            deploy["spec"]["replicas"] == 0
+            and deploy["spec"]["strategy"]["type"] == "Recreate"
+        )
         spec = deploy["spec"]["template"]["spec"]
         assert spec["nodeSelector"] == {"kubernetes.io/hostname": "socrat-5"}
         [ledger] = [v for v in spec["volumes"] if v["name"] == "ledger"]
@@ -507,7 +535,9 @@ def test_render_credential_boundaries() -> None:
         )
         encoded = json.dumps(bound)
         assert "_ID" not in encoded
-        assert ("https://bot.socrat.alchemmist.xyz/api/v1/messages" in encoded) == rollback
+        assert (
+            "https://bot.socrat.alchemmist.xyz/api/v1/messages" in encoded
+        ) == rollback
         assert ("private-admission" in encoded) != rollback
         assert ("http-grant" in encoded) == rollback
 
@@ -516,7 +546,9 @@ def test_spi_episode_and_receipt_replay_in_real_store(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("SPI_POSTGRES_URL", raising=False)
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "services/spi/backend"))
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[3] / "services/spi/backend")
+    )
     core = importlib.import_module("core")
     correlation = importlib.import_module("card_correlation")
     original = {
@@ -526,7 +558,9 @@ def test_spi_episode_and_receipt_replay_in_real_store(
     }
     expected = core.normalize({"source": SOURCE, "alert": original})
     ledger = Ledger(tmp_path / "ledger", ALERTS)
-    [uid] = ledger.submit(submissions(ALERTS, "/group", {**GROUP, "alerts": [original]}))
+    [uid] = ledger.submit(
+        submissions(ALERTS, "/group", {**GROUP, "alerts": [original]})
+    )
     row = ledger.next_command()
     assert row
     episode = json.loads(row["body"])["payload"]["body"]["alert"]["spi_episode"]
@@ -542,6 +576,81 @@ def test_spi_episode_and_receipt_replay_in_real_store(
     store = core.Store(tmp_path / "spi")
     for _ in range(2):
         recorded = correlation.record_receipt(store, receipt[1])
-        assert recorded["event_key"] == expected["event_key"] and recorded["state"] == "observed"
+        assert (
+            recorded["event_key"] == expected["event_key"]
+            and recorded["state"] == "observed"
+        )
     with store.db() as db:
         assert db.execute("SELECT count(*) FROM telegram_receipts").fetchone()[0] == 1
+
+
+def test_bounded_intake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the rolling limit across failures and acknowledge intentional drops."""
+    from datetime import UTC, datetime
+
+    monkeypatch.setenv("BOUNDED_INTAKE", "true")
+    path = tmp_path / "alerts.sqlite"
+    runtime = Runtime(Ledger(path, ALERTS), admit=True)
+    fresh = datetime.now(UTC).isoformat()
+    alerts = [
+        {
+            **ALERT,
+            "labels": {"alertname": "Outage", "severity": "critical"},
+            "startsAt": fresh,
+            "fingerprint": str(i),
+        }
+        for i in range(10)
+    ]
+    assert (
+        runtime.accept(
+            "/group",
+            encode(
+                {**GROUP, "alerts": [ALERT, {**alerts[0], "startsAt": START}, *alerts]}
+            ),
+        )
+        == 202
+    )
+    assert runtime.stats["dropped"] == 9
+    assert runtime.ledger.gauges()["pending"] == 3
+    restarted = Ledger(path, ALERTS)
+    with restarted.tx() as db:
+        db.execute("UPDATE jobs SET state='done'")
+    assert not restarted.submit(
+        submissions(ALERTS, "/group", {**GROUP, "alerts": alerts[5:]})
+    )
+    assert (
+        len(
+            restarted.submit(
+                submissions(
+                    ALERTS,
+                    "/group",
+                    {
+                        **GROUP,
+                        "alerts": [
+                            {**alerts[0], "status": "resolved", "endsAt": fresh},
+                        ],
+                    },
+                )
+            )
+        )
+        == 1
+    )
+    failure = Ledger(tmp_path / "failure.sqlite", FAILURES)
+    labels = {
+        "workflow_id": "a",
+        "alertname": "N8nWorkflowExecutionFailed",
+        "component": "n8n",
+        "namespace": "automation",
+        "severity": "warning",
+    }
+    for i in range(5):
+        alert = {
+            **ALERT,
+            "startsAt": fresh,
+            "fingerprint": f"n8n-a-{i}",
+            "labels": labels,
+        }
+        failure.submit(
+            submissions(FAILURES, "/failure", {"chat_id": OWNER, "alert": alert})
+        )
+    assert failure.gauges()["pending"] == 1

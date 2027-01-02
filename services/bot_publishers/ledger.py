@@ -1,5 +1,6 @@
 """One single-writer, full-sync durable outbox and result ledger per publisher."""
 
+import os
 import random
 import sqlite3
 import time
@@ -25,17 +26,25 @@ from .contract import (
 )
 
 TTL = 3600
+FRESH = 300
+WINDOW = {ALERTS: (3, 600), FAILURES: (1, 1800)}
 DAY = 86400
 
 
 def timestamp(t: float) -> str:
     """Use UTC microsecond event times for the bot's ordering fence."""
-    return datetime.fromtimestamp(t, UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    return (
+        datetime.fromtimestamp(t, UTC)
+        .isoformat(timespec="microseconds")
+        .replace("+00:00", "Z")
+    )
 
 
 def backoff(attempt: int) -> float:
     """Bound the missing-receipt retry rate even across restarts."""
-    return float(min(300, 10 * 2 ** min(attempt, 5))) * random.SystemRandom().uniform(0.8, 1.2)
+    return float(min(300, 10 * 2 ** min(attempt, 5))) * random.SystemRandom().uniform(
+        0.8, 1.2
+    )
 
 
 class Ledger:
@@ -46,6 +55,7 @@ class Ledger:
         require(lane in (ALERTS, FAILURES))
         self.path = path
         self.lane = lane
+        self.bounded = os.getenv("BOUNDED_INTAKE") == "true"
         with closing(sqlite3.connect(path)) as db:
             require(db.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal")
             db.executescript("""
@@ -76,6 +86,43 @@ class Ledger:
             db.execute("BEGIN IMMEDIATE")
             yield db
 
+    def allow(
+        self, db: sqlite3.Connection, item: Intent, now: float, last: sqlite3.Row | None
+    ) -> bool:
+        """Share capacity and rolling budgets across concurrent requests and restarts."""
+        if self.lane == ALERTS:
+            if (
+                not item.source
+                or mapping(item.alert["labels"]).get("severity") != "critical"
+            ):
+                return False
+            if item.alert["status"] == "resolved":
+                if not last or last["state"] == "held":
+                    return False
+            elif last:
+                return False
+        field = "endsAt" if item.alert["status"] == "resolved" else "startsAt"
+        stamp = item.alert.get(field)
+        if not isinstance(stamp, str) or not stamp:
+            return False
+        parsed = datetime.fromisoformat(stamp)
+        if not parsed.tzinfo or not -60 <= now - parsed.timestamp() < FRESH:
+            return False
+        limit, span = WINDOW[self.lane]
+        if (
+            db.execute(
+                "SELECT count(*) FROM jobs WHERE state='pending' AND expires>?", (now,)
+            ).fetchone()[0]
+            >= limit
+        ):
+            return False
+        return item.alert["status"] == "resolved" or bool(
+            db.execute(
+                "SELECT count(*) FROM jobs WHERE issued>? AND resolved=0", (now - span,)
+            ).fetchone()[0]
+            < limit
+        )
+
     def submit(self, items: list[Intent]) -> list[str]:
         """Persist a group atomically, retaining identity on any upstream retry."""
         ids = []
@@ -88,7 +135,7 @@ class Ledger:
                     ids.append(existing[0])
                     continue
                 last = db.execute(
-                    "SELECT issued,resolved,id FROM jobs WHERE incident=? "
+                    "SELECT issued,resolved,id,state FROM jobs WHERE incident=? "
                     "ORDER BY seq DESC LIMIT 1",
                     (item.incident,),
                 ).fetchone()
@@ -97,6 +144,9 @@ class Ledger:
                     ids.append(last["id"])
                     continue
                 now = time.time()
+                if self.bounded and not self.allow(db, item, now, last):
+                    continue
+                ttl = FRESH if self.bounded else TTL
                 issued = max(now, last["issued"] + 0.000002) if last else now
                 require(issued < now + 30)
                 uid = str(uuid4())
@@ -106,7 +156,7 @@ class Ledger:
                         "id": uid,
                         "op": "postMessage",
                         "issued_at": timestamp(issued),
-                        "expires_at": timestamp(issued + TTL),
+                        "expires_at": timestamp(issued + ttl),
                         "payload": {"body": {"chat_id": OWNER, "alert": item.alert}},
                     }
                 )
@@ -121,7 +171,7 @@ class Ledger:
                         resolved,
                         item.source,
                         issued,
-                        issued + TTL,
+                        issued + ttl,
                         body,
                         now,
                     ),
@@ -138,7 +188,10 @@ class Ledger:
                 "WHERE state='pending' AND expires<=?",
                 (now,),
             )
-            db.execute("UPDATE jobs SET spi='held' WHERE spi='pending' AND issued<=?", (now - DAY,))
+            db.execute(
+                "UPDATE jobs SET spi='held' WHERE spi='pending' AND issued<=?",
+                (now - DAY,),
+            )
             db.execute(
                 """UPDATE jobs SET body=NULL,result=NULL,source=NULL WHERE state='done'
                           AND (spi IS NULL OR spi='done') AND body IS NOT NULL AND issued<?""",
@@ -156,8 +209,8 @@ class Ledger:
             job: sqlite3.Row | None = db.execute(
                 """SELECT id,body,attempts FROM jobs j WHERE state='pending' AND due<=?
                 AND expires>? AND NOT EXISTS (SELECT 1 FROM jobs p WHERE p.incident=j.incident
-                AND p.seq<j.seq AND p.state!='done') ORDER BY due,seq LIMIT 1""",
-                (now, now),
+                AND p.seq<j.seq AND p.state!='done' AND (?=0 OR p.state='pending')) ORDER BY due,seq LIMIT 1""",
+                (now, now, int(self.bounded)),
             ).fetchone()
             if job:
                 db.execute(
@@ -183,7 +236,9 @@ class Ledger:
             else:
                 outcome = str(mapping(obj["error"])["code"])
             state = (
-                "done" if obj["status"] == HTTPStatus.OK and row["state"] == "pending" else "held"
+                "done"
+                if obj["status"] == HTTPStatus.OK and row["state"] == "pending"
+                else "held"
             )
             db.execute(
                 """UPDATE jobs SET result=?,result_digest=?,state=?,outcome=?,spi=?,spi_due=?
@@ -220,7 +275,9 @@ class Ledger:
             return job["id"], {
                 "version": 1,
                 "source": job["source"],
-                "alert": mapping(mapping(decode(job["body"])["payload"])["body"])["alert"],
+                "alert": mapping(mapping(decode(job["body"])["payload"])["body"])[
+                    "alert"
+                ],
                 "receipt": result["data"]
                 if result["status"] == HTTPStatus.OK
                 else {"error": {"code": job["outcome"]}},
@@ -229,12 +286,16 @@ class Ledger:
     def forwarded(self, uid: str) -> None:
         """Close only the SPI leg, not a held business command."""
         with self.tx() as db:
-            db.execute("UPDATE jobs SET spi='done' WHERE id=? AND spi='pending'", (uid,))
+            db.execute(
+                "UPDATE jobs SET spi='done' WHERE id=? AND spi='pending'", (uid,)
+            )
 
     def status(self, uid: str) -> tuple[str, str | None]:
         """Monori mutation acknowledges only a receipt with actual copies."""
         with self.tx() as db:
-            row = db.execute("SELECT state,outcome FROM jobs WHERE id=?", (uid,)).fetchone()
+            row = db.execute(
+                "SELECT state,outcome FROM jobs WHERE id=?", (uid,)
+            ).fetchone()
             return row[0], row[1]
 
     def gauges(self) -> dict[str, int]:
@@ -252,5 +313,7 @@ class Ledger:
             oldest = db.execute(
                 "SELECT min(issued) FROM jobs WHERE state='pending' OR spi='pending'"
             ).fetchone()[0]
-            counts["oldest_seconds"] = max(0, int(time.time() - oldest)) if oldest else 0
+            counts["oldest_seconds"] = (
+                max(0, int(time.time() - oldest)) if oldest else 0
+            )
             return counts
