@@ -3,7 +3,7 @@ import json
 
 import httpx
 import pytest
-from test_escalation import store  # noqa: F401
+from test_escalation import store as store
 
 from socrat_bot.cards import Card
 from socrat_bot.db import session

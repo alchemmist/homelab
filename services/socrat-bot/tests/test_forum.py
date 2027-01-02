@@ -7,7 +7,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from test_escalation import store  # noqa: F401
+from test_escalation import store as store
 
 from socrat_bot import app, db, forum, media
 from socrat_bot.api_access import admin

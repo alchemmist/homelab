@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from test_escalation import store  # noqa: F401
+from test_escalation import store as store
 
 from socrat_bot import amqp_receipts, app, db
 from socrat_bot import telegram_policy as tg

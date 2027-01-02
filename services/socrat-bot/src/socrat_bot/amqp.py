@@ -96,7 +96,7 @@ async def flush(ch, wire):
         timeout=10,
     )
     if not isinstance(receipt, Basic.Ack):
-        raise RuntimeError  # noqa: TRY004 - negative broker confirmation
+        raise RuntimeError
     with session() as db:
         db.execute(outbox.delete().where(outbox.c.seq == row.seq))
     return True
@@ -208,7 +208,7 @@ async def supervise(ch, stop):
         start = time.monotonic()
         try:
             await run(ch, stop)
-        except Exception:  # noqa: BLE001 - reconnect without logging frames or credentials
+        except Exception:
             stats[ch, "disconnects"] += 1
         if time.monotonic() - start > 60:
             delay = 1

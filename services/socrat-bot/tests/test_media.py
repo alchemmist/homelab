@@ -5,7 +5,7 @@ from datetime import timedelta
 import httpx
 import pytest
 from sqlalchemy import select
-from test_escalation import store  # noqa: F401
+from test_escalation import store as store
 
 from socrat_bot import app, media
 from socrat_bot.cards import Card

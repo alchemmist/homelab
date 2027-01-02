@@ -907,7 +907,7 @@ async def _deliver_work(work: Work) -> bool:
         accepted = await asyncio.to_thread(finish_work, work, data)
         outcome = "accepted" if accepted else "fenced"
         return accepted
-    except Exception as exc:  # noqa: BLE001 - durable retry boundary; never log token-bearing HTTP errors
+    except Exception as exc:
         # Definite rejection is safe to retry immediately. Ambiguous transport failures
         # retain their lease: Telegram may already have accepted the send.
         if isinstance(exc, tg.Deferred):
@@ -929,7 +929,7 @@ async def _deliver_work(work: Work) -> bool:
                 "button_count": sum(len(row) for row in body.get("reply_markup", {}).get("inline_keyboard", [])),
                 "card_ref": token(p["key"]),
             })
-        except Exception:  # noqa: BLE001, S110 - diagnostics must not affect delivery or cleanup
+        except Exception:
             pass
         ticker.cancel()
         await asyncio.gather(ticker, return_exceptions=True)
@@ -1068,5 +1068,5 @@ async def outbox_loop() -> None:
             turn = (turn + 1) % 9
             if not await drain_one(oldest=not turn):
                 await asyncio.sleep(0.25)
-        except Exception:  # noqa: BLE001 - recover database outages without killing the worker
+        except Exception:
             await asyncio.sleep(2)

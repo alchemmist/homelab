@@ -188,7 +188,7 @@ async def send(client, bot, identity, token, item, content):
         return status, None, delay
     except Revoked:
         return "skipped", None, 0
-    except Exception as exc:  # noqa: BLE001 - malformed/ambiguous replies must keep the claim
+    except Exception as exc:
         return tg.classify(exc), None, getattr(exc, "delay", getattr(exc, "retry_after", 0))
 
     finally:

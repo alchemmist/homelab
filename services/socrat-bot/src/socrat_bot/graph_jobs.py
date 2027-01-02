@@ -274,6 +274,6 @@ async def outbox_loop():
                 continue
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001 - durable retry boundary, no upstream exception text
+        except Exception:
             log.error("primary graph worker failed")
         await asyncio.sleep(1)

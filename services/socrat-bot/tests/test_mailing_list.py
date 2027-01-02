@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 from telegram.error import BadRequest
 from test_mailing_edit import (
-    store as store,  # noqa: PLC0414 - explicit pytest fixture re-export
+    store as store,
 )
 
 from socrat_bot import db as database

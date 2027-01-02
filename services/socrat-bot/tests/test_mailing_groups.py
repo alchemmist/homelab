@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import create_engine, select, text
 from telegram import MessageEntity
-from test_interests import interests_store as interests_store  # noqa: PLC0414
+from test_interests import interests_store as interests_store
 
 from socrat_bot import app
 from socrat_bot import db as database

@@ -9,7 +9,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 from telegram.error import RetryAfter
-from test_mailing_edit import store as store  # noqa: PLC0414
+from test_mailing_edit import store as store
 
 from socrat_bot import app
 from socrat_bot import broadcast_delivery as delivery

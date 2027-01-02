@@ -6,7 +6,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from test_escalation import store  # noqa: F401
+from test_escalation import store as store
 from test_media import prepare as prepare_image
 
 from socrat_bot import amqp_receipts, app, escalation, media

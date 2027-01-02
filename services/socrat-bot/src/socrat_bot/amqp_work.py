@@ -187,7 +187,7 @@ async def execute(ch, d, where, row):
             return result(d, 422, "invalid_request")
         except SQLAlchemyError:
             raise
-        except Exception:  # noqa: BLE001 - do not expose payloads
+        except Exception:
             stats[ch, "failures"] += 1
         with session() as db:
             db.execute(

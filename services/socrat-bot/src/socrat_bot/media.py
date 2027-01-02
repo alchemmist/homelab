@@ -355,7 +355,7 @@ async def drain_one(*, key=None, generation=None):
     except tg.Deferred as exc:
         await asyncio.to_thread(_finish, work, None, "budget", exc.delay)
         return True
-    except Exception as exc:  # noqa: BLE001 - ambiguous acceptance retains finite lease
+    except Exception as exc:
         if verdict is None and tg.classify(exc) == "not_sent":
             await asyncio.to_thread(_finish, work, None, "connection")
         elif forum.topic(chat):
@@ -416,5 +416,5 @@ async def outbox_loop():
         try:
             if not await drain_one():
                 await asyncio.sleep(1)
-        except Exception:  # noqa: BLE001 - keep durable worker alive on DB outages
+        except Exception:
             await asyncio.sleep(2)
