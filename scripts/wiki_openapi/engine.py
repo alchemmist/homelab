@@ -52,7 +52,7 @@ def page_ok(markdown: object) -> str:
     if not markdown.startswith("---\n") or 'title: "Socrat Bot"' not in markdown.split("---", 2)[1]:
         msg = "Rendered page lost its Socrat Bot front matter"
         raise UnsafeInputError(msg)
-    if "POST /v1/messages" not in markdown:
+    if "### `POST /api/v1/messages`" not in markdown:
         msg = "Rendered page has no message API"
         raise UnsafeInputError(msg)
     return markdown

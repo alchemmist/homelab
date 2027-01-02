@@ -33,7 +33,7 @@ def main() -> None:
     target.write_text(
         FRONT_MATTER
         + "\nFixture page rendered by the offline renderer stub.\n\n"
-        + "## Methods\n\n### `POST /v1/messages`\n\nSend a message.\n"
+        + "## Methods\n\n### `POST /api/v1/messages`\n\nSend a message.\n"
     )
 
 

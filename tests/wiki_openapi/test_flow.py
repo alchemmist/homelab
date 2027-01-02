@@ -27,7 +27,7 @@ BEFORE = "b" * 40
 UNLISTED_PR_NUMBER = 99
 
 OPENAPI_FIXTURE = (
-    "openapi: 3.0.3\ninfo:\n  title: x\npaths:\n  /v1/messages:\n    post:\n"
+    "openapi: 3.0.3\ninfo:\n  title: x\npaths:\n  /api/v1/messages:\n    post:\n"
     '      summary: Send\n      responses:\n        "200":\n'
     "          description: ok\ncomponents:\n  schemas: {}\n"
 )
@@ -183,7 +183,7 @@ class Flow(unittest.TestCase):
         markdown_value = rendered[0]["markdown"]
         assert isinstance(markdown_value, str)
         page_ok(markdown_value)
-        assert "POST /v1/messages" in markdown_value
+        assert "POST /api/v1/messages" in markdown_value
         lab = Lab()
         created = stage("create-pr", rendered[0], homelab=lab, write=True)
         assert created[0]["number"] == CREATED_PR_NUMBER
@@ -231,3 +231,8 @@ class Flow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_current_monorepo_page_contract() -> None:
+    """Keep the worker guard aligned with the actual public API heading."""
+    page_ok((Path(__file__).resolve().parents[2] / "wiki/content/platform/socrat-bot.md").read_text())
